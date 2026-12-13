@@ -5,8 +5,9 @@ test('live conversion is local and incomplete input cannot be reported or copied
   page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Try an example' }).click();
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText(/4625/, { timeout: 20_000 });
+  await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents | where foo == 1');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('| where foo = 1', { timeout: 20_000 });
+  await expect(page.locator('#diagnostics')).toContainText('Only the filter is translated. Select the matching data source in your target SIEM.');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID ==');
   await page.getByRole('heading', { name: 'Query converter' }).click();

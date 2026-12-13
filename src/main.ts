@@ -36,15 +36,6 @@ const output = createQueryEditor({
   placeholder: 'Your translation will appear here.', readOnly: true,
 });
 
-const examples = {
-  kql: 'YourTable\n| where EventID == 4625 and LogonType == 3',
-  spl: '| where EventID = 4625 AND LogonType = 3',
-  eql: 'any where EventID == 4625 and LogonType == 3',
-  sigma: 'title: Example logon filter\nlogsource:\n  category: authentication\ndetection:\n  selection:\n    EventID: 4625\n    LogonType: 3\n  condition: selection',
-  fql: 'EventID:4625+LogonType:3',
-  leql: 'where(EventID = 4625 AND LogonType = 3)',
-};
-
 for (const language of LANGUAGES) {
   from.add(new Option(LABELS[language], language));
   to.add(new Option(LABELS[language], language));
@@ -104,9 +95,9 @@ function render(): void {
       if (diagnostic.line && diagnostic.line > 0) detail.textContent += ` (line ${diagnostic.line}${diagnostic.column ? `, column ${diagnostic.column}` : ''})`;
       row.append(label, detail); diagnostics.append(row);
     }
-  } else {
+  } else if (editing || result?.status === 'success') {
     const note = document.createElement('p'); note.className = 'quiet-note';
-    note.textContent = editing ? 'Translation happens locally. Nothing is being uploaded.' : result?.status === 'success' ? 'Translated within the supported filter subset.' : 'Start with a filter. Unsupported features are called out before you copy.';
+    note.textContent = editing ? 'Translation happens locally. Nothing is being uploaded.' : 'Translated within the supported filter subset.';
     diagnostics.append(note);
   }
   report.hidden = !canReport(state);
@@ -118,7 +109,6 @@ function render(): void {
 
 from.addEventListener('change', changed);
 to.addEventListener('change', changed);
-element('example').addEventListener('click', () => { query.setValue(examples[state.source]); query.focus(); });
 copy.addEventListener('click', async () => {
   if (!canCopy(state)) return;
   const revision = state.revision;

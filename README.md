@@ -7,12 +7,12 @@ A small public SIEM filter conversion tool. Static files run on GitHub Pages; th
 Use the pinned devcontainer, or Node 26.15.0 and Go 1.27.5. CI reads Node's exact version from `.devcontainer/Dockerfile` and Go's from `engine/go.mod`.
 
 ```sh
-npm ci --ignore-scripts
-npm run build:wasm
-npm run dev
+make dev
 ```
 
-Open the displayed local URL. Reporting is disabled unless `.env` contains the public configuration in `.env.example`. The site works without Google services or reporting credentials. No query is saved to browser storage or a URL.
+Open the displayed local URL. `make dev` installs locked npm dependencies when needed, builds the WASM engine and starts the live-reloading editor. Plain `make` builds the production site in `dist/`; `make preview` builds and serves it locally. `make install` forces a clean dependency install. The existing npm scripts remain available.
+
+Reporting is disabled unless `.env` contains the public configuration in `.env.example`. The site works without Google services or reporting credentials. No query is saved to browser storage or a URL.
 
 ## What converts
 
@@ -37,20 +37,12 @@ A modern browser with WebAssembly, module workers, adopted stylesheets, streamin
 ## Verify
 
 ```sh
-npm test
-npm run test:release
-npm run build
+make check test
 npx playwright install chromium
-npm run test:browser
-npm run test:production
-cd engine
-GOWORK=off go test -race ./...
-GOWORK=off go vet ./...
-node wasm-smoke.cjs
-cd ../server
-GOWORK=off go test -race ./...
-GOWORK=off go vet ./...
+make test-browser
 ```
+
+`make check` runs TypeScript checks and Go vet; `make test` runs frontend, release-tooling and native Go race tests. `make test-browser` builds the site, checks the WASM bridge and runs both browser suites. Go targets set `GOWORK=off` to stay independent of the surrounding parser workspace.
 
 Browser tests intercept the reporting and bot endpoints; they never send test queries to a real collector. They exercise actual WASM for conversion.
 
