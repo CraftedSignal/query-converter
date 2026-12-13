@@ -1,0 +1,10 @@
+node_modules/
+dist/
+public/engine.wasm
+public/wasm_exec.js
+playwright-report/
+test-results/
+.env*
+!.env.example
+.impeccable/review/
+.superpowers/

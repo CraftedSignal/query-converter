@@ -1,0 +1,83 @@
+name: Verify and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: converter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: |
+            engine/go.sum
+            server/go.sum
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - name: Verify engine
+        working-directory: engine
+        env:
+          GOWORK: 'off'
+        run: |
+          go mod verify
+          go test -race ./...
+          go vet ./...
+      - name: Verify report receiver
+        working-directory: server
+        env:
+          GOWORK: 'off'
+        run: |
+          go mod verify
+          go test -race ./...
+          go vet ./...
+      - run: npm test
+      - name: Build static site
+        env:
+          VITE_REPORT_ENDPOINT: ${{ vars.REPORT_ENDPOINT }}
+          VITE_BOT_SITE_KEY: ${{ vars.BOT_SITE_KEY }}
+        run: npm run build
+      - name: Verify actual WASM
+        run: node engine/wasm-smoke.cjs
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser privacy and interaction checks
+        run: npm run test:browser
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish verified artifact
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

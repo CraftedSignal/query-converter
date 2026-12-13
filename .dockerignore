@@ -1,0 +1,8 @@
+*
+!engine/
+!engine/**
+!server/
+!server/**
+**/.env*
+**/.git
+**/*.tfstate*

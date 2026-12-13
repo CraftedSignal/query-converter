@@ -1,0 +1,55 @@
+import type { Request, Result } from './types.ts';
+import { wasmResponse } from './wasm-loader.ts';
+
+declare const __ENGINE_FILE__: string;
+declare const __RUNTIME_FILE__: string;
+interface GoRuntime { importObject: WebAssembly.Imports; run(instance: WebAssembly.Instance): Promise<void>; }
+const scope = globalThis as unknown as {
+  Go: new () => GoRuntime;
+  convertQuery: (json: string) => string;
+  queryConverterReady: boolean;
+  onmessage: (event: MessageEvent) => void;
+  postMessage(message: unknown): void;
+};
+let loaded = false;
+
+async function load(assetBase: string): Promise<void> {
+  await import(/* @vite-ignore */ new URL(__RUNTIME_FILE__, assetBase).href);
+  const go = new scope.Go();
+  let response = await fetch(new URL(__ENGINE_FILE__, assetBase), { credentials: 'omit' });
+  if (!response.ok) throw new Error('WASM unavailable');
+  response = wasmResponse(response, __ENGINE_FILE__);
+  let instance: WebAssembly.Instance;
+  if (response.headers.get('Content-Type')?.includes('application/wasm')) {
+    ({ instance } = await WebAssembly.instantiateStreaming(response, go.importObject));
+  } else {
+    ({ instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject));
+  }
+  // The Go program remains alive to handle subsequent synchronous bridge calls.
+  void go.run(instance).catch(() => scope.postMessage({ type: 'error' }));
+  if (typeof scope.convertQuery !== 'function' || !scope.queryConverterReady) throw new Error('Bridge unavailable');
+  loaded = true;
+  scope.postMessage({ type: 'ready' });
+}
+
+scope.onmessage = async (event: MessageEvent) => {
+  const message = event.data as { type: string; assetBase?: string; request?: Request };
+  if (message.type === 'init') {
+    try { await load(message.assetBase!); } catch { scope.postMessage({ type: 'error' }); }
+    return;
+  }
+  if (message.type !== 'convert' || !message.request || !loaded) return;
+  const request = message.request;
+  try {
+    const raw = scope.convertQuery(JSON.stringify(request));
+    if (raw.length > 131_072) throw new Error('Result too large');
+    const result = JSON.parse(raw) as Result;
+    if (result.id !== request.id || typeof result.output !== 'string' || !Array.isArray(result.diagnostics)) throw new Error('Invalid result');
+    scope.postMessage({ type: 'result', result });
+  } catch {
+    scope.postMessage({ type: 'result', result: {
+      id: request.id, status: 'error', output: '', reportable: false, versions: {},
+      diagnostics: [{ severity: 'error', code: 'runtime.failure', message: 'The converter could not process this query. Simplify it and try again.' }],
+    } });
+  }
+};
