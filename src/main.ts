@@ -7,8 +7,6 @@ import { abortable } from './abort.ts';
 import type { Port } from './worker-client.ts';
 
 const element = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-const query = element<HTMLTextAreaElement>('query');
-const output = element<HTMLTextAreaElement>('output');
 const from = element<HTMLSelectElement>('source-language');
 const to = element<HTMLSelectElement>('target-language');
 const copy = element<HTMLButtonElement>('copy');
@@ -25,6 +23,18 @@ let state = initialState();
 let debounce: number | undefined;
 let sending = false;
 let controller: AbortController | null = null;
+
+const { createQueryEditor } = await import('./editor.ts');
+const query = createQueryEditor({
+  parent: element('query'), language: state.source, label: 'Source query',
+  description: 'Paste a query or start typing. Maximum 16 KB. Tab moves focus out of the editor. Press Control F or Command F to search.',
+  placeholder: 'YourTable\n| where EventID == 4625 and LogonType == 3', onChange: changed,
+});
+const output = createQueryEditor({
+  parent: element('output'), language: state.target, label: 'Translated query',
+  description: 'Read-only translation. Check field names and data sources before use. Press Control F or Command F to search.',
+  placeholder: 'Your translation will appear here.', readOnly: true,
+});
 
 const examples = {
   kql: 'YourTable\n| where EventID == 4625 and LogonType == 3',
@@ -52,13 +62,14 @@ function closeReport(): void {
   controller?.abort(); controller = null; sending = false;
   state = { ...state, preview: null };
   consent.checked = false; consent.disabled = false; panel.hidden = true;
-  reportMessage.textContent = ''; send.disabled = true;
+  reportMessage.textContent = ''; send.disabled = true; send.textContent = 'Send report';
 }
 
 function changed(): void {
   closeReport();
   if (!isLanguage(from.value) || !isLanguage(to.value)) return;
-  state = edit(state, { query: query.value, source: from.value, target: to.value });
+  query.setLanguage(from.value); output.setLanguage(to.value);
+  state = edit(state, { query: query.getValue(), source: from.value, target: to.value });
   window.clearTimeout(debounce); converter.cancel(); render();
   if (!state.query.trim()) return;
   if (state.query.length > MAX_QUERY_BYTES || byteLength(state.query) > MAX_QUERY_BYTES) {
@@ -72,8 +83,8 @@ function changed(): void {
 function render(): void {
   const result = state.result;
   const editing = !!state.query.trim() && !result;
-  output.value = canCopy(state) ? result!.output : '';
-  output.setAttribute('aria-busy', String(editing));
+  output.setValue(canCopy(state) ? result!.output : '');
+  output.setBusy(editing);
   copy.disabled = !canCopy(state);
   copy.querySelector('span')!.textContent = 'Copy';
   const bytes = state.query.length > MAX_QUERY_BYTES ? MAX_QUERY_BYTES + 1 : byteLength(state.query);
@@ -105,21 +116,21 @@ function render(): void {
   report.title = config ? 'Review and explicitly share this completed query' : 'Reporting has not been configured for this build';
 }
 
-query.addEventListener('input', changed);
 from.addEventListener('change', changed);
 to.addEventListener('change', changed);
-element('example').addEventListener('click', () => { query.value = examples[state.source]; changed(); query.focus(); });
+element('example').addEventListener('click', () => { query.setValue(examples[state.source]); query.focus(); });
 copy.addEventListener('click', async () => {
   if (!canCopy(state)) return;
   const revision = state.revision;
   try {
     await navigator.clipboard.writeText(state.result!.output);
     if (revision === state.revision) copy.querySelector('span')!.textContent = 'Copied';
-  } catch { output.focus(); output.select(); outputHelp.textContent = 'Press Ctrl+C or ⌘C to copy the selected translation'; }
+  } catch { output.selectAll(); outputHelp.textContent = 'Press Ctrl+C or ⌘C to copy the selected translation'; }
 });
 
 report.addEventListener('click', () => {
   if (!config || !canReport(state)) return;
+  closeReport();
   state = openReport(state, crypto.randomUUID());
   element('report-preview').textContent = state.query;
   consent.checked = false; consent.disabled = false; send.disabled = true; reportMessage.textContent = '';
@@ -127,7 +138,13 @@ report.addEventListener('click', () => {
   element('report-title').setAttribute('tabindex', '-1'); element('report-title').focus({ preventScroll: true });
 });
 element('close-report').addEventListener('click', () => { closeReport(); report.focus(); });
-consent.addEventListener('change', () => { send.disabled = !consent.checked || sending || !canReport(state); });
+consent.addEventListener('change', () => {
+  if (!consent.checked) {
+    controller?.abort(); controller = null; sending = false;
+    send.textContent = 'Send report'; reportMessage.textContent = '';
+  }
+  send.disabled = !consent.checked || sending || !canReport(state);
+});
 send.addEventListener('click', async () => {
   if (!config || sending || !consent.checked || !state.preview) return;
   const snapshot = makeReport(state, true);
@@ -142,12 +159,12 @@ send.addEventListener('click', async () => {
     if (attempt.signal.aborted || state.revision !== revision || state.preview?.requestId !== snapshot.requestId || !consent.checked) return;
     send.textContent = 'Sending…';
     submitted = true;
-    await sendReport(config, snapshot, token, attempt.signal);
+    await sendReport(config, snapshot, token, attempt.signal, () => !attempt.signal.aborted && state.revision === revision && state.preview?.requestId === snapshot.requestId && consent.checked);
     if (state.revision !== revision || state.preview?.requestId !== snapshot.requestId) return;
     reportMessage.textContent = 'Thank you. Your report will help improve the parsers.';
     state = { ...state, preview: null }; consent.disabled = true; send.disabled = true;
   } catch (error) {
-    if (state.revision === revision && state.preview?.requestId === snapshot.requestId) {
+    if (controller === attempt && state.revision === revision && state.preview?.requestId === snapshot.requestId) {
       reportMessage.textContent = error instanceof Error && error.name === 'AbortError' && !submitted
         ? 'Security checks timed out. Your query has not been sent. Please try again later.'
         : error instanceof Error && error.name !== 'AbortError' && error.name !== 'TypeError'

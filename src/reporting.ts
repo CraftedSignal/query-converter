@@ -44,11 +44,23 @@ export async function botToken(config: ReportingConfig): Promise<string> {
   return token;
 }
 
-export async function sendReport(config: ReportingConfig, report: Report, token: string, signal: AbortSignal): Promise<void> {
-  const response = await fetch(config.endpoint, {
-    method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+export async function sendReport(config: ReportingConfig, report: Report, token: string, signal: AbortSignal, canSend: () => boolean = () => true): Promise<void> {
+  signal.throwIfAborted();
+  const csrfResponse = await fetch(new URL('/v1/csrf', config.endpoint), {
+    method: 'GET', credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer',
     redirect: 'error', signal,
-    headers: { 'Content-Type': 'application/json', 'X-Bot-Token': token },
+  });
+  if (!csrfResponse.ok) throw new Error('Security checks could not initialize this report. Your query has not been sent.');
+  const csrf = await csrfResponse.json() as { csrfToken?: unknown };
+  if (typeof csrf?.csrfToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(csrf.csrfToken)) {
+    throw new Error('Security checks could not initialize this report. Your query has not been sent.');
+  }
+  signal.throwIfAborted();
+  if (!canSend()) throw new DOMException('The report preview or consent changed.', 'AbortError');
+  const response = await fetch(config.endpoint, {
+    method: 'POST', credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer',
+    redirect: 'error', signal,
+    headers: { 'Content-Type': 'application/json', 'X-Bot-Token': token, 'X-CSRF-Token': csrf.csrfToken },
     body: JSON.stringify(report),
   });
   if (response.ok) return;

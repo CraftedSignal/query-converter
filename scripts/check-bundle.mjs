@@ -13,7 +13,7 @@ assert.ok(!files.some(name => name.endsWith('.wasm')), 'Do not ship an unnecessa
 const assets = await readdir(new URL('assets/', root));
 let scripts = 0;
 for (const name of assets.filter(name => name.endsWith('.js'))) scripts += gzipSync(await readFile(new URL(`assets/${name}`, root))).length;
-assert.ok(scripts <= 50 * 1024, 'UI and worker JavaScript exceed the 50 KiB gzip budget.');
+assert.ok(scripts <= 130 * 1024, 'UI, CodeMirror editors and worker JavaScript exceed the 130 KiB gzip budget.');
 const html = await readFile(new URL('index.html', root), 'utf8');
 assert.ok(!html.includes("'unsafe-inline'") && !html.includes("'unsafe-eval'"), 'Production CSP must not permit general inline or eval execution.');
 assert.ok(html.includes('wasm-unsafe-eval'), 'Permit WASM without general eval.');

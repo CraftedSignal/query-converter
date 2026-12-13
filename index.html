@@ -23,14 +23,12 @@
       <div class="workspace">
         <section class="editor-panel" aria-labelledby="source-heading">
           <div class="panel-toolbar"><div class="language-field"><label id="source-heading" for="source-language">From</label><select id="source-language" aria-label="Source language"></select></div><button id="example" class="text-button" type="button">Try an example</button></div>
-          <label class="sr-only" for="query">Source query</label>
-          <textarea id="query" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-describedby="query-help" placeholder="YourTable&#10;| where EventID == 4625 and LogonType == 3"></textarea>
+          <div id="query" class="query-editor"></div>
           <div class="editor-bottom"><span id="query-help">Paste a query or start typing</span><span id="query-size">0 / 16 KB</span></div>
         </section>
         <section class="editor-panel output-panel" aria-labelledby="target-heading">
           <div class="panel-toolbar"><div class="language-field"><label id="target-heading" for="target-language">To</label><select id="target-language" aria-label="Target language"></select></div><button id="copy" class="copy-button" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>Copy</span></button></div>
-          <label class="sr-only" for="output">Translated query</label>
-          <textarea id="output" readonly spellcheck="false" placeholder="Your translation will appear here." aria-describedby="output-help"></textarea>
+          <div id="output" class="query-editor"></div>
           <div class="editor-bottom"><span id="output-help">Waiting for a query</span><span class="status-pill" id="status" data-status="empty">Ready</span></div>
         </section>
       </div>
