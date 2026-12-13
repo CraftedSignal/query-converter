@@ -55,9 +55,9 @@ Browser tests intercept the reporting and bot endpoints; they never send test qu
 
 ## Deployment
 
-Terraform in `CraftedSignal/infrastructure/terraform/environments/query-converter` owns the public repository, GitHub Pages configuration, build variables, dedicated GCP resources, private log retention, blocking Cloud Armor policy and HTTPS edge. The application workflow publishes only a verified static artifact and has no GCP credentials. Its actions and dependencies are pinned.
+Terraform in `CraftedSignal/infrastructure/terraform/environments/query-converter-github` owns the public repository, GitHub Pages configuration and build variables. The adjacent `query-converter` root owns the dedicated GCP resources, private log retention, blocking Cloud Armor policy and HTTPS edge. The application workflow publishes only a verified static artifact and has no GCP credentials. Its actions and dependencies are pinned.
 
-Repository variables `REPORT_ENDPOINT` and `BOT_SITE_KEY` become public build configuration. The backend container is built from a reviewed app revision and deployed by the infrastructure workflow using a digest pin. The frontend remains useful before the reporting backend is enabled.
+Repository variables `REPORT_ENDPOINT` and `BOT_SITE_KEY` become public build configuration. Build the backend container from a reviewed app revision, then deploy its immutable digest through the infrastructure Terraform root. The frontend remains useful before the reporting backend is enabled.
 
 The reporting edge is not free: a dedicated HTTPS load balancer, Cloud Armor policy/rules and public address incur fixed charges plus usage. Consult the infrastructure plan and cost notes before applying. GitHub Pages itself remains within GitHub's published free-service limits.
 
