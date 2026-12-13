@@ -96,7 +96,7 @@ test('CraftedSignal editors provide highlighting, line numbers, bracket completi
   await expect(source.locator('.cm-matchingBracket')).toHaveCount(2);
   await source.press('ControlOrMeta+z');
   await expect(source.locator('.cm-line')).toHaveText(['Events', '| where Name == \"sample\"']);
-  await source.press('ControlOrMeta+Shift+z');
+  await source.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y');
   await expect(source).toHaveText('()');
   await source.fill('Events | where EventID == 4625');
   await expect(output).toContainText('4625', { timeout: 20_000 });
