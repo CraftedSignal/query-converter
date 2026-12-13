@@ -69,9 +69,11 @@ export class ConverterClient {
   }
 
   private fail(code: string, message: string): void {
-    const request = this.pending ?? this.active;
+    const restart = code === 'resource.deadline' && this.active ? this.pending : null;
+    const request = restart ? this.active : this.pending ?? this.active;
     this.clearTimeout(); this.port?.terminate(); this.port = null;
     this.active = null; this.pending = null; this.ready = false;
     if (request) this.emit({ id: request.id, status: 'error', output: '', reportable: false, versions: {}, diagnostics: [{ severity: 'error', code, message }] });
+    if (restart) this.run(restart);
   }
 }

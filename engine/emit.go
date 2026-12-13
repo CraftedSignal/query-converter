@@ -6,7 +6,39 @@ import (
 	"strings"
 )
 
-func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
+// Query string grammars do not all decode JSON's HTML/Unicode escapes.
+// Controls are excluded by validateFilter; escape only the delimiters needed
+// by these double-quoted query strings and preserve other Unicode verbatim.
+func quoted(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+func quotedYAML(s string) string {
+	var output strings.Builder
+	encoder := json.NewEncoder(&output)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(s)
+	return strings.TrimSuffix(output.String(), "\n")
+}
+
+// LEQL's quoted operand contract strips delimiters without decoding escapes.
+// Use a delimiter absent from the value. Refuse values requiring ambiguous
+// escape forms rather than emitting an altered literal or guessing semantics.
+func quotedLEQL(s string) (string, bool) {
+	backslashes := 0
+	for i := len(s) - 1; i >= 0 && s[i] == '\\'; i-- {
+		backslashes++
+	}
+	if backslashes%2 != 0 {
+		return "", false
+	}
+	for _, delimiter := range []string{`"`, `'`} {
+		if !strings.Contains(s, delimiter) {
+			return delimiter + s + delimiter, true
+		}
+	}
+	return "", false
+}
 
 func emit(f *filter, language string) string {
 	if language == "sigma" {
@@ -20,7 +52,7 @@ func emit(f *filter, language string) string {
 				field, value := f.field, f.value
 				if f.kind == "string" {
 					field += "|cased"
-					value = quoted(value)
+					value = quotedYAML(value)
 				}
 				fmt.Fprintf(&selections, "  %s:\n    %s: %s\n", name, field, value)
 				return name
@@ -47,7 +79,12 @@ func emit(f *filter, language string) string {
 					value = "'" + strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(f.value) + "'"
 				}
 				return f.field + ":" + value
-			case "spl", "leql":
+			case "leql":
+				if f.kind == "string" {
+					value, _ = quotedLEQL(f.value)
+				}
+				return f.field + " = " + value
+			case "spl":
 				return f.field + " = " + value
 			default:
 				return f.field + " == " + value

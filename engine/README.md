@@ -25,6 +25,8 @@ is refused. Numbers are restricted to base-10 integers within
 ±9007199254740991. Quoted numbers and Booleans remain strings. Field names must be
 plain identifiers or dotted paths. Wildcard/backslash strings targeting Sigma or
 FQL and control characters are outside the portable subset.
+LEQL strings use a plain single/double quote delimiter absent from the value;
+values requiring ambiguous escape forms are refused.
 
 Negation, inequality, null/missing tests, lists, membership, functions, computed
 operands, case folding, regex, temporal semantics, aggregations and unsupported

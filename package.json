@@ -11,7 +11,8 @@
     "build:wasm": "bash scripts/build-wasm.sh",
     "build": "npm run build:wasm && npm run check && vite build && node scripts/check-bundle.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:production": "playwright test --config playwright.production.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

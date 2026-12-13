@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T11:35:12.377671+00:00",
+  "title": "Design System: CraftedSignal Query converter",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": [
+          "oklch(15% 0.0168 259.92)",
+          "oklch(26.43% 0.0168 259.92)",
+          "oklch(37.86% 0.0168 259.92)",
+          "oklch(49.29% 0.0168 259.92)",
+          "oklch(60.71% 0.0168 259.92)",
+          "oklch(72.14% 0.0168 259.92)",
+          "oklch(83.57% 0.0168 259.92)",
+          "oklch(95% 0.0168 259.92)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Text",
+        "tonalRamp": [
+          "oklch(15% 0.0162 262.75)",
+          "oklch(26.43% 0.0162 262.75)",
+          "oklch(37.86% 0.0162 262.75)",
+          "oklch(49.29% 0.0162 262.75)",
+          "oklch(60.71% 0.0162 262.75)",
+          "oklch(72.14% 0.0162 262.75)",
+          "oklch(83.57% 0.0162 262.75)",
+          "oklch(95% 0.0162 262.75)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15% 0.0341 258.37)",
+          "oklch(26.43% 0.0341 258.37)",
+          "oklch(37.86% 0.0341 258.37)",
+          "oklch(49.29% 0.0341 258.37)",
+          "oklch(60.71% 0.0341 258.37)",
+          "oklch(72.14% 0.0341 258.37)",
+          "oklch(83.57% 0.0341 258.37)",
+          "oklch(95% 0.0341 258.37)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "tonalRamp": [
+          "oklch(15% 0.0393 262.04)",
+          "oklch(26.43% 0.0393 262.04)",
+          "oklch(37.86% 0.0393 262.04)",
+          "oklch(49.29% 0.0393 262.04)",
+          "oklch(60.71% 0.0393 262.04)",
+          "oklch(72.14% 0.0393 262.04)",
+          "oklch(83.57% 0.0393 262.04)",
+          "oklch(95% 0.0393 262.04)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "tonalRamp": [
+          "oklch(15% 0.0840 180.19)",
+          "oklch(26.43% 0.0840 180.19)",
+          "oklch(37.86% 0.0840 180.19)",
+          "oklch(49.29% 0.0840 180.19)",
+          "oklch(60.71% 0.0840 180.19)",
+          "oklch(72.14% 0.0840 180.19)",
+          "oklch(83.57% 0.0840 180.19)",
+          "oklch(95% 0.0840 180.19)"
+        ]
+      },
+      "blue": {
+        "role": "secondary",
+        "displayName": "Blue",
+        "tonalRamp": [
+          "oklch(15% 0.1055 246.59)",
+          "oklch(26.43% 0.1055 246.59)",
+          "oklch(37.86% 0.1055 246.59)",
+          "oklch(49.29% 0.1055 246.59)",
+          "oklch(60.71% 0.1055 246.59)",
+          "oklch(72.14% 0.1055 246.59)",
+          "oklch(83.57% 0.1055 246.59)",
+          "oklch(95% 0.1055 246.59)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "tonalRamp": [
+          "oklch(15% 0.0281 264.89)",
+          "oklch(26.43% 0.0281 264.89)",
+          "oklch(37.86% 0.0281 264.89)",
+          "oklch(49.29% 0.0281 264.89)",
+          "oklch(60.71% 0.0281 264.89)",
+          "oklch(72.14% 0.0281 264.89)",
+          "oklch(83.57% 0.0281 264.89)",
+          "oklch(95% 0.0281 264.89)"
+        ]
+      },
+      "output-panel": {
+        "role": "neutral",
+        "displayName": "Output Panel",
+        "tonalRamp": [
+          "oklch(15% 0.0323 262.41)",
+          "oklch(26.43% 0.0323 262.41)",
+          "oklch(37.86% 0.0323 262.41)",
+          "oklch(49.29% 0.0323 262.41)",
+          "oklch(60.71% 0.0323 262.41)",
+          "oklch(72.14% 0.0323 262.41)",
+          "oklch(83.57% 0.0323 262.41)",
+          "oklch(95% 0.0323 262.41)"
+        ]
+      },
+      "output-text": {
+        "role": "neutral",
+        "displayName": "Output Text",
+        "tonalRamp": [
+          "oklch(15% 0.0579 179.67)",
+          "oklch(26.43% 0.0579 179.67)",
+          "oklch(37.86% 0.0579 179.67)",
+          "oklch(49.29% 0.0579 179.67)",
+          "oklch(60.71% 0.0579 179.67)",
+          "oklch(72.14% 0.0579 179.67)",
+          "oklch(83.57% 0.0579 179.67)",
+          "oklch(95% 0.0579 179.67)"
+        ]
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "Warning",
+        "tonalRamp": [
+          "oklch(15% 0.0839 84.21)",
+          "oklch(26.43% 0.0839 84.21)",
+          "oklch(37.86% 0.0839 84.21)",
+          "oklch(49.29% 0.0839 84.21)",
+          "oklch(60.71% 0.0839 84.21)",
+          "oklch(72.14% 0.0839 84.21)",
+          "oklch(83.57% 0.0839 84.21)",
+          "oklch(95% 0.0839 84.21)"
+        ]
+      },
+      "error": {
+        "role": "neutral",
+        "displayName": "Error",
+        "tonalRamp": [
+          "oklch(15% 0.0876 25.99)",
+          "oklch(26.43% 0.0876 25.99)",
+          "oklch(37.86% 0.0876 25.99)",
+          "oklch(49.29% 0.0876 25.99)",
+          "oklch(60.71% 0.0876 25.99)",
+          "oklch(72.14% 0.0876 25.99)",
+          "oklch(83.57% 0.0876 25.99)",
+          "oklch(95% 0.0876 25.99)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Compact headline",
+        "purpose": "Page title; mobile override recorded in DESIGN.md."
+      },
+      "body": {
+        "displayName": "Interface body",
+        "purpose": "Base interface text."
+      },
+      "label": {
+        "displayName": "Control label",
+        "purpose": "Controls and explanations."
+      },
+      "query": {
+        "displayName": "Query content",
+        "purpose": "Source, result, and exact-query preview."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control-state",
+        "value": "background .16s ease,color .16s ease,border-color .16s ease",
+        "purpose": "Button and selector states; removed under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1600px"
+      },
+      {
+        "name": "compact",
+        "value": "900px"
+      },
+      {
+        "name": "stacked",
+        "value": "650px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Copy button",
+      "kind": "button",
+      "refersTo": "button-copy",
+      "description": "Current safe translation action.",
+      "html": "<button class=\"ds-copy\">Copy</button>",
+      "css": ".ds-copy{font-family:Inter,system-ui,sans-serif;font-size:12px;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;background:#1a293b;color:#dfebf7;border:1px solid #3c516a;border-radius:5px;padding:8px 11px;min-width:81px}.ds-copy:hover:not(:disabled){background:#243a4b;border-color:#76a4b9}.ds-copy:focus-visible{outline:2px solid var(--accent,#7ed0c0);outline-offset:5px}.ds-copy:disabled{opacity:.46;cursor:default} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    },
+    {
+      "name": "Text action",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Example, cancel, and report-link action.",
+      "html": "<button class=\"ds-text\">Try an example</button>",
+      "css": ".ds-text{font-family:Inter,system-ui,sans-serif;font-size:12px;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;background:transparent;border:0;padding:8px 0;color:#aabed5;white-space:nowrap}.ds-text:hover:not(:disabled){color:var(--accent,#7ed0c0)}.ds-text:focus-visible{outline:2px solid var(--accent,#7ed0c0);outline-offset:5px}.ds-text:disabled{opacity:.46;cursor:default} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    },
+    {
+      "name": "Explicit send action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Source-defined report action; full reporting panel not visually approved.",
+      "html": "<button class=\"ds-primary\">Send report</button>",
+      "css": ".ds-primary{font-family:Inter,system-ui,sans-serif;font-size:12px;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;background:var(--accent,#7ed0c0);color:#082223;border:1px solid var(--accent,#7ed0c0);padding:10px 16px;border-radius:5px;font-weight:600}.ds-primary:hover:not(:disabled){background:#a0e3d5;border-color:#a0e3d5}.ds-primary:focus-visible{outline:2px solid var(--accent,#7ed0c0);outline-offset:5px}.ds-primary:disabled{opacity:.46;cursor:default} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    },
+    {
+      "name": "Language selector",
+      "kind": "input",
+      "refersTo": "language-select",
+      "description": "Labeled native language selection.",
+      "html": "<label class=\"ds-language\">From <select aria-label=\"Source language\"><option>Kusto KQL</option><option>Splunk SPL</option></select></label>",
+      "css": ".ds-language{display:flex;align-items:center;gap:13px;font:12px Inter,system-ui,sans-serif;color:var(--muted,#a0aec3)}.ds-language select{font:600 13px Inter,system-ui,sans-serif;background:transparent;color:#e4eaf5;border:1px solid #37465b;border-radius:5px;padding:8px 26px 8px 10px;color-scheme:dark;cursor:pointer;transition:border-color .16s ease}.ds-language select:hover{border-color:#6e829e}.ds-language select:focus-visible{outline:2px solid var(--accent,#7ed0c0);outline-offset:5px} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    },
+    {
+      "name": "Query editor",
+      "kind": "input",
+      "refersTo": "query-editor",
+      "description": "Monospaced editable source.",
+      "html": "<textarea class=\"ds-query\" aria-label=\"Source query\" spellcheck=\"false\">YourTable\n| where EventID == 4625</textarea>",
+      "css": ".ds-query{width:100%;min-height:190px;resize:vertical;border:0;border-radius:0;padding:24px 22px;background:var(--panel,#0e1421);color:#e4eaf5;font:13px/1.85 var(--mono,monospace);caret-color:var(--accent,#7ed0c0);outline-offset:-2px;tab-size:2}.ds-query:focus-visible{outline:1px solid #4e8299} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    },
+    {
+      "name": "Brand navigation",
+      "kind": "nav",
+      "description": "Inherited compact wordmark and source link.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-brand\" href=\"#\"><span>crafted</span>signal<span>.</span></a><a class=\"ds-source\" href=\"#\">Source code <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 17 17 7M7 7h10v10\"/></svg></a></nav>",
+      "css": ".ds-nav{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px;background:#070b12;border-bottom:1px solid #1a2433}.ds-brand{font:600 22px \"Space Grotesk\",Inter,sans-serif;letter-spacing:-.7px;color:#e4eaf5;text-decoration:none}.ds-brand span:first-child{color:var(--blue,#77b7f0)}.ds-brand span:last-child{color:var(--accent,#7ed0c0)}.ds-source{display:inline-flex;align-items:center;gap:8px;color:var(--muted,#a0aec3);font:12px Inter,system-ui,sans-serif;text-decoration:none}.ds-source:hover{color:#e4eaf5}.ds-source svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}.ds-nav a:focus-visible{outline:2px solid var(--accent,#7ed0c0);outline-offset:5px} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    },
+    {
+      "name": "Shared editor frame",
+      "kind": "card",
+      "description": "One divided tonal workspace.",
+      "html": "<div class=\"ds-frame\"><section>Source query</section><section>Translated query</section></div>",
+      "css": ".ds-frame{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line,#253044);border-radius:10px;overflow:hidden;background:var(--panel,#0e1421);color:#e4eaf5;font:12px Inter,system-ui,sans-serif}.ds-frame section{min-width:0;padding:24px 22px;min-height:120px}.ds-frame section+section{border-left:1px solid var(--line,#253044);background:#101827;color:#a9dfd3}@media(max-width:650px){.ds-frame{grid-template-columns:minmax(0,1fr);border-radius:8px}.ds-frame section+section{border-left:0;border-top:1px solid var(--line,#253044)}} @media(prefers-reduced-motion:reduce){*{transition:none!important}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "CraftedSignal\u2019s restrained tool workspace",
+    "overview": "CraftedSignal\u2019s restrained tool identity uses a dark navy canvas, finely divided editor surfaces, and blue and mint brand details. Space Grotesk supplies compact headings and the wordmark; Inter keeps the surrounding interface quiet and readable.\n\nThe shipped converter makes the editable source and readonly result the dominant visual material. Status remains textual, with color reinforcing meaning. Native controls, visible keyboard focus, and diagnostics beside the working area support deliberate technical work.",
+    "keyCharacteristics": [
+      "Flat tonal surfaces with hairline divisions.",
+      "Compact brand typography around readable monospaced queries.",
+      "Color reinforces explicit labels and interaction states."
+    ],
+    "rules": [
+      {
+        "name": "The Text First Rule",
+        "body": "Every diagnostic and translation state has a visible textual label; color reinforces that label.",
+        "section": "colors"
+      },
+      {
+        "name": "The Query Voice Rule",
+        "body": "Use the monospaced stack for query content and exact-query previews; retain Inter for controls and explanations.",
+        "section": "typography"
+      },
+      {
+        "name": "The Shared Frame Rule",
+        "body": "Keep the paired editors inside one continuous bordered workspace with an internal divider.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do preserve the inherited CraftedSignal wordmark, Space Grotesk headings, and Inter interface text.",
+      "Do keep keyboard focus visible, including the inset editor outline.",
+      "Do put precise diagnostics below the editor frame and allow their text to wrap.",
+      "Do stack source above output at the mobile breakpoint and retain their individual toolbars."
+    ],
+    "donts": [
+      "Don't use status color as the only explanation of a result.",
+      "Don't replace exact-query text with rendered HTML.",
+      "Don't promote the reporting panel\u2019s source-defined appearance into a claim of screenshot approval."
+    ]
+  }
+}

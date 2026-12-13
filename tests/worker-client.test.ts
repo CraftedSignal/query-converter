@@ -70,3 +70,18 @@ test('callbacks from a terminated worker cannot affect a replacement', () => {
   ports[0].ready(); ports[0].result(1); ports[1].ready(); ports[1].result(2);
   assert.deepEqual(received.map(result => result.id), [1, 2]);
 });
+
+test('a timed-out obsolete query cannot discard or mislabel the latest queued query', () => {
+  const ports: FakePort[] = [], clock = new Clock(), received: Result[] = [];
+  const client = new ConverterClient(result => received.push(result), () => {
+    const port = new FakePort(); ports.push(port); return port;
+  }, '/', clock);
+  client.run(request(1)); ports[0].ready(); client.run(request(2));
+  clock.expire();
+  assert.deepEqual(received.map(result => result.id), [1]);
+  assert.equal(ports.length, 2);
+  ports[1].ready();
+  assert.deepEqual(ports[1].sent.at(-1), { type: 'convert', request: request(2) });
+  ports[1].result(2);
+  assert.deepEqual(received.map(result => result.id), [1, 2]);
+});

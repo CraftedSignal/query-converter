@@ -37,6 +37,11 @@ require('../public/wasm_exec.js');
       assert.equal(Object.keys(result.versions).length, 6);
     }
   }
+  for (const target of Object.keys(examples)) {
+    const result = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'eql', target, query: 'any where user == "a<b&>"' })));
+    assert.equal(result.status, 'warning', `punctuation -> ${target}`);
+    assert.equal(result.reportable, false);
+  }
   const incomplete = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'eql', target: 'kql', query: 'any where EventID ==' })));
   assert.equal(incomplete.status, 'incomplete');
   assert.equal(incomplete.reportable, false);
@@ -46,6 +51,6 @@ require('../public/wasm_exec.js');
   assert.equal(unsupported.reportable, true);
   assert.equal(JSON.parse(convertQuery('{')).reportable, false);
   assert.equal(JSON.parse(convertQuery(42)).status, 'error');
-  console.log(JSON.stringify({ pairs: 36, initializationMs: Math.round(initialized - started), maxCallMs: Math.round(maxCallMs) }));
+  console.log(JSON.stringify({ pairs: 36, punctuationTargets: 6, initializationMs: Math.round(initialized - started), maxCallMs: Math.round(maxCallMs) }));
   process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });

@@ -61,7 +61,7 @@ function changed(): void {
   state = edit(state, { query: query.value, source: from.value, target: to.value });
   window.clearTimeout(debounce); converter.cancel(); render();
   if (!state.query.trim()) return;
-  if (byteLength(state.query) > MAX_QUERY_BYTES) {
+  if (state.query.length > MAX_QUERY_BYTES || byteLength(state.query) > MAX_QUERY_BYTES) {
     state = receive(state, { id: state.revision, status: 'error', output: '', reportable: false, versions: {}, diagnostics: [{ severity: 'error', code: 'input.limit', message: 'This query exceeds 16 KB. Shorten it to continue.' }] });
     render(); return;
   }
@@ -76,8 +76,8 @@ function render(): void {
   output.setAttribute('aria-busy', String(editing));
   copy.disabled = !canCopy(state);
   copy.querySelector('span')!.textContent = 'Copy';
-  const bytes = byteLength(state.query);
-  element('query-size').textContent = `${bytes ? (bytes / 1024).toFixed(1) : '0'} / 16 KB`;
+  const bytes = state.query.length > MAX_QUERY_BYTES ? MAX_QUERY_BYTES + 1 : byteLength(state.query);
+  element('query-size').textContent = bytes > MAX_QUERY_BYTES ? 'Over 16 KB' : `${bytes ? (bytes / 1024).toFixed(1) : '0'} / 16 KB`;
   element('query-size').classList.toggle('over-limit', bytes > MAX_QUERY_BYTES);
   status.dataset.status = editing ? 'working' : result?.status || 'empty';
   const labels = { empty: 'Ready', success: 'Translated', warning: 'Review warnings', incomplete: 'Incomplete', unsupported: 'Unsupported', error: 'Needs attention' };
@@ -158,5 +158,4 @@ send.addEventListener('click', async () => {
     if (controller === attempt) { controller = null; sending = false; send.textContent = 'Send report'; send.disabled = !state.preview || !consent.checked; }
   }
 });
-query.maxLength = MAX_QUERY_BYTES;
 render();

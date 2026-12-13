@@ -59,3 +59,18 @@ test('editor and footer fit on a small screen', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Source query' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('pasting an oversized query never truncates away a predicate', async ({ page }) => {
+  await page.goto('/');
+  const source = page.getByRole('textbox', { name: 'Source query' });
+  const prefix = 'Events | where a == 1';
+  const original = prefix + ' '.repeat(16_384 - prefix.length) + ' and b == 2';
+  await source.focus();
+  await page.keyboard.insertText(original);
+  expect((await source.inputValue()).length).toBe(original.length);
+  expect((await source.inputValue()).endsWith(' and b == 2')).toBe(true);
+  await expect(page.locator('#diagnostics')).toContainText('exceeds 16 KB');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Report issue', exact: true })).toBeHidden();
+});

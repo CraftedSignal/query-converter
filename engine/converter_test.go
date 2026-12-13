@@ -225,6 +225,62 @@ func TestLiteralEscapingAndNumericKinds(t *testing.T) {
 	}
 }
 
+func TestPunctuationAndUnicodeSeparatorsStayLiteralAcrossTargets(t *testing.T) {
+	for _, value := range []string{"a<b", "a>b", "a&b", "a\u2028b", "a\u2029b"} {
+		for _, target := range []string{"eql", "kql", "spl", "fql", "leql", "sigma"} {
+			t.Run(target+"/"+value, func(t *testing.T) {
+				r := Convert(Request{Source: "eql", Target: target, Query: `any where user == "` + value + `"`})
+				if r.Status != "warning" || r.Reportable || r.Output == "" {
+					t.Fatalf("ordinary literal became a parser issue: %+v", r)
+				}
+				// Punctuation belongs verbatim in every target. Unlike query
+				// string grammars, YAML also accepts Unicode escape notation.
+				if target != "sigma" || strings.ContainsAny(value, "<>&") {
+					if !strings.Contains(r.Output, value) {
+						t.Fatalf("literal %q was unnecessarily escaped: %q", value, r.Output)
+					}
+				}
+				parsed := parseSource(context.Background(), target, r.Output)
+				if parsed.expression == nil || parsed.expression.kind != "string" || parsed.expression.value != value {
+					t.Fatalf("literal changed: %q -> %+v", value, parsed.expression)
+				}
+			})
+		}
+	}
+}
+
+func TestDeclaredBackslashAndControlLiteralBoundaries(t *testing.T) {
+	quote := Convert(Request{Source: "eql", Target: "leql", Query: `any where user == "a\"b"`})
+	if quote.Status != "warning" || quote.Output != `where(user = 'a"b')` {
+		t.Errorf("LEQL quote must use the other delimiter: status %s output %q", quote.Status, quote.Output)
+	}
+	for _, query := range []string{`any where user == "a'b\"c"`, `any where user == "C:\\"`} {
+		r := Convert(Request{Source: "eql", Target: "leql", Query: query})
+		if r.Status != "unsupported" || r.Output != "" {
+			t.Errorf("LEQL unsafe quote form should be refused: status %s output %q", r.Status, r.Output)
+		}
+	}
+	for _, target := range []string{"eql", "kql", "spl", "leql"} {
+		r := Convert(Request{Source: "eql", Target: target, Query: `any where user == "C:\\temp"`})
+		if r.Status != "warning" || r.Reportable {
+			t.Errorf("supported backslash %s: %+v", target, r)
+			continue
+		}
+		parsed := parseSource(context.Background(), target, r.Output)
+		if parsed.expression == nil || parsed.expression.value != `C:\temp` {
+			t.Fatalf("backslash changed for %s: %+v", target, parsed.expression)
+		}
+	}
+	for _, value := range []string{"a\x01b", "a\bb", "a\fb", "a\vb", "a\x1fb", "a\x7fb", "a\u0085b"} {
+		for _, target := range []string{"eql", "kql", "spl", "fql", "leql", "sigma"} {
+			r := Convert(Request{Source: "eql", Target: target, Query: `any where user == "` + value + `"`})
+			if r.Status != "unsupported" || r.Output != "" {
+				t.Errorf("control %q for %s escaped declared boundary: %+v", value, target, r)
+			}
+		}
+	}
+}
+
 func TestConservativeUnsupportedAndCompleteResources(t *testing.T) {
 	for _, f := range []struct{ source, query string }{
 		{"eql", `any where count == 1.5`}, {"eql", `any where ?user == "Alice"`},

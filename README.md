@@ -41,6 +41,7 @@ npm test
 npm run build
 npx playwright install chromium
 npm run test:browser
+npm run test:production
 cd engine
 GOWORK=off go test -race ./...
 GOWORK=off go vet ./...

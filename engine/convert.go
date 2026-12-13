@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -319,8 +320,13 @@ func validateFilter(f *filter, target string, depth int, leaves *int) error {
 	switch f.kind {
 	case "string":
 		// Restrict wildcard-sensitive targets rather than guess their escaping.
-		if strings.ContainsAny(f.value, "\x00\r\n\t") {
+		if strings.ContainsFunc(f.value, unicode.IsControl) {
 			return fmt.Errorf("Control characters in string literals are outside the portable subset.")
+		}
+		if target == "leql" {
+			if _, ok := quotedLEQL(f.value); !ok {
+				return fmt.Errorf("This string cannot be represented safely with the supported LEQL quote forms.")
+			}
 		}
 		if (target == "fql" || target == "sigma") && strings.ContainsAny(f.value, "*?\\") {
 			return fmt.Errorf("Wildcard or backslash literals are outside the portable subset for this target.")
