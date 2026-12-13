@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -70,6 +72,7 @@ type ReportWriter interface {
 }
 type Config struct {
 	Origins         []string
+	ReportHost      string
 	MinimumScore    float64
 	MaxPerMinute    int
 	MaxCacheEntries int
@@ -90,7 +93,7 @@ type Handler struct {
 }
 
 func NewHandler(c Config, bot BotVerifier, writer ReportWriter) (*Handler, error) {
-	if bot == nil || writer == nil || len(c.Origins) < 1 || len(c.Origins) > 2 || math.IsNaN(c.MinimumScore) || c.MinimumScore < 0.1 || c.MinimumScore > 1 || c.MaxPerMinute < 1 || c.MaxPerMinute > 1000 || c.MaxCacheEntries < 1 || c.MaxCacheEntries > 4096 {
+	if bot == nil || writer == nil || len(c.Origins) != 1 || !regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$`).MatchString(c.ReportHost) || math.IsNaN(c.MinimumScore) || c.MinimumScore < 0.1 || c.MinimumScore > 1 || c.MaxPerMinute < 1 || c.MaxPerMinute > 1000 || c.MaxCacheEntries < 1 || c.MaxCacheEntries > 4096 {
 		return nil, errors.New("invalid collector configuration")
 	}
 	origins := make(map[string]string, len(c.Origins))
@@ -112,7 +115,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Vary", "Origin")
-	if r.URL.Path != "/v1/reports" {
+	if r.Host != h.config.ReportHost {
+		reject(w, 403)
+		return
+	}
+	if r.URL.Path != "/v1/reports" && r.URL.Path != "/v1/csrf" {
 		reject(w, 404)
 		return
 	}
@@ -131,27 +138,48 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	method := http.MethodPost
+	if r.URL.Path == "/v1/csrf" {
+		method = http.MethodGet
+	}
 	if r.Method == http.MethodOptions {
-		if r.Header.Get("Access-Control-Request-Method") != "POST" {
+		if r.Header.Get("Access-Control-Request-Method") != method {
 			reject(w, 405)
 			return
 		}
 		for _, name := range strings.Split(r.Header.Get("Access-Control-Request-Headers"), ",") {
 			name = strings.TrimSpace(strings.ToLower(name))
-			if name != "" && name != "content-type" && name != "x-bot-token" {
+			if name != "" && name != "content-type" && name != "x-bot-token" && name != "x-csrf-token" {
 				reject(w, 403)
 				return
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "POST")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Bot-Token")
+		w.Header().Set("Access-Control-Allow-Methods", method)
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Bot-Token, X-CSRF-Token")
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.WriteHeader(204)
 		return
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST, OPTIONS")
+	if r.Method != method {
+		w.Header().Set("Allow", method+", OPTIONS")
 		reject(w, 405)
+		return
+	}
+	if !h.rateAllowed(time.Now()) {
+		reject(w, 429)
+		return
+	}
+	if method == http.MethodGet {
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			reject(w, 400)
+			return
+		}
+		h.issueCSRF(w)
+		return
+	}
+	if !validCSRF(r) {
+		reject(w, 403)
 		return
 	}
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -166,10 +194,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("X-Bot-Token")
 	if len(r.Header.Values("X-Bot-Token")) != 1 || strings.TrimSpace(token) == "" || len(token) > 8192 {
 		reject(w, 403)
-		return
-	}
-	if !h.rateAllowed(time.Now()) {
-		reject(w, 429)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
@@ -236,6 +260,50 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(202)
 	_, _ = io.WriteString(w, `{"accepted":true}`)
+}
+
+func (h *Handler) issueCSRF(w http.ResponseWriter) {
+	value := make([]byte, 32)
+	if _, err := rand.Read(value); err != nil {
+		reject(w, 503)
+		return
+	}
+	token := base64.RawURLEncoding.EncodeToString(value)
+	http.SetCookie(w, &http.Cookie{Name: "__Host-csrf", Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 600})
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"csrfToken": token})
+}
+
+// Host-only __Host cookies cannot be planted by sibling domains. Explicit
+// Origin validation remains mandatory; neither a cookie nor SameSite is enough.
+// The token is short-lived browser state, not a session or user identifier.
+func validCSRF(r *http.Request) bool {
+	if len(r.Header.Values("X-CSRF-Token")) != 1 {
+		return false
+	}
+	header, ok := decodeCSRF(r.Header.Get("X-CSRF-Token"))
+	if !ok {
+		return false
+	}
+	var cookie []byte
+	count := 0
+	for _, c := range r.Cookies() {
+		if c.Name == "__Host-csrf" {
+			count++
+			cookie, ok = decodeCSRF(c.Value)
+			if !ok {
+				return false
+			}
+		}
+	}
+	return count == 1 && subtle.ConstantTimeCompare(header, cookie) == 1
+}
+func decodeCSRF(value string) ([]byte, bool) {
+	if len(value) != 43 {
+		return nil, false
+	}
+	b, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	return b, err == nil && len(b) == 32
 }
 
 func exactSchema(body []byte) bool {

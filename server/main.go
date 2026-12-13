@@ -35,7 +35,7 @@ func run() error {
 		return errors.New("credentials unavailable")
 	}
 	client.Timeout = 5 * time.Second
-	h, err := NewHandler(Config{Origins: strings.Split(os.Getenv("ALLOWED_ORIGINS"), ","), MinimumScore: .5, MaxPerMinute: 30, MaxCacheEntries: 1024}, EnterpriseVerifier{Client: client, Project: project, SiteKey: siteKey}, CloudLogWriter{Client: client, Project: project})
+	h, err := NewHandler(Config{Origins: strings.Split(os.Getenv("ALLOWED_ORIGINS"), ","), ReportHost: os.Getenv("REPORT_HOST"), MinimumScore: .5, MaxPerMinute: 30, MaxCacheEntries: 1024}, EnterpriseVerifier{Client: client, Project: project, SiteKey: siteKey}, CloudLogWriter{Client: client, Project: project})
 	if err != nil {
 		return err
 	}

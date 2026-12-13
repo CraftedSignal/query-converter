@@ -3,10 +3,22 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
+const { execFileSync } = require('node:child_process');
 globalThis.crypto ??= require('node:crypto').webcrypto;
 require('../public/wasm_exec.js');
 
 (async () => {
+  // Compare compiled WASM metadata with the selected Go modules independently
+  // of the engine's metadata extraction helper or any duplicated version pins.
+  const modulePaths = ['eql', 'fql', 'kql', 'leql', 'sigma', 'spl']
+    .map(language => `github.com/craftedsignal/${language}-parser`);
+  const moduleLines = execFileSync('go', ['list', '-m', '-f', '{{.Path}} {{.Version}}', ...modulePaths], {
+    cwd: __dirname, env: { ...process.env, GOWORK: 'off' }, encoding: 'utf8',
+  }).trim().split('\n');
+  const expectedVersions = Object.fromEntries(moduleLines.map(line => {
+    const [modulePath, version] = line.split(' ');
+    return [modulePath.split('/').at(-1).replace(/-parser$/, ''), version];
+  }));
   const started = performance.now();
   const go = new Go();
   const { instance } = await WebAssembly.instantiate(
@@ -34,7 +46,7 @@ require('../public/wasm_exec.js');
       assert.equal(result.status, 'warning', `${source} -> ${target}: ${JSON.stringify(result.diagnostics)}`);
       assert.equal(result.reportable, false);
       assert.ok(result.output.length);
-      assert.equal(Object.keys(result.versions).length, 6);
+      assert.deepEqual(result.versions, expectedVersions, 'WASM must report its actual parser dependency versions');
     }
   }
   for (const target of Object.keys(examples)) {

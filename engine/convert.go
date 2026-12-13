@@ -2,8 +2,6 @@ package converter
 
 import (
 	"context"
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -17,15 +15,6 @@ import (
 const MaxSourceBytes = 16 * 1024
 const maxLeaves = 128
 const maxDepth = 12
-
-//go:embed versions.json
-var versionJSON []byte
-
-func versions() map[string]string {
-	v := map[string]string{}
-	_ = json.Unmarshal(versionJSON, &v)
-	return v
-}
 
 func diagnostic(code, message string) []Diagnostic {
 	return []Diagnostic{{Severity: "error", Code: code, Message: message}}

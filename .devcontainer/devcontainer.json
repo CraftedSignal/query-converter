@@ -1,0 +1,10 @@
+{
+  "name": "Query converter",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "remoteUser": "node",
+  "forwardPorts": [5173],
+  "postCreateCommand": "npm ci --ignore-scripts && npm run build:wasm"
+}

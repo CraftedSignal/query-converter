@@ -47,8 +47,8 @@ func validReport() Report {
 func fixture(t *testing.T) (*Handler, *recordingWriter, *fixedBot) {
 	t.Helper()
 	w := &recordingWriter{}
-	bot := &fixedBot{assessment: Assessment{Valid: true, Score: 0.9, Action: "report_query", Hostname: "craftedsignal.github.io", Created: time.Now()}}
-	h, err := NewHandler(Config{Origins: []string{"https://craftedsignal.github.io", "https://convert.example.com"}, MinimumScore: 0.5, MaxPerMinute: 100, MaxCacheEntries: 16}, bot, w)
+	bot := &fixedBot{assessment: Assessment{Valid: true, Score: 0.9, Action: "report_query", Hostname: "convert.craftedsignal.io", Created: time.Now()}}
+	h, err := NewHandler(Config{Origins: []string{"https://convert.craftedsignal.io"}, ReportHost: "query-reports.craftedsignal.io", MinimumScore: 0.5, MaxPerMinute: 100, MaxCacheEntries: 16}, bot, w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +61,11 @@ func request(h http.Handler, body any) *httptest.ResponseRecorder {
 	} else {
 		payload, _ = json.Marshal(body)
 	}
-	req := httptest.NewRequest("POST", "https://reports.example.com/v1/reports", bytes.NewReader(payload))
-	req.Header.Set("Origin", "https://craftedsignal.github.io")
+	req := httptest.NewRequest("POST", "https://query-reports.craftedsignal.io/v1/reports", bytes.NewReader(payload))
+	req.Header.Set("Origin", "https://convert.craftedsignal.io")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Bot-Token", "opaque-score-token")
+	addCSRF(req)
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, req)
 	return res
@@ -87,7 +88,7 @@ func TestAcceptedReportStoresOnlyServerOwnedIdentity(t *testing.T) {
 	if strings.Contains(res.Body.String(), r.Query) {
 		t.Fatal("query reflected")
 	}
-	if got := res.Header().Get("Access-Control-Allow-Origin"); got != "https://craftedsignal.github.io" {
+	if got := res.Header().Get("Access-Control-Allow-Origin"); got != "https://convert.craftedsignal.io" {
 		t.Fatal(got)
 	}
 }
@@ -96,26 +97,27 @@ func TestStrictHTTPBoundary(t *testing.T) {
 		name, method, path, origin, contentType, body string
 		status                                        int
 	}{
-		{"get", "GET", "/v1/reports", "https://craftedsignal.github.io", "application/json", "", 405},
-		{"unknown route", "POST", "/other", "https://craftedsignal.github.io", "application/json", "{}", 404},
-		{"url query", "POST", "/v1/reports?query=secret", "https://craftedsignal.github.io", "application/json", "{}", 400},
+		{"get", "GET", "/v1/reports", "https://convert.craftedsignal.io", "application/json", "", 405},
+		{"unknown route", "POST", "/other", "https://convert.craftedsignal.io", "application/json", "{}", 404},
+		{"url query", "POST", "/v1/reports?query=secret", "https://convert.craftedsignal.io", "application/json", "{}", 400},
 		{"foreign origin", "POST", "/v1/reports", "https://evil.example", "application/json", "{}", 403},
-		{"origin suffix", "POST", "/v1/reports", "https://craftedsignal.github.io.evil.example", "application/json", "{}", 403},
-		{"origin path", "POST", "/v1/reports", "https://craftedsignal.github.io/query-converter/", "application/json", "{}", 403},
+		{"origin suffix", "POST", "/v1/reports", "https://convert.craftedsignal.io.evil.example", "application/json", "{}", 403},
+		{"origin path", "POST", "/v1/reports", "https://convert.craftedsignal.io/query-converter/", "application/json", "{}", 403},
 		{"missing origin", "POST", "/v1/reports", "", "application/json", "{}", 403},
-		{"wrong media", "POST", "/v1/reports", "https://craftedsignal.github.io", "text/plain", "{}", 415},
-		{"unknown property", "POST", "/v1/reports", "https://craftedsignal.github.io", "application/json", `{"unexpected":true}`, 400},
-		{"duplicate property", "POST", "/v1/reports", "https://craftedsignal.github.io", "application/json", `{"schemaVersion":1,"schemaVersion":1}`, 400},
-		{"trailing json", "POST", "/v1/reports", "https://craftedsignal.github.io", "application/json", "{} {}", 400},
-		{"huge body", "POST", "/v1/reports", "https://craftedsignal.github.io", "application/json", strings.Repeat(" ", MaxBodyBytes+1), 413},
+		{"wrong media", "POST", "/v1/reports", "https://convert.craftedsignal.io", "text/plain", "{}", 415},
+		{"unknown property", "POST", "/v1/reports", "https://convert.craftedsignal.io", "application/json", `{"unexpected":true}`, 400},
+		{"duplicate property", "POST", "/v1/reports", "https://convert.craftedsignal.io", "application/json", `{"schemaVersion":1,"schemaVersion":1}`, 400},
+		{"trailing json", "POST", "/v1/reports", "https://convert.craftedsignal.io", "application/json", "{} {}", 400},
+		{"huge body", "POST", "/v1/reports", "https://convert.craftedsignal.io", "application/json", strings.Repeat(" ", MaxBodyBytes+1), 413},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h, w, bot := fixture(t)
-			req := httptest.NewRequest(tc.method, "https://reports.example.com"+tc.path, strings.NewReader(tc.body))
+			req := httptest.NewRequest(tc.method, "https://query-reports.craftedsignal.io"+tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Content-Type", tc.contentType)
 			req.Header.Set("X-Bot-Token", "token")
+			addCSRF(req)
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, req)
 			if res.Code != tc.status {
@@ -129,13 +131,13 @@ func TestStrictHTTPBoundary(t *testing.T) {
 }
 func TestCORSPreflight(t *testing.T) {
 	h, _, _ := fixture(t)
-	req := httptest.NewRequest("OPTIONS", "/v1/reports", nil)
-	req.Header.Set("Origin", "https://convert.example.com")
+	req := httptest.NewRequest("OPTIONS", "https://query-reports.craftedsignal.io/v1/reports", nil)
+	req.Header.Set("Origin", "https://convert.craftedsignal.io")
 	req.Header.Set("Access-Control-Request-Method", "POST")
-	req.Header.Set("Access-Control-Request-Headers", "content-type,x-bot-token")
+	req.Header.Set("Access-Control-Request-Headers", "content-type,x-bot-token,x-csrf-token")
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, req)
-	if res.Code != 204 || res.Header().Get("Access-Control-Allow-Headers") != "Content-Type, X-Bot-Token" {
+	if res.Code != 204 || res.Header().Get("Access-Control-Allow-Headers") != "Content-Type, X-Bot-Token, X-CSRF-Token" {
 		t.Fatalf("%d %v", res.Code, res.Header())
 	}
 }
@@ -175,8 +177,8 @@ func TestBotAssessmentFailsClosed(t *testing.T) {
 		})
 	}
 	h, w, _ := fixture(t)
-	req := httptest.NewRequest("POST", "/v1/reports", strings.NewReader(`{}`))
-	req.Header.Set("Origin", "https://craftedsignal.github.io")
+	req := httptest.NewRequest("POST", "https://query-reports.craftedsignal.io/v1/reports", strings.NewReader(`{}`))
+	req.Header.Set("Origin", "https://convert.craftedsignal.io")
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()
 	h.ServeHTTP(res, req)

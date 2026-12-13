@@ -6,5 +6,8 @@ playwright-report/
 test-results/
 .env*
 !.env.example
-.impeccable/review/
+.impeccable/
+PRODUCT.md
+DESIGN.md
+docs/superpowers/
 .superpowers/

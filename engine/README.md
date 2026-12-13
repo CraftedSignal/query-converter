@@ -1,8 +1,11 @@
 # Conversion engine
 
-This module uses the real CraftedSignal parsers at the six exact commits in
-`versions.json`. `go.mod` and `go.sum` pin the corresponding public Go modules.
-It does not modify or vendor parser source.
+This module uses the real CraftedSignal parsers pinned by `go.mod` and `go.sum`.
+Reported parser versions come from Go's compiled dependency metadata, so module
+updates automatically update report provenance in native and WASM builds.
+Missing build metadata is reported as `unknown`; a local unversioned replacement
+is reported as `(devel)` without disclosing its filesystem path. The engine does
+not modify or vendor parser source.
 
 The supported domain is a filter over **present, non-null scalar fields with
 matching field types**, composed of positive equality and grouped AND/OR.

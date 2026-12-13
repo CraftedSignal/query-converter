@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: converter-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -21,13 +21,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read canonical Node version
+        id: node_version
+        run: python3 scripts/node-version.py --github-output >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.15.0'
+          node-version: ${{ steps.node_version.outputs.version }}
           cache: npm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.5'
+          go-version-file: engine/go.mod
           cache-dependency-path: |
             engine/go.sum
             server/go.sum
@@ -50,6 +53,7 @@ jobs:
           go test -race ./...
           go vet ./...
       - run: npm test
+      - run: npm run test:release
       - name: Build static site
         env:
           VITE_REPORT_ENDPOINT: ${{ vars.REPORT_ENDPOINT }}
@@ -83,3 +87,10 @@ jobs:
       - name: Publish verified artifact
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [verify, deploy]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
