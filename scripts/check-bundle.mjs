@@ -1,0 +1,21 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import assert from 'node:assert/strict';
+
+const root = new URL('../dist/', import.meta.url);
+const files = await readdir(root);
+const engine = files.filter(name => /^engine\.[a-f\d]{16}\.wasm\.gz$/.test(name));
+assert.equal(engine.length, 1, 'Ship exactly one content-addressed compressed engine.');
+const bytes = await readFile(new URL(engine[0], root));
+assert.ok(bytes.length <= 6 * 1024 * 1024, 'Compressed engine exceeds the 6 MiB budget.');
+assert.ok(WebAssembly.validate(gunzipSync(bytes)), 'Shipped engine must be valid WASM.');
+assert.ok(!files.some(name => name.endsWith('.wasm')), 'Do not ship an unnecessary uncompressed duplicate.');
+const assets = await readdir(new URL('assets/', root));
+let scripts = 0;
+for (const name of assets.filter(name => name.endsWith('.js'))) scripts += gzipSync(await readFile(new URL(`assets/${name}`, root))).length;
+assert.ok(scripts <= 130 * 1024, 'UI, CodeMirror editors and worker JavaScript exceed the 130 KiB gzip budget.');
+const html = await readFile(new URL('index.html', root), 'utf8');
+assert.ok(!html.includes("'unsafe-inline'") && !html.includes("'unsafe-eval'"), 'Production CSP must not permit general inline or eval execution.');
+assert.ok(html.includes('wasm-unsafe-eval'), 'Permit WASM without general eval.');
+assert.ok(html.includes('name="referrer" content="no-referrer"'));
+console.log(`Bundle verified: ${(bytes.length / 1024 / 1024).toFixed(2)} MiB engine; ${(scripts / 1024).toFixed(1)} KiB gzip UI + worker.`);

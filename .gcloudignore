@@ -1,0 +1,10 @@
+.git/
+.env*
+node_modules/
+dist/
+public/
+.impeccable/
+.superpowers/
+test-results/
+playwright-report/
+**/*.tfstate*

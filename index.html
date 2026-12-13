@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="__CONTENT_SECURITY_POLICY__">
+    <meta name="description" content="Convert supported SIEM query filters locally in your browser. A free, open-source tool by CraftedSignal.">
+    <meta name="color-scheme" content="dark">
+    <title>Query converter · CraftedSignal</title>
+    <link rel="icon" type="image/svg+xml" href="/src/favicon.svg">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="wordmark" href="https://craftedsignal.io" aria-label="CraftedSignal home"><span>crafted</span>signal<span class="brand-period">.</span></a>
+      <a class="source-link" href="https://github.com/CraftedSignal/query-converter" target="_blank" rel="noopener noreferrer">Source code <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+    </header>
+    <main>
+      <div class="intro">
+        <div><h1>Query converter</h1><p>Same intent. Another query language.</p></div>
+        <span class="local-note"><span class="local-dot" aria-hidden="true"></span>Runs in your browser</span>
+      </div>
+      <div class="workspace">
+        <section class="editor-panel" aria-labelledby="source-heading">
+          <div class="panel-toolbar"><div class="language-field"><label id="source-heading" for="source-language">From</label><select id="source-language" aria-label="Source language"></select></div><button id="example" class="text-button" type="button">Try an example</button></div>
+          <div id="query" class="query-editor"></div>
+          <div class="editor-bottom"><span id="query-help">Paste a query or start typing</span><span id="query-size">0 / 16 KB</span></div>
+        </section>
+        <section class="editor-panel output-panel" aria-labelledby="target-heading">
+          <div class="panel-toolbar"><div class="language-field"><label id="target-heading" for="target-language">To</label><select id="target-language" aria-label="Target language"></select></div><button id="copy" class="copy-button" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>Copy</span></button></div>
+          <div id="output" class="query-editor"></div>
+          <div class="editor-bottom"><span id="output-help">Waiting for a query</span><span class="status-pill" id="status" data-status="empty">Ready</span></div>
+        </section>
+      </div>
+      <div class="feedback-row"><div id="diagnostics" class="diagnostics" aria-live="polite" aria-atomic="true"><p class="quiet-note">Start with a filter. Unsupported features are called out before you copy.</p></div><div id="report-controls" class="report-controls" hidden><button id="report" class="text-button report-button" type="button" aria-describedby="report-unavailable" hidden>Report issue</button><p id="report-unavailable" hidden>Reporting isn’t enabled for this deployment.</p></div></div>
+      <section id="report-panel" class="report-panel" aria-labelledby="report-title" hidden>
+        <div class="report-heading"><h2 id="report-title">Share this query with the parser team</h2><button id="close-report" class="text-button" type="button">Cancel</button></div>
+        <p>Only this query, its diagnostics, and parser versions will be sent. Review it for internal names or sensitive values. Reports are private and retained for 30 days.</p>
+        <pre id="report-preview" tabindex="0" aria-label="Exact query to be shared"></pre>
+        <label class="consent"><input id="consent" type="checkbox"><span>This query is finished, and I agree to share it for improving the parsers.</span></label>
+        <div class="report-actions"><button id="send-report" class="primary-button" type="button" disabled>Send report</button><p class="bot-attribution">Protected by reCAPTCHA. Google’s <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> and <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">Terms</a> apply.</p></div>
+        <p id="report-message" class="report-message" role="status"></p>
+      </section>
+      <p class="privacy-note">Queries stay on this device unless you explicitly share an issue. Field and data-source mapping may still be needed.</p>
+    </main>
+    <footer><div><a class="wordmark footer-brand" href="https://craftedsignal.io"><span>crafted</span>signal<span class="brand-period">.</span></a><p>Bring your detection workflows together.</p></div><a class="footer-cta" href="https://craftedsignal.io/solutions/detection-workflows/">Explore CraftedSignal <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
