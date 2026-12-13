@@ -17,7 +17,7 @@ require (
 	github.com/craftedsignal/sigma-parser v0.9.2-0.20261213074006-d34e2d836cc5 // indirect
 	github.com/craftedsignal/spl-parser v0.19.1-0.20261213051517-2b89b0b2316b // indirect
 	golang.org/x/exp v0.0.0-20260709172345-9ea1abe57597 // indirect
-	golang.org/x/sys v0.46.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
