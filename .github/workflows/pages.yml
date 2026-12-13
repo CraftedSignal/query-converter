@@ -58,7 +58,7 @@ jobs:
         env:
           VITE_REPORT_ENDPOINT: ${{ vars.REPORT_ENDPOINT }}
           VITE_BOT_SITE_KEY: ${{ vars.BOT_SITE_KEY }}
-        run: npm run build
+        run: make
       - name: Verify actual WASM
         run: node engine/wasm-smoke.cjs
       - name: Install test browser

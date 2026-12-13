@@ -14,7 +14,7 @@ test('production Pages path, strict CSP and compressed WASM work without automat
     });
   });
   await page.goto('/query-converter/');
-  await page.getByRole('button', { name: 'Try an example' }).click();
+  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625');
   await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText(/4625/, { timeout: 20_000 });
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID > 4625');
   await expect(page.locator('#status')).toHaveText('Unsupported');
