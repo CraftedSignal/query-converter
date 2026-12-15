@@ -225,6 +225,33 @@ func TestLiteralEscapingAndNumericKinds(t *testing.T) {
 	}
 }
 
+// Sigma's parser writes an integer with trailing zeros in exponent form
+// (EventID 20 as 2e1), so these integers cross Sigma in both directions.
+func TestSigmaRoundIntegersCrossBothWays(t *testing.T) {
+	sigma := func(field, value string) string {
+		return "title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    " + field + ": " + value + "\n  condition: s0\n"
+	}
+	for _, f := range []struct{ source, target, query, want string }{
+		{"sigma", "eql", sigma("EventID", "20"), `any where EventID == 20`},
+		{"sigma", "spl", sigma("LogonType", "10"), `| where LogonType = 10`},
+		{"sigma", "fql", sigma("count", "-100"), `count:-100`},
+		{"eql", "sigma", `any where EventID == 4720`, sigma("EventID", "4720")},
+		{"spl", "sigma", `| where LogonType = 10`, sigma("LogonType", "10")},
+		{"eql", "sigma", `any where count == 9007199254740990`, sigma("count", "9007199254740990")},
+	} {
+		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		if r.Status != "warning" || r.Output != f.want {
+			t.Fatalf("%s>%s %q: %+v want %q", f.source, f.target, f.query, r, f.want)
+		}
+	}
+	for _, value := range []string{"1.5", "1e16", "-9007199254740992"} {
+		r := Convert(Request{Source: "sigma", Target: "eql", Query: sigma("count", value)})
+		if r.Status != "unsupported" || r.Output != "" {
+			t.Fatalf("count %s: %+v; want an unsupported integer", value, r)
+		}
+	}
+}
+
 func TestPunctuationAndUnicodeSeparatorsStayLiteralAcrossTargets(t *testing.T) {
 	for _, value := range []string{"a<b", "a>b", "a&b", "a\u2028b", "a\u2029b"} {
 		for _, target := range []string{"eql", "kql", "spl", "fql", "leql", "sigma"} {
