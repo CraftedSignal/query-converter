@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 
 	eql "github.com/craftedsignal/eql-parser"
@@ -242,7 +243,7 @@ func fromSigma(e *sigma.SemanticExpression) *filter {
 			return unsupported("Only exact scalar Sigma equality is supported; null, modifiers, expansion and negation are excluded.")
 		}
 		if c.NumberText != "" {
-			return equality(c.Field, "number", c.NumberText)
+			return equality(c.Field, "number", sigmaInteger(c.NumberText))
 		}
 		if c.BoolValue != "" {
 			return equality(c.Field, "bool", c.BoolValue)
@@ -270,4 +271,16 @@ func fromSigma(e *sigma.SemanticExpression) *filter {
 		children = append(children, fromSigma(c))
 	}
 	return group(string(e.Kind), children...)
+}
+
+// The Sigma parser's NumberText is a canonical JSON number that moves trailing
+// zeros into an exponent (20 is 2e1). An integer gets back the base-10 text the
+// other parsers give; any other form stays as it is and validateFilter refuses it.
+func sigmaInteger(text string) string {
+	digits, exponent, found := strings.Cut(text, "e")
+	zeros, err := strconv.Atoi(exponent)
+	if !found || err != nil || zeros < 1 || zeros > 16 {
+		return text
+	}
+	return digits + strings.Repeat("0", zeros)
 }
