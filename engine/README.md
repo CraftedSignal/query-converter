@@ -178,6 +178,8 @@ right-side matches. KQL duplicate right key columns are copied explicitly, while
 SPL merged keys become an explicit KQL drop. Unknown caps, options, collisions or
 join policies are refused. Other target dialects cannot encode these tabular
 plans through the current adapters.
+For Sigma/EQL/FQL/LEQL targets, pure filter/UNION plans lower into a native source-discriminator predicate with an explicit existing field placeholder and a distinct value placeholder for each physical source. This is a deployment contract: every mapped event needs that non-null scalar string field, disjoint source identities, identical complete input/output field schemas and presence, and matching null/empty-string conventions. The lowering does not add fields or implement KQL heterogeneous outer-union default filling/type suffixes. Existing per-leaf native target restrictions still apply. A shared bounded acceptance proof permits repeated-source branches only when their matches are disjoint, preserving bag multiplicity. Non-filter tabular stages are never discarded. Expanded literal/field bytes are checked against the native target budget before building repeated output.
+
 KQL outer UNION creates separate type-suffixed columns when branches supply
 different types under one name, whereas SPL combines those values. Proven
 incompatible scalar output types, including KQL long versus real, require an

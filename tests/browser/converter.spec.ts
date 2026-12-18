@@ -232,3 +232,24 @@ test('nullable inequality and negation keep their source selection policy locall
   await expect(output).toHaveText('Source | where (not (isnull(x)) and not (x == 1))');
   expect(outbound).toEqual([]);
 });
+
+
+test('the reported bare KQL union converts locally to all four native filter targets', async ({ page }) => {
+  const outbound: string[] = [];
+  page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Source language' }).selectOption('kql');
+  await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents\n| union Foo');
+  const output = page.getByRole('textbox', { name: 'Translated query' });
+  for (const target of ['sigma', 'eql', 'fql', 'leql']) {
+    await page.getByRole('combobox', { name: 'Target language' }).selectOption(target);
+    await expect(output).toContainText('YOUR_SOURCE_FIELD', { timeout: 20_000 });
+    await expect(output).toContainText('YOUR_SOURCE_1');
+    await expect(output).toContainText('YOUR_SOURCE_2');
+    await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
+    await expect(page.locator('#diagnostics')).toContainText('Foo');
+    await expect(page.locator('#diagnostics')).toContainText('identical complete field schemas');
+    await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+  }
+  expect(outbound).toEqual([]);
+});

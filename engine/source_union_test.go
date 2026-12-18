@@ -85,16 +85,26 @@ func assertUnionMapping(t *testing.T, response Response, expected []string) {
 	}
 }
 
-func TestUnionCannotDiscardSourceSelectionInOtherTargets(t *testing.T) {
+// Keep the original refusal specimens as source-preserving native positives.
+func TestUnionRetainsSourceSelectionInFilterTargets(t *testing.T) {
 	for _, source := range []struct{ language, query string }{
 		{"kql", `union T1,T2 | where x == 1`},
 		{"spl", `search (index=a OR index=b) | where x = 1`},
 	} {
 		for _, target := range []string{"eql", "sigma", "fql", "leql"} {
 			response := Convert(Request{Source: source.language, Target: target, Query: source.query})
-			if response.Status != "unsupported" || response.Output != "" || !response.Reportable {
-				t.Fatalf("source union silently discarded for %s -> %s: %+v", source.language, target, response)
+			if response.Status != "warning" || response.Output == "" || response.Reportable {
+				t.Fatalf("source union not translated for %s -> %s: %+v", source.language, target, response)
 			}
+			predicate := scopeReadNative(t, target, response.Output)
+			rows := []planRow{{"x": 1, "YOUR_SOURCE_FIELD": "YOUR_SOURCE_1"}, {"x": 1, "YOUR_SOURCE_FIELD": "YOUR_SOURCE_2"}, {"x": 2, "YOUR_SOURCE_FIELD": "YOUR_SOURCE_1"}, {"x": 1, "YOUR_SOURCE_FIELD": "OTHER"}}
+			got := []planRow{}
+			for _, row := range rows {
+				if predicate(row) == 1 {
+					got = append(got, row)
+				}
+			}
+			assertPlanRows(t, got, []planRow{{"x": 1, "YOUR_SOURCE_FIELD": "YOUR_SOURCE_1"}, {"x": 1, "YOUR_SOURCE_FIELD": "YOUR_SOURCE_2"}})
 		}
 	}
 }

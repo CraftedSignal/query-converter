@@ -79,6 +79,14 @@ func Convert(request Request) (response Response) {
 		response.Diagnostics = diagnostic("unsupported-semantics", parsed.unsupported)
 		return
 	}
+	var sourceMapping *filterSourceMapping
+	var sourceMappingErr error
+	parsed, sourceMapping, sourceMappingErr = lowerFilterSourceUnion(parsed, request.Target)
+	if sourceMappingErr != nil {
+		response.Status = "unsupported"
+		response.Diagnostics = diagnostic("unsupported-semantics", sourceMappingErr.Error())
+		return
+	}
 	if request.Target == "leql" {
 		var err error
 		parsed, err = lowerLEQLProjection(parsed)
@@ -162,6 +170,9 @@ func Convert(request Request) (response Response) {
 	}
 	if parsed.selector.category != "" {
 		mapping = fmt.Sprintf("EQL category %q maps to event.category; verify this field mapping. %s", parsed.selector.category, mapping)
+	}
+	if sourceMapping != nil {
+		mapping = sourceMapping.warning()
 	}
 	if mapping != "" {
 		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "data-source-mapping", Message: mapping})

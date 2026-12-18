@@ -311,6 +311,18 @@ require('../public/wasm_exec.js');
   assert.equal(unsupported.reportable, true);
   assert.equal(JSON.parse(convertQuery('{')).reportable, false);
   assert.equal(JSON.parse(convertQuery(42)).status, 'error');
+  for (const [target, expected] of [
+    ['sigma', 'title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    YOUR_SOURCE_FIELD|cased: "YOUR_SOURCE_1"\n  s1:\n    YOUR_SOURCE_FIELD|cased: "YOUR_SOURCE_2"\n  condition: (s0 or s1)\n'],
+    ['eql', 'any where (YOUR_SOURCE_FIELD == "YOUR_SOURCE_1" or YOUR_SOURCE_FIELD == "YOUR_SOURCE_2")'],
+    ['fql', "(YOUR_SOURCE_FIELD:['YOUR_SOURCE_1'],YOUR_SOURCE_FIELD:['YOUR_SOURCE_2'])"],
+    ['leql', 'where((YOUR_SOURCE_FIELD = "YOUR_SOURCE_1" OR YOUR_SOURCE_FIELD = "YOUR_SOURCE_2"))'],
+  ]) {
+    const response = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'kql', target, query: 'DeviceEvents\n| union Foo' })));
+    assert.equal(response.status, 'warning');
+    assert.equal(response.output, expected);
+    assert.equal(response.reportable, false);
+    assert.ok(response.diagnostics.some(item => item.code === 'data-source-mapping' && item.message.includes('DeviceEvents') && item.message.includes('Foo') && item.message.includes('identical complete field schemas')));
+  }
   console.log(JSON.stringify({ pairs: 36, punctuationTargets: 6, initializationMs: Math.round(initialized - started), maxCallMs: Math.round(maxCallMs) }));
   process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });
