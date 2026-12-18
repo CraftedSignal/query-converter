@@ -26,11 +26,11 @@ import (
 	converter "github.com/craftedsignal/query-converter/engine"
 )
 
-const MaxQueryBytes = 16 * 1024
+const MaxQueryBytes = converter.MaxSourceBytes
 
 // JSON may encode each byte as a six-byte escape. The query has a separate
 // UTF-8 limit, so the wire cap also leaves room for bounded diagnostics.
-const MaxBodyBytes = 128 * 1024
+const MaxBodyBytes = 6*MaxQueryBytes + 64*1024
 
 type Diagnostic struct {
 	Severity string `json:"severity"`
@@ -400,11 +400,11 @@ func language(s string) bool {
 	return false
 }
 func validateReport(r Report) bool {
-	if r.SchemaVersion != 1 || !language(r.Source) || !language(r.Target) || (r.Status != "error" && r.Status != "unsupported") || !r.Consent || !r.Completed || !idPattern.MatchString(r.RequestID) || len(r.Query) > MaxQueryBytes || strings.TrimSpace(r.Query) == "" || !utf8.ValidString(r.Query) || strings.ContainsRune(r.Query, utf8.RuneError) || len(r.Diagnostics) > 16 || r.Diagnostics == nil || len(r.Versions) == 0 || len(r.Versions) > 6 {
+	if r.SchemaVersion != 1 || !language(r.Source) || !language(r.Target) || (r.Status != "error" && r.Status != "unsupported") || !r.Consent || !r.Completed || !idPattern.MatchString(r.RequestID) || len(r.Query) > converter.SourceByteLimit(r.Source) || strings.TrimSpace(r.Query) == "" || !utf8.ValidString(r.Query) || strings.ContainsRune(r.Query, utf8.RuneError) || len(r.Diagnostics) > 16 || r.Diagnostics == nil || len(r.Versions) == 0 || len(r.Versions) > 6 {
 		return false
 	}
 	for _, d := range r.Diagnostics {
-		if (d.Severity != "info" && d.Severity != "warning" && d.Severity != "error") || !codePattern.MatchString(d.Code) || strings.TrimSpace(d.Message) == "" || len(d.Message) > 1024 || d.Line < 0 || d.Line > 16384 || d.Column < 0 || d.Column > 16384 {
+		if (d.Severity != "info" && d.Severity != "warning" && d.Severity != "error") || !codePattern.MatchString(d.Code) || strings.TrimSpace(d.Message) == "" || len(d.Message) > 1024 || d.Line < 0 || d.Line > MaxQueryBytes || d.Column < 0 || d.Column > MaxQueryBytes {
 			return false
 		}
 	}

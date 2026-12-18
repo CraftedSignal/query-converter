@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initialState, edit, receive, canCopy, canReport, openReport, makeReport, MAX_QUERY_BYTES } from '../src/state.ts';
+import { initialState, edit, receive, canCopy, canReport, openReport, makeReport } from '../src/state.ts';
+import { sourceByteLimit } from '../src/limits.ts';
 import type { Result } from '../src/types.ts';
 
 const query = 'YourTable | where EventID == 4625';
@@ -62,8 +63,18 @@ test('known unfinished source is ineligible even with a reportable engine result
   }
 });
 
+test('finished verbatim literals and SPL keyword fields retain parser-authoritative report eligibility', () => {
+  for (const [source, query] of [
+    ['kql', String.raw`T | extend s=@"C:\" @"folder" | project s`],
+    ['spl', 'search index=a | eval where=1 | table where'],
+  ] as const) {
+    const state = edit(initialState(), { source, query });
+    assert.equal(canReport(receive(state, failure(state.revision))), true, query);
+  }
+});
+
 test('limits count UTF-8 bytes rather than JavaScript code units', () => {
-  const state = edit(initialState(), { query: 'é'.repeat(MAX_QUERY_BYTES / 2 + 1) });
+  const state = edit(initialState(), { query: 'é'.repeat(sourceByteLimit('kql') / 2 + 1) });
   assert.equal(canReport(receive(state, failure(state.revision))), false);
 });
 
@@ -87,4 +98,14 @@ test('resource failures are never sent for parser improvement', () => {
   assert.equal(canReport(receive(state, failure(state.revision, {
     status: 'error', diagnostics: [{ severity: 'error', code: 'resource.deadline', message: 'Too much work.' }],
   }))), false);
+});
+
+test('report limits follow the selected parser rather than the old 16 KB cap', () => {
+  for (const source of ['kql', 'eql', 'sigma'] as const) {
+    const limit = sourceByteLimit(source);
+    let state = edit(initialState(), { source, query: 'x'.repeat(limit) });
+    assert.equal(canReport(receive(state, failure(state.revision))), true, source);
+    state = edit(state, { query: state.query + 'x' });
+    assert.equal(canReport(receive(state, failure(state.revision))), false, source);
+  }
 });

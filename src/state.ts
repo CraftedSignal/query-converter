@@ -1,6 +1,6 @@
+import { sourceByteLimit } from './limits.ts';
 import type { Language, Report, Result } from './types.ts';
 
-export const MAX_QUERY_BYTES = 16 * 1024;
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
 interface Preview { revision: number; requestId: string; }
@@ -32,18 +32,20 @@ export function canCopy(state: State): boolean {
 
 // Supplemental draft guard. Authoritative parser completeness is checked again by
 // the engine and receiver; this never establishes language validity on its own.
-export function unfinished(text: string): boolean {
-  if (/\b(?:and|or|not|where|by|in|like)\s*$/i.test(text) || /[|=<>:+,]\s*$/.test(text)) return true;
+export function unfinished(text: string, language: Language = 'kql'): boolean {
+  const fieldList = language === 'spl' && completedSPLFieldList(text);
+  if ((!fieldList && /\b(?:and|or|not|where|by|in|like)\s*$/i.test(text)) || /[|=<>:+,]\s*$/.test(text)) return true;
   const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
   const stack: string[] = [];
   let quote = '';
+  let verbatim = false;
   let comment = '';
   for (let i = 0; i < text.length; i++) {
     const c = text[i], next = text[i + 1];
     if (comment === 'line') { if (c === '\n') comment = ''; continue; }
     if (comment === 'block') { if (c === '*' && next === '/') { comment = ''; i++; } continue; }
     if (quote) {
-      if (c === '\\') { i++; continue; }
+      if (c === '\\' && quote !== '`' && !verbatim) { i++; continue; }
       if (c === quote) {
         if (next === quote) { i++; continue; }
         quote = '';
@@ -52,19 +54,27 @@ export function unfinished(text: string): boolean {
     }
     if (c === '/' && next === '/') { comment = 'line'; i++; continue; }
     if (c === '/' && next === '*') { comment = 'block'; i++; continue; }
-    if (c === '"' || c === "'" || c === '`') { quote = c; continue; }
+    if (c === '"' || c === "'" || c === '`') { quote = c; verbatim = language === 'kql' && text[i - 1] === '@'; continue; }
     if (pairs[c]) stack.push(pairs[c]);
     else if ([')', ']', '}'].includes(c) && stack.pop() !== c) return true;
   }
   return !!quote || comment === 'block' || stack.length > 0;
 }
 
+function completedSPLFieldList(text: string): boolean {
+  const [command, ...words] = text.slice(text.lastIndexOf('|') + 1).trim().split(/\s+/);
+  if (!['table', 'fields', 'sort'].includes(command ?? '')) return false;
+  if (command === 'fields' && ['+', '-'].includes(words[0] ?? '')) words.shift();
+  if (command === 'sort' && /^(?:\d+|limit=\d+)$/.test(words[0] ?? '')) words.shift();
+  return words.length > 0 && words.every(word => word.split(',').every(field => /^[+-]?[A-Za-z_][A-Za-z0-9_.]*$/.test(field)));
+}
+
 export function canReport(state: State): boolean {
   const result = state.result;
   return !!result && result.id === state.revision && result.reportable &&
     ['error', 'unsupported'].includes(result.status) &&
-    state.query.trim().length > 0 && byteLength(state.query) <= MAX_QUERY_BYTES &&
-    !unfinished(state.query) && !result.diagnostics.some(d => /^(?:resource|runtime|worker|input\.limit)\b/.test(d.code));
+    state.query.trim().length > 0 && byteLength(state.query) <= sourceByteLimit(state.source) &&
+    !unfinished(state.query, state.source) && !result.diagnostics.some(d => /^(?:resource|runtime|worker|input\.limit)\b/.test(d.code));
 }
 
 export function openReport(state: State, requestId: string): State {

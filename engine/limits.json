@@ -1,0 +1,16 @@
+{
+  "sourceBytes": {
+    "kql": 131072,
+    "spl": 131072,
+    "eql": 1048576,
+    "sigma": 1048576,
+    "fql": 131072,
+    "leql": 131072
+  },
+  "parseTimeoutMs": 5000,
+  "conversionTimeoutMs": 15000,
+  "initializationTimeoutMs": 60000,
+  "maxSourceBytes": 1048576,
+  "maxJSONBytes": 6356992,
+  "semanticProofNodes": 65536
+}

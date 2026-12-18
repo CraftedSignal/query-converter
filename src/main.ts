@@ -1,6 +1,8 @@
 import './style.css';
 import { LANGUAGES, LABELS, isLanguage } from './types.ts';
-import { byteLength, initialState, edit, receive, canCopy, canReport, openReport, makeReport, MAX_QUERY_BYTES } from './state.ts';
+import { SOURCE_EXAMPLES } from './examples.ts';
+import { byteLength, initialState, edit, receive, canCopy, canReport, openReport, makeReport } from './state.ts';
+import { sourceByteLimit, formatByteLimit } from './limits.ts';
 import { ConverterClient } from './worker-client.ts';
 import { reportingConfig, botToken, sendReport } from './reporting.ts';
 import { abortable } from './abort.ts';
@@ -27,8 +29,8 @@ let controller: AbortController | null = null;
 const { createQueryEditor } = await import('./editor.ts');
 const query = createQueryEditor({
   parent: element('query'), language: state.source, label: 'Source query',
-  description: 'Paste a query or start typing. Maximum 16 KB. Tab moves focus out of the editor. Press Control F or Command F to search.',
-  placeholder: 'YourTable\n| where EventID == 4625 and LogonType == 3', onChange: changed,
+  description: 'Paste a query or start typing. The size limit for the selected language is shown below. Tab moves focus out of the editor. Press Control F or Command F to search.',
+  placeholder: SOURCE_EXAMPLES[state.source], onChange: changed,
 });
 const output = createQueryEditor({
   parent: element('output'), language: state.target, label: 'Translated query',
@@ -60,11 +62,13 @@ function changed(): void {
   closeReport();
   if (!isLanguage(from.value) || !isLanguage(to.value)) return;
   query.setLanguage(from.value); output.setLanguage(to.value);
+  query.setPlaceholder(SOURCE_EXAMPLES[from.value]);
   state = edit(state, { query: query.getValue(), source: from.value, target: to.value });
   window.clearTimeout(debounce); converter.cancel(); render();
   if (!state.query.trim()) return;
-  if (state.query.length > MAX_QUERY_BYTES || byteLength(state.query) > MAX_QUERY_BYTES) {
-    state = receive(state, { id: state.revision, status: 'error', output: '', reportable: false, versions: {}, diagnostics: [{ severity: 'error', code: 'input.limit', message: 'This query exceeds 16 KB. Shorten it to continue.' }] });
+  const limit = sourceByteLimit(state.source);
+  if (state.query.length > limit || byteLength(state.query) > limit) {
+    state = receive(state, { id: state.revision, status: 'error', output: '', reportable: false, versions: {}, diagnostics: [{ severity: 'error', code: 'input.limit', message: `This query exceeds the ${formatByteLimit(limit)} ${LABELS[state.source]} parser limit. Shorten it to continue.` }] });
     render(); return;
   }
   const snapshot = { id: state.revision, source: state.source, target: state.target, query: state.query };
@@ -78,9 +82,11 @@ function render(): void {
   output.setBusy(editing);
   copy.disabled = !canCopy(state);
   copy.querySelector('span')!.textContent = 'Copy';
-  const bytes = state.query.length > MAX_QUERY_BYTES ? MAX_QUERY_BYTES + 1 : byteLength(state.query);
-  element('query-size').textContent = bytes > MAX_QUERY_BYTES ? 'Over 16 KB' : `${bytes ? (bytes / 1024).toFixed(1) : '0'} / 16 KB`;
-  element('query-size').classList.toggle('over-limit', bytes > MAX_QUERY_BYTES);
+  const limit = sourceByteLimit(state.source);
+  const label = formatByteLimit(limit);
+  const bytes = state.query.length > limit ? limit + 1 : byteLength(state.query);
+  element('query-size').textContent = bytes > limit ? `Over ${label}` : `${bytes ? (bytes / 1024).toFixed(1) + ' KB' : '0'} / ${label}`;
+  element('query-size').classList.toggle('over-limit', bytes > limit);
   status.dataset.status = editing ? 'working' : result?.status || 'empty';
   const labels = { empty: 'Ready', success: 'Translated', warning: 'Review warnings', incomplete: 'Incomplete', unsupported: 'Unsupported', error: 'Needs attention' };
   status.textContent = editing ? 'Translating…' : labels[result?.status || 'empty'];
@@ -97,7 +103,7 @@ function render(): void {
     }
   } else if (editing || result?.status === 'success') {
     const note = document.createElement('p'); note.className = 'quiet-note';
-    note.textContent = editing ? 'Translation happens locally. Nothing is being uploaded.' : 'Translated within the supported filter subset.';
+    note.textContent = editing ? 'Translation happens locally. Nothing is being uploaded.' : 'Translation ready.';
     diagnostics.append(note);
   }
   report.hidden = !canReport(state);

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"time"
 )
 
@@ -45,22 +47,44 @@ func (v EnterpriseVerifier) Assess(ctx context.Context, token string) (Assessmen
 }
 
 type CloudLogWriter struct {
-	Client   *http.Client
-	Project  string
-	endpoint string
+	Client          *http.Client
+	Project         string
+	Bucket          string
+	endpoint        string
+	storageEndpoint string
 }
 
+// The full, consented report is stored separately so a parser-sized query never
+// exceeds Cloud Logging's entry limit. Only server-generated IDs name objects.
 func (w CloudLogWriter) Write(ctx context.Context, report StoredReport) error {
+	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(report.ID) {
+		return errors.New("invalid report identity")
+	}
+	object := "reports/v1/" + report.ID + ".json"
+	storage := w.storageEndpoint
+	if storage == "" {
+		storage = "https://storage.googleapis.com"
+	}
+	params := url.Values{"uploadType": {"media"}, "name": {object}, "ifGenerationMatch": {"0"}}
+	var response struct{}
+	if err := postJSON(ctx, w.Client, storage+"/upload/storage/v1/b/"+url.PathEscape(w.Bucket)+"/o?"+params.Encode(), report, &response); err != nil {
+		return err
+	}
 	base := w.endpoint
 	if base == "" {
 		base = "https://logging.googleapis.com"
 	}
+	metadata := map[string]any{
+		"id": report.ID, "requestId": report.RequestID, "fingerprint": report.Fingerprint,
+		"receivedAt": report.ReceivedAt, "source": report.Source, "target": report.Target,
+		"status": report.Status, "versions": report.Versions,
+		"reportObject": "gs://" + w.Bucket + "/" + object,
+	}
 	payload := map[string]any{
 		"logName":  "projects/" + w.Project + "/logs/query-converter-reports",
 		"resource": map[string]any{"type": "global", "labels": map[string]string{"project_id": w.Project}},
-		"entries":  []any{map[string]any{"insertId": report.Fingerprint, "timestamp": report.ReceivedAt, "severity": "NOTICE", "jsonPayload": report}},
+		"entries":  []any{map[string]any{"insertId": report.Fingerprint, "timestamp": report.ReceivedAt, "severity": "NOTICE", "jsonPayload": metadata}},
 	}
-	var response struct{}
 	return postJSON(ctx, w.Client, base+"/v2/entries:write", payload, &response)
 }
 

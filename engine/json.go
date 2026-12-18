@@ -13,7 +13,7 @@ func ConvertJSON(input string) string {
 	var request Request
 	decoder := json.NewDecoder(strings.NewReader(input))
 	decoder.DisallowUnknownFields()
-	valid := len(input) <= 128*1024 && utf8.ValidString(input) && validSurrogates(input)
+	valid := len(input) <= limits.MaxJSONBytes && utf8.ValidString(input) && validSurrogates(input)
 	if valid {
 		valid = decoder.Decode(&request) == nil
 		if valid {

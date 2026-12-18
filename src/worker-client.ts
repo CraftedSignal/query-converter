@@ -1,3 +1,4 @@
+import { limits } from './limits.ts';
 import type { Request, Result } from './types.ts';
 
 export interface Port {
@@ -39,7 +40,7 @@ export class ConverterClient {
     const port = this.create();
     this.port = port;
     this.ready = false;
-    this.timeout = this.timers.set(() => this.fail('worker.load', 'The converter could not load. Check your connection and edit to retry.'), 20_000);
+    this.timeout = this.timers.set(() => this.fail('worker.load', 'The converter could not load. Check your connection and edit to retry.'), limits.initializationTimeoutMs);
     port.onerror = () => { if (this.port === port) this.fail('worker.error', 'The converter stopped. Edit your query to restart it.'); };
     port.onmessage = event => {
       if (this.port !== port || !event.data || typeof event.data !== 'object') return;
@@ -59,7 +60,7 @@ export class ConverterClient {
   private pump(): void {
     if (!this.port || !this.ready || this.active || !this.pending) return;
     this.active = this.pending; this.pending = null;
-    this.timeout = this.timers.set(() => this.fail('resource.deadline', 'This query took too long. Simplify it and try again.'), 3_000);
+    this.timeout = this.timers.set(() => this.fail('resource.deadline', 'This query took too long. Simplify it and try again.'), limits.conversionTimeoutMs);
     this.port.postMessage({ type: 'convert', request: this.active });
   }
 

@@ -14,7 +14,7 @@ install:
 build: node_modules/.package-lock.json
 	$(NPM) run build
 
-wasm:
+wasm: node_modules/.package-lock.json
 	$(NPM) run build:wasm
 
 dev: node_modules/.package-lock.json wasm

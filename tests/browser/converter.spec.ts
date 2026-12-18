@@ -1,4 +1,16 @@
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// CodeMirror virtualizes long lines; verify the complete document through its
+// public view API rather than mistaking a rendered viewport for source text.
+async function queryDocument(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const path = '/node_modules/.vite/deps/@codemirror_view.js';
+    const { EditorView } = await import(/* @vite-ignore */ path);
+    const content = document.querySelector('#query')!.shadowRoot!.querySelector('.cm-content');
+    return EditorView.findFromDOM(content).state.doc.toString();
+  });
+}
 
 test('live conversion is local and incomplete input cannot be reported or copied', async ({ page }) => {
   const outbound: string[] = [];
@@ -6,8 +18,8 @@ test('live conversion is local and incomplete input cannot be reported or copied
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents | where foo == 1');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('| where foo = 1', { timeout: 20_000 });
-  await expect(page.locator('#diagnostics')).toContainText('Only the filter is translated. Select the matching data source in your target SIEM.');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('search index=YOUR_INDEX | where foo = 1', { timeout: 20_000 });
+  await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID ==');
   await page.getByRole('heading', { name: 'Query converter' }).click();
@@ -23,14 +35,14 @@ test('report preview is deliberate and changes invalidate the reviewed snapshot'
   const requests: string[] = [];
   page.on('request', request => { if (request.url().startsWith('https://reports.example.test') || request.url().includes('recaptcha')) requests.push(request.url()); });
   await page.goto('/');
-  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID > 4625');
+  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
   await page.getByRole('button', { name: 'Report issue', exact: true }).click();
-  await expect(page.locator('#report-preview')).toHaveText('YourTable | where EventID > 4625');
+  await expect(page.locator('#report-preview')).toHaveText('YourTable | where EventID == 4625 | summarize dcount(User)');
   await expect(page.getByRole('button', { name: 'Send report', exact: true })).toBeDisabled();
   await page.getByRole('checkbox').check();
   await expect(page.getByRole('button', { name: 'Send report', exact: true })).toBeEnabled();
   expect(requests).toEqual([]);
-  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID >');
+  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID ==');
   await expect(page.locator('#report-panel')).toBeHidden();
   expect(requests).toEqual([]);
 });
@@ -46,13 +58,13 @@ test('only a consented snapshot is sent and no visible captcha is created', asyn
     await route.fulfill({ status: 202, headers: { 'Access-Control-Allow-Origin': 'http://127.0.0.1:4183', 'Access-Control-Allow-Credentials': 'true' }, body: '{}' });
   });
   await page.goto('/');
-  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID > 4625');
+  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
   await page.getByRole('button', { name: 'Report issue', exact: true }).click();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Send report', exact: true }).click();
   await expect(page.locator('#report-message')).toContainText('Thank you');
   expect(received).toHaveLength(1);
-  expect(received[0]).toMatchObject({ query: 'YourTable | where EventID > 4625', consent: true, completed: true });
+  expect(received[0]).toMatchObject({ query: 'YourTable | where EventID == 4625 | summarize dcount(User)', consent: true, completed: true });
   await expect(page.locator('iframe')).toHaveCount(0);
 });
 
@@ -61,24 +73,28 @@ test('editor and footer fit on a small screen', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Source query' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents | where foo >= 1.5');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('search index=YOUR_INDEX', { timeout: 60_000 });
+  await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('pasting an oversized query never truncates away a predicate', async ({ page }) => {
   await page.goto('/');
   const source = page.getByRole('textbox', { name: 'Source query' });
   const prefix = 'Events | where a == 1';
-  const original = prefix + ' '.repeat(16_384 - prefix.length) + ' and b == 2';
+  const original = prefix + ' '.repeat(131_072 - prefix.length) + ' and b == 2';
   await source.focus();
   await page.keyboard.insertText(original);
-  expect(await source.locator('.cm-line').allTextContents()).toEqual([original]);
-  await expect(page.locator('#diagnostics')).toContainText('exceeds 16 KB');
+  expect((await queryDocument(page)) === original, 'The complete pasted document must remain intact').toBe(true);
+  await expect(page.locator('#diagnostics')).toContainText('exceeds the 128 KB');
   await expect(page.getByRole('textbox', { name: 'Translated query' }).locator('.cm-line')).toHaveText('Your translation will appear here.');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Report issue', exact: true })).toBeHidden();
-  const multibyte = '😀'.repeat(4097) + ' and b == 2';
+  const multibyte = '😀'.repeat(32769) + ' and b == 2';
   await source.fill(multibyte);
-  await expect(source.locator('.cm-line')).toHaveText(multibyte);
-  await expect(page.locator('#diagnostics')).toContainText('exceeds 16 KB');
+  expect((await queryDocument(page)) === multibyte, 'UTF-8 over-limit text must remain intact').toBe(true);
+  await expect(page.locator('#diagnostics')).toContainText('exceeds the 128 KB');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
 });
 
@@ -136,7 +152,7 @@ for (const revoke of ['consent', 'preview'] as const) {
     });
     try {
       await page.goto('/');
-      await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID > 4625');
+      await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
       await page.getByRole('button', { name: 'Report issue', exact: true }).click();
       await page.getByRole('checkbox').check();
       await page.getByRole('button', { name: 'Send report', exact: true }).click();
@@ -158,3 +174,61 @@ for (const revoke of ['consent', 'preview'] as const) {
     } finally { release(); }
   });
 }
+
+test('queries above the former 16 KB cap translate locally and parser budgets follow the language', async ({ page }) => {
+  const outbound: string[] = [];
+  page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
+  await page.goto('/');
+  const source = page.getByRole('textbox', { name: 'Source query' });
+  await source.fill('Events | where a == 1' + ' '.repeat(17_000) + ' and b == 2');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('b = 2', { timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+  await expect(page.locator('#query-size')).toContainText('/ 128 KB');
+  await page.getByRole('combobox', { name: 'Source language' }).selectOption('eql');
+  await expect(page.locator('#query-size')).toContainText('/ 1 MB');
+  expect(outbound).toEqual([]);
+});
+
+test('SPL wildcard exclusions cannot become positive matches and sort direction survives', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Source language' }).selectOption('spl');
+  await page.getByRole('combobox', { name: 'Target language' }).selectOption('kql');
+  const source = page.getByRole('textbox', { name: 'Source query' });
+  await source.fill('search index=security user!="Ali*"');
+  await expect(page.locator('#status')).toHaveText('Unsupported', { timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await source.fill('search index=security | sort 0 score desc');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('Source | sort by score desc');
+  await expect(page.locator('#diagnostics')).toContainText('security');
+});
+
+test('multi-source queries preserve repeated filters, sort keys and row limits locally', async ({ page }) => {
+  const outbound: string[] = [];
+  page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
+  await page.goto('/');
+  const source = page.getByRole('textbox', { name: 'Source query' });
+  await source.fill('union SecurityEvent, DeviceEvents | where score > 1 | where score < 3 | sort by timestamp asc, record_id asc | take 7');
+  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('search (index=YOUR_INDEX_1 OR index=YOUR_INDEX_2) | where (score > 1 AND score < 3) | sort 0 -timestamp, -record_id | reverse | head 7', { timeout: 20_000 });
+  await expect(page.locator('#diagnostics')).toContainText('SecurityEvent');
+  await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+  await source.fill('union kind=inner SecurityEvent, DeviceEvents | where score > 1');
+  await expect(page.locator('#status')).toHaveText('Unsupported');
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  expect(outbound).toEqual([]);
+});
+
+test('nullable inequality and negation keep their source selection policy locally', async ({ page }) => {
+  const outbound: string[] = [];
+  page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
+  await page.goto('/');
+  const source = page.getByRole('textbox', { name: 'Source query' });
+  const output = page.getByRole('textbox', { name: 'Translated query' });
+  await source.fill('T | where isnull(x) and x != 1');
+  await expect(output).toHaveText('search index=YOUR_INDEX | where (isnull(x) AND (isnull(x) OR x != 1))', { timeout: 60_000 });
+  await page.getByRole('combobox', { name: 'Source language' }).selectOption('spl');
+  await page.getByRole('combobox', { name: 'Target language' }).selectOption('kql');
+  await source.fill('search index=a | where NOT (x=1)');
+  await expect(output).toHaveText('Source | where (not (isnull(x)) and not (x == 1))');
+  expect(outbound).toEqual([]);
+});

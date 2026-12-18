@@ -1,3 +1,4 @@
+import { limits } from './limits.ts';
 import type { Request, Result } from './types.ts';
 import { wasmResponse } from './wasm-loader.ts';
 
@@ -14,9 +15,14 @@ const scope = globalThis as unknown as {
 let loaded = false;
 
 async function load(assetBase: string): Promise<void> {
-  await import(/* @vite-ignore */ new URL(__RUNTIME_FILE__, assetBase).href);
+  // Both assets are query-independent and local. Overlap their network latency;
+  // the runtime must still be ready before constructing its import object.
+  const [, fetched] = await Promise.all([
+    import(/* @vite-ignore */ new URL(__RUNTIME_FILE__, assetBase).href),
+    fetch(new URL(__ENGINE_FILE__, assetBase), { credentials: 'omit' }),
+  ]);
   const go = new scope.Go();
-  let response = await fetch(new URL(__ENGINE_FILE__, assetBase), { credentials: 'omit' });
+  let response = fetched;
   if (!response.ok) throw new Error('WASM unavailable');
   response = wasmResponse(response, __ENGINE_FILE__);
   let instance: WebAssembly.Instance;
@@ -42,7 +48,7 @@ scope.onmessage = async (event: MessageEvent) => {
   const request = message.request;
   try {
     const raw = scope.convertQuery(JSON.stringify(request));
-    if (raw.length > 131_072) throw new Error('Result too large');
+    if (raw.length > limits.maxJSONBytes) throw new Error('Result too large');
     const result = JSON.parse(raw) as Result;
     if (result.id !== request.id || typeof result.output !== 'string' || !Array.isArray(result.diagnostics)) throw new Error('Invalid result');
     scope.postMessage({ type: 'result', result });

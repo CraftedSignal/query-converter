@@ -28,7 +28,9 @@ export function createQueryEditor(options: {
   onChange?: () => void;
 }) {
   const language = new Compartment();
+  const example = new Compartment();
   let currentLanguage = options.language;
+  let currentPlaceholder = options.placeholder;
   const root = options.parent.attachShadow({ mode: 'open' });
   // style-mod natively uses adoptedStyleSheets in a ShadowRoot. This keeps all
   // CM-generated CSS in CSSOM and preserves production's style-src 'self'.
@@ -47,7 +49,7 @@ export function createQueryEditor(options: {
       highlightSelectionMatches(), highlightActiveLine(), bracketMatching(),
       craftedSignalTheme, language.of(modes[options.language]),
       EditorView.lineWrapping, EditorState.tabSize.of(2),
-      placeholder(options.placeholder), history(), search({ top: true }),
+      example.of(placeholder(options.placeholder)), history(), search({ top: true }),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
       ...(options.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [closeBrackets()]),
       EditorView.contentAttributes.of({
@@ -69,6 +71,11 @@ export function createQueryEditor(options: {
       if (value === currentLanguage) return;
       currentLanguage = value;
       view.dispatch({ effects: language.reconfigure(modes[value]) });
+    },
+    setPlaceholder(value: string) {
+      if (value === currentPlaceholder) return;
+      currentPlaceholder = value;
+      view.dispatch({ effects: example.reconfigure(placeholder(value)) });
     },
     setBusy(busy: boolean) { view.contentDOM.setAttribute('aria-busy', String(busy)); },
     focus() { view.focus(); },

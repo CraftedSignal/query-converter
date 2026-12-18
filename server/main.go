@@ -25,7 +25,8 @@ func main() {
 func run() error {
 	project := os.Getenv("GOOGLE_CLOUD_PROJECT")
 	siteKey := os.Getenv("BOT_SITE_KEY")
-	if !regexp.MustCompile(`^[a-z][a-z0-9-]{4,61}[a-z0-9]$`).MatchString(project) || !regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`).MatchString(siteKey) {
+	bucket := os.Getenv("REPORT_BUCKET")
+	if bucket != project+"-reports" || !regexp.MustCompile(`^[a-z][a-z0-9-]{4,61}[a-z0-9]$`).MatchString(project) || !regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`).MatchString(siteKey) {
 		return errors.New("invalid configuration")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -35,7 +36,7 @@ func run() error {
 		return errors.New("credentials unavailable")
 	}
 	client.Timeout = 5 * time.Second
-	h, err := NewHandler(Config{Origins: strings.Split(os.Getenv("ALLOWED_ORIGINS"), ","), ReportHost: os.Getenv("REPORT_HOST"), MinimumScore: .5, MaxPerMinute: 30, MaxCacheEntries: 1024}, EnterpriseVerifier{Client: client, Project: project, SiteKey: siteKey}, CloudLogWriter{Client: client, Project: project})
+	h, err := NewHandler(Config{Origins: strings.Split(os.Getenv("ALLOWED_ORIGINS"), ","), ReportHost: os.Getenv("REPORT_HOST"), MinimumScore: .5, MaxPerMinute: 30, MaxCacheEntries: 1024}, EnterpriseVerifier{Client: client, Project: project, SiteKey: siteKey}, CloudLogWriter{Client: client, Project: project, Bucket: bucket})
 	if err != nil {
 		return err
 	}
