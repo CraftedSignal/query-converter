@@ -393,6 +393,7 @@ func (c *canon) stage(st Stage) []Stage {
 			return append(c.assignments(&Extend{Sets: sets}), x)
 		}
 	case *Aggregate:
+		x.Keys = once(x.Keys)
 		if c.loose.Missing || len(x.Keys) == 0 {
 			x.KeepMissing = false
 		}
@@ -415,6 +416,11 @@ func (c *canon) stage(st Stage) []Stage {
 	case *Dedup:
 		if c.loose.Missing {
 			x.KeepMissing = false
+		}
+		if x.N == "1" {
+			// The first row of every key is what the step keeps unless told
+			// otherwise.
+			x.N = ""
 		}
 		x.Keys = sorted(x.Keys)
 	case *Sort:
@@ -1199,12 +1205,38 @@ func (c *canon) unfilled(stages []Stage, keys []Expr, inKey map[string]bool, kee
 	return rest, keepMissing || every && !c.loose.Missing, true
 }
 
+// once returns the keys of a grouping, a key that is named again left out:
+// it makes no other groups.
+func once(keys []Key) []Key {
+	seen := map[string]bool{}
+	var out []Key
+	for _, key := range keys {
+		text := key.Name
+		if key.Value != nil {
+			text += "=" + DumpExpr(key.Value)
+		}
+		if !seen[text] {
+			seen[text] = true
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 // total reports whether a value is there whenever the fields it reads are: a
-// field, or a function of such values and literals that cannot fail.
+// field, or a function of such values and literals that cannot fail. A sum, a
+// difference and a product are such functions; a quotient is not, there is
+// none by zero.
 func total(e Expr) bool {
+	part := func(e Expr) bool {
+		_, lit := e.(*Lit)
+		return lit || total(e)
+	}
 	switch x := e.(type) {
 	case *Field:
 		return true
+	case *Arith:
+		return (x.Op == "+" || x.Op == "-" || x.Op == "*") && part(x.L) && part(x.R)
 	case *Call:
 		if !whole[x.Fn] || len(x.Args) == 0 {
 			return false
@@ -1482,6 +1514,10 @@ func (c *canon) node(e Expr) Expr {
 		return bound(ordered(x))
 	case *Match:
 		x.X = readAsText(x.X)
+		if lit, ok := x.Pattern.(*Lit); ok && number(lit) {
+			// A text test reads what it looks for as text.
+			x.Pattern = Str(lit.Text)
+		}
 		if x.Kind == Regex {
 			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
 				form := readRegex(lit.Text, x.Full, c.loose.Dialect)
@@ -1532,6 +1568,15 @@ func (c *canon) node(e Expr) Expr {
 		}
 		if c.loose.Terms {
 			x.Kind = anyPlace(x.Kind)
+		}
+		switch x.Kind {
+		case Contains, Prefix, Suffix:
+			// Every text holds empty text: the test is that there is one.
+			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String && lit.Text == "" {
+				if name, ok := testedField(x.X); ok {
+					return c.logic(&Not{X: c.null(F(name))})
+				}
+			}
 		}
 		if x.Kind == Glob {
 			return c.pattern(x)
@@ -1766,11 +1811,14 @@ func (c *canon) node(e Expr) Expr {
 				return c.logic(&And{Items: items})
 			}
 		}
-		if x.Strict && c.loose.Empty {
-			// "Every field it reads has a value" is "none of them is empty".
+		if _, plain := plainOperands(x.X); x.Strict && (c.loose.Empty || !plain) {
+			// "Every field it reads has a value" said beside the negation:
+			// that is what the strict one means. Where empty text is no
+			// value it is "none of them is empty". The two are folded into
+			// one again for a test of plain fields.
 			items := []Expr{&Not{X: x.X}}
 			for _, name := range Reads(x.X) {
-				items = append(items, &Not{X: &IsEmpty{X: F(name)}})
+				items = append(items, &Not{X: c.null(F(name))})
 			}
 			return c.logic(&And{Items: items})
 		}
