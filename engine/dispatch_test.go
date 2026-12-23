@@ -19,6 +19,11 @@ import (
 //     the translation returned is not the one the answer was made from, or
 //     one is returned for an answer that is no translation; Convert itself
 //     changes.
+//  5. Only the checks of the input settle a request with a resource limit.
+//     The proven tier's own parser also gives up with one: the pinned SPL
+//     parser stops after a number of syntax errors, which lines of prose
+//     above a search reach. That is no limit of the input, and the total
+//     translation, which keeps such lines as comments, must still answer.
 
 func TestProvenTierAnswersUnchanged(t *testing.T) {
 	request := Request{ID: 7, Source: "kql", Target: "spl", Query: `T | where User == "admin"`}
@@ -71,6 +76,30 @@ func TestSettledAnswersStay(t *testing.T) {
 	same := Request{Source: "kql", Target: "kql", Query: `T | where User == "admin"`}
 	if got := Convert(same); got.Status != "success" || got.Output != same.Query {
 		t.Errorf("same language: %+v", got)
+	}
+}
+
+func TestParserLimitOfTheProvenTierIsNotFinal(t *testing.T) {
+	prose := strings.Repeat("## Tuning: filter out known hosts (`src`) with the `my_filter` macro.\n", 20)
+	request := Request{Source: "spl", Target: "kql", Query: prose + "index=main EventCode=4688\n| stats count by host\n"}
+	if old := convertProven(request); old.Status != "error" || old.Diagnostics[0].Code != "resource-limit" {
+		t.Fatalf("fixture: the proven tier must give up with a resource limit: %+v", old)
+	}
+	got, out := ConvertWith(request, ProvenFirst)
+	if got.Tier != 2 || got.Status == "error" || out == nil {
+		t.Fatalf("status %q tier %d (%+v); want the total translation's answer", got.Status, got.Tier, got.Diagnostics)
+	}
+	for _, part := range []string{"4688", "summarize", "host"} {
+		if !strings.Contains(got.Output, part) {
+			t.Errorf("%q is not in the translation:\n%s", part, got.Output)
+		}
+	}
+	kept := got.Output
+	for _, c := range got.Carried {
+		kept += "\n" + c.Text
+	}
+	if !strings.Contains(kept, "my_filter") {
+		t.Errorf("the lines above the search are neither in the output nor carried")
 	}
 }
 

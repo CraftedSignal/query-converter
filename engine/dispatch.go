@@ -34,23 +34,26 @@ const (
 // ConvertWith is Convert with a choice of engines. It also returns the total
 // translation the answer was made from, nil when the answer is not one.
 func ConvertWith(request Request, engines Engines) (Response, *translate.Outcome) {
-	var first Response
-	if engines == TotalOnly {
-		first, _ = inputRefusal(request)
-	} else {
-		first = convertProven(request)
-	}
+	// Only the checks of the input settle a request for both engines. A
+	// resource limit that the proven subset's own parser or proofs report is
+	// its refusal, not a limit of the input.
+	first, _ := inputRefusal(request)
 	switch first.Status {
 	case "empty":
 		return first, nil
-	case "success", "warning":
-		return gradeProven(first), nil
 	case "error":
 		if len(first.Diagnostics) > 0 {
 			switch first.Diagnostics[0].Code {
 			case "invalid-language", "invalid-utf8", "resource-limit":
 				return first, nil
 			}
+		}
+	}
+	if engines == ProvenFirst {
+		first = convertProven(request)
+		switch first.Status {
+		case "success", "warning":
+			return gradeProven(first), nil
 		}
 	}
 	return convertTotal(request, first)
