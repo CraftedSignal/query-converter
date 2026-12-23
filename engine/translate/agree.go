@@ -124,8 +124,8 @@ func copied(q *plan.Query) *plan.Query {
 }
 
 // without returns a copy of q without the parts that are carried as text: a
-// binding, a step, one condition of a filter, a data source the model does
-// not describe.
+// binding (and with it the data of a query that starts from it), a step, one
+// condition of a filter, a data source the model does not describe.
 func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 	// A carried data source, comment or metadata block takes no step with it:
 	// the source of an SPL tstats has the place of the whole step.
@@ -151,14 +151,22 @@ func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 	held := func(span plan.Span) bool { return at(span, false) }
 	out := copied(q)
 	var lets []*plan.Let
+	gone := map[string]bool{}
 	for _, let := range out.Lets {
-		if !held(let.Span) {
+		if held(let.Span) {
+			gone[let.Name] = true
+		} else {
 			lets = append(lets, let)
 		}
 	}
 	out.Lets = lets
 	for _, p := range plan.Pipelines(out) {
 		if s := p.Source; s != nil && s.Origin != nil && (at(s.Origin.Span, true) || at(s.Span, true)) {
+			p.Source = &plan.Source{Kind: plan.SourceNone}
+		}
+		// A binding that is carried is data the result does not describe:
+		// the query that reads it starts from the result's placeholder.
+		if s := p.Source; s != nil && s.Kind == plan.SourceLet && len(s.Names) == 1 && gone[s.Names[0]] {
 			p.Source = &plan.Source{Kind: plan.SourceNone}
 		}
 		var stages []plan.Stage

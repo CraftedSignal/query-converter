@@ -163,6 +163,17 @@ func TestCompare(t *testing.T) {
 	whole := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("a.+b"), Full: true}
 	part := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("^a.+b$")}
 
+	// A query that reads a binding. Carried, the binding is the data the
+	// query starts from, which the result names with its placeholder.
+	bound := func() *plan.Query {
+		q := query(keep(at(40, 48), eq(at(40, 48), "a", "x")))
+		q.Root.Source = &plan.Source{Span: at(33, 37), Kind: plan.SourceLet, Names: []string{"Base"}}
+		q.Lets = []*plan.Let{{Span: at(0, 30), Name: "Base", Table: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone},
+			Stages: []plan.Stage{keep(at(15, 29), eq(at(15, 29), "b", "y"))}}}}
+		return q
+	}
+	binding := plan.Carried{Lang: plan.KQL, Text: "let Base = T | where b == 'y'", Reason: plan.NotMapped, What: "let", Span: at(0, 30)}
+
 	cases := []struct {
 		name    string
 		q, back *plan.Query
@@ -172,6 +183,8 @@ func TestCompare(t *testing.T) {
 	}{
 		// 7.
 		{"the same test", query(keep(at(0, 14), a)), read(keep(plan.Span{}, a)), nil, nil, Same},
+		{"a binding kept as text is the data the query starts from", bound(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
+		{"a binding that is in no text", bound(), read(keep(plan.Span{}, a)), nil, nil, Differs},
 		{"a negation that is gone", query(keep(at(0, 14), &plan.Not{X: a})), read(keep(plan.Span{}, a)), nil, nil, Differs},
 		{"another operator", query(keep(at(0, 14), &plan.Cmp{Op: plan.Lt, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})),
 			read(keep(plan.Span{}, &plan.Cmp{Op: plan.Le, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})), nil, nil, Differs},

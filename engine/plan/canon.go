@@ -132,9 +132,9 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 	return out
 }
 
-// unnamed calls every result of an aggregation by what it computes, in the
-// aggregation and in the steps that read it after it: the name itself is not
-// compared (Loose.Names).
+// unnamed calls every result of an aggregation and every key it computes by
+// what it computes, in the aggregation and in the steps that read it after
+// it: the name itself is not compared (Loose.Names).
 func unnamed(stages []Stage) []Stage {
 	names := map[string]string{}
 	read := func(e Expr) Expr {
@@ -158,9 +158,17 @@ func unnamed(stages []Stage) []Stage {
 			if x.Scope == PerGroup {
 				names = map[string]string{}
 			}
+			// A key that is computed is called by what it computes too.
+			for j, key := range x.Keys {
+				if key.Value != nil {
+					to := DumpExpr(key.Value)
+					names[key.Name], x.Keys[j].Name = to, to
+				}
+			}
+			sort.SliceStable(x.Keys, func(i, j int) bool { return x.Keys[i].Name < x.Keys[j].Name })
 			for j, a := range x.Aggs {
 				one := DumpStage(&Aggregate{Aggs: []Agg{{Fn: a.Fn, Native: a.Native, Args: a.Args, Cond: a.Cond, Max: a.Max}}})
-				to := strings.TrimSuffix(strings.TrimPrefix(one, "aggregate by [] [="), "]")
+				to := strings.TrimSuffix(strings.TrimPrefix(one, "aggregate by [] ["+dumpName("")+"="), "]")
 				names[a.Name], x.Aggs[j].Name = to, to
 			}
 		case *Project:
@@ -1050,6 +1058,10 @@ func (c *canon) node(e Expr) Expr {
 			x.L, x.CI = c.letterCase(x.L, x.CI, texts)
 			x.R = Str(texts[0])
 		}
+		if lit, ok := x.R.(*Lit); ok && lit.Kind != String {
+			// A value that is no text has no letter case.
+			x.CI = false
+		}
 		if c.loose.Case {
 			x.CI = false
 		}
@@ -1077,6 +1089,15 @@ func (c *canon) node(e Expr) Expr {
 				} else {
 					x.Pattern = Str(form.text())
 				}
+			}
+		}
+		if lit, ok := x.Pattern.(*Lit); ok && x.Kind == CIDR && lit.Kind == String && !strings.Contains(lit.Text, "/") {
+			// One address is the block that holds only it.
+			switch {
+			case strings.Contains(lit.Text, ":"):
+				x.Pattern = Str(lit.Text + "/128")
+			case strings.Count(lit.Text, ".") == 3:
+				x.Pattern = Str(lit.Text + "/32")
 			}
 		}
 		switch x.Kind {
@@ -1166,19 +1187,23 @@ func (c *canon) node(e Expr) Expr {
 		if c.loose.Case {
 			x.CI = false
 		}
-		if all && x.CI {
-			// The items without a letter that has two cases are compared
-			// the same with and without letter case: they are a list of
-			// their own, as when they are written apart.
+		if literals(x.Items) && x.CI {
+			// The items without a letter that has two cases (a value that is
+			// no text among them) are compared the same with and without
+			// letter case: they are a list of their own, as when they are
+			// written apart.
 			var plain, cased []Expr
-			for _, text := range texts {
-				if uncased([]string{text}) {
-					plain = append(plain, Str(text))
+			for _, item := range x.Items {
+				if lit := item.(*Lit); lit.Kind != String || uncased([]string{lit.Text}) {
+					plain = append(plain, item)
 				} else {
-					cased = append(cased, Str(text))
+					cased = append(cased, item)
 				}
 			}
-			if len(plain) > 0 && len(cased) > 0 {
+			switch {
+			case len(cased) == 0:
+				x.CI = false
+			case len(plain) > 0:
 				return c.logic(&Or{Items: []Expr{c.node(&In{X: x.X, Items: plain}), c.node(&In{X: x.X, Items: cased, CI: true})}})
 			}
 		}
@@ -1312,6 +1337,16 @@ func (c *canon) empty(of Expr) Expr {
 	return &IsEmpty{X: of}
 }
 
+// literals reports whether every item is a literal.
+func literals(items []Expr) bool {
+	for _, item := range items {
+		if _, ok := item.(*Lit); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func tests(items []Expr) []Expr {
 	out := make([]Expr, len(items))
 	for i, item := range items {
@@ -1424,14 +1459,14 @@ func timeFormat(format string) string {
 	return strings.NewReplacer("%%", "%%", "%Q", "%3Q", "%N", "%9N", "%F", "%Y-%m-%d", "%T", "%H:%M:%S", "%R", "%H:%M").Replace(format)
 }
 
+// anyPlace is a term test as the note "term-match" declares it: the text
+// anywhere in the value. That keeps every match of a whole term, of the start
+// of a term and of the end of one; the start or the end of the value would
+// lose the terms further in.
 func anyPlace(kind MatchKind) MatchKind {
 	switch kind {
-	case Term:
+	case Term, TermPrefix, TermSuffix:
 		return Contains
-	case TermPrefix:
-		return Prefix
-	case TermSuffix:
-		return Suffix
 	}
 	return kind
 }
@@ -1886,15 +1921,20 @@ func given(e Expr, has, sure map[string]int) Expr {
 				return boolean(true)
 			}
 		}
-		if x.Strict {
-			reads := Reads(x.X)
-			there := len(reads) > 0
-			for _, name := range reads {
-				there = there && sure[name] >= valued
-			}
-			if there {
-				return &Not{X: x.X}
-			}
+		reads := Reads(x.X)
+		there, certain := len(reads) > 0, len(reads) > 0
+		for _, name := range reads {
+			there = there && has[name] >= valued
+			certain = certain && sure[name] >= valued
+		}
+		switch {
+		case x.Strict && certain:
+			return &Not{X: x.X}
+		case !x.Strict && there && !certain:
+			// Only a negation "for the rows that have the field" beside it
+			// says that the field is there: this one is for those rows too,
+			// and all of them are written so.
+			return &Not{X: x.X, Strict: true}
 		}
 	}
 	return e
@@ -1969,6 +2009,11 @@ func needsText(e Expr) (string, bool) {
 				text = text || tok.One || tok.Lit != ""
 			}
 			if !text {
+				return "", false
+			}
+		case Regex:
+			lit, ok := x.Pattern.(*Lit)
+			if !ok || lit.Kind != String || !needsCharacter(lit.Text, x.Full) {
 				return "", false
 			}
 		default:

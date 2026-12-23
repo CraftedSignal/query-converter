@@ -32,15 +32,23 @@ func readRegex(pattern string, whole, dialect bool) regexForm {
 		f.start, f.end, f.dotAll = true, true, true
 		f.core = plainEscapes(f.core)
 	default:
-		// One flag group or several in a row say the same.
+		// One flag group or several in a row say the same, and so does a
+		// group with flags around everything.
 		for {
 			rest, ok := strings.CutPrefix(f.core, "(?")
 			if !ok {
 				break
 			}
-			flags, body, closed := strings.Cut(rest, ")")
-			if !closed || flags == "" || strings.Trim(flags, "is"+otherFlags) != "" {
+			end := strings.IndexAny(rest, "):")
+			if end <= 0 || strings.Trim(rest[:end], "is"+otherFlags) != "" {
 				break
+			}
+			flags, body := rest[:end], rest[end+1:]
+			if rest[end] == ':' {
+				around := "(?:" + body
+				if body = unwrapped(around); body == around {
+					break
+				}
 			}
 			for _, flag := range flags {
 				switch flag {
@@ -61,8 +69,10 @@ func readRegex(pattern string, whole, dialect bool) regexForm {
 		if f.flags != "" {
 			return f
 		}
-		f.core = plainEscapes(f.core)
-		if !alternates(f.core) {
+		f.core = controlEscapes(plainEscapes(f.core))
+		if alternates(f.core) {
+			f.branches()
+		} else {
 			if rest, ok := strings.CutPrefix(f.core, "^"); ok {
 				f.start, f.core = true, rest
 			}
@@ -81,6 +91,47 @@ func readRegex(pattern string, whole, dialect bool) regexForm {
 			return f
 		}
 	}
+}
+
+// branches takes the two ends out of a choice in which every alternative is
+// fixed there: (?:^a$)|(?:^b$) is ^(?:a|b)$.
+func (f *regexForm) branches() {
+	var parts []string
+	last := 0
+	scanRegex(f.core, func(i, depth int) bool {
+		if f.core[i] == '|' && depth == 0 {
+			parts = append(parts, f.core[last:i])
+			last = i + 1
+		}
+		return false
+	})
+	parts = append(parts, f.core[last:])
+	start, end := true, true
+	for i, part := range parts {
+		for inside := unwrapped(part); inside != part; inside = unwrapped(part) {
+			part = inside
+		}
+		if alternates(part) {
+			return
+		}
+		n := len(part)
+		start = start && strings.HasPrefix(part, "^")
+		end = end && n > 0 && part[n-1] == '$' && !escapedAt(part, n-1)
+		parts[i] = part
+	}
+	if !start && !end {
+		return
+	}
+	for i, part := range parts {
+		if start {
+			part = part[1:]
+		}
+		if end {
+			part = part[:len(part)-1]
+		}
+		parts[i] = part
+	}
+	f.start, f.end, f.core = start, end, strings.Join(parts, "|")
 }
 
 // trim takes "any text" off the two ends: before an open end it changes
@@ -404,7 +455,7 @@ func escapedAt(s string, i int) bool {
 // needlessEscapes are the characters that stand for themselves with a
 // backslash before them in every dialect, and without one in every dialect
 // but the one that has LuceneOperators (see luceneOnly).
-const needlessEscapes = "/:=!%,;'\"_`&@#~"
+const needlessEscapes = "/:=!%,;'\"_`&@#~<>"
 
 // luceneOnly reports whether a regular expression of EQL uses one of the
 // operators only its dialect has. Such an expression says something else than
@@ -443,6 +494,43 @@ func plainEscapes(s string) string {
 		b.WriteByte(c)
 	}
 	return b.String()
+}
+
+// controlEscapes writes the escapes for a line break, a tab and a carriage
+// return as the characters they stand for. Not for Lucene's dialect, where a
+// backslash before a letter gives that letter.
+func controlEscapes(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		case 'r':
+			b.WriteByte('\r')
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
+
+// needsCharacter reports whether a regular expression cannot match empty
+// text. For one that Go's engine does not read the answer is no: nothing is
+// known about it.
+func needsCharacter(pattern string, whole bool) bool {
+	if whole {
+		pattern = "^(?:" + pattern + ")$"
+	}
+	re, err := regexp.Compile(pattern)
+	return err == nil && !re.MatchString("")
 }
 
 // groupName matches what follows the bracket of a named capture group, in

@@ -3,7 +3,8 @@ package plan
 // Present reports whether every row that reaches stages[i] is known to have
 // a value in the named field: an earlier filter requires one, and no step in
 // between changes the field or brings in rows the filter did not see. The
-// time of the event (TimeName) has a value from the start.
+// time of the event (TimeName) has a value from the start, and so has a count
+// after the aggregation that computes it.
 //
 // Writers use it where languages differ on rows without a value: a group-by
 // key that is Present needs no guard, whatever the two languages do with a
@@ -32,6 +33,14 @@ func Present(stages []Stage, i int, name string) bool {
 			if !untouched(st, name) {
 				return false
 			}
+		case *Aggregate:
+			for _, a := range st.Aggs {
+				if a.Name == name {
+					// A count is a number for every row of the result.
+					return a.Fn == AggCount || a.Fn == AggDCount
+				}
+			}
+			return false
 		default:
 			if !untouched(st, name) {
 				return false
