@@ -1,0 +1,602 @@
+package fql
+
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+const (
+	droppedNote = "Records without the property are dropped in FQL."
+	termNote    = "FQL text match ignores punctuation between words, which a whole-term test does not."
+	substrNote  = "A whole-term test is written as a substring test, which also matches inside a longer word."
+	timeNote    = "The event time is read from the property \"timestamp\"; the FQL data set decides its name."
+	eventTime   = "timestamp"
+	nullWord    = "null"
+)
+
+// node is an FQL condition before brackets are placed: one test, or several
+// joined by "+" or ",".
+type node struct {
+	text string // a test; "" for a group
+	or   bool
+	kids []*node
+	// eqField and eqCI describe an equality test, for the brackets of a list.
+	eqField string
+	eqCI    bool
+}
+
+func test(text string) *node { return &node{text: text} }
+
+// group joins nodes: a group of the same kind is spliced in and a repeated
+// test is written once, so that the reading writes the same text again.
+func group(or bool, kids ...*node) *node {
+	out := &node{or: or}
+	seen := map[string]bool{}
+	add := func(k *node) {
+		if s := k.print(); !seen[s] {
+			seen[s] = true
+			out.kids = append(out.kids, k)
+		}
+	}
+	for _, k := range kids {
+		if k.text == "" && k.or == or {
+			for _, inner := range k.kids {
+				add(inner)
+			}
+			continue
+		}
+		add(k)
+	}
+	if len(out.kids) == 1 {
+		return out.kids[0]
+	}
+	return out
+}
+
+func (n *node) print() string {
+	if n.text != "" {
+		return n.text
+	}
+	sep := "+"
+	if n.or {
+		sep = ","
+	}
+	parts := make([]string, len(n.kids))
+	for i, k := range n.kids {
+		parts[i] = k.print()
+		if k.text == "" {
+			parts[i] = "(" + parts[i] + ")"
+		}
+	}
+	return strings.Join(parts, sep)
+}
+
+// isList reports an "or" of equality tests on one property of which one
+// ignores case: the spelling of a list, which keeps its brackets.
+func (n *node) isList() bool {
+	if n.text != "" || !n.or {
+		return false
+	}
+	ci := false
+	for _, k := range n.kids {
+		if k.eqField == "" || k.eqField != n.kids[0].eqField {
+			return false
+		}
+		ci = ci || k.eqCI
+	}
+	return ci
+}
+
+// condWriter turns one condition into nodes. present reports whether the whole
+// condition can only hold when a property has a value.
+type condWriter struct {
+	own     bool
+	present func(name string) bool
+	notes   []plan.Note
+}
+
+func (c *condWriter) note(span plan.Span, code, message string) {
+	c.notes = append(c.notes, plan.Note{Code: code, Message: message, Span: span})
+}
+
+func writeCondition(cond plan.Expr, span plan.Span, own bool, w *emit.Writer) (string, *emit.Cannot) {
+	whole := []plan.Stage{&plan.Filter{Span: span, Cond: cond}}
+	c := &condWriter{own: own, present: func(name string) bool { return plan.Present(whole, 1, name) }}
+	n, no := c.node(cond)
+	if no != nil {
+		return "", no
+	}
+	for _, note := range c.notes {
+		w.Note(note.Span, note.Code, "%s", note.Message)
+	}
+	if n.isList() {
+		return "(" + n.print() + ")", nil
+	}
+	return n.print(), nil
+}
+
+func (c *condWriter) node(e plan.Expr) (*node, *emit.Cannot) {
+	switch x := e.(type) {
+	case *plan.And:
+		return c.join(false, x.Items)
+	case *plan.Or:
+		return c.join(true, x.Items)
+	case *plan.Not:
+		return c.not(x)
+	case *plan.Cmp:
+		return c.cmp(x, false, false)
+	case *plan.Match:
+		return c.match(x, false, false)
+	case *plan.In:
+		return c.in(x, false, false)
+	case *plan.IsNull:
+		return c.presence(x.X, ":")
+	case *plan.IsEmpty:
+		missing, no := c.presence(x.X, ":")
+		if no != nil {
+			return nil, no
+		}
+		name, no := c.property(x.X)
+		if no != nil {
+			return nil, no
+		}
+		return group(true, missing, test(name+":['']")), nil
+	case *plan.Field:
+		return c.truth(x, false, false)
+	case *plan.OpaqueExpr:
+		if x.Lang != plan.FQL {
+			return nil, emit.No(x.Reason, x.What)
+		}
+		return test(x.Text), nil
+	}
+	return nil, unsupported(e)
+}
+
+func (c *condWriter) join(or bool, items []plan.Expr) (*node, *emit.Cannot) {
+	if len(items) == 0 {
+		return nil, emit.No(plan.NotMapped, "constant")
+	}
+	kids := make([]*node, len(items))
+	for i, item := range items {
+		k, no := c.node(item)
+		if no != nil {
+			return nil, no
+		}
+		kids[i] = k
+	}
+	return group(or, kids...), nil
+}
+
+// unsupported names a node that has no FQL form.
+func unsupported(e plan.Expr) *emit.Cannot {
+	switch x := e.(type) {
+	case *plan.AnyField:
+		return emit.No(plan.NoEquivalent, "free-text")
+	case *plan.EventTime:
+		return emit.No(plan.NoEquivalent, "event-time")
+	case *plan.Call:
+		name := x.Fn
+		if name == "" {
+			name = x.Native
+		}
+		return emit.No(plan.NoEquivalent, "fn:"+name)
+	case *plan.Arith, *plan.Neg:
+		return emit.No(plan.NoEquivalent, "arithmetic")
+	case *plan.InQuery:
+		return emit.No(plan.NoEquivalent, "sub-query")
+	case *plan.OpaqueExpr:
+		return emit.No(x.Reason, x.What)
+	}
+	return emit.No(plan.NotMapped, "expression")
+}
+
+// property returns the name of a field that FQL can spell.
+func (c *condWriter) property(e plan.Expr) (string, *emit.Cannot) {
+	if t, ok := e.(*plan.EventTime); ok {
+		c.note(t.Span, "assumed-definition", timeNote)
+		return eventTime, nil
+	}
+	f, ok := e.(*plan.Field)
+	if !ok {
+		return "", unsupported(e)
+	}
+	if !propertyPath.MatchString(f.Name) || !utf8.ValidString(f.Name) ||
+		strings.IndexFunc(f.Name, func(r rune) bool {
+			return isBad(r) || r != '[' && r != ']' && (isBlank(r) || strings.ContainsRune(boundaries, r))
+		}) >= 0 {
+		return "", emit.No(plan.NoEquivalent, "field-name")
+	}
+	return f.Name, nil
+}
+
+func (c *condWriter) presence(x plan.Expr, op string) (*node, *emit.Cannot) {
+	name, no := c.property(x)
+	if no != nil {
+		return nil, no
+	}
+	return test(name + op + nullWord), nil
+}
+
+// dropped records that a plain negation loses the records without the field.
+func (c *condWriter) dropped(span plan.Span, name string, negated, strict bool) {
+	if negated && !strict && (c.present == nil || !c.present(name)) {
+		c.note(span, "missing-values", droppedNote)
+	}
+}
+
+func (c *condWriter) not(x *plan.Not) (*node, *emit.Cannot) {
+	switch inner := x.X.(type) {
+	case *plan.Cmp:
+		return c.cmp(inner, true, x.Strict)
+	case *plan.Match:
+		return c.match(inner, true, x.Strict)
+	case *plan.In:
+		return c.in(inner, true, x.Strict)
+	case *plan.IsNull:
+		return c.presence(inner.X, ":!")
+	case *plan.IsEmpty:
+		present, no := c.presence(inner.X, ":!")
+		if no != nil {
+			return nil, no
+		}
+		name, no := c.property(inner.X)
+		if no != nil {
+			return nil, no
+		}
+		empty, no := equals(name, plan.Str(""), false, true)
+		if no != nil {
+			return nil, no
+		}
+		return group(false, present, empty), nil
+	case *plan.Field:
+		return c.truth(inner, true, x.Strict)
+	case *plan.OpaqueExpr:
+		// The keyword keeps the kept text as it is; a leading "!" would
+		// read as a part of it.
+		if inner.Lang == plan.FQL && c.own {
+			return test("NOT " + inner.Text), nil
+		}
+		return nil, emit.No(inner.Reason, inner.What)
+	}
+	return nil, unsupported(x.X)
+}
+
+// truth is a field used as a condition.
+func (c *condWriter) truth(f *plan.Field, negated, strict bool) (*node, *emit.Cannot) {
+	name, no := c.property(f)
+	if no != nil {
+		return nil, no
+	}
+	c.dropped(f.Span, name, negated, strict)
+	if negated {
+		return test(name + ":!true"), nil
+	}
+	return test(name + ":true"), nil
+}
+
+var (
+	orderOps = map[plan.CmpOp]string{plan.Gt: ":>", plan.Ge: ":>=", plan.Lt: ":<", plan.Le: ":<="}
+	inverse  = map[plan.CmpOp]plan.CmpOp{plan.Gt: plan.Le, plan.Le: plan.Gt, plan.Lt: plan.Ge, plan.Ge: plan.Lt}
+)
+
+func (c *condWriter) cmp(x *plan.Cmp, negated, strict bool) (*node, *emit.Cannot) {
+	name, no := c.property(x.L)
+	if no != nil {
+		return nil, no
+	}
+	switch x.R.(type) {
+	case *plan.Field:
+		return nil, emit.No(plan.NoEquivalent, "field-comparison")
+	case *plan.Lit, *plan.Call:
+	default:
+		return nil, unsupported(x.R)
+	}
+	c.dropped(x.Span, name, negated, strict)
+	if x.Op == plan.Eq {
+		n, no := equals(name, x.R, x.CI, negated)
+		if no != nil {
+			return nil, no
+		}
+		return n, nil
+	}
+	if x.CI {
+		return nil, emit.No(plan.NoEquivalent, "case-insensitive-order")
+	}
+	op, prefix := x.Op, ""
+	if negated {
+		// FQL drops records without the property either way, so the inverse
+		// operator says the same. A plan read from FQL keeps its "!".
+		if c.own {
+			prefix = "!"
+		} else {
+			op = inverse[op]
+		}
+	}
+	if orderOps[op] == "" {
+		return nil, emit.No(plan.NotMapped, "comparison")
+	}
+	right, no := orderValue(x.R)
+	if no != nil {
+		return nil, no
+	}
+	return test(prefix + name + orderOps[op] + right), nil
+}
+
+// equals writes "property equals literal", or its negation.
+func equals(name string, value plan.Expr, ci, negated bool) (*node, *emit.Cannot) {
+	lit, ok := value.(*plan.Lit)
+	if !ok {
+		return nil, unsupported(value)
+	}
+	not := ""
+	if negated {
+		not = "!"
+	}
+	if negated && lit.Kind == plan.String && lit.Text == "" {
+		// "Not the empty text" is read back as "not missing or empty", which
+		// is these two tests.
+		return group(false, test(name+":!"+nullWord), test(name+":!['']")), nil
+	}
+	n := &node{eqField: name}
+	switch lit.Kind {
+	case plan.String:
+		if !utf8.ValidString(lit.Text) {
+			return nil, emit.No(plan.NoEquivalent, "value")
+		}
+		if ci {
+			n.text, n.eqCI = name+":~*"+not+quote(escapePattern(lit.Text)), true
+		} else {
+			n.text = name + ":" + not + "[" + quoteText(lit.Text) + "]"
+		}
+	case plan.Int, plan.Float, plan.Bool:
+		bare, no := bare(lit)
+		if no != nil {
+			return nil, no
+		}
+		n.text = name + ":" + not + bare
+	case plan.Time:
+		return nil, emit.No(plan.NotMapped, "time-equality")
+	default:
+		return nil, emit.No(plan.NotMapped, "comparison")
+	}
+	if negated {
+		n.eqField = ""
+	}
+	return n, nil
+}
+
+// bare spells a number or a boolean without quotes.
+func bare(lit *plan.Lit) (string, *emit.Cannot) {
+	read := literal(value{body: lit.Text})
+	if read.Kind != lit.Kind && !(lit.Kind == plan.Float && read.Kind == plan.Int) {
+		return "", emit.No(plan.NotMapped, "number")
+	}
+	return lit.Text, nil
+}
+
+// orderValue spells the right side of >, >=, < and <=.
+func orderValue(e plan.Expr) (string, *emit.Cannot) {
+	switch x := e.(type) {
+	case *plan.Call:
+		if x.Fn == plan.FnNow && len(x.Args) == 0 {
+			return quote("now"), nil
+		}
+		if d, ok := agoOf(x); ok && relativeTime.MatchString("now-"+d) {
+			return quote("now-" + d), nil
+		}
+		if x.Fn == plan.FnAgo {
+			return "", emit.No(plan.NotMapped, "relative-time")
+		}
+		return "", unsupported(x)
+	case *plan.Lit:
+		switch x.Kind {
+		case plan.Int, plan.Float:
+			return bare(x)
+		case plan.Time:
+			if timePattern.MatchString(x.Text) {
+				return quote(x.Text), nil
+			}
+			return "", emit.No(plan.NotMapped, "time-format")
+		case plan.String:
+			// A value that would read as something else has no spelling.
+			if utf8.ValidString(x.Text) && !relativeTime.MatchString(x.Text) && !nowExpr.MatchString(x.Text) && !strings.Contains(x.Text, "*") {
+				return quoteText(x.Text), nil
+			}
+		}
+	}
+	return "", emit.No(plan.NotMapped, "comparison")
+}
+
+var escaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+var patternEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, `*`, `\*`, `?`, `\?`)
+
+// quote puts single quotes around text that is already escaped.
+func quote(escaped string) string { return "'" + escaped + "'" }
+
+// quoteText spells a value of "[...]", ":~" and the comparisons.
+func quoteText(s string) string { return quote(escaper.Replace(s)) }
+
+// escapePattern escapes a literal piece of a ":*" or ":~*" value.
+func escapePattern(s string) string { return patternEscaper.Replace(s) }
+
+// tokensOf gives the wildcard pattern a substring test means.
+func tokensOf(x *plan.Match) ([]plan.GlobTok, *emit.Cannot) {
+	if x.Kind == plan.Glob {
+		return x.Glob, nil
+	}
+	lit, ok := x.Pattern.(*plan.Lit)
+	if !ok {
+		if _, isField := x.Pattern.(*plan.Field); isField {
+			return nil, emit.No(plan.NoEquivalent, "field-comparison")
+		}
+		return nil, unsupported(x.Pattern)
+	}
+	var out []plan.GlobTok
+	if x.Kind != plan.Prefix {
+		out = append(out, plan.GlobTok{Any: true})
+	}
+	out = append(out, plan.GlobTok{Lit: lit.Text})
+	if x.Kind != plan.Suffix {
+		out = append(out, plan.GlobTok{Any: true})
+	}
+	return out, nil
+}
+
+func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Cannot) {
+	name, no := c.property(x.X)
+	if no != nil {
+		return nil, no
+	}
+	not := ""
+	if negated {
+		not = "!"
+	}
+	switch x.Kind {
+	case plan.Contains, plan.Prefix, plan.Suffix, plan.Glob:
+	case plan.Term, plan.TermPrefix, plan.TermSuffix:
+		if x.Kind == plan.Term && x.CI && textMatches(x.Pattern) {
+			return c.term(name, x, negated, strict)
+		}
+		// The closest form FQL has: the text anywhere in the value.
+		substring := *x
+		substring.Kind = plan.Contains
+		c.note(x.Span, "term-match", substrNote)
+		return c.match(&substring, negated, strict)
+	case plan.Regex:
+		return nil, emit.No(plan.NoEquivalent, "regex")
+	case plan.CIDR:
+		return nil, emit.No(plan.NotMapped, "cidr")
+	default:
+		return nil, emit.No(plan.NotMapped, "match")
+	}
+	tokens, no := tokensOf(x)
+	if no != nil {
+		return nil, no
+	}
+	var pattern, plain strings.Builder
+	wild, anyRun, lastAny := false, false, false
+	for _, tok := range tokens {
+		switch {
+		case tok.Any:
+			if !lastAny {
+				pattern.WriteByte('*')
+			}
+			wild, anyRun, lastAny = true, true, true
+			continue
+		case tok.One:
+			pattern.WriteByte('?')
+			wild = true
+		case tok.Lit == "":
+			continue
+		default:
+			pattern.WriteString(escapePattern(tok.Lit))
+			plain.WriteString(tok.Lit)
+		}
+		lastAny = false
+	}
+	if !utf8.ValidString(pattern.String()) {
+		return nil, emit.No(plan.NoEquivalent, "value")
+	}
+	if !wild {
+		c.dropped(x.Span, name, negated, strict)
+		return equals(name, plan.Str(plain.String()), x.CI, negated)
+	}
+	if anyRun && pattern.String() == "*" {
+		// Any text at all: the property has a value.
+		switch {
+		case !negated:
+			return test(name + ":!" + nullWord), nil
+		case !strict:
+			return test(name + ":" + nullWord), nil
+		}
+		return nil, emit.No(plan.NotMapped, "match")
+	}
+	c.dropped(x.Span, name, negated, strict)
+	if x.CI {
+		return test(name + ":~*" + not + quote(pattern.String())), nil
+	}
+	// ":*!" is not FQL. A plan read from FQL wrote "!" before the property.
+	if negated && !c.own {
+		return nil, emit.No(plan.NoEquivalent, "case-sensitive-negated-wildcard")
+	}
+	return test(not + name + ":*" + quote(pattern.String())), nil
+}
+
+// textMatches reports whether ":~" can say a whole-term test: the reader
+// accepts a text that starts and ends with a letter or digit and has no "*".
+func textMatches(pattern plan.Expr) bool {
+	lit, ok := pattern.(*plan.Lit)
+	if !ok || !utf8.ValidString(lit.Text) || strings.Contains(lit.Text, "*") {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(lit.Text)
+	last, _ := utf8.DecodeLastRuneInString(lit.Text)
+	return alnum(first) && alnum(last)
+}
+
+func alnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// term writes a whole-term test as a text match.
+func (c *condWriter) term(name string, x *plan.Match, negated, strict bool) (*node, *emit.Cannot) {
+	lit := x.Pattern.(*plan.Lit)
+	c.dropped(x.Span, name, negated, strict)
+	if !c.own && strings.IndexFunc(lit.Text, func(r rune) bool { return !alnum(r) }) >= 0 {
+		c.note(x.Span, "term-match", termNote)
+	}
+	not := ""
+	if negated {
+		not = "!"
+	}
+	return test(name + ":" + not + "~" + quoteText(lit.Text)), nil
+}
+
+func (c *condWriter) in(x *plan.In, negated, strict bool) (*node, *emit.Cannot) {
+	name, no := c.property(x.X)
+	if no != nil {
+		return nil, no
+	}
+	if len(x.Items) == 0 {
+		return nil, emit.No(plan.NoEquivalent, "empty-list")
+	}
+	c.dropped(x.Span, name, negated, strict)
+	// A list ignoring case is one test per value; any other is "[a,b]".
+	var kids []*node
+	var values []string
+	ciStrings := false
+	seen := map[string]bool{}
+	for _, item := range x.Items {
+		lit, ok := item.(*plan.Lit)
+		if !ok {
+			return nil, unsupported(item)
+		}
+		ciStrings = ciStrings || x.CI && lit.Kind == plan.String
+		n, no := equals(name, lit, x.CI, negated)
+		if no != nil {
+			return nil, no
+		}
+		kids = append(kids, n)
+		text := lit.Text
+		if lit.Kind == plan.String {
+			text = quoteText(lit.Text)
+		}
+		if !seen[text] {
+			seen[text] = true
+			values = append(values, text)
+		}
+	}
+	if ciStrings {
+		return group(!negated, kids...), nil
+	}
+	if len(values) == 1 {
+		return kids[0], nil
+	}
+	not := ""
+	if negated {
+		not = "!"
+	}
+	return test(name + ":" + not + "[" + strings.Join(values, ",") + "]"), nil
+}

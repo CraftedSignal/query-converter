@@ -52,6 +52,7 @@ func CarriedOf(o *Opaque) Carried {
 //	function-nuance     a function differs in a named detail (rounding, indexing base, null result)
 //	missing-condition   only some conditions of a filter are translated; the whole step is carried beside them
 //	not-query-text      text around the query that is not in the query language was kept as a comment
+//	not-checked         the result is larger than the independent syntax checker's limit
 type Note struct {
 	Code    string
 	Message string

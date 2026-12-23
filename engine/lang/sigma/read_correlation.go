@@ -1,6 +1,7 @@
 package sigma
 
 import (
+	"encoding/json"
 	"reflect"
 	"regexp"
 	"strings"
@@ -9,27 +10,41 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The correlation types that a sequence says exactly.
+// The correlation types that the plan says.
 const (
 	temporal        = "temporal"
 	temporalOrdered = "temporal_ordered"
+	eventCount      = "event_count"
+	valueCount      = "value_count"
 )
 
 var timespan = regexp.MustCompile(`^[0-9]+[smhdw]$`)
 
-// correlationRules is a file that is one temporal correlation over rules of
-// the same file.
+// placeholderName is the rule name the writer gives to the rules of a
+// sequence that have none.
+var placeholderName = regexp.MustCompile(`^rule_[0-9]+$`)
+
+// The operators of a correlation condition, in the order they are read.
+var thresholds = []struct {
+	key string
+	op  plan.CmpOp
+}{{"gt", plan.Gt}, {"gte", plan.Ge}, {"lt", plan.Lt}, {"lte", plan.Le}, {"eq", plan.Eq}}
+
+// correlationRules is a file that is one correlation over rules of the same
+// file.
 type correlationRules struct {
 	docs     []*document // the correlated rules, in the order of the correlation
-	ordered  bool
+	kind     string
 	by       []string
 	timespan string
+	field    string // the counted field of value_count
+	bounds   []plan.Expr
 }
 
-// temporalRules returns the correlation of a file that a sequence can say: one
-// temporal correlation whose rules are all the other documents, plain event
-// filters over one and the same data source.
-func temporalRules(docs []*document) (*correlationRules, bool) {
+// fileCorrelation returns the correlation of a file that the plan can say: one
+// correlation whose rules are all the other documents, plain event filters
+// over one and the same data source.
+func fileCorrelation(docs []*document) (*correlationRules, bool) {
 	var correlation *document
 	named := map[string]*document{}
 	rules := 0
@@ -45,7 +60,7 @@ func temporalRules(docs []*document) (*correlationRules, bool) {
 			return nil, false
 		}
 		rules++
-		for _, key := range []string{"name", "id"} {
+		for _, key := range []string{keyName, "id"} {
 			if e := d.find(key); e != nil {
 				if _, twice := named[e.value.Value]; twice {
 					return nil, false
@@ -54,7 +69,7 @@ func temporalRules(docs []*document) (*correlationRules, bool) {
 			}
 		}
 	}
-	if correlation == nil || rules < 2 || correlation.find(keyLogsource) != nil || correlation.find(keyFields) != nil || correlation.find(carriedKey) != nil {
+	if correlation == nil || rules == 0 || correlation.find(keyLogsource) != nil || correlation.find(keyFields) != nil {
 		return nil, false
 	}
 	var section map[string]any
@@ -63,27 +78,41 @@ func temporalRules(docs []*document) (*correlationRules, bool) {
 	}
 	out := &correlationRules{}
 	var names []string
+	var condition map[string]any
 	for key, value := range section {
 		ok := false
 		switch key {
 		case "type":
-			out.ordered = value == temporalOrdered
-			ok = value == temporal || value == temporalOrdered
+			out.kind, ok = value.(string)
 		case "rules":
 			names, ok = stringList(value)
 		case "group-by":
 			out.by, ok = stringList(value)
-		case "timespan":
+		case keyTimespan:
 			out.timespan, ok = value.(string)
 			ok = ok && timespan.MatchString(out.timespan)
 		case "generate":
 			ok = value == false
+		case keyCondition:
+			condition, ok = value.(map[string]any)
 		}
 		if !ok {
 			return nil, false
 		}
 	}
-	if section["type"] == nil || out.timespan == "" || len(names) != rules {
+	switch out.kind {
+	case temporal, temporalOrdered:
+		if condition != nil || rules < 2 {
+			return nil, false
+		}
+	case eventCount, valueCount:
+		if !out.readCondition(condition) {
+			return nil, false
+		}
+	default:
+		return nil, false
+	}
+	if out.timespan == "" || len(names) != rules {
 		return nil, false
 	}
 	used := map[*document]bool{}
@@ -100,6 +129,34 @@ func temporalRules(docs []*document) (*correlationRules, bool) {
 	}
 	return out, true
 }
+
+// readCondition reads the bounds of a count, and the field of a value count.
+func (c *correlationRules) readCondition(condition map[string]any) bool {
+	known := 0
+	for _, t := range thresholds {
+		value, ok := condition[t.key]
+		if !ok {
+			continue
+		}
+		known++
+		number, err := json.Marshal(value)
+		if err != nil || !decimalInt.Match(number) {
+			return false
+		}
+		c.bounds = append(c.bounds, &plan.Cmp{Op: t.op, L: &plan.Field{Name: plan.AggCount}, R: &plan.Lit{Kind: plan.Int, Text: string(number)}})
+	}
+	if c.kind == valueCount {
+		field, ok := condition["field"].(string)
+		if !ok || field == "" {
+			return false
+		}
+		c.field = field
+		known++
+	}
+	return len(c.bounds) > 0 && known == len(condition)
+}
+
+const keyTimespan = "timespan"
 
 // plainRule says whether a rule is one event filter and nothing else.
 func plainRule(d *document) bool {
@@ -150,19 +207,18 @@ func stringList(value any) ([]string, bool) {
 	return out, ok && len(out) > 0
 }
 
-// sequence reads a file that is one temporal correlation as a sequence step.
-// It reports false, having read nothing, when a sequence would not say the
-// same.
-func (r *reader) sequence(docs []*document) bool {
-	rules, ok := temporalRules(docs)
+// correlation reads a file that is one correlation. It reports false, having
+// read nothing, when the plan would not say the same.
+func (r *reader) correlation(docs []*document) bool {
+	rules, ok := fileCorrelation(docs)
 	if !ok {
 		return false
 	}
-	before := *r.q
-	beforeSource := *r.q.Root.Source
-	seq := &plan.Sequence{Ordered: rules.ordered, By: rules.by, MaxSpan: &plan.Lit{Kind: plan.Duration, Text: rules.timespan}}
+	before, beforeSource := *r.q, *r.q.Root.Source
 	start, end := len(r.text), 0
 	cover := func(span plan.Span) { start, end = min(start, span.Start), max(end, span.End) }
+	var filters []plan.Expr
+	var steps []plan.SeqStep
 	for _, d := range rules.docs {
 		detection := d.find(keyDetection)
 		stages, ok := r.detection(detection)
@@ -175,9 +231,13 @@ func (r *reader) sequence(docs []*document) bool {
 			return false
 		}
 		cover(detection.span)
-		seq.Steps = append(seq.Steps, plan.SeqStep{Span: detection.span, Cond: filter.Cond})
+		filters = append(filters, filter.Cond)
+		steps = append(steps, plan.SeqStep{Span: detection.span, Cond: filter.Cond})
 	}
+	sequence := rules.kind == temporal || rules.kind == temporalOrdered
 	sourced := false
+	var carried []*entry
+	var window plan.Span
 	for _, d := range docs {
 		for i := range d.entries {
 			e := &d.entries[i]
@@ -185,14 +245,19 @@ func (r *reader) sequence(docs []*document) bool {
 			case e.name == keyDetection:
 			case e.name == keyCorrelation:
 				cover(e.span)
+				window = e.span
+			case e.name == carriedKey:
+				carried = append(carried, e)
 			case e.name == keyLogsource:
 				// The other data sources are the same and lie inside the step.
 				if !sourced {
 					r.logsource(e)
 					sourced = true
 				}
+			case sequence && e.name == keyName && placeholderName.MatchString(e.value.Value):
+				r.q.Skipped = append(r.q.Skipped, e.span)
 			default:
-				r.block(e.span, plan.Metadata, e.name)
+				r.metadata(e)
 			}
 		}
 	}
@@ -202,7 +267,28 @@ func (r *reader) sequence(docs []*document) bool {
 			cover(e.span)
 		}
 	}
-	seq.Span = plan.Span{Start: start, End: end}
-	r.stage(seq)
+	span := plan.Span{Start: start, End: end}
+	if sequence {
+		r.stage(&plan.Sequence{Span: span, Ordered: rules.kind == temporalOrdered, By: rules.by,
+			MaxSpan: &plan.Lit{Kind: plan.Duration, Text: rules.timespan}, Steps: steps})
+	} else {
+		var keys []plan.Key
+		for _, name := range rules.by {
+			keys = append(keys, plan.Key{Name: name})
+		}
+		keys = append(keys, r.bucket(window, rules.timespan))
+		agg := plan.Agg{Span: window, Name: plan.AggCount, Fn: plan.AggCount, Native: rules.kind}
+		if rules.kind == valueCount {
+			agg.Fn, agg.Args = plan.AggDCount, []plan.Expr{&plan.Field{Name: rules.field}}
+		}
+		r.stage(
+			&plan.Filter{Span: span, Cond: plan.Simplify(plan.OrOf(filters...))},
+			&plan.Aggregate{Span: span, Keys: keys, Aggs: []plan.Agg{agg}},
+			&plan.Filter{Span: span, Cond: plan.AndOf(rules.bounds...)},
+		)
+	}
+	for _, e := range carried {
+		r.stage(r.carried(e)...)
+	}
 	return true
 }

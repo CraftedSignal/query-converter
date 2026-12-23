@@ -9,3 +9,5 @@ import (
 
 func TestRead(t *testing.T)   { langtest.Reads(t, "testdata/read.txt", Read) }
 func TestCorpus(t *testing.T) { langtest.Corpus(t, plan.FQL, Read) }
+
+func TestFixedPoint(t *testing.T) { langtest.FixedPoint(t, plan.FQL, Read, Write) }

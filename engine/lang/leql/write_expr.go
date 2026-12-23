@@ -1,0 +1,464 @@
+package leql
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+var symbols = map[plan.CmpOp]string{plan.Eq: "=", plan.Lt: "<", plan.Le: "<=", plan.Gt: ">", plan.Ge: ">="}
+
+var operators = map[plan.MatchKind]string{plan.Contains: "CONTAINS", plan.Prefix: "STARTS-WITH", plan.Suffix: "ENDS-WITH"}
+
+var ipv4Network = regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+/\d+$`)
+
+// The characters around a whole term, as plan.Term defines it.
+const (
+	termStart = `(?:^|[^\p{L}\p{N}])`
+	termEnd   = `(?:[^\p{L}\p{N}]|$)`
+)
+
+type writer struct {
+	q   *plan.Query
+	w   *emit.Writer
+	agg *plan.Aggregate // set once the aggregation is written
+	at  int             // index of the step being written
+}
+
+func (out *writer) stage(st plan.Stage) int { return slices.Index(out.q.Root.Stages, st) }
+
+// condition is the text of one filter; or says that it needs brackets beside
+// another one.
+type condition struct {
+	text string
+	or   bool
+}
+
+func joinConditions(items []condition) string {
+	// Reading drops a repeated condition, so writing does too.
+	var once []condition
+	for _, item := range items {
+		if !slices.Contains(once, item) {
+			once = append(once, item)
+		}
+	}
+	texts := make([]string, len(once))
+	for i, item := range once {
+		texts[i] = item.text
+		if item.or && len(once) > 1 {
+			texts[i] = "(" + item.text + ")"
+		}
+	}
+	return strings.Join(texts, " AND ")
+}
+
+// filter writes the conditions of one filter step, one per part of its AND.
+func (out *writer) filter(f *plan.Filter) ([]condition, *emit.Cannot) {
+	out.at = out.stage(f)
+	cond := plan.Simplify(f.Cond)
+	items := []plan.Expr{cond}
+	if and, ok := cond.(*plan.And); ok {
+		items = and.Items
+	}
+	var written []condition
+	for _, item := range items {
+		or := false
+		switch item.(type) {
+		case *plan.Or, *plan.IsEmpty: // IsEmpty is written as two tests joined by OR
+			or = true
+		}
+		text, no := out.expr(item)
+		if no != nil {
+			return nil, no
+		}
+		written = append(written, condition{text: text, or: or})
+	}
+	return written, nil
+}
+
+// captured checks that every Extract before a filter is what reading the
+// written filter gives back: a named group of one of its own regular
+// expressions. LEQL drops entries that do not match, so another language's
+// extraction, which keeps them, has no form.
+func (out *writer) captured(extracts []plan.Stage, f *plan.Filter) *emit.Cannot {
+	tests := regexTests(f.Cond, nil)
+	for _, st := range extracts {
+		x := st.(*plan.Extract)
+		found := slices.ContainsFunc(tests, func(m *plan.Match) bool {
+			lit, ok := m.Pattern.(*plan.Lit)
+			if !ok {
+				return false
+			}
+			names, rewritten := captures(lit.Text)
+			if m.CI {
+				rewritten = "(?i)" + rewritten
+			}
+			return rewritten == x.Regex && slices.Equal(names, x.Names) && plan.DumpExpr(m.X) == plan.DumpExpr(x.From)
+		})
+		if out.q.Lang != plan.LEQL || !found {
+			return refuse(whatExtract)
+		}
+	}
+	return nil
+}
+
+// noValue says why a value that is not a field or a literal cannot be written.
+func noValue(e plan.Expr) *emit.Cannot {
+	switch x := e.(type) {
+	case *plan.Call:
+		name := x.Fn
+		if name == "" {
+			name = x.Native
+		}
+		return refuse("fn:" + name)
+	case *plan.Arith, *plan.Neg:
+		return refuse("arithmetic")
+	case *plan.EventTime:
+		return refuse("time-window")
+	case *plan.Index:
+		return refuse("index")
+	case *plan.Scalar, *plan.InQuery:
+		return refuse("subquery")
+	case *plan.OpaqueExpr:
+		return emit.No(x.Reason, x.What)
+	}
+	return emit.No(plan.NotMapped, "expression")
+}
+
+// join writes the items of an AND or OR; a group inside it gets brackets.
+func (out *writer) join(items []plan.Expr, operator string) (string, *emit.Cannot) {
+	texts := make([]string, len(items))
+	for i, item := range items {
+		text, no := out.expr(item)
+		if no != nil {
+			return "", no
+		}
+		switch item.(type) {
+		case *plan.And, *plan.Or, *plan.IsEmpty:
+			text = "(" + text + ")"
+		}
+		texts[i] = text
+	}
+	return strings.Join(texts, operator), nil
+}
+
+func (out *writer) expr(e plan.Expr) (string, *emit.Cannot) {
+	switch x := e.(type) {
+	case *plan.And:
+		return out.join(x.Items, " AND ")
+	case *plan.Or:
+		return out.join(x.Items, " OR ")
+	case *plan.Not:
+		return out.not(x)
+	case *plan.Cmp:
+		return out.compare(x, false)
+	case *plan.In:
+		return out.in(x, false)
+	case *plan.Match:
+		return out.match(x, false)
+	case *plan.IsNull:
+		text, no := out.presence(x.X)
+		return "NOT " + text, no
+	case *plan.IsEmpty:
+		// Own text only: a missing key or an empty value.
+		text, no := out.presence(x.X)
+		if no != nil {
+			return "", no
+		}
+		name := strings.TrimSuffix(text, "/")
+		return "NOT " + text + " OR " + name + ` = ""`, nil
+	case *plan.OpaqueExpr:
+		if x.Lang == plan.LEQL {
+			return x.Text, nil
+		}
+		return "", noValue(x)
+	case *plan.Lit:
+		return "", emit.No(plan.NotMapped, "constant")
+	}
+	return "", noValue(e)
+}
+
+// presence writes key/. LEQL-read plans only: other languages' tests for a
+// value are not written (no-equivalent by the lane ruling).
+func (out *writer) presence(e plan.Expr) (string, *emit.Cannot) {
+	f, ok := e.(*plan.Field)
+	if !ok || out.q.Lang != plan.LEQL || !bareKey(f.Name) {
+		return "", refuse("missing-value-test")
+	}
+	return f.Name + "/", nil
+}
+
+// not writes a negation. LEQL drops entries without the key, which is the
+// strict form; a plain one is written the same way with a note.
+func (out *writer) not(n *plan.Not) (string, *emit.Cannot) {
+	var text string
+	var no *emit.Cannot
+	switch x := n.X.(type) {
+	case *plan.IsNull:
+		return out.presence(x.X)
+	case *plan.IsEmpty:
+		// Present and not empty: exactly what != "" says.
+		f, ok := x.X.(*plan.Field)
+		if !ok {
+			return "", noValue(x.X)
+		}
+		name, no := key(f.Name)
+		return name + ` != ""`, no
+	case *plan.Cmp:
+		text, no = out.compare(x, true)
+	case *plan.In:
+		text, no = out.in(x, true)
+	case *plan.Match:
+		text, no = out.match(x, true)
+	default:
+		return "", noValue(n.X)
+	}
+	if no != nil {
+		return "", no
+	}
+	if !n.Strict {
+		for _, name := range plan.Reads(n.X) {
+			if !plan.Present(out.q.Root.Stages, out.at, name) {
+				out.w.Note(n.Pos(), "missing-values", "Entries without the key are dropped in LEQL.")
+				break
+			}
+		}
+	}
+	return text, nil
+}
+
+// operand spells a literal value.
+func operand(e plan.Expr, ci bool) (string, *emit.Cannot) {
+	lit, ok := e.(*plan.Lit)
+	if !ok {
+		return "", noValue(e)
+	}
+	var text string
+	var no *emit.Cannot
+	switch lit.Kind {
+	case plan.String:
+		text, no = quote(lit.Text)
+	case plan.Int, plan.Float:
+		text = lit.Text
+		if !numberRe.MatchString(text) {
+			return "", emit.No(plan.NotMapped, "number")
+		}
+	case plan.Bool:
+		return "", emit.No(plan.NotMapped, "boolean-literal")
+	case plan.Null:
+		return "", refuse("missing-value-test")
+	default:
+		return "", emit.No(plan.NotMapped, "time-literal")
+	}
+	// Letter case does not apply to empty text, and != NOCASE("") reads as
+	// != "".
+	if ci && !(lit.Kind == plan.String && lit.Text == "") {
+		text = "NOCASE(" + text + ")"
+	}
+	return text, no
+}
+
+func (out *writer) compare(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
+	left, ok := c.L.(*plan.Field)
+	if !ok {
+		return "", noValue(c.L)
+	}
+	name, no := key(left.Name)
+	if no != nil {
+		return "", no
+	}
+	op := symbols[c.Op]
+	var right string
+	switch r := c.R.(type) {
+	case *plan.Field:
+		if c.CI {
+			return "", emit.No(plan.NotMapped, "key-comparison")
+		}
+		if c.Op == plan.Eq {
+			op = "=="
+			right, no = key(r.Name)
+		} else if bareKey(r.Name) {
+			right = r.Name
+		} else {
+			return "", emit.No(plan.NotMapped, "key-comparison")
+		}
+	default:
+		if lit, ok := c.R.(*plan.Lit); ok && c.Op != plan.Eq && lit.Kind == plan.String && out.q.Lang != plan.LEQL {
+			return "", emit.No(plan.NotMapped, "string-ordering")
+		}
+		right, no = operand(c.R, c.CI && c.Op == plan.Eq)
+	}
+	if no != nil {
+		return "", no
+	}
+	text := name + " " + op + " " + right
+	if !negated {
+		return text, nil
+	}
+	switch op {
+	case "=":
+		return name + " != " + right, nil
+	case "==":
+		return name + " !== " + right, nil
+	}
+	return "NOT (" + text + ")", nil
+}
+
+func (out *writer) in(x *plan.In, negated bool) (string, *emit.Cannot) {
+	f, ok := x.X.(*plan.Field)
+	if !ok {
+		return "", noValue(x.X)
+	}
+	name, no := key(f.Name)
+	if no != nil {
+		return "", no
+	}
+	if len(x.Items) == 0 {
+		return "", emit.No(plan.NotMapped, "empty-list")
+	}
+	items := make([]string, len(x.Items))
+	for i, item := range x.Items {
+		if items[i], no = operand(item, false); no != nil {
+			return "", no
+		}
+	}
+	op := "IN"
+	if x.CI {
+		op = "IIN"
+	}
+	if negated {
+		op = "NOT " + op
+	}
+	return name + " " + op + " [" + strings.Join(items, ", ") + "]", nil
+}
+
+func (out *writer) match(m *plan.Match, negated bool) (string, *emit.Cannot) {
+	name, whole := "", false
+	switch x := m.X.(type) {
+	case *plan.AnyField:
+		whole = true
+	case *plan.Field:
+		var no *emit.Cannot
+		if name, no = key(x.Name); no != nil {
+			return "", no
+		}
+	default:
+		return "", noValue(m.X)
+	}
+	not := func(text string) string {
+		if negated {
+			return "NOT " + text
+		}
+		return text
+	}
+	// test writes a test of the whole entry, or "key = value".
+	test := func(value string) string {
+		if whole {
+			return not(value)
+		}
+		if negated {
+			return name + " != " + value
+		}
+		return name + " = " + value
+	}
+	if m.Kind == plan.Glob {
+		var b strings.Builder
+		b.WriteString("(?s)^")
+		for _, tok := range m.Glob {
+			switch {
+			case tok.Any:
+				b.WriteString(".*")
+			case tok.One:
+				b.WriteString(".")
+			default:
+				b.WriteString(literalRegex(tok.Lit))
+			}
+		}
+		if whole {
+			return "", emit.No(plan.NotMapped, "wildcard")
+		}
+		return test(regexValue(b.String()+"$", m.CI)), nil
+	}
+	lit, ok := m.Pattern.(*plan.Lit)
+	if !ok {
+		return "", emit.No(plan.NotMapped, "field-reference")
+	}
+	switch m.Kind {
+	case plan.Contains, plan.Prefix, plan.Suffix:
+		if whole {
+			if m.Kind != plan.Contains {
+				return "", emit.No(plan.NotMapped, "keyword")
+			}
+			return test(regexValue(literalRegex(lit.Text), m.CI)), nil
+		}
+		value, no := quote(lit.Text)
+		if no != nil {
+			return "", no
+		}
+		op := operators[m.Kind]
+		if m.CI {
+			op = "I" + op
+		}
+		text := name + " " + op + " " + value
+		if negated {
+			return "NOT (" + text + ")", nil
+		}
+		return text, nil
+	case plan.Term, plan.TermPrefix, plan.TermSuffix:
+		// A keyword is a whole term, matched with letter case, of the entry.
+		if m.Kind == plan.Term && whole && !m.CI {
+			value, no := quote(lit.Text)
+			return not(value), no
+		}
+		pattern := literalRegex(lit.Text)
+		if m.Kind != plan.TermSuffix {
+			pattern = termStart + pattern
+		}
+		if m.Kind != plan.TermPrefix {
+			pattern += termEnd
+		}
+		return test(regexValue(pattern, m.CI)), nil
+	case plan.Regex:
+		pattern := lit.Text
+		if m.Flavor != plan.LEQL {
+			if _, err := regexp.Compile(pattern); err != nil {
+				return "", refuse("regex-dialect")
+			}
+		}
+		if pattern == "" {
+			return "", emit.No(plan.NotMapped, "empty-regex")
+		}
+		if m.Full {
+			pattern = "^(?:" + pattern + ")$"
+		}
+		return test(regexValue(pattern, m.CI)), nil
+	case plan.CIDR:
+		if whole || !strings.Contains(lit.Text, "/") {
+			return "", emit.No(plan.NotMapped, wrapIP)
+		}
+		value := lit.Text
+		if !ipv4Network.MatchString(value) {
+			var no *emit.Cannot
+			if value, no = quote(value); no != nil {
+				return "", no
+			}
+		}
+		return test("IP(" + value + ")"), nil
+	}
+	return "", emit.No(plan.NotMapped, "match")
+}
+
+// literalRegex matches text itself.
+func literalRegex(text string) string {
+	return strings.NewReplacer("\n", `\n`, "\r", `\r`).Replace(regexp.QuoteMeta(text))
+}
+
+func regexValue(pattern string, ci bool) string {
+	if ci {
+		return slashed(pattern) + "i"
+	}
+	return slashed(pattern)
+}

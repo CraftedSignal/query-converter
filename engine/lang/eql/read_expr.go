@@ -11,6 +11,9 @@ import (
 // EQL is three-valued: a test on a missing field is null, and the event does
 // not match, also under "not". Every test reads as a plan.Truth.
 
+// eventTimeField is EQL's name for the time of the event.
+const eventTimeField = "@timestamp"
+
 // maxSplit bounds how deep an unreadable condition is taken apart.
 const maxSplit = 32
 
@@ -231,7 +234,12 @@ func (r *reader) comparison(n *node, op string) plan.Truth {
 		if !equality || isNullLiteral(other) || isTest(other) {
 			return r.opaqueTruth(n.at, plan.NotMapped, "compare-null")
 		}
-		return negate(plan.Known(&plan.IsNull{Span: n.at, X: r.value(other)}), op == "!=")
+		subject := r.value(other)
+		if f, ok := subject.(*plan.Field); ok {
+			// "?" changes nothing in a null test, and writers always set it.
+			f.Optional = false
+		}
+		return negate(plan.Known(&plan.IsNull{Span: n.at, X: subject}), op == "!=")
 	case isTest(left) || isTest(right):
 		test, other := left, right
 		if !isTest(test) {
@@ -510,6 +518,9 @@ func (r *reader) value(n *node) plan.Expr {
 	case *eqlparser.Literal:
 		return literal(n.at, x)
 	case *eqlparser.Field:
+		if x.Name() == eventTimeField {
+			return &plan.EventTime{Span: n.at}
+		}
 		return &plan.Field{Span: n.at, Name: x.Name(), Optional: x.Optional}
 	case *eqlparser.Unary:
 		inner := r.value(n.kids[0])

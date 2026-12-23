@@ -157,7 +157,9 @@ func NNF(e Expr) Expr {
 //
 //	(or (isnull f) (not! (eq f 1)))        becomes  (not (eq f 1))
 //	(or (isnull f) (eq f ""))              becomes  (isempty f)
+//	(or (isnull f) (isempty f))            becomes  (isempty f)
 //	(not! (eq f ""))                       becomes  (not (isempty f))
+//	(and (not (isnull f)) (not (isempty f)))  becomes  (not (isempty f))
 //
 // The fold applies only to tests whose operands are plain fields and literals.
 //
@@ -215,6 +217,15 @@ func simplify(e Expr) Expr {
 					continue
 				}
 				test, negated = n.X, true
+			}
+			if empty, ok := test.(*IsEmpty); ok && negated {
+				// "Has text" already says that the field has a value.
+				if f, ok := empty.X.(*Field); ok {
+					if at, ok := presentAt[f.Name]; ok {
+						drop[at] = true
+					}
+				}
+				continue
 			}
 			fields, ok := plainOperands(test)
 			if !ok || len(fields) == 0 {
@@ -332,6 +343,15 @@ func foldMissing(items []Expr) Expr {
 			if at, ok := missingAt[c.L.(*Field).Name]; ok {
 				items[i] = &IsEmpty{Span: c.Span, X: c.L}
 				drop[at] = true
+			}
+			continue
+		}
+		if empty, ok := item.(*IsEmpty); ok {
+			// "Missing or empty" already covers a missing field.
+			if f, ok := empty.X.(*Field); ok {
+				if at, ok := missingAt[f.Name]; ok {
+					drop[at] = true
+				}
 			}
 			continue
 		}

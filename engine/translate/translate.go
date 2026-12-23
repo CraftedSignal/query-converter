@@ -12,6 +12,7 @@
 package translate
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -27,6 +28,15 @@ const (
 	Partial = "partial" // at least one part is carried as text
 	Unread  = "unread"  // the source could not be read at all
 )
+
+// Check is an independent syntax check of a text in a language, such as the
+// language's reference parser. It returns nil when the text is valid, an
+// error that wraps ErrUnchecked when it could not judge the text (it is larger
+// than the checker's limits), and any other error when the text is not valid.
+type Check func(lang, text string) error
+
+// ErrUnchecked says that a Check could not judge a text.
+var ErrUnchecked = errors.New("not checked")
 
 // Language is one supported language.
 type Language struct {
@@ -132,12 +142,13 @@ func wholeUnread(q *plan.Query) bool {
 }
 
 // Translate reads query in source and writes it in target. accepts is an
-// independent syntax check of the target language (the pinned parser); nil
-// skips that check.
+// independent syntax check of the target language; nil skips that check. A
+// result it rejects is not shown (Outcome.SelfCheck); a result it could not
+// judge is shown with the note "not-checked".
 //
 // A text that holds several queries (plan.WhatStatement) gives one translated
 // query each, in order, with an empty line between them.
-func Translate(source, target, query string, accepts func(lang, text string) bool) Outcome {
+func Translate(source, target, query string, accepts Check) Outcome {
 	q := Read(source, query)
 	if q.Draft {
 		return Outcome{Draft: true}
@@ -221,7 +232,7 @@ func worse(a, b string) string {
 }
 
 // translateOne writes one read query in target and checks the result.
-func translateOne(q *plan.Query, target string, accepts func(lang, text string) bool) Outcome {
+func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 	res := Write(target, q)
 	text := res.Text
 	if text != "" {
@@ -229,7 +240,17 @@ func translateOne(q *plan.Query, target string, accepts func(lang, text string) 
 	}
 	notes := append(append([]plan.Note(nil), q.Notes...), res.Notes...)
 	out := Outcome{Text: text, Notes: notes, Carried: res.Carried}
-	if problem := check(q, target, text, res, accepts); problem != "" {
+	problem := check(q, target, text, res)
+	if problem == "" && text != "" && accepts != nil {
+		switch err := accepts(target, text); {
+		case err == nil:
+		case errors.Is(err, ErrUnchecked):
+			out.Notes = append(out.Notes, plan.Notef(plan.Span{}, "not-checked", "The result is larger than the syntax checker's limit, so the checker did not read it."))
+		default:
+			problem = "target-parser"
+		}
+	}
+	if problem != "" {
 		res = whole(q, plan.NotMapped, "self-check")
 		out = Outcome{Carried: res.Carried, SelfCheck: problem}
 	}
@@ -259,7 +280,7 @@ func count(q *plan.Query, res plan.Result) (steps, native int) {
 	}
 	add := func(span plan.Span, written bool) {
 		steps++
-		if !written {
+		if !written || res.Text == "" {
 			return
 		}
 		for _, c := range lost {
@@ -307,11 +328,17 @@ func carriers(q *plan.Query) map[carriedKey]int {
 	return out
 }
 
-// held reports whether the text of o is inside a larger carried part (a
-// comment between the tokens of a carried step).
+// held reports whether a carried part covers o: the part made for o itself,
+// or a larger one that includes its text (a comment between the tokens of a
+// carried step, a data source inside a carried binding). A part is matched by
+// its place in the source; where one of the two has no place (a node a reader
+// made up while rewriting), by its text alone.
 func held(carried []plan.Carried, o *plan.Opaque) bool {
 	for _, c := range carried {
-		if c.Holds(o.Span) && strings.Contains(c.Text, o.Text) {
+		if !strings.Contains(c.Text, o.Text) {
+			continue
+		}
+		if o.Span.Empty() || c.Span.Empty() || c.Holds(o.Span) {
 			return true
 		}
 	}
@@ -320,28 +347,11 @@ func held(carried []plan.Carried, o *plan.Opaque) bool {
 
 // check is the self-check of one translation. It returns "" when the output
 // is sound and the name of the failed check otherwise.
-func check(q *plan.Query, target, text string, res plan.Result, accepts func(lang, text string) bool) string {
-	// Nothing of the source may vanish: every opaque part is carried, or
-	// written back verbatim in its own language.
-	have := map[carriedKey]int{}
-	everything := false
-	for _, c := range res.Carried {
-		have[carriedKey{c.Lang, "", c.Text}]++
-		everything = everything || (c.Lang == q.Lang && c.Text == q.Text)
-	}
+func check(q *plan.Query, target, text string, res plan.Result) string {
+	// Nothing of the source may vanish: every part kept as text is carried,
+	// or written back verbatim in its own language.
 	for _, o := range plan.Opaques(q) {
-		if everything {
-			break // the whole source is carried as one part
-		}
-		key := carriedKey{o.Lang, "", o.Text}
-		if have[key] > 0 {
-			have[key]--
-			continue
-		}
-		if o.Lang == target && strings.Contains(text, o.Text) {
-			continue
-		}
-		if held(res.Carried, o) {
+		if held(res.Carried, o) || (o.Lang == target && strings.Contains(text, o.Text)) {
 			continue
 		}
 		return "dropped-part"
@@ -392,9 +402,6 @@ func check(q *plan.Query, target, text string, res plan.Result, accepts func(lan
 	again := Write(target, back)
 	if again.Text == "" || carry.Header(target, again.Carried)+again.Text != text {
 		return "not-a-fixed-point"
-	}
-	if accepts != nil && !accepts(target, text) {
-		return "target-parser"
 	}
 	return ""
 }

@@ -1,14 +1,17 @@
 package kql
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
-// placeholderSource is the table name the KQL writer uses for a data source
+// placeholder matches the table names the KQL writer uses for a data source
 // it cannot name.
-const placeholderSource = "Source"
+const placeholderBase = "Source"
+
+var placeholder = regexp.MustCompile(`^` + placeholderBase + `(_[0-9]+)?$`)
 
 const (
 	whatLet      = "let"
@@ -295,7 +298,11 @@ func (p *parser) table() *plan.Source {
 	case first.kind == tIdent && rowSources[first.text] && p.r.lets[first.text] == nil && (first.text != "range" || p.peekAt(1).kind == tIdent):
 		p.pos = p.end
 		span := p.since(start)
-		return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.NotMapped, first.text)}
+		reason := plan.NotMapped
+		if first.text == "externaldata" {
+			reason = plan.DataSource // data the user has to map
+		}
+		return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, reason, first.text)}
 	}
 	name, quoted := "", first.text == "["
 	switch {
@@ -330,7 +337,7 @@ func (p *parser) table() *plan.Source {
 	switch bound := p.r.lets[name]; {
 	case bound != nil:
 		out.Kind = plan.SourceLet
-	case name == placeholderSource && !quoted:
+	case placeholder.MatchString(name) && !quoted:
 		return &plan.Source{Span: span, Kind: plan.SourceNone}
 	}
 	out.Origin = p.origin(span, plan.DataSource, "")

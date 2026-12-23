@@ -194,7 +194,7 @@ func (p *parser) canonical(out *plan.Call, args []node) {
 // strftime converts a .NET style time format of format_datetime.
 func strftime(format string) (string, bool) {
 	specs := []struct{ from, to string }{
-		{"yyyy", "%Y"}, {"yy", "%y"}, {"MM", "%m"}, {"dd", "%d"}, {"HH", "%H"}, {"mm", "%M"}, {"ss", "%S"},
+		{"yyyy", "%Y"}, {"yy", "%y"}, {"MM", "%m"}, {"dd", "%d"}, {"HH", "%H"}, {"mm", "%M"}, {"ss", "%S"}, {"fff", "%3Q"},
 	}
 	var b strings.Builder
 next:
@@ -349,19 +349,27 @@ var aggregates = map[string]aggregateRule{
 func (p *parser) aggregate() []plan.Agg {
 	start := p.pos
 	name, named := p.alias()
+	at := p.pos
 	head := p.peek()
-	if head.kind != tIdent || p.peekAt(1).text != "(" {
-		p.notMapped()
-	}
-	if _, known := aggregateNames[head.text]; !known {
+	if _, known := aggregateNames[head.text]; !known || head.kind != tIdent || p.peekAt(1).text != "(" {
 		p.notMapped() // an expression over aggregates, or an unknown one
 	}
-	p.pos++
-	inner := p.group()
-	if !p.done() {
-		if p.peek().kind == tOp {
+	if close := p.match[p.pos+1]; close < p.end-1 {
+		if p.toks[close+1].kind == tOp {
 			p.notMapped() // arithmetic on an aggregate
 		}
+		p.fail()
+	}
+	p.pos = at
+	return p.aggregateCall(start, name, named)
+}
+
+// aggregateCall reads "agg(args)", which fills the rest of the range. start is
+// the first token of the item.
+func (p *parser) aggregateCall(start int, name string, named bool) []plan.Agg {
+	head := p.next()
+	inner := p.group()
+	if !p.done() {
 		p.fail()
 	}
 	span := p.since(start)
@@ -449,6 +457,11 @@ func (p *parser) aggregate() []plan.Agg {
 	want := rule.args
 	if rule.where {
 		want++
+	}
+	if ok && (rule.fn == plan.AggValues || rule.fn == plan.AggList) && len(vals) == want+1 {
+		if lit, isLit := vals[want].(*plan.Lit); isLit && lit.Kind == plan.Int {
+			agg.Max, agg.Args, vals = lit.Text, vals[:want], vals[:want]
+		}
 	}
 	if ok && len(vals) == want {
 		if _, star := vals[0].(*plan.Star); !star {

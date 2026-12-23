@@ -33,7 +33,8 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 		return nil, false
 	}
 	d := &detector{reader: r, byName: map[string]*selection{}}
-	var condition, timeframe *yaml.Node
+	var condition *yaml.Node
+	var timeframe *entry
 	doubled := false
 	for _, item := range r.entries(m, e.span) {
 		switch item.name {
@@ -42,7 +43,7 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 			condition = resolve(item.value)
 		case keyTimeframe:
 			doubled = doubled || timeframe != nil
-			timeframe = item.value
+			timeframe = &item
 		default:
 			if have := d.byName[item.name]; have != nil {
 				have.duplicate = true
@@ -78,11 +79,8 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 			}
 		}
 	}
-	// A time window bounds an aggregation; no node holds one.
 	if timeframe != nil {
-		if _, kept := stages[len(stages)-1].(*plan.Opaque); !kept {
-			stages = append(stages, r.opaque(e.span, plan.NotMapped, keyTimeframe))
-		}
+		stages = d.window(e.span, timeframe, stages, aggregation != "")
 	}
 	for _, s := range d.selections {
 		if !s.used {
@@ -180,4 +178,36 @@ func (d *detector) search(n *yaml.Node, span plan.Span, top bool) plan.Truth {
 		return d.values(fieldSpec{}, []*yaml.Node{n}, []plan.Span{span}, span)
 	}
 	return d.kept(span, plan.Unreadable, whatNested)
+}
+
+// window applies a time frame. It is the time bucket of an aggregation; with
+// no aggregation it changes no event match and is metadata. A near condition
+// or an aggregation that stays text already holds it.
+func (d *detector) window(span plan.Span, timeframe *entry, stages []plan.Stage, aggregated bool) []plan.Stage {
+	if !aggregated {
+		d.block(timeframe.span, plan.Metadata, keyTimeframe)
+		return stages
+	}
+	for _, st := range stages {
+		agg, ok := st.(*plan.Aggregate)
+		if !ok {
+			continue
+		}
+		value := resolve(timeframe.value)
+		if !timespan.MatchString(value.Value) {
+			return append(stages, d.opaque(span, plan.NotMapped, keyTimeframe))
+		}
+		agg.Keys = append(agg.Keys, d.bucket(timeframe.span, value.Value))
+	}
+	return stages
+}
+
+// timeKey is the name of the time bucket of an aggregation.
+const timeKey = "_time"
+
+// bucket makes the key that splits an aggregation into fixed time windows.
+func (r *reader) bucket(span plan.Span, size string) plan.Key {
+	r.assume(span, "The timeframe is read as fixed windows of that length.")
+	return plan.Key{Span: span, Name: timeKey, Value: &plan.Call{Span: span, Fn: plan.FnBin, Native: keyTimeframe, Lang: plan.Sigma,
+		Args: []plan.Expr{&plan.EventTime{Span: span}, &plan.Lit{Span: span, Kind: plan.Duration, Text: size}}}}
 }

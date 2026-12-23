@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -46,13 +47,20 @@ func gradeProven(response Response) Response {
 }
 
 // accepts is the independent syntax check of tier-two output: the pinned
-// parser of the target language reads it completely.
-func accepts(language, text string) bool {
+// parser of the target language reads it without an error. A text beyond the
+// parser's limits is reported as not checked.
+func accepts(language, text string) error {
 	if len(text) > SourceByteLimit(language) {
-		return false
+		return fmt.Errorf("%w: %d bytes", translate.ErrUnchecked, len(text))
 	}
-	parsed := parseWithTimeout(language, text)
-	return parsed.complete && parsed.invalid == ""
+	errs, resource := syntaxErrors(language, text)
+	switch {
+	case resource:
+		return fmt.Errorf("%w: parser budget", translate.ErrUnchecked)
+	case len(errs) > 0:
+		return errors.New(errs[0])
+	}
+	return nil
 }
 
 func position(text string, offset int) (line, column int) {

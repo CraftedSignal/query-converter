@@ -84,6 +84,11 @@ func TestSimplifyAndNNF(t *testing.T) {
 		{"presence and not empty text is not isempty", Simplify(AndOf(present("x"), NotOf(eq("x", "")))), `(not (isempty $x))`},
 
 		{"a null test is never unknown", Simplify(&Not{Strict: true, X: &IsNull{X: F("x")}}), `(not (isnull $x))`},
+		{"has text already means has a value", Simplify(AndOf(present("x"), &Not{X: &IsEmpty{X: F("x")}})), `(not (isempty $x))`},
+		{"presence and a strict not-empty test is has text", Simplify(AndOf(present("x"), &Not{Strict: true, X: eq("x", "")})), `(not (isempty $x))`},
+		{"has text beside a test of another field keeps both", Simplify(AndOf(present("y"), &Not{X: &IsEmpty{X: F("x")}})), `(and (not (isnull $y)) (not (isempty $x)))`},
+		{"missing or empty already covers missing", Simplify(OrOf(&IsNull{X: F("x")}, &IsEmpty{X: F("x")})), `(isempty $x)`},
+		{"missing or the empty test of another field keeps both", Simplify(OrOf(&IsNull{X: F("y")}, &IsEmpty{X: F("x")})), `(or (isnull $y) (isempty $x))`},
 
 		{"simplify pushes a negation down", Simplify(&Not{X: AndOf(eq("x", "a"), eq("y", "b"))}), `(or (not (eq $x "a")) (not (eq $y "b")))`},
 

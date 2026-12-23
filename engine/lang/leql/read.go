@@ -8,6 +8,7 @@ package leql
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,7 +16,10 @@ import (
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
-var errUnmapped = errors.New("leql: no node for this clause")
+var (
+	errUnmapped = errors.New("leql: no node for this clause")
+	durationRe  = regexp.MustCompile(`^0*[1-9][0-9]*[smhdSMHD]$`)
+)
 
 // segment is one clause, or a run of tokens outside every clause (name "").
 type segment struct {
@@ -327,6 +331,10 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 		agg     *plan.Aggregate
 		slice   bool
 	)
+	bin := r.timeBin(segs)
+	if bin != nil {
+		segs = segs[:len(segs)-1]
+	}
 	for i := 0; i < len(segs); i++ {
 		s := segs[i]
 		c := tailClause{seg: s}
@@ -355,6 +363,11 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 			// A grouping without a calculation counts its entries.
 			if len(a.Aggs) == 0 {
 				a.Aggs = []plan.Agg{{Span: a.Span, Name: fnCount, Fn: plan.AggCount, Native: fnCount}}
+			}
+			if bin != nil {
+				a.Keys = append(a.Keys, *bin)
+				a.Start, a.End = min(a.Start, bin.Start), max(a.End, bin.End)
+				c.seg.start, c.seg.end = a.Start, a.End
 			}
 			a.KeepMissing = len(a.Keys) > 0
 			agg = a
@@ -452,4 +465,38 @@ func (r *reader) aggregatePart(a *plan.Aggregate, s segment) error {
 	}
 	a.Aggs = append(a.Aggs, agg)
 	return p.done()
+}
+
+// timeBinName is the name of the time bin key; LEQL does not name it.
+const timeBinName = "timeslice"
+
+// timeBin reads a timeslice of a fixed duration as a grouping key of the
+// aggregation. A number of slices depends on the searched time range, and
+// having, sort and limit act on the slices in a way the model does not say:
+// those keep the whole aggregation as text. segs is in execution order.
+func (r *reader) timeBin(segs []segment) *plan.Key {
+	n := len(segs)
+	if n < 2 {
+		return nil
+	}
+	for i, s := range segs {
+		timed := s.name == clTimeslice
+		if s.broken || !s.closed || timed != (i == n-1) || !timed && s.name != clGroupby && s.name != clCalculate {
+			return nil
+		}
+		// An unreadable grouping or calculation keeps the text as it was.
+		if !timed && r.aggregatePart(&plan.Aggregate{}, s) != nil {
+			return nil
+		}
+	}
+	s := segs[n-1]
+	if len(s.inner) != 1 || s.inner[0].kind != tWord || !durationRe.MatchString(s.inner[0].text) {
+		return nil
+	}
+	t := s.inner[0]
+	at := plan.Span{Start: t.start, End: t.end}
+	return &plan.Key{Span: plan.Span{Start: s.start, End: s.end}, Name: timeBinName, Value: &plan.Call{
+		Span: at, Fn: plan.FnBin, Native: clTimeslice, Lang: plan.LEQL,
+		Args: []plan.Expr{&plan.EventTime{Span: at}, &plan.Lit{Span: at, Kind: plan.Duration, Text: strings.ToLower(t.text)}},
+	}}
 }

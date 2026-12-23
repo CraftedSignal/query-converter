@@ -169,8 +169,8 @@ detection:
 any where ?User == null or not User : "admin"
 @@ leql target notes=missing-values
 where(User != NOCASE("admin"))
-@@ fql target notes=missing-values
-User:~*!'admin'
+@@ fql
+User:null,User:~*!'admin'
 
 @@ class: not-equal-missing-dropped
 @@ kql target
@@ -215,8 +215,8 @@ detection:
 any where ?User == null or User != "admin"
 @@ leql target notes=missing-values
 where(User != "admin")
-@@ fql target notes=missing-values
-User:!['admin']
+@@ fql
+User:null,User:!['admin']
 
 @@ class: contains-ignoring-case
 @@ kql
@@ -332,8 +332,8 @@ detection:
 any where ?Cmd == null or not Cmd : "*mimi*"
 @@ leql target notes=missing-values
 where(NOT (Cmd ICONTAINS "mimi"))
-@@ fql target notes=missing-values
-Cmd:~*!'*mimi*'
+@@ fql
+Cmd:null,Cmd:~*!'*mimi*'
 
 @@ class: not-contains-missing-dropped
 @@ kql target
@@ -837,6 +837,63 @@ Source
 // NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
 // > transaction host maxspan=5m
 | where eventcount > 3
+
+@@ class: let-table-as-source
+@@ kql source
+let Hits = Source
+| where User == "admin";
+Hits
+| where Count > 5
+@@ spl target
+search index=YOUR_INDEX
+| where User = "admin"
+| where Count > 5
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased: 'admin'
+        Count|gt: 5
+    condition: selection
+@@ eql target
+any where User == "admin" and Count > 5
+@@ leql target
+where(User = "admin" AND Count > 5)
+@@ fql target
+User:['admin']+Count:>5
+
+@@ class: let-table-with-a-data-source
+@@ kql source
+let Hits = DeviceProcessEvents
+| where User == "admin";
+Hits
+| where Count > 5
+@@ spl target
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=YOUR_INDEX
+| where User = "admin"
+| where Count > 5
+@@ eql target
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+any where User == "admin" and Count > 5
+@@ fql target
+User:['admin']+Count:>5
+
+@@ class: same-comment-twice-one-inside-a-kept-step
+@@ spl source
+search index=YOUR_INDEX User="admin"
+```check```
+| transaction host ```check``` maxspan=5m
+@@ kql target partial=no-equivalent:transaction
+// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
+Source
+| where User =~ "admin"
+// check
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
+// > transaction host ```check``` maxspan=5m
 
 @@ class: two-queries-in-one-text
 @@ kql source many

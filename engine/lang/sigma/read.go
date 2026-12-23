@@ -12,6 +12,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const noteAssumed = "assumed-definition"
+
 // Read reads a Sigma rule (one or more YAML documents) into a plan.
 func Read(text string) *plan.Query {
 	nodes, ok := decode(text)
@@ -77,6 +79,16 @@ func (r *reader) opaque(span plan.Span, reason plan.Reason, what string) *plan.O
 
 func (r *reader) block(span plan.Span, reason plan.Reason, what string) {
 	r.q.Blocks = append(r.q.Blocks, r.opaque(span, reason, what))
+}
+
+// assume records an assumption, once per message.
+func (r *reader) assume(span plan.Span, message string) {
+	for _, note := range r.q.Notes {
+		if note.Message == message {
+			return
+		}
+	}
+	r.q.Notes = append(r.q.Notes, plan.Note{Code: noteAssumed, Message: message, Span: span})
 }
 
 func (r *reader) stage(st ...plan.Stage) { r.q.Root.Stages = append(r.q.Root.Stages, st...) }

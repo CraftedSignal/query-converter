@@ -75,6 +75,7 @@ func (p *parser) parse(span plan.Span) plan.Stage {
 			if open || skip || literals == 0 {
 				p.notMapped()
 			}
+			p.r.assigned[name] = true
 			out.Names = append(out.Names, name)
 			open = true
 		}

@@ -483,3 +483,36 @@ filter (and (eq $a 1) (opaque unreadable eql "wildcard(b, \"x\", \"y\",)"))
 eql
 source none
 opaque unreadable eql "   "
+
+@@ case: @timestamp is the event time
+any where @timestamp > "2024-01-01" and `@timestamp` != null
+@@ plan
+eql
+source none
+filter (and (gt $@time "2024-01-01") (not (isnull $@time)))
+
+@@ case: the optional marker says nothing in a null test
+any where ?a != null and ?b == null
+@@ plan
+eql
+source none
+filter (and (not (isnull $a)) (isnull $b))
+
+@@ case: missing or empty text
+any where ?host == null or host == ""
+@@ plan
+eql
+source none
+filter (isempty $host)
+
+@@ case: a block comment of several lines is one comment per line
+/* one
+
+ two */
+any where a == 1
+@@ plan
+eql
+block comment eql " one"
+block comment eql " two "
+source none
+filter (eq $a 1)

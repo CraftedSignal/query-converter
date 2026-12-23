@@ -33,13 +33,20 @@ type Shape struct {
 }
 
 // fit splits the steps of the root pipeline into taken and refused.
-func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot) (taken [][]plan.Stage, takenAt []int, refused []plan.Carried) {
+//
+// blocked says that the rows the steps see are not the ones the output reads
+// (the data source itself is a carried part with steps of its own): then no
+// step can be taken.
+func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, blocked bool) (taken [][]plan.Stage, takenAt []int, refused []plan.Carried) {
 	groups := plan.Groups(q.Root.Stages)
 	var skipped []plan.Stage
+	if blocked {
+		skipped = append(skipped, &plan.Opaque{Reason: plan.NotMapped})
+	}
 	onlyFilters := true
 	for i, group := range groups {
 		refuse := func(reason plan.Reason, what string) {
-			if o, ok := group[0].(*plan.Opaque); ok {
+			if o, ok := group[0].(*plan.Opaque); ok && len(group) == 1 {
 				c := plan.CarriedOf(o)
 				c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
 				refused = append(refused, c)
@@ -67,8 +74,8 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot) (
 			continue
 		}
 		// A step kept as text in another language, or one nobody could read,
-		// is never the shape's to take.
-		if o, ok := group[0].(*plan.Opaque); ok && (o.Lang != s.Lang || o.Reason == plan.Unreadable) {
+		// is never the shape's to take, also when only a part of it is text.
+		if o := foreign(group, s.Lang); o != nil {
 			refuse(o.Reason, o.What)
 			continue
 		}
@@ -104,20 +111,51 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 	own := func(o *plan.Opaque) bool { return o.Lang == s.Lang && o.Reason != plan.Unreadable }
 	for _, block := range work.Blocks {
 		if !own(block) || block.Reason == plan.Comment {
-			carried = append(carried, plan.CarriedOf(block))
+			c := plan.CarriedOf(block)
+			c.Reason = declare(s.Declare, block.Lang, block.Reason, block.What)
+			carried = append(carried, c)
 		}
 	}
-	if o := work.Root.Source.Origin; o != nil && !own(o) {
-		c := plan.CarriedOf(o)
-		c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
-		carried = append(carried, c)
+	// The data source. A fixed shape reads one stream of events: several
+	// data sets are named beside the query like one, and a union whose
+	// branches have steps of their own is carried as one part.
+	blocked := false
+	source := func(o *plan.Opaque) {
+		if o != nil && !own(o) {
+			c := plan.CarriedOf(o)
+			c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
+			carried = append(carried, c)
+		}
+	}
+	if src := work.Root.Source; src.Kind == plan.SourceUnion {
+		plain := true
+		for _, sub := range src.Sub {
+			plain = plain && sub != nil && sub.Source != nil && len(sub.Stages) == 0 && sub.Source.Kind != plan.SourceUnion && len(sub.Source.Args) == 0
+		}
+		if plain {
+			for _, sub := range src.Sub {
+				source(sub.Source.Origin)
+			}
+		} else {
+			blocked = true
+			text := w.Text(src.Span)
+			if text == "" {
+				text = plan.DumpPipeline(&plan.Pipeline{Source: src})
+			}
+			carried = append(carried, plan.Carried{Lang: work.Lang, Text: text, Reason: declare(s.Declare, work.Lang, plan.NotMapped, "union"), What: "union", Span: src.Span})
+		}
+	} else if src.Kind == plan.SourceLet && len(src.Names) > 0 && kept[src.Names[0]] {
+		// The rows come from a binding that stays text.
+		blocked = true
+	} else {
+		source(src.Origin)
 	}
 
 	failed := map[int]*Cannot{}
 	var text string
 	var refused []plan.Carried
 	for {
-		taken, takenAt, lost := fit(s, work, kept, failed)
+		taken, takenAt, lost := fit(s, work, kept, failed, blocked)
 		all := append(append([]plan.Carried(nil), carried...), lost...)
 		sort.SliceStable(all, func(i, j int) bool { return all[i].Span.Start < all[j].Span.Start })
 		w.notes = nil
@@ -139,6 +177,8 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 		text, refused = out, lost
 		break
 	}
+	// A carried part may still name a binding that was put in place.
+	carried = append(carried, context(q, append(append([]plan.Carried(nil), carried...), refused...))...)
 
 	// A comment between the tokens of a carried step is already in the
 	// carried text.

@@ -20,6 +20,7 @@ package carry
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -267,19 +268,33 @@ func isCarrierLine(content string) bool {
 func Header(target string, carried []plan.Carried) string {
 	count := 0
 	var whats []string
-	seen := map[string]bool{}
+	times := map[string]int{}
 	for _, c := range carried {
 		if !c.Reason.Lossy() {
 			continue
 		}
 		count++
-		if what := safeWhat(c.What); what != "" && !seen[what] && len(whats) < 5 {
-			seen[what] = true
-			whats = append(whats, what)
+		if what := safeWhat(c.What); what != "" {
+			if times[what] == 0 {
+				whats = append(whats, what)
+			}
+			times[what]++
 		}
 	}
 	if count == 0 || !InText(target) {
 		return ""
+	}
+	// The most frequent kinds first, then by name: the line must not depend
+	// on the order of the parts, which differs between a first writing and a
+	// writing of what was read back.
+	sort.Slice(whats, func(i, j int) bool {
+		if times[whats[i]] != times[whats[j]] {
+			return times[whats[i]] > times[whats[j]]
+		}
+		return whats[i] < whats[j]
+	})
+	if len(whats) > 5 {
+		whats = whats[:5]
 	}
 	text := headPartial + " 1 part is not translated"
 	if count > 1 {

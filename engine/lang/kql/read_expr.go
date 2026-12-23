@@ -106,6 +106,12 @@ func equality(span plan.Span, l, r node, ci bool) plan.Truth {
 		}
 	}
 	eq := compare(span, plan.Eq, l.value(), r.value(), ci)
+	// A KQL text value is never missing: comparing with "" asks for empty.
+	if lit, ok := eq.R.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text == "" {
+		if _, both := eq.L.(*plan.Lit); !both {
+			return plan.Known(&plan.IsEmpty{Span: span, X: eq.L})
+		}
+	}
 	out := plan.Known(eq)
 	a, aok := eq.L.(*plan.Field)
 	b, bok := eq.R.(*plan.Field)
@@ -174,12 +180,12 @@ func (p *parser) operator(start int, left node) node {
 		}
 		p.pos += 2
 		pattern := p.additive().value()
-		return sign(plan.Strict(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: left.value(), Pattern: pattern, Flavor: plan.KQL}))
+		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: left.value(), Pattern: pattern, Flavor: plan.KQL}))
 	}
 	if s, ok := stringOps[op]; ok {
 		p.pos++
 		pattern := p.additive().value()
-		return sign(plan.Strict(&plan.Match{Span: p.since(start), Kind: s.kind, X: subject(left.value()), Pattern: pattern, CI: s.ci}))
+		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: s.kind, X: subject(left.value()), Pattern: pattern, CI: s.ci}))
 	}
 	return left
 }
@@ -230,7 +236,7 @@ func (p *parser) searchTerm(start int, left node) node {
 		kind = plan.TermPrefix
 	}
 	lit = &plan.Lit{Span: lit.Span, Kind: plan.String, Text: text}
-	return test(plan.Strict(&plan.Match{Span: p.since(start), Kind: kind, X: x, Pattern: lit, CI: !p.searchCS}))
+	return test(plan.Known(&plan.Match{Span: p.since(start), Kind: kind, X: x, Pattern: lit, CI: !p.searchCS}))
 }
 
 // subquery reports whether the inside of a bracket is a table expression.
@@ -338,9 +344,9 @@ func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
 	truths := make([]plan.Truth, len(items))
 	for i, item := range items {
 		if _, ok := item.(*plan.Lit); ok {
-			truths[i] = plan.Strict(&plan.Match{Span: span, Kind: plan.Term, X: subject(x), Pattern: item, CI: true})
+			truths[i] = plan.Known(&plan.Match{Span: span, Kind: plan.Term, X: subject(x), Pattern: item, CI: true})
 		} else {
-			truths[i] = plan.Strict(&plan.Call{Span: span, Fn: fn, Native: op, Lang: plan.KQL, Args: []plan.Expr{x, item}})
+			truths[i] = plan.Known(&plan.Call{Span: span, Fn: fn, Native: op, Lang: plan.KQL, Args: []plan.Expr{x, item}})
 		}
 	}
 	if fn == plan.FnHasAll {

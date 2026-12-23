@@ -3,7 +3,6 @@ package fql
 import (
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -180,9 +179,9 @@ func (r *reader) test(field *plan.Field, op string, rhs operand, span plan.Span)
 	case equality[op] && rhs.list:
 		return r.exactList(field, rhs.items, span), ""
 	case equality[op]:
-		return r.pattern(field, rhs.items[0], false, span), ""
+		return r.pattern(field, rhs.items[0], false, false, span), ""
 	case wildcard[op]:
-		return r.pattern(field, rhs.items[0], true, span), ""
+		return r.pattern(field, rhs.items[0], true, op != ":*", span), ""
 	case textMatch[op]:
 		tests := make([]plan.Truth, len(rhs.items))
 		for i, v := range rhs.items {
@@ -217,10 +216,7 @@ func words(v value) (string, bool) {
 		return "", false
 	}
 	text := unescape(v)
-	first, _ := utf8.DecodeRuneInString(text)
-	last, _ := utf8.DecodeLastRuneInString(text)
-	alnum := func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) }
-	return text, alnum(first) && alnum(last) && !strings.Contains(text, "*")
+	return text, textMatches(plan.Str(text))
 }
 
 // literal types a scalar that is not a pattern.
@@ -291,9 +287,9 @@ func (r *reader) exactList(field *plan.Field, items []value, span plan.Span) pla
 }
 
 // pattern reads a scalar in which "*" is any run of characters. With star set
-// the operator is a wildcard operator: it ignores case and "?" is one
-// character.
-func (r *reader) pattern(field *plan.Field, v value, star bool, span plan.Span) plan.Truth {
+// the operator is a wildcard operator (":*", ":~*"), in which "?" is one
+// character; ci is set for ":~*", which ignores case.
+func (r *reader) pattern(field *plan.Field, v value, star, ci bool, span plan.Span) plan.Truth {
 	if v.quote == 0 && literal(v).Kind == plan.Null {
 		return known(&plan.IsNull{Span: span, X: field}, span)
 	}
@@ -306,7 +302,7 @@ func (r *reader) pattern(field *plan.Field, v value, star bool, span plan.Span) 
 				lit.Text = tokens[0].Lit
 			}
 		}
-		return strict(&plan.Cmp{Span: span, Op: plan.Eq, L: field, R: lit, CI: star && lit.Kind == plan.String}, span)
+		return strict(&plan.Cmp{Span: span, Op: plan.Eq, L: field, R: lit, CI: ci && lit.Kind == plan.String}, span)
 	}
 	if len(tokens) == 1 && tokens[0].Any {
 		return known(&plan.Not{Span: span, X: &plan.IsNull{Span: span, X: field}}, span)
@@ -314,7 +310,7 @@ func (r *reader) pattern(field *plan.Field, v value, star bool, span plan.Span) 
 	if !star {
 		r.note(span, "assumed-definition", "A \"*\" in a value of \":\" is read as a wildcard; whether it is one depends on the Falcon endpoint.")
 	}
-	match := &plan.Match{Span: span, X: field, CI: star}
+	match := &plan.Match{Span: span, X: field, CI: ci}
 	leading, trailing := tokens[0].Any, tokens[len(tokens)-1].Any
 	body := tokens
 	if leading {

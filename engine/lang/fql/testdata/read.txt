@@ -245,24 +245,24 @@ url:'/a?b=1'
 fql
 source none
 filter (eq $url "/a?b=1")
-@@ case: wildcard operator ignores case
+@@ case: wildcard operator is case-sensitive
 name:*'*prod*'
 @@ plan
 fql
 source none
-filter (contains~ $name "prod")
+filter (contains $name "prod")
 @@ case: wildcard operator without wildcard
 name:*'prod'
 @@ plan
 fql
 source none
-filter (eq~ $name "prod")
+filter (eq $name "prod")
 @@ case: question mark under the wildcard operator
 name:*'web?1'
 @@ plan
 fql
 source none
-filter (glob~ $name "web?1")
+filter (glob $name "web?1")
 @@ case: case-insensitive wildcard operator
 name:~*'*PROD*'
 @@ plan
@@ -397,7 +397,7 @@ filter (and (eq $a 1) (opaque not-mapped fql free-text "'evil'"))
 fql
 source none
 filter (or (eq $RemotePort 445) (eq $RemotePort 3389))
-opaque not-mapped fql timerange "timerange(24h)"
+filter (ge $@time ago(span(24h)))
 @@ case: sort and limit pipes
 a:1 | sort(created_at.desc, name|asc) | limit(10)
 @@ plan
@@ -551,3 +551,18 @@ fql
 draft
 source none
 opaque unreadable fql syntax "a:1 + NOT"
+@@ case: time range with a unit the model lacks is kept
+a:1 | timerange(1y)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+opaque not-mapped fql timerange "timerange(1y)"
+@@ case: doubled pipe
+a:1 || limit(1)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+opaque unreadable fql syntax "|"
+limit 1

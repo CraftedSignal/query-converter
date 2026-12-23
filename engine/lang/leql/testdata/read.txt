@@ -490,13 +490,13 @@ source none
 filter (eq $a 1)
 limit 10
 
-@@ case: timeslice has no node, the aggregation is kept with it
+@@ case: a timeslice of a duration is a time bin of the aggregation
 where(a=1) calculate(count) timeslice(30m)
 @@ plan
 leql
 source none
 filter (eq $a 1)
-opaque not-mapped leql timeslice "calculate(count) timeslice(30m)"
+aggregate keep-missing by [timeslice=bin($@time span(30m))] [count=count()]
 
 @@ case: select with aliases applies after where
 select(user as account, host) where(a=1)
@@ -654,3 +654,25 @@ leql
 source none
 filter (eq $a 1)
 opaque not-mapped leql sort "sort(desc)"
+
+@@ case: a timeslice beside a grouping adds the time bin as the last key
+groupby(user) calculate(unique:ip) timeslice(1h)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user, timeslice=bin($@time span(1h))] [`unique:ip`=dcount($ip)]
+
+@@ case: a number of slices depends on the searched time range
+where(a=1) calculate(count) timeslice(60)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque not-mapped leql timeslice "calculate(count) timeslice(60)"
+
+@@ case: having over time slices keeps the aggregation
+groupby(a) calculate(count) having(count>1) timeslice(5m)
+@@ plan
+leql
+source none
+opaque not-mapped leql timeslice "groupby(a) calculate(count) having(count>1) timeslice(5m)"

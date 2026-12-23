@@ -11,15 +11,19 @@ import (
 
 var rowCount = regexp.MustCompile(`^[0-9]+$`)
 
-// readPipe reads one pipe step; tokens[0] is the pipe. The step's span holds
-// the pipe, because FQL has no step separator that accounting would skip.
+var window = regexp.MustCompile(`^[0-9]+(ms|s|m|h|d|w)$`)
+
+// readPipe reads one pipe step; tokens[0] is the pipe, which is a separator
+// and not part of the step.
 func readPipe(src string, tokens []token) plan.Stage {
-	span := spanOf(tokens)
 	if len(tokens) < 2 {
+		// A pipe with no command between two steps.
+		span := spanOf(tokens)
 		return unreadable(span, src[span.Start:span.End])
 	}
 	rest := tokens[1:]
-	text := src[rest[0].start:span.End]
+	span := spanOf(rest)
+	text := src[span.Start:span.End]
 	name := rest[0]
 	args, ok := pipeArgs(src, rest[1:])
 	if name.kind != tokWord || !ok {
@@ -33,6 +37,10 @@ func readPipe(src string, tokens []token) plan.Stage {
 	case "sort":
 		if keys := sortKeys(args); keys != nil {
 			return &plan.Sort{Span: span, Keys: keys}
+		}
+	case "timerange":
+		if window.MatchString(args) {
+			return timeFilter(span, args)
 		}
 	}
 	return &plan.Opaque{Span: span, Lang: plan.FQL, Text: text, Reason: plan.NotMapped, What: strings.ToLower(name.text)}
@@ -88,4 +96,10 @@ func sortKeys(args string) []plan.SortKey {
 		keys[i] = plan.SortKey{Value: &plan.Field{Name: key.Property}, Desc: key.Direction == parser.SortDescending}
 	}
 	return keys
+}
+
+// timeFilter reads "timerange(24h)": the event is not older than that.
+func timeFilter(span plan.Span, duration string) *plan.Filter {
+	ago := &plan.Call{Span: span, Fn: plan.FnAgo, Native: "timerange", Lang: plan.FQL, Args: []plan.Expr{&plan.Lit{Span: span, Kind: plan.Duration, Text: duration}}}
+	return &plan.Filter{Span: span, Cond: &plan.Cmp{Span: span, Op: plan.Ge, L: &plan.EventTime{Span: span}, R: ago}}
 }

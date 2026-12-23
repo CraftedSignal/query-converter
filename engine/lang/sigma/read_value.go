@@ -50,6 +50,7 @@ type fieldSpec struct {
 	steps            []string // string transformations and position modifiers, in order
 	positioned       bool
 	all, neq, expand bool
+	anyOf            bool // the "any" word some rules write for the default
 	cased            bool
 	casedAfter       int // number of steps before the last "cased"
 	ignoreCase       bool
@@ -108,7 +109,11 @@ func parseField(key string) (spec fieldSpec, reason plan.Reason, bad string) {
 			spec.cased = true
 			spec.casedAfter = len(spec.steps)
 		case "all":
+			ok = !spec.anyOf
 			spec.all = true
+		case "any":
+			ok = !spec.all
+			spec.anyOf = true
 		case "neq":
 			spec.neq = true
 		case "expand":
@@ -123,7 +128,7 @@ func parseField(key string) (spec fieldSpec, reason plan.Reason, bad string) {
 		// A keyword has no field: only these say something about it.
 		if spec.field == "" {
 			switch m {
-			case "all", "re", "i", "m", "s", "contains", "cased":
+			case "all", "any", "re", "i", "m", "s", "contains", "cased":
 			default:
 				ok = false
 			}
@@ -150,6 +155,9 @@ func (d *detector) field(e entry) plan.Truth {
 	spec, reason, bad := parseField(e.name)
 	if bad != "" {
 		return d.kept(e.span, reason, whatModifier+bad)
+	}
+	if spec.anyOf {
+		d.assume(e.span, "`any` is not a Sigma modifier; it is read as: any of the values.")
 	}
 	n := resolve(e.value)
 	value := plan.Span{Start: d.offset(e.value), End: e.span.End}

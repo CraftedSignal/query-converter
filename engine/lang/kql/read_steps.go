@@ -68,7 +68,7 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	case "project", "project-keep", "project-away", "project-rename", "project-reorder":
 		return one(p.project(name, span))
 	case "summarize":
-		return one(p.summarize(span))
+		return p.summarize(span)
 	case "distinct":
 		return one(p.distinct(span))
 	case "count":
@@ -193,6 +193,7 @@ func (p *parser) alias() (string, bool) {
 	if t := p.peek(); t.kind == tIdent || t.text == "[" {
 		var name string
 		if try(func() { name = p.name() }) == "" && p.accept("=") {
+			p.r.assigned[name] = true
 			return name, true
 		}
 		p.pos = i
@@ -309,6 +310,12 @@ func (p *parser) sortKeys() []plan.SortKey {
 			key.Desc = false
 		case item.accept("desc"):
 		}
+		// Without "nulls", rows without the key come first when ascending
+		// and last when descending.
+		key.Nulls = plan.NullsFirst
+		if key.Desc {
+			key.Nulls = plan.NullsLast
+		}
 		if item.accept("nulls") {
 			switch {
 			case item.accept("first"):
@@ -337,14 +344,13 @@ func (p *parser) groupKey(unnamed *int) plan.Key {
 	return key
 }
 
-func (p *parser) summarize(span plan.Span) plan.Stage {
+func (p *parser) summarize(span plan.Span) []plan.Stage {
 	p.hintOptions(span)
 	out := &plan.Aggregate{Span: span, KeepMissing: true}
 	by := p.find(p.pos, p.end, "by")
+	var items []*parser
 	if by > p.pos {
-		for _, item := range p.sub(p.pos, by).items() {
-			out.Aggs = append(out.Aggs, item.aggregate()...)
-		}
+		items = p.sub(p.pos, by).items()
 	}
 	if by < p.end {
 		unnamed := 0
@@ -356,11 +362,23 @@ func (p *parser) summarize(span plan.Span) plan.Stage {
 			out.Keys = append(out.Keys, item.groupKey(&unnamed))
 		}
 	}
+	var after []plan.Assign
+	for _, item := range items {
+		if agg, set, ok := item.wrapped(out.Keys); ok {
+			out.Aggs = append(out.Aggs, agg)
+			after = append(after, set)
+			continue
+		}
+		out.Aggs = append(out.Aggs, item.aggregate()...)
+	}
 	if len(out.Aggs) == 0 && len(out.Keys) == 0 {
 		p.fail()
 	}
 	p.pos = p.end
-	return out
+	if after != nil {
+		return []plan.Stage{out, &plan.Extend{Span: span, Sets: after}}
+	}
+	return []plan.Stage{out}
 }
 
 func (p *parser) distinct(span plan.Span) plan.Stage {

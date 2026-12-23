@@ -35,19 +35,19 @@ kql
 source named [T] origin source kql "T"
 filter (and (term $a "x") (contains $b "y") (prefix $c "s") (suffix $d "t") (termprefix $e "p") (termsuffix $f "q"))
 
-@@ case: negated string operators are strict
+@@ case: negated string operators are plain
 T | where a !has "x" and b !contains "y" and c !startswith "s" and d !endswith_cs "t" and e !hasprefix "p" and f !has_cs "q"
 @@ plan
 kql
 source named [T] origin source kql "T"
-filter (and (not! (term~ $a "x")) (not! (contains~ $b "y")) (not! (prefix~ $c "s")) (not! (suffix $d "t")) (not! (termprefix~ $e "p")) (not! (term $f "q")))
+filter (and (not (term~ $a "x")) (not (contains~ $b "y")) (not (prefix~ $c "s")) (not (suffix $d "t")) (not (termprefix~ $e "p")) (not (term $f "q")))
 
 @@ case: regex
 T | where a matches regex @"^x\d+$" and not(b matches regex "a|b")
 @@ plan
 kql
 source named [T] origin source kql "T"
-filter (and (regex $a "^x\\d+$") (not! (regex $b "a|b")))
+filter (and (regex $a "^x\\d+$") (not (regex $b "a|b")))
 
 @@ case: in lists
 T | where a in ("x","y") and b !in (1,2) and c in~ ("z") and d !in~ ("w")
@@ -84,7 +84,7 @@ T | where not(a has_any ("x", "y"))
 @@ plan
 kql
 source named [T] origin source kql "T"
-filter (and (not! (term~ $a "x")) (not! (term~ $a "y")))
+filter (and (not (term~ $a "x")) (not (term~ $a "y")))
 
 @@ case: has_any over a list that is not literal
 T | where a has_any (suspicious)
@@ -161,7 +161,7 @@ T | where not(a == "x" or b contains "y") or c == 1
 @@ plan
 kql
 source named [T] origin source kql "T"
-filter (or (and (not (eq $a "x")) (not! (contains~ $b "y"))) (eq $c 1))
+filter (or (and (not (eq $a "x")) (not (contains~ $b "y"))) (eq $c 1))
 
 @@ case: comparison of two fields
 T | where a != b
@@ -312,7 +312,7 @@ T | summarize n=count(), c=dcountif(a, b contains "x"), s=sumif(v, v > 0) by bin
 @@ plan
 kql
 source named [T] origin source kql "T"
-aggregate keep-missing by [TimeGenerated=bin($TimeGenerated span(1h)), u=lower($User), p_q=$p.q] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
+aggregate keep-missing by [TimeGenerated=bin($@time span(1h)), u=lower($User), p_q=$p.q] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
 
 @@ case: arg_max percentile any
 T | summarize arg_max(t, *), m=arg_min(t, a, b), percentile(x, 95), percentiles(y, 50, 90), take_any(z), any(w), stdev(x), variance(x), count_distinct(k)
@@ -326,7 +326,7 @@ T | summarize h=hll(a), make_set(b, 10) by c
 @@ plan
 kql
 source named [T] origin source kql "T"
-aggregate keep-missing by [c] [h=?hll($a), set_b=?make_set($b 10)]
+aggregate keep-missing by [c] [h=?hll($a), set_b=values($b) max 10]
 
 @@ case: summarize by without aggregates
 T | summarize by a, b
@@ -335,12 +335,13 @@ kql
 source named [T] origin source kql "T"
 aggregate keep-missing by [a, b] []
 
-@@ case: an expression over aggregates is kept
+@@ case: an expression over an aggregate is computed afterwards
 T | summarize r = count() * 2 by a
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql summarize "summarize r = count() * 2 by a"
+aggregate keep-missing by [a] [r=count()]
+extend r=(* $r 2)
 
 @@ case: distinct and count
 T | distinct a, b
@@ -363,7 +364,7 @@ T | sort by a, b asc, c desc | order by d asc nulls last
 @@ plan
 kql
 source named [T] origin source kql "T"
-sort [$a desc, $b asc, $c desc]
+sort [$a desc nulls-last, $b asc nulls-first, $c desc nulls-last]
 sort [$d asc nulls-last]
 
 @@ case: top take limit
@@ -371,7 +372,7 @@ T | top 5 by a | top 3 by b asc nulls first | take 10 | limit 2
 @@ plan
 kql
 source named [T] origin source kql "T"
-top 5 [$a desc]
+top 5 [$a desc nulls-last]
 top 3 [$b asc nulls-first]
 limit 10
 limit 2
@@ -535,7 +536,7 @@ let ioc = externaldata(u:string) [@"https://x/y.csv"] with (format="csv");
 T | where Url in (ioc)
 @@ plan
 kql
-let ioc = {source opaque origin not-mapped kql externaldata "externaldata(u:string) [@\"https://x/y.csv\"] with (format=\"csv\")"}
+let ioc = {source opaque origin source kql externaldata "externaldata(u:string) [@\"https://x/y.csv\"] with (format=\"csv\")"}
 source named [T] origin source kql "T"
 filter (in $Url [$ioc])
 
@@ -648,8 +649,8 @@ T
 some text
 @@ plan
 kql
-block unreadable kql prose "# My rule\nTitle: something, it's odd\n\n```KQL"
-block unreadable kql prose "```\n## MITRE\nsome text"
+block comment kql prose "# My rule\nTitle: something, it's odd\n\n```KQL"
+block comment kql prose "```\n## MITRE\nsome text"
 source named [T] origin source kql "T"
 limit 1
 
@@ -660,7 +661,7 @@ limit 1
 T | take 1
 @@ plan
 kql
-block unreadable kql prose "/*\n * Title: x\n */"
+block comment kql prose "/*\n * Title: x\n */"
 source named [T] origin source kql "T"
 limit 1
 
@@ -780,7 +781,7 @@ extend a=(index (index $d 0) "name")
 T | take 1```
 @@ plan
 kql
-block unreadable kql prose "```"
+block comment kql prose "```"
 source named [T] origin source kql "T"
 limit 1
 
@@ -790,7 +791,7 @@ T | take 1;
 Purpose: find things that don't belong
 @@ plan
 kql
-block unreadable kql prose "Purpose: find things that don't belong"
+block comment kql prose "Purpose: find things that don't belong"
 source named [T] origin source kql "T"
 limit 1
 
@@ -807,3 +808,98 @@ T | summarize kind = count() by 0_
 kql
 source named [T] origin source kql "T"
 aggregate keep-missing by [0_] [kind=count()]
+
+@@ case: comparing with empty text
+T | where a == "" and b != "" and c =~ "" and "" == d
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (isempty $a) (not (isempty $b)) (isempty $c) (isempty $d))
+
+@@ case: negated text tests keep rows without the value
+T | where not(a contains "x") and b !has_any ("y") and c > 1 and not(d > 1)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (contains~ $a "x")) (not (term~ $b "y")) (gt $c 1) (not! (gt $d 1)))
+
+@@ case: the event time columns
+T | where Timestamp > ago(1d) | project TimeGenerated, x = Timestamp | sort by TimeGenerated asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (gt $@time ago(span(1d)))
+project keep [TimeGenerated, x=$@time]
+sort [$@time asc nulls-first]
+
+@@ case: an event time column the query assigns itself
+T | extend TimeGenerated = todatetime(t) | where TimeGenerated > ago(1d)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend TimeGenerated=totime($t)
+filter (gt $TimeGenerated ago(span(1d)))
+
+@@ case: a numbered placeholder source
+Source_2 | take 1
+@@ plan
+kql
+source none
+limit 1
+
+@@ case: capped collections
+T | summarize make_set(a, 10), l=make_list_if(b, c > 1, 5) by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [k] [set_a=values($a) max 10, l=list($b) if (gt $c 1) max 5]
+
+@@ case: an expression around one aggregate
+T | summarize r = round(avg(x), 1), n=count() by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [k] [r=avg($x), n=count()]
+extend r=round($r 1)
+
+@@ case: arithmetic around one aggregate and a key
+T | summarize r = sum(x) / 1000 + k by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [k] [r=sum($x)]
+extend r=(+ (/ $r 1000) $k)
+
+@@ case: an expression over two aggregates is kept
+T | summarize r = sum(a) / count() by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql summarize "summarize r = sum(a) / count() by k"
+
+@@ case: text between two steps
+T
+| where a == 1
+# then limit
+| take 1
+@@ plan
+kql
+block comment kql prose "# then limit"
+source named [T] origin source kql "T"
+filter (eq $a 1)
+limit 1
+
+@@ case: a further query keeps the rest as one block
+T | take 1
+
+U | take 2
+// more
+
+V
+| take 3
+
+@@ plan
+kql
+block not-mapped kql statement "U | take 2\n// more\n\nV\n| take 3"
+source named [T] origin source kql "T"
+limit 1

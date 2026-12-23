@@ -137,11 +137,14 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 	agg := &plan.Aggregate{Span: at, KeepMissing: len(values) > 0,
 		Aggs: []plan.Agg{{Span: at, Name: countName, Fn: plan.AggCount, Native: name}}}
 	for _, v := range values {
-		field, ok := v.(*plan.Field)
-		if !ok {
+		switch x := v.(type) {
+		case *plan.Field:
+			agg.Keys = append(agg.Keys, plan.Key{Span: x.Span, Name: x.Name})
+		case *plan.EventTime:
+			agg.Keys = append(agg.Keys, plan.Key{Span: x.Span, Name: eventTimeField, Value: x})
+		default:
 			return nil, false
 		}
-		agg.Keys = append(agg.Keys, plan.Key{Span: field.Span, Name: field.Name})
 	}
 	r.q.Notes = append(r.q.Notes, plan.Notef(at, "assumed-definition",
 		"EQL %s also adds percentage and host columns; only %s is translated.", name, countName))

@@ -144,7 +144,9 @@ func (r *reader) comments(all []comment) {
 		c := all[i]
 		if c.block {
 			// A block comment is never a carrier: its content is the comment.
-			place(carry.Item{Node: &plan.Opaque{Text: c.content, Reason: plan.Comment}}, c.span)
+			for _, line := range commentLines(c) {
+				place(carry.Item{Node: &plan.Opaque{Text: line.content, Reason: plan.Comment}}, line.span)
+			}
 			i++
 			continue
 		}
@@ -166,6 +168,26 @@ func (r *reader) comments(all []comment) {
 		stages := r.q.Root.Stages
 		sort.SliceStable(stages, func(a, b int) bool { return stages[a].Pos().Start < stages[b].Pos().Start })
 	}
+}
+
+// commentLines gives a block comment as one comment per line that has text, so
+// that it reads the same when it is written back as "//" lines. A comment of
+// one line, or without any text, stays whole.
+func commentLines(c comment) []comment {
+	if !strings.Contains(c.content, "\n") || strings.TrimSpace(c.content) == "" {
+		return []comment{c}
+	}
+	var out []comment
+	at := c.span.Start + len("/*")
+	for _, line := range strings.Split(c.content, "\n") {
+		if text := strings.TrimRight(line, "\r"); strings.TrimSpace(text) != "" {
+			out = append(out, comment{span: plan.Span{Start: at, End: at + len(text)}, content: text, block: true})
+		}
+		at += len(line) + 1
+	}
+	// The first and last line with text own the delimiters.
+	out[0].span.Start, out[len(out)-1].span.End = c.span.Start, c.span.End
+	return out
 }
 
 // adjacentLines reports whether the text between two comments is one line

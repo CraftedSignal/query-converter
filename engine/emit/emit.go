@@ -178,10 +178,10 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 		groups = groups[1:]
 	}
 	for _, group := range groups {
-		if o, ok := group[0].(*plan.Opaque); ok {
-			if o.Lang != w.lang {
-				return "", No(o.Reason, o.What)
-			}
+		if o := foreign(group, w.lang); o != nil {
+			return "", No(o.Reason, o.What)
+		}
+		if o, ok := group[0].(*plan.Opaque); ok && len(group) == 1 {
 			text += " | " + o.Text
 			continue
 		}
@@ -243,6 +243,91 @@ func carriedStep(q *plan.Query, group []plan.Stage, reason plan.Reason, what str
 		text = strings.Join(parts, " | ")
 	}
 	return plan.Carried{Lang: q.Lang, Text: text, Reason: reason, What: what, Span: span}
+}
+
+// foreign returns the stage of a step that the language cannot write back: an
+// opaque stage in another language, or one nobody could read. A step may hold
+// such a stage beside others (a reader that understood only a part of it);
+// the step is then carried whole.
+func foreign(group []plan.Stage, lang string) *plan.Opaque {
+	for _, st := range group {
+		if o, ok := st.(*plan.Opaque); ok && (o.Lang != lang || o.Reason == plan.Unreadable) {
+			return o
+		}
+	}
+	return nil
+}
+
+// carriedGroup is the carried entry for a step that has a foreign stage.
+func carriedGroup(q *plan.Query, group []plan.Stage, o *plan.Opaque, reason plan.Reason) plan.Carried {
+	if len(group) == 1 {
+		c := plan.CarriedOf(o)
+		c.Reason = reason
+		return c
+	}
+	return carriedStep(q, group, reason, o.What)
+}
+
+func named(text, name string) bool {
+	word := func(c byte) bool {
+		return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+	}
+	for at := 0; ; {
+		i := strings.Index(text[at:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := at+i, at+i+len(name)
+		if (start == 0 || !word(text[start-1])) && (end == len(text) || !word(text[end])) {
+			return true
+		}
+		at = end
+	}
+}
+
+// context returns the bindings of q that a carried part still names although
+// they are no longer in the output (their value was put where it is used).
+// Such a binding is kept as a comment, so that the carried text stays
+// complete. A binding named by a kept binding is kept too.
+func context(q *plan.Query, carried []plan.Carried) []plan.Carried {
+	var texts []string
+	have := map[plan.Span]bool{}
+	for _, c := range carried {
+		have[c.Span] = true
+		if c.Lang == q.Lang && c.Reason != plan.Comment && c.Reason != plan.DataSource {
+			texts = append(texts, c.Text)
+		}
+	}
+	text := func(let *plan.Let) string {
+		if let.Span.Empty() || let.Span.End > len(q.Text) {
+			return ""
+		}
+		return q.Text[let.Span.Start:let.Span.End]
+	}
+	keep := map[*plan.Let]bool{}
+	for grew := true; grew; {
+		grew = false
+		for _, let := range q.Lets {
+			body := text(let)
+			if keep[let] || have[let.Span] || body == "" {
+				continue
+			}
+			for _, t := range texts {
+				if named(t, let.Name) {
+					keep[let], grew = true, true
+					texts = append(texts, body)
+					break
+				}
+			}
+		}
+	}
+	var out []plan.Carried
+	for _, let := range q.Lets {
+		if keep[let] {
+			out = append(out, plan.Carried{Lang: q.Lang, Text: text(let), Reason: plan.Comment, What: "let", Span: let.Span})
+		}
+	}
+	return out
 }
 
 func declare(d func(string, string) plan.Reason, lang string, reason plan.Reason, what string) plan.Reason {
@@ -386,14 +471,13 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 	// Steps: each is written, restored, or carried at its place.
 	for _, group := range groups {
 		span := group[0].Pos()
-		if o, ok := group[0].(*plan.Opaque); ok {
-			if o.Lang == d.Lang && o.Reason != plan.Unreadable {
-				body = append(body, piece{text: "| " + o.Text, at: span.Start})
-				continue
-			}
-			c := plan.CarriedOf(o)
-			c.Reason = declare(d.Declare, o.Lang, o.Reason, o.What)
+		if o := foreign(group, d.Lang); o != nil {
+			c := carriedGroup(work, group, o, declare(d.Declare, o.Lang, o.Reason, o.What))
 			body = append(body, piece{text: carry1(c), at: span.Start})
+			continue
+		}
+		if o, ok := group[0].(*plan.Opaque); ok && len(group) == 1 {
+			body = append(body, piece{text: "| " + o.Text, at: span.Start})
 			continue
 		}
 		uses := false
@@ -427,8 +511,13 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 		}
 	}
 
+	// A carried part may still name a binding that was put in place.
+	for _, c := range context(q, carried) {
+		top = append(top, piece{text: carry1(c), at: c.Span.Start})
+	}
+
 	// Comments and metadata go to the place they had in the source.
-	lines := place(d.Lang, work.Blocks, top, body, sourceAt, &carried)
+	lines := place(d, work.Blocks, top, body, sourceAt, &carried)
 	sort.SliceStable(carried, func(i, j int) bool { return carried[i].Span.Start < carried[j].Span.Start })
 	return plan.Result{Text: strings.Join(lines, "\n"), Carried: carried, Notes: w.notes}
 }
@@ -483,7 +572,8 @@ func heldBy(carried []plan.Carried, span plan.Span) bool {
 // place merges the comment and metadata blocks into the output lines: a block
 // that stood before the data source goes to the top, any other block goes
 // before the first step that starts after it.
-func place(lang string, blocks []*plan.Opaque, top, body []piece, sourceAt int, carried *[]plan.Carried) []string {
+func place(d Dialect, blocks []*plan.Opaque, top, body []piece, sourceAt int, carried *[]plan.Carried) []string {
+	lang := d.Lang
 	var lines []string
 	sort.SliceStable(top, func(i, j int) bool { return top[i].at < top[j].at })
 	// A comment between the tokens of a carried step is already in the
@@ -502,6 +592,7 @@ func place(lang string, blocks []*plan.Opaque, top, body []piece, sourceAt int, 
 	}
 	emit := func(block *plan.Opaque) {
 		c := plan.CarriedOf(block)
+		c.Reason = declare(d.Declare, block.Lang, block.Reason, block.What)
 		*carried = append(*carried, c)
 		if text := carry.Encode(lang, c); text != "" {
 			lines = append(lines, text)

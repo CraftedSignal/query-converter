@@ -1,0 +1,642 @@
+package kql
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Binding strength, weakest first.
+const (
+	lvlOr = iota + 1
+	lvlAnd
+	lvlTest
+	lvlAdd
+	lvlMul
+	lvlUnary
+	lvlAtom
+)
+
+// frag is a written expression. For lvlOr and lvlAnd parts holds the items.
+type frag struct {
+	parts []string
+	level int
+}
+
+func atom(text string) frag { return frag{parts: []string{text}, level: lvlAtom} }
+
+func leveled(text string, level int) frag { return frag{parts: []string{text}, level: level} }
+
+func (f frag) String() string {
+	switch f.level {
+	case lvlOr:
+		return strings.Join(f.parts, " or ")
+	case lvlAnd:
+		return strings.Join(f.parts, " and ")
+	}
+	return f.parts[0]
+}
+
+// at returns the text for a place that needs at least the given strength.
+func (f frag) at(level int) string {
+	if f.level < level {
+		return "(" + f.String() + ")"
+	}
+	return f.String()
+}
+
+// combine joins items with "and" or "or", each item once.
+func combine(level int, items []frag) frag {
+	var parts []string
+	seen := map[string]bool{}
+	add := func(part string) {
+		if !seen[part] {
+			seen[part] = true
+			parts = append(parts, part)
+		}
+	}
+	for _, item := range items {
+		if item.level == level {
+			for _, part := range item.parts {
+				add(part)
+			}
+			continue
+		}
+		add(item.at(level))
+	}
+	if len(parts) == 1 {
+		return leveled(parts[0], lvlTest)
+	}
+	return frag{parts: parts, level: level}
+}
+
+// speller writes expressions. The first thing it cannot write is kept in no.
+type speller struct {
+	w   *emit.Writer
+	own bool // the plan was read from KQL
+	no  *emit.Cannot
+}
+
+func newSpeller(w *emit.Writer) *speller {
+	return &speller{w: w, own: w.Query().Lang == plan.KQL}
+}
+
+// field writes a reference to a field. A KQL query keeps its dotted paths; in
+// a plan of another language a dot belongs to the column name.
+func (c *speller) field(name string) string {
+	if identifier(name) || c.own && dottedPath(name) && !c.bracketed(name) {
+		return name
+	}
+	return bracket(name)
+}
+
+// bracketed reports whether the query writes the name in brackets.
+func (c *speller) bracketed(name string) bool {
+	text := c.w.Query().Text
+	return strings.Contains(text, bracket(name)) || strings.Contains(text, "["+quote(name)+"]")
+}
+
+func (c *speller) cannot(reason plan.Reason, what string) frag {
+	if c.no == nil {
+		c.no = emit.No(reason, what)
+	}
+	return atom("?")
+}
+
+// condition writes a filter condition.
+func (c *speller) condition(e plan.Expr) frag { return c.expr(c.regroup(plan.NNF(e))) }
+
+// regroup turns (not a) or (not b) back into not(a and b) where every test
+// keeps the rows without a value under KQL's not() too.
+func (c *speller) regroup(e plan.Expr) plan.Expr {
+	switch x := e.(type) {
+	case *plan.And:
+		items := make([]plan.Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = c.regroup(item)
+		}
+		return &plan.And{Span: x.Span, Items: items}
+	case *plan.Or:
+		items := make([]plan.Expr, len(x.Items))
+		negated := len(x.Items) > 1
+		for i, item := range x.Items {
+			items[i] = c.regroup(item)
+			n, ok := items[i].(*plan.Not)
+			negated = negated && ok && !n.Strict && keptByNot(n.X)
+		}
+		if !negated {
+			return &plan.Or{Span: x.Span, Items: items}
+		}
+		inner := make([]plan.Expr, len(items))
+		for i, item := range items {
+			inner[i] = item.(*plan.Not).X
+		}
+		return &plan.Not{Span: x.Span, X: &plan.And{Span: x.Span, Items: inner}}
+	}
+	return e
+}
+
+// keptByNot reports whether KQL's not() of this test is true for a row in
+// which the field has no value.
+func keptByNot(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Match:
+		return x.Kind != plan.CIDR
+	case *plan.Cmp:
+		_, l := x.L.(*plan.Field)
+		_, r := x.R.(*plan.Field)
+		return x.Op == plan.Eq && !(l && r)
+	case *plan.In, *plan.InQuery, *plan.IsNull, *plan.IsEmpty:
+		return true
+	case *plan.And:
+		for _, item := range x.Items {
+			if !keptByNot(item) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (c *speller) all(level int, items []plan.Expr) frag {
+	out := make([]frag, len(items))
+	for i, item := range items {
+		out[i] = c.expr(item)
+	}
+	return combine(level, out)
+}
+
+// value writes an expression where a value stands.
+func (c *speller) value(e plan.Expr) string { return c.expr(e).String() }
+
+// operand writes a value beside an operator.
+func (c *speller) operand(e plan.Expr, level int) string { return c.expr(e).at(level) }
+
+func (c *speller) values(items []plan.Expr) string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = c.value(item)
+	}
+	return strings.Join(out, ", ")
+}
+
+func (c *speller) expr(e plan.Expr) frag {
+	switch x := e.(type) {
+	case *plan.And:
+		return c.all(lvlAnd, c.withoutImplied(x.Items))
+	case *plan.Or:
+		return c.all(lvlOr, x.Items)
+	case *plan.Not:
+		return c.not(x)
+	case *plan.Cmp:
+		return c.cmp(x, false)
+	case *plan.Match:
+		return c.match(x, false)
+	case *plan.In:
+		return c.in(x, false)
+	case *plan.InQuery:
+		return c.inQuery(x, false)
+	case *plan.IsNull:
+		if c.own {
+			return atom("isnull(" + c.value(x.X) + ")")
+		}
+		return atom("isempty(" + c.value(x.X) + ")")
+	case *plan.IsEmpty:
+		return atom("isempty(" + c.value(x.X) + ")")
+	case *plan.Field:
+		return atom(c.field(x.Name))
+	case *plan.EventTime:
+		return atom(c.eventTime(x))
+	case *plan.Lit:
+		return c.lit(x)
+	case *plan.Arith:
+		level := lvlAdd
+		switch x.Op {
+		case "*", "/", "%":
+			level = lvlMul
+		case "+", "-":
+		default:
+			return c.cannot(plan.NotMapped, "arithmetic")
+		}
+		return leveled(c.operand(x.L, level)+" "+x.Op+" "+c.operand(x.R, level+1), level)
+	case *plan.Neg:
+		return leveled("-"+c.operand(x.X, lvlUnary), lvlUnary)
+	case *plan.Call:
+		return c.call(x)
+	case *plan.Index:
+		return c.index(x)
+	case *plan.Star:
+		return atom("*")
+	case *plan.Scalar:
+		text, no := subquery(x.Sub, c.w)
+		if no != nil {
+			return c.cannot(no.Reason, no.What)
+		}
+		return atom("toscalar(" + text + ")")
+	case *plan.OpaqueExpr:
+		if x.Lang == plan.KQL {
+			if words := " " + strings.Join(strings.Fields(x.Text), " ") + " "; enclosed(x.Text) || !strings.Contains(words, " or ") && !strings.Contains(words, " and ") {
+				return leveled(x.Text, lvlTest)
+			}
+			return leveled(x.Text, lvlOr-1)
+		}
+		return c.cannot(x.Reason, x.What)
+	case *plan.AnyField:
+		return c.cannot(plan.NotMapped, "any-field")
+	}
+	return c.cannot(plan.NotMapped, "expression")
+}
+
+// withoutImplied drops "one of the two fields has a value" beside a != b: KQL
+// reads that condition from the comparison itself.
+func (c *speller) withoutImplied(items []plan.Expr) []plan.Expr {
+	implied := map[string]bool{}
+	for _, item := range items {
+		if n, ok := item.(*plan.Not); ok && !n.Strict {
+			if eq, ok := n.X.(*plan.Cmp); ok && eq.Op == plan.Eq {
+				l, lok := eq.L.(*plan.Field)
+				r, rok := eq.R.(*plan.Field)
+				if lok && rok {
+					implied[plan.DumpExpr(c.regroup(plan.OrOf(
+						&plan.Not{X: &plan.IsNull{X: plan.F(l.Name)}},
+						&plan.Not{X: &plan.IsNull{X: plan.F(r.Name)}})))] = true
+				}
+			}
+		}
+	}
+	if len(implied) == 0 {
+		return items
+	}
+	var out []plan.Expr
+	for _, item := range items {
+		if !implied[plan.DumpExpr(item)] {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// hasValue and noValue test whether a value is there. A KQL text is never
+// missing, only empty, so a plan of another language asks for empty.
+func (c *speller) hasValue(e plan.Expr) frag {
+	if c.own {
+		return atom("isnotnull(" + c.value(e) + ")")
+	}
+	return atom("isnotempty(" + c.value(e) + ")")
+}
+
+func (c *speller) noValue(e plan.Expr) frag {
+	if c.own {
+		return atom("isnull(" + c.value(e) + ")")
+	}
+	return atom("isempty(" + c.value(e) + ")")
+}
+
+// operandFields are the fields a test reads.
+func operandFields(e plan.Expr) []plan.Expr {
+	var out []plan.Expr
+	for _, name := range plan.Reads(e) {
+		out = append(out, plan.F(name))
+	}
+	return out
+}
+
+// present adds to a test that keeps rows without a value the guards that drop
+// them.
+func (c *speller) present(test plan.Expr, f frag) frag {
+	var items []frag
+	for _, field := range operandFields(test) {
+		items = append(items, c.hasValue(field))
+	}
+	return combine(lvlAnd, append(items, f))
+}
+
+// orMissing adds to a test that drops rows without a value the tests that
+// keep them.
+func (c *speller) orMissing(test plan.Expr, f frag) frag {
+	var items []frag
+	for _, field := range operandFields(test) {
+		items = append(items, c.noValue(field))
+	}
+	return combine(lvlOr, append(items, f))
+}
+
+// not writes a negated test. KQL's text tests, equality and lists keep the
+// rows without a value when negated; ordering, address and boolean tests drop
+// them.
+func (c *speller) not(n *plan.Not) frag {
+	// textual writes the negation with a negated operator.
+	textual := func(f frag) frag {
+		if n.Strict {
+			return c.present(n.X, f)
+		}
+		return f
+	}
+	// dropping writes the negation with not(), which is unknown on null.
+	dropping := func(f frag) frag {
+		not := atom("not(" + f.String() + ")")
+		if n.Strict {
+			return not
+		}
+		return c.orMissing(n.X, not)
+	}
+	switch x := n.X.(type) {
+	case *plan.IsNull:
+		return c.hasValue(x.X)
+	case *plan.IsEmpty:
+		return atom("isnotempty(" + c.value(x.X) + ")")
+	case *plan.Cmp:
+		if x.Op == plan.Eq {
+			if isEmptyText(x) {
+				return atom("isnotempty(" + c.value(x.L) + ")")
+			}
+			l, lok := x.L.(*plan.Field)
+			r, rok := x.R.(*plan.Field)
+			if lok && rok && !n.Strict && !c.own {
+				c.w.Note(x.Span, "missing-values", "KQL drops the rows in which both %s and %s have no value.", l.Name, r.Name)
+			}
+			return textual(c.cmp(x, true))
+		}
+		// An ordering comparison.
+		if c.own {
+			return dropping(c.cmp(x, false))
+		}
+		flipped := *x
+		flipped.Op = map[plan.CmpOp]plan.CmpOp{plan.Lt: plan.Ge, plan.Le: plan.Gt, plan.Gt: plan.Le, plan.Ge: plan.Lt}[x.Op]
+		if n.Strict {
+			return c.cmp(&flipped, false)
+		}
+		return c.orMissing(x, c.cmp(&flipped, false))
+	case *plan.Match:
+		if x.Kind == plan.CIDR {
+			return dropping(c.match(x, false))
+		}
+		return textual(c.match(x, true))
+	case *plan.In:
+		return textual(c.in(x, true))
+	case *plan.InQuery:
+		return textual(c.inQuery(x, true))
+	case *plan.And:
+		return textual(atom("not(" + c.expr(x).String() + ")"))
+	case *plan.Call:
+		if x.Fn == plan.FnHasAny || x.Fn == plan.FnHasAll {
+			return textual(atom("not(" + c.expr(x).String() + ")"))
+		}
+	case *plan.Or, *plan.Not:
+		return c.cannot(plan.NotMapped, "negation")
+	}
+	return dropping(c.expr(n.X))
+}
+
+// enclosed reports whether the whole text is inside one pair of brackets.
+func enclosed(text string) bool {
+	toks := lexChunk(text, 0).toks
+	for len(toks) > 0 && toks[len(toks)-1].kind == tEOF {
+		toks = toks[:len(toks)-1]
+	}
+	depth := 0
+	for i, tok := range toks {
+		switch tok.text {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		}
+		if depth == 0 {
+			return i > 0 && i == len(toks)-1
+		}
+	}
+	return false
+}
+
+func isEmptyText(x *plan.Cmp) bool {
+	lit, ok := x.R.(*plan.Lit)
+	if !ok || x.Op != plan.Eq || lit.Kind != plan.String || lit.Text != "" {
+		return false
+	}
+	_, literal := x.L.(*plan.Lit)
+	return !literal
+}
+
+func stringLit(e plan.Expr) bool {
+	lit, ok := e.(*plan.Lit)
+	return ok && lit.Kind == plan.String
+}
+
+func nullLit(e plan.Expr) bool {
+	lit, ok := e.(*plan.Lit)
+	return ok && lit.Kind == plan.Null
+}
+
+func (c *speller) cmp(x *plan.Cmp, negated bool) frag {
+	l, r, op := x.L, x.R, x.Op
+	if _, ok := l.(*plan.Lit); ok {
+		if _, ok := r.(*plan.Lit); !ok {
+			l, r, op = r, l, mirrored[op]
+		}
+	}
+	if nullLit(l) || nullLit(r) {
+		return c.cannot(plan.NotMapped, "null-comparison")
+	}
+	if isEmptyText(x) {
+		return atom("isempty(" + c.value(x.L) + ")")
+	}
+	var symbol string
+	switch op {
+	case plan.Eq:
+		_, lf := l.(*plan.Field)
+		_, rf := r.(*plan.Field)
+		ci := x.CI && (stringLit(r) || lf && rf || !isLit(r))
+		symbol = map[[2]bool]string{{false, false}: "==", {true, false}: "=~", {false, true}: "!=", {true, true}: "!~"}[[2]bool{ci, negated}]
+	case plan.Lt, plan.Le, plan.Gt, plan.Ge:
+		symbol = map[plan.CmpOp]string{plan.Lt: "<", plan.Le: "<=", plan.Gt: ">", plan.Ge: ">="}[op]
+	default:
+		return c.cannot(plan.NotMapped, "comparison")
+	}
+	return leveled(c.operand(l, lvlAdd)+" "+symbol+" "+c.operand(r, lvlAdd), lvlTest)
+}
+
+func isLit(e plan.Expr) bool {
+	_, ok := e.(*plan.Lit)
+	return ok
+}
+
+var matchOperators = map[plan.MatchKind]string{
+	plan.Contains: "contains", plan.Prefix: "startswith", plan.Suffix: "endswith",
+	plan.Term: "has", plan.TermPrefix: "hasprefix", plan.TermSuffix: "hassuffix",
+}
+
+// subject writes the left side of a string test; the whole row is "*".
+func (c *speller) subject(e plan.Expr) string {
+	if _, ok := e.(*plan.AnyField); ok {
+		return "*"
+	}
+	return c.operand(e, lvlAdd)
+}
+
+func (c *speller) match(x *plan.Match, negated bool) frag {
+	not := ""
+	if negated {
+		not = "!"
+	}
+	// A where step can search the whole row for a term or a text only.
+	if _, row := x.X.(*plan.AnyField); row && !c.own && x.Kind != plan.Term && x.Kind != plan.Contains {
+		return c.cannot(plan.NotMapped, "any-field")
+	}
+	if op, ok := matchOperators[x.Kind]; ok {
+		if !x.CI {
+			op += "_cs"
+		}
+		var pattern string
+		if lit, isLiteral := x.Pattern.(*plan.Lit); isLiteral {
+			pattern = quote(lit.Text)
+		} else {
+			pattern = c.operand(x.Pattern, lvlAdd)
+		}
+		return leveled(c.subject(x.X)+" "+not+op+" "+pattern, lvlTest)
+	}
+	var out string
+	switch x.Kind {
+	case plan.CIDR:
+		lit, ok := x.Pattern.(*plan.Lit)
+		if _, row := x.X.(*plan.AnyField); row || ok && lit.Kind != plan.String {
+			return c.cannot(plan.NotMapped, "cidr")
+		}
+		name := "ipv4_is_in_range"
+		if ok && strings.Contains(lit.Text, ":") {
+			name = "ipv6_is_in_range"
+		}
+		return atom(name + "(" + c.value(x.X) + ", " + c.value(x.Pattern) + ")")
+	case plan.Glob:
+		var re strings.Builder
+		re.WriteString("(?s)^")
+		if x.CI {
+			re.Reset()
+			re.WriteString("(?is)^")
+		}
+		for _, tok := range x.Glob {
+			switch {
+			case tok.Any:
+				re.WriteString(".*")
+			case tok.One:
+				re.WriteString(".")
+			default:
+				re.WriteString(regexp.QuoteMeta(tok.Lit))
+			}
+		}
+		re.WriteString("$")
+		out = quote(re.String())
+	case plan.Regex:
+		lit, ok := x.Pattern.(*plan.Lit)
+		if !ok {
+			if x.CI || x.Full {
+				return c.cannot(plan.NotMapped, "regex")
+			}
+			out = c.operand(x.Pattern, lvlAdd)
+			break
+		}
+		pattern := lit.Text
+		if x.Flavor != plan.KQL {
+			var no bool
+			if pattern, no = re2(pattern); no {
+				// KQL regular expressions are RE2: no look-around, no back-references.
+				return c.cannot(plan.NoEquivalent, "regex")
+			}
+		}
+		if x.Full {
+			pattern = "^(?:" + pattern + ")$"
+		}
+		if x.CI {
+			pattern = "(?i)" + pattern
+		}
+		out = quote(pattern)
+	default:
+		return c.cannot(plan.NotMapped, "match")
+	}
+	test := c.subject(x.X) + " matches regex " + out
+	if negated {
+		return atom("not(" + test + ")")
+	}
+	return leveled(test, lvlTest)
+}
+
+// re2 spells named groups as RE2 does and reports whether the pattern is
+// outside RE2.
+func re2(pattern string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] == '\\' && i+1 < len(pattern) {
+			b.WriteString(pattern[i : i+2])
+			i++
+			continue
+		}
+		rest := pattern[i:]
+		if strings.HasPrefix(rest, "(?<") && !strings.HasPrefix(rest, "(?<=") && !strings.HasPrefix(rest, "(?<!") {
+			b.WriteString("(?P<")
+			i += 2
+			continue
+		}
+		b.WriteByte(pattern[i])
+	}
+	_, err := regexp.Compile(b.String())
+	return b.String(), err != nil
+}
+
+// list writes the values of "in"; ci reports whether a value is a text.
+func (c *speller) list(items []plan.Expr) (string, bool) {
+	text := false
+	for _, item := range items {
+		if nullLit(item) {
+			c.cannot(plan.NotMapped, "null-comparison")
+		}
+		text = text || stringLit(item) || !isLit(item)
+	}
+	if len(items) == 0 {
+		c.cannot(plan.NotMapped, "empty-list")
+	}
+	return "(" + c.values(items) + ")", text
+}
+
+func inOperator(ci, negated bool) string {
+	op := "in"
+	if ci {
+		op = "in~"
+	}
+	if negated {
+		op = "!" + op
+	}
+	return op
+}
+
+func (c *speller) in(x *plan.In, negated bool) frag {
+	list, text := c.list(x.Items)
+	return leveled(c.operand(x.X, lvlAdd)+" "+inOperator(x.CI && text, negated)+" "+list, lvlTest)
+}
+
+func (c *speller) inQuery(x *plan.InQuery, negated bool) frag {
+	sub, no := subquery(x.Sub, c.w)
+	if no != nil {
+		return c.cannot(no.Reason, no.What)
+	}
+	if x.Sub == nil || len(x.Sub.Stages) == 0 && x.Sub.Source.Kind != plan.SourceUnion {
+		// A table name alone in the brackets reads as a value.
+		return c.cannot(plan.NotMapped, "sub-query")
+	}
+	return leveled(c.operand(x.X, lvlAdd)+" "+inOperator(x.CI, negated)+" ("+sub+")", lvlTest)
+}
+
+func (c *speller) index(x *plan.Index) frag {
+	base := c.expr(x.X).at(lvlAtom)
+	if lit, ok := x.Key.(*plan.Lit); ok && lit.Kind == plan.String {
+		if f, isField := x.X.(*plan.Field); isField && lit.Text != "" && !strings.ContainsAny(lit.Text, ". ") {
+			return atom(c.field(f.Name + "." + lit.Text))
+		}
+		if identifier(lit.Text) {
+			return atom(base + "." + lit.Text)
+		}
+	}
+	return atom(base + "[" + c.value(x.Key) + "]")
+}

@@ -1,12 +1,244 @@
 package sigma
 
-import "github.com/craftedsignal/query-converter/engine/plan"
+import (
+	"strings"
 
-// Write renders a plan in this language. Until the writer is written it
-// carries the whole query.
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Note codes of the writer.
+const (
+	noteTerm     = "term-match"
+	noteMissing  = "missing-values"
+	noteDistinct = "approximate-distinct"
+	noteDialect  = "regex-dialect"
+)
+
+// What names of refused steps.
+const (
+	whatFilter    = "filter"
+	whatProject   = "project"
+	whatSequence  = "sequence"
+	whatAggregate = "aggregate"
+)
+
+const indent = "    "
+
+// Write renders a plan as a Sigma rule.
 func Write(q *plan.Query) plan.Result {
-	return plan.Result{Carried: []plan.Carried{{
-		Lang: q.Lang, Text: q.Text, Reason: plan.NotMapped, What: "no-writer",
-		Span: plan.Span{Start: 0, End: len(q.Text)},
-	}}}
+	work, comments := q, []*plan.Opaque(nil)
+	if q.Lang == plan.Sigma && q.Root != nil {
+		// A rule's own comments go back between its keys, not to the top.
+		c := *q
+		c.Blocks = nil
+		for _, block := range q.Blocks {
+			if block.Reason == plan.Comment {
+				comments = append(comments, block)
+			} else {
+				c.Blocks = append(c.Blocks, block)
+			}
+		}
+		work = &c
+	}
+	rule := &ruleWriter{own: q.Lang == plan.Sigma, comments: comments}
+	res := emit.WriteShape(emit.Shape{
+		Lang:    plan.Sigma,
+		Accept:  rule.accept,
+		Render:  rule.render,
+		Declare: declare,
+	}, work)
+	// Rule parts written in place that the skeleton does not know as carried.
+	if q.Lang != plan.Sigma {
+		res.Text = printable(res.Text)
+	}
+	if res.Text != "" {
+		res.Carried = append(res.Carried, rule.placed...)
+		sortCarried(res.Carried)
+	}
+	return res
+}
+
+// Sigma says an event filter, a count with a threshold, a temporal
+// correlation and a list of output fields; these commands of other languages
+// are none of them.
+var noSigmaForm = map[string]bool{
+	"append": true, "appendcols": true, "bin": true, "collect": true, "dedup": true, "eval": true,
+	"eventstats": true, "extend": true, "fillnull": true, "head": true, "inputlookup": true,
+	"iplocation": true, "join": true, "limit": true, "lookup": true, "make-series": true,
+	"mv-apply": true, "mv-expand": true, "mvexpand": true, "outputlookup": true, "parse": true,
+	"rare": true, "rename": true, "rex": true, "serialize": true, "sort": true, "spath": true,
+	"streamstats": true, "tail": true, "take": true, "top": true, "transaction": true, "union": true,
+}
+
+func declare(_ string, what string) plan.Reason {
+	if noSigmaForm[what] {
+		return plan.NoEquivalent
+	}
+	return plan.NotMapped
+}
+
+func no(what string) *emit.Cannot      { return emit.No(plan.NoEquivalent, what) }
+func unruled(what string) *emit.Cannot { return emit.No(plan.NotMapped, what) }
+
+type ruleWriter struct {
+	own      bool // the plan was read from Sigma
+	comments []*plan.Opaque
+	placed   []plan.Carried
+}
+
+// stageName names a step for the report.
+func stageName(st plan.Stage) string {
+	name, _, _ := strings.Cut(plan.DumpStage(st), " ")
+	return name
+}
+
+// accept takes the steps a rule can hold, in the order a rule applies them.
+func (r *ruleWriter) accept(group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
+	var filters, aggregated, sequence bool
+	var keep *plan.Project
+	var earlier []plan.Stage
+	for _, g := range taken {
+		earlier = append(earlier, g...)
+	}
+	for _, st := range earlier {
+		switch x := st.(type) {
+		case *plan.Filter:
+			filters = true
+		case *plan.Aggregate:
+			aggregated = true
+		case *plan.Sequence:
+			sequence = true
+		case *plan.Project:
+			keep = x
+		}
+	}
+	for _, st := range group {
+		switch x := st.(type) {
+		case *plan.Filter:
+			switch {
+			case sequence:
+				return no(whatFilter)
+			case aggregated:
+				// Only the threshold of the count may follow it.
+				agg := lastAggregate(earlier)
+				if _, ok := thresholdText(agg, x); !ok || filtersAfterAggregate(earlier) > 0 {
+					return no(whatFilter)
+				}
+				continue
+			case keep != nil && !readsOnly(x.Cond, keep):
+				return no(whatFilter)
+			}
+			if _, c := buildCondition(x.Cond, x.Span, nil); c != nil {
+				return c
+			}
+			filters = true
+		case *plan.Aggregate:
+			if aggregated || sequence || keep != nil || !filters {
+				return no(whatAggregate)
+			}
+			if _, c := aggregationText(x, nil); c != nil {
+				return c
+			}
+			aggregated = true
+			earlier = append(earlier, x)
+		case *plan.Project:
+			if keep != nil || sequence || x.Mode != plan.Keep || aggregated && !r.own && !keepsResult(x, lastAggregate(earlier)) {
+				return no(whatProject)
+			}
+			for _, col := range x.Cols {
+				if col.From != nil || col.Glob || col.Name == "" {
+					return no(whatProject)
+				}
+			}
+			keep = x
+		case *plan.Sequence:
+			if filters || aggregated || sequence || keep != nil {
+				return no(whatSequence)
+			}
+			if c := checkSequence(x); c != nil {
+				return c
+			}
+			sequence = true
+		case *plan.Opaque:
+			return emit.No(x.Reason, x.What)
+		default:
+			return no(stageName(st))
+		}
+	}
+	return nil
+}
+
+func lastAggregate(stages []plan.Stage) *plan.Aggregate {
+	for i := len(stages) - 1; i >= 0; i-- {
+		if a, ok := stages[i].(*plan.Aggregate); ok {
+			return a
+		}
+	}
+	return nil
+}
+
+// filtersAfterAggregate counts the filters after the aggregation.
+func filtersAfterAggregate(stages []plan.Stage) int {
+	n, after := 0, false
+	for _, st := range stages {
+		switch st.(type) {
+		case *plan.Aggregate:
+			after = true
+		case *plan.Filter:
+			if after {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// keepsResult reports whether a keep list names only what the aggregation
+// returns.
+func keepsResult(p *plan.Project, agg *plan.Aggregate) bool {
+	names := map[string]bool{}
+	for _, key := range agg.Keys {
+		names[key.Name] = true
+	}
+	for _, a := range agg.Aggs {
+		names[a.Name] = true
+	}
+	for _, col := range p.Cols {
+		if !names[col.Name] {
+			return false
+		}
+	}
+	return true
+}
+
+// readsOnly reports whether a filter after a keep list sees the same values
+// before it.
+func readsOnly(cond plan.Expr, keep *plan.Project) bool {
+	kept := map[string]bool{}
+	for _, col := range keep.Cols {
+		kept[col.Name] = col.From == nil && !col.Glob
+	}
+	ok := true
+	plan.Walk(cond, func(e plan.Expr) {
+		switch x := e.(type) {
+		case *plan.Field:
+			ok = ok && kept[x.Name]
+		case *plan.AnyField:
+			ok = false
+		}
+	})
+	return ok
+}
+
+// printable replaces the characters YAML does not allow in a document. Values
+// are escaped where they are written; only comments can still hold them, and
+// the carried list of the result keeps those as they were.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || plainText(string(r)) {
+			return r
+		}
+		return '\uFFFD'
+	}, text)
 }

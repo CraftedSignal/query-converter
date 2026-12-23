@@ -12,7 +12,6 @@ import (
 
 const (
 	whatProse     = "prose"
-	whatStatement = "statement"
 	byteOrderMark = "\ufeff"
 )
 
@@ -20,8 +19,10 @@ const (
 // kept as text in the plan.
 func Read(text string) *plan.Query {
 	r := &reader{
-		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
-		lets: map[string]*plan.Let{},
+		q:        &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
+		lets:     map[string]*plan.Let{},
+		assigned: map[string]bool{},
+		rest:     -1,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
 	r.scan()
@@ -38,6 +39,12 @@ type reader struct {
 	hasQuery bool
 	// queryStart is where the main query statement starts.
 	queryStart int
+	// headless is set when the query starts with a pipe.
+	headless bool
+	// assigned holds the column names the query gives itself.
+	assigned map[string]bool
+	// rest is where a further query starts, -1 when there is none.
+	rest int
 }
 
 func (r *reader) block(span plan.Span, reason plan.Reason, what string) {
@@ -95,6 +102,22 @@ func (r *reader) scan() {
 		}
 	}
 	flush()
+	if r.rest >= 0 {
+		// What follows the further query is part of its block.
+		r.prose = before(r.prose, r.rest)
+		n := sort.Search(len(r.comments), func(i int) bool { return r.comments[i].start >= r.rest })
+		r.comments = r.comments[:n]
+	}
+}
+
+func before(spans []plan.Span, end int) []plan.Span {
+	var out []plan.Span
+	for _, span := range spans {
+		if span.Start < end {
+			out = append(out, span)
+		}
+	}
+	return out
 }
 
 // chunk reads the query text that starts at from and returns where it ends.
@@ -154,13 +177,24 @@ func (r *reader) statement(p *parser) (span plan.Span, whole bool) {
 	span = p.span(p.pos, p.end)
 	first := p.peek()
 	switch {
+	case r.rest >= 0:
+		return span, true
+	case r.hasQuery && first.text == "|":
+		// Steps that follow text between two steps go on with the query.
+		r.q.Root.Stages = append(r.q.Root.Stages, p.pipeline().Stages...)
 	case r.hasQuery:
-		// Words after the query that do not start one are not a statement.
-		if starts := (startFinder{text: r.q.Text}); !starts.query(span.Start) {
+		starts := startFinder{text: r.q.Text}
+		switch {
+		case starts.query(span.Start):
+			// A further query: the rest of the text is one block.
+			r.rest = span.Start
+			span.End = trimRight(r.q.Text, span.Start, len(r.q.Text))
+			r.block(span, plan.NotMapped, plan.WhatStatement)
+		case ownLine(r.q.Text, span.Start):
+			r.prose = append(r.prose, span)
+		default:
 			r.block(span, plan.Unreadable, whatProse)
-			return span, true
 		}
-		r.block(span, plan.NotMapped, whatStatement)
 		return span, true
 	case first.text == "let" && first.kind == tIdent:
 		r.let(p)
@@ -168,7 +202,7 @@ func (r *reader) statement(p *parser) (span plan.Span, whole bool) {
 		r.block(span, plan.NotMapped, first.text)
 		return span, true
 	default:
-		r.hasQuery, r.queryStart = true, span.Start
+		r.hasQuery, r.queryStart, r.headless = true, span.Start, first.text == "|"
 		root := p.pipeline()
 		r.q.Root.Source, r.q.Root.Stages = root.Source, root.Stages
 	}
@@ -183,11 +217,44 @@ func (r *reader) finish() {
 		q.Root.Stages = []plan.Stage{&plan.Opaque{Span: q.Root.Span, Lang: plan.KQL, Text: q.Text, Reason: plan.Unreadable, What: whatProse}}
 		return
 	}
-	for _, span := range r.prose {
-		r.block(span, plan.Unreadable, whatProse)
-	}
+	r.textAround()
 	r.placeComments()
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
+	r.eventTime()
+}
+
+// textAround keeps the text that stands around the query as comments.
+func (r *reader) textAround() {
+	sort.Slice(r.prose, func(i, j int) bool { return r.prose[i].Start < r.prose[j].Start })
+	// A query that starts with a pipe has lost its source: a line of text
+	// right before it may be that source.
+	source := -1
+	if r.headless {
+		for i, span := range r.prose {
+			if c := r.q.Text[span.Start]; span.End <= r.queryStart && c != '#' && c != '/' &&
+				strings.Count(r.q.Text[span.End:r.queryStart], "\n") == 1 {
+				source = i
+			}
+		}
+	}
+	lines, at := 0, plan.Span{}
+	for i, span := range r.prose {
+		if i == source {
+			r.block(span, plan.Unreadable, whatProse)
+			continue
+		}
+		r.block(span, plan.Comment, whatProse)
+		lines += 1 + strings.Count(r.q.Text[span.Start:span.End], "\n")
+		if at.Empty() {
+			at = span
+		}
+	}
+	switch {
+	case lines == 1:
+		r.q.Notes = append(r.q.Notes, plan.Notef(at, "not-query-text", "1 line that is not KQL is kept as a comment."))
+	case lines > 1:
+		r.q.Notes = append(r.q.Notes, plan.Notef(at, "not-query-text", "%d lines that are not KQL are kept as comments.", lines))
+	}
 }
 
 func (r *reader) placeComments() {

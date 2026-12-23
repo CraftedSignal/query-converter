@@ -1,6 +1,8 @@
 package sigma
 
 import (
+	"strings"
+
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"gopkg.in/yaml.v3"
 )
@@ -13,6 +15,8 @@ const (
 	keyCorrelation = "correlation"
 	keyCondition   = "condition"
 	keyTimeframe   = "timeframe"
+	keyTitle       = "title"
+	keyName        = "name"
 )
 
 // The What names of kept text.
@@ -38,7 +42,7 @@ func (r *reader) documents(docs []*document) bool {
 		r.stage(r.opaque(plan.Span{Start: first.span.Start, End: docs[len(docs)-1].span.End}, plan.NotMapped, whatGlobal))
 		return true
 	}
-	if r.sequence(docs) {
+	if r.correlation(docs) {
 		return true
 	}
 	rest := docs
@@ -47,6 +51,11 @@ func (r *reader) documents(docs []*document) bool {
 			return false
 		}
 		rest = docs[1:]
+	}
+	if len(rest) > 0 && len(rest) < len(docs) && furtherRules(rest) {
+		// Each is a query of its own.
+		r.block(plan.Span{Start: rest[0].span.Start, End: rest[len(rest)-1].span.End}, plan.NotMapped, plan.WhatStatement)
+		return true
 	}
 	for _, d := range rest {
 		if isCorrelation(d) {
@@ -77,6 +86,46 @@ func describesCorrelation(n *yaml.Node) bool {
 		}
 	}
 	return false
+}
+
+// furtherRules says whether every document is a rule that can be read on its
+// own.
+func furtherRules(docs []*document) bool {
+	for _, d := range docs {
+		detection := d.find(keyDetection)
+		if detection == nil || isCorrelation(d) {
+			return false
+		}
+		m := resolve(detection.value)
+		if m.Kind != yaml.MappingNode {
+			return false
+		}
+		finished := false
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value != keyCondition {
+				continue
+			}
+			texts, ok := conditionTexts(resolve(m.Content[i+1]))
+			finished = ok
+			for _, text := range texts {
+				last := words(text)
+				if len(last) == 0 {
+					return false
+				}
+				switch strings.ToLower(last[len(last)-1]) {
+				case "and", "or", "not", "of", "(", "|":
+					finished = false
+				}
+				if strings.Count(text, "(") > strings.Count(text, ")") {
+					finished = false
+				}
+			}
+		}
+		if !finished {
+			return false
+		}
+	}
+	return true
 }
 
 // rule reads a rule document. It returns false when the document has no
@@ -114,7 +163,7 @@ func (r *reader) rule(d *document) bool {
 		case e.name == keyCorrelation && describesCorrelation(e.value):
 			parts.correlation = append(parts.correlation, r.opaque(e.span, plan.NotMapped, whatCorrelation))
 		default:
-			r.block(e.span, plan.Metadata, e.name)
+			r.metadata(e)
 		}
 	}
 	r.stage(parts.detection...)
@@ -122,6 +171,19 @@ func (r *reader) rule(d *document) bool {
 	r.stage(parts.project...)
 	r.stage(parts.carried...)
 	return true
+}
+
+// fillerTitle is the title the writer puts on a rule that has none.
+const fillerTitle = "Converted query"
+
+// metadata keeps a top-level key beside the query. The writer's filler title
+// says nothing and is skipped.
+func (r *reader) metadata(e *entry) {
+	if e.name == keyTitle && resolve(e.value).Value == fillerTitle {
+		r.q.Skipped = append(r.q.Skipped, e.span)
+		return
+	}
+	r.block(e.span, plan.Metadata, e.name)
 }
 
 // logsource makes the data source of the rule. An empty one is the

@@ -85,26 +85,75 @@ func Coverage(q *Query) error {
 	return nil
 }
 
-// Opaques returns every opaque node of q that a writer must account for:
-// blocks, unread lets, the source origin and opaque stages of the root
-// pipeline, in source order.
+// Opaques returns every part of q that is kept as text and that a writer
+// must account for: blocks, unread bindings, and in every pipeline at any
+// depth (the root, the tables of bindings, join sides, union branches,
+// sub-queries) the source origin, the opaque stages and the opaque parts of
+// expressions (as Opaque values with the same span and text).
+//
+// The origin of a source that names a binding of the query is not one: the
+// binding itself is the part.
 func Opaques(q *Query) []*Opaque {
 	var out []*Opaque
 	out = append(out, q.Blocks...)
-	for _, let := range q.Lets {
-		if let.Opaque != nil {
-			out = append(out, let.Opaque)
+	lets := LetNames(q)
+	var pipeline func(p *Pipeline)
+	expr := func(e Expr) {
+		Walk(e, func(n Expr) {
+			if x, ok := n.(*OpaqueExpr); ok {
+				out = append(out, &Opaque{Span: x.Span, Lang: x.Lang, Text: x.Text, Reason: x.Reason, What: x.What})
+			}
+		})
+		for _, sub := range exprPipelines(e) {
+			pipeline(sub)
 		}
 	}
-	if q.Root != nil {
-		if q.Root.Source != nil && q.Root.Source.Origin != nil {
-			out = append(out, q.Root.Source.Origin)
+	pipeline = func(p *Pipeline) {
+		if p == nil {
+			return
 		}
-		for _, st := range q.Root.Stages {
+		if s := p.Source; s != nil {
+			binding := s.Kind == SourceLet && len(s.Names) > 0 && lets[s.Names[0]]
+			if s.Origin != nil && !binding {
+				out = append(out, s.Origin)
+			}
+			for _, arg := range s.Args {
+				expr(arg)
+			}
+			for _, sub := range s.Sub {
+				pipeline(sub)
+			}
+		}
+		for _, st := range p.Stages {
 			if o, ok := st.(*Opaque); ok {
 				out = append(out, o)
+				continue
+			}
+			for _, e := range StageExprs(st) {
+				expr(e)
+			}
+			switch x := st.(type) {
+			case *Join:
+				pipeline(x.Right)
+			case *Union:
+				for _, branch := range x.Branches {
+					pipeline(branch)
+				}
+			case *Lookup:
+				pipeline(x.Right)
 			}
 		}
 	}
+	for _, let := range q.Lets {
+		switch {
+		case let.Opaque != nil:
+			out = append(out, let.Opaque)
+		case let.Table != nil:
+			pipeline(let.Table)
+		default:
+			expr(let.Value)
+		}
+	}
+	pipeline(q.Root)
 	return out
 }

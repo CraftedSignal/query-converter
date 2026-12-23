@@ -166,11 +166,7 @@ func (p *conditionParser) quantified(count string) plan.Truth {
 			return plan.Truth{}
 		}
 		if n > 1 {
-			// The named selections count as used: they are in the text.
-			for _, s := range p.d.matching(pattern) {
-				s.used = true
-			}
-			return p.keep(text, plan.NotMapped, whatNOf)
+			return p.atLeast(n, pattern, text)
 		}
 	}
 	var items []plan.Truth
@@ -184,6 +180,53 @@ func (p *conditionParser) quantified(count string) plan.Truth {
 		return plan.TAnd(items...)
 	}
 	return plan.TOr(items...)
+}
+
+// maxCombinations bounds the expansion of "N of".
+const maxCombinations = 20
+
+// atLeast reads "N of" as any of the ways to have N of the named selections.
+func (p *conditionParser) atLeast(n int, pattern, text string) plan.Truth {
+	matching := p.d.matching(pattern)
+	if combinations(len(matching), n) == 0 || combinations(len(matching), n) > maxCombinations {
+		// The named selections count as used: they are in the text.
+		for _, s := range matching {
+			s.used = true
+		}
+		return p.keep(text, plan.NotMapped, whatNOf)
+	}
+	items := make([]plan.Truth, len(matching))
+	for i, s := range matching {
+		items[i] = p.d.selected(s)
+	}
+	var ways []plan.Truth
+	var choose func(from int, chosen []plan.Truth)
+	choose = func(from int, chosen []plan.Truth) {
+		if len(chosen) == n {
+			ways = append(ways, plan.TAnd(chosen...))
+			return
+		}
+		for i := from; i <= len(items)-(n-len(chosen)); i++ {
+			choose(i+1, append(chosen[:len(chosen):len(chosen)], items[i]))
+		}
+	}
+	choose(0, nil)
+	return plan.TOr(ways...)
+}
+
+// combinations is n over k, capped just above the limit.
+func combinations(n, k int) int {
+	if k < 0 || k > n {
+		return 0
+	}
+	out := 1
+	for i := 1; i <= min(k, n-k); i++ {
+		out = out * (n - i + 1) / i
+		if out > maxCombinations {
+			return maxCombinations + 1
+		}
+	}
+	return out
 }
 
 // keep holds a part of the condition as text.

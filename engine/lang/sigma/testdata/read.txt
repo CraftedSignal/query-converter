@@ -559,7 +559,7 @@ sigma
 source none
 filter (or (eq $a 1) (eq $b 1))
 
-@@ case: a count of selections has no node
+@@ case: a count of selections is any of the combinations
 detection:
     s_a:
         a: 1
@@ -571,7 +571,29 @@ detection:
 @@ plan
 sigma
 source none
-filter (opaque not-mapped sigma n-of "2 of s_*")
+filter (or (and (eq $a 1) (eq $b 1)) (and (eq $a 1) (eq $c 1)) (and (eq $b 1) (eq $c 1)))
+
+@@ case: a count with too many combinations is kept
+detection:
+    s1:
+        a: 1
+    s2:
+        a: 2
+    s3:
+        a: 3
+    s4:
+        a: 4
+    s5:
+        a: 5
+    s6:
+        a: 6
+    s7:
+        a: 7
+    condition: 3 of s*
+@@ plan
+sigma
+source none
+filter (opaque not-mapped sigma n-of "3 of s*")
 
 @@ case: an undefined selection is kept as text
 detection:
@@ -632,9 +654,8 @@ detection:
 sigma
 source none
 filter (eq $a 1)
-aggregate by [Ip] [count=dcount($Host)]
+aggregate by [Ip, _time=bin($@time span(10m))] [count=dcount($Host)]
 filter (ge $count 20)
-opaque not-mapped sigma timeframe "detection:\n    selection:\n        a: 1\n    timeframe: 10m\n    condition: selection | count(Host) by Ip >= 20"
 
 @@ case: a sum without groups
 detection:
@@ -656,9 +677,9 @@ detection:
     timeframe: 40m
 @@ plan
 sigma
+block metadata sigma timeframe "timeframe: 40m"
 source none
 filter (eq $a 1)
-opaque not-mapped sigma timeframe "detection:\n    x:\n        a: 1\n    condition: x\n    timeframe: 40m"
 
 @@ case: near has no node
 detection:
@@ -722,7 +743,7 @@ block metadata sigma title "title: C"
 source named [] origin source sigma "logsource:\n    product: windows"
 sequence by [Host] within span(10s) [(eq $a 1)] [(eq $b 2)]
 
-@@ case: an event count correlation has a time window the model lacks
+@@ case: an event count correlation counts in time buckets
 name: base
 detection:
     s:
@@ -740,11 +761,13 @@ correlation:
 @@ plan
 sigma
 block metadata sigma name "name: base"
+block metadata sigma title "title: many"
 source none
 filter (eq $a 1)
-opaque not-mapped sigma correlation "title: many\ncorrelation:\n    type: event_count\n    rules: [base]\n    group-by: [ip]\n    timespan: 5m\n    condition:\n        gte: 5"
+aggregate by [ip, _time=bin($@time span(5m))] [count=count()]
+filter (ge $count 5)
 
-@@ case: further documents that are not correlations
+@@ case: a further rule in the file is a further query
 detection:
     s:
         a: 1
@@ -757,7 +780,7 @@ detection:
     condition: s
 @@ plan
 sigma
-block not-mapped sigma document "title: second\ndetection:\n    s:\n        b: 1\n    condition: s"
+block not-mapped sigma statement "title: second\ndetection:\n    s:\n        b: 1\n    condition: s"
 source none
 filter (eq $a 1)
 
@@ -1040,3 +1063,64 @@ sigma
 block metadata sigma title "title: x"
 source none
 filter (in $a [1 2])
+
+@@ case: a value count correlation counts the distinct values
+name: base
+detection:
+    s:
+        a: 1
+    condition: s
+---
+correlation:
+    type: value_count
+    rules: base
+    timespan: 1h
+    condition:
+        field: User
+        gt: 3
+        lt: 100
+@@ plan
+sigma
+block metadata sigma name "name: base"
+source none
+filter (eq $a 1)
+aggregate by [_time=bin($@time span(1h))] [count=dcount($User)]
+filter (and (gt $count 3) (lt $count 100))
+
+@@ case: the title the writer adds says nothing
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        a: 1
+    condition: selection
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+
+@@ case: the any modifier is the default
+detection:
+    selection:
+        DestinationPort|any:
+            - 80
+            - 443
+    condition: selection
+@@ plan
+sigma
+source none
+filter (in $DestinationPort [80 443])
+
+@@ case: a further document that cannot be read on its own stays a document
+detection:
+    s:
+        a: 1
+    condition: s
+---
+title: notes
+text: hello
+@@ plan
+sigma
+block not-mapped sigma document "title: notes\ntext: hello"
+source none
+filter (eq $a 1)

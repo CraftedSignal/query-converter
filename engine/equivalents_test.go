@@ -134,8 +134,8 @@ func alike(lang, text string) string {
 func TestEquivalentsAreValid(t *testing.T) {
 	for _, class := range loadEquivalents(t) {
 		for _, m := range class.members {
-			if !m.draft && !m.many && !accepts(m.lang, m.text) {
-				t.Errorf("%s (%s, line %d): the pinned parser does not accept\n%s", class.name, m.lang, m.line, m.text)
+			if err := accepts(m.lang, m.text); !m.draft && !m.many && err != nil {
+				t.Errorf("%s (%s, line %d): the pinned parser does not accept (%v)\n%s", class.name, m.lang, m.line, err, m.text)
 			}
 		}
 	}

@@ -113,7 +113,7 @@ func TestHeader(t *testing.T) {
 		{Reason: plan.NoEquivalent, What: "transaction"},
 		{Reason: plan.NotMapped, What: "fn:geo distance"},
 	}
-	want := "// PARTIAL TRANSLATION: 2 parts are not translated (transaction, fn:geo_distance). Each is kept below in a NOT TRANSLATED comment at its place.\n"
+	want := "// PARTIAL TRANSLATION: 2 parts are not translated (fn:geo_distance, transaction). Each is kept below in a NOT TRANSLATED comment at its place.\n"
 	if got := Header(plan.KQL, carried); got != want {
 		t.Errorf("header:\n got  %q\n want %q", got, want)
 	}
@@ -146,5 +146,26 @@ func TestNoEffectCarrier(t *testing.T) {
 	}
 	if Header(plan.KQL, []plan.Carried{c}) != "" {
 		t.Errorf("a step without effect does not make the result partial")
+	}
+}
+
+// The header names the kinds of the carried parts by how often they occur,
+// then by name, so that it does not depend on the order of the parts.
+func TestHeaderOrder(t *testing.T) {
+	part := func(what string) plan.Carried {
+		return plan.Carried{Lang: plan.SPL, Text: what + " x", Reason: plan.NoEquivalent, What: what}
+	}
+	const want = "// PARTIAL TRANSLATION: 3 parts are not translated (stats, eval). Each is kept below in a NOT TRANSLATED comment at its place.\n"
+	for _, carried := range [][]plan.Carried{
+		{part("stats"), part("eval"), part("stats")},
+		{part("eval"), part("stats"), part("stats")},
+	} {
+		if got := Header(plan.KQL, carried); got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+	const tie = "// PARTIAL TRANSLATION: 2 parts are not translated (eval, rex). Each is kept below in a NOT TRANSLATED comment at its place.\n"
+	if got := Header(plan.KQL, []plan.Carried{part("rex"), part("eval")}); got != tie {
+		t.Errorf("got  %q\nwant %q", got, tie)
 	}
 }
