@@ -60,10 +60,79 @@ func TestSimplifyAndNNF(t *testing.T) {
 		{"nnf: not over not! is missing or the test", NNF(&Not{X: &Not{X: eq("x", "a"), Strict: true}}), `(or (isnull $x) (eq $x "a"))`},
 		{"nnf: strict not over or keeps presence", NNF(&Not{Strict: true, X: OrOf(eq("x", "a"), eq("y", "b"))}), `(and (not (isnull $x)) (not (isnull $y)) (not (eq $x "a")) (not (eq $y "b")))`},
 		{"nnf then simplify gives strict tests", Simplify(NNF(&Not{Strict: true, X: OrOf(eq("x", "a"), eq("y", "b"))})), `(and (not! (eq $x "a")) (not! (eq $y "b")))`},
+
+		{"missing or a strict negation is the plain negation", Simplify(OrOf(&IsNull{X: F("x")}, &Not{Strict: true, X: eq("x", "a")})), `(not (eq $x "a"))`},
+
+		{"a plain negation already holds on a missing field", Simplify(OrOf(&IsNull{X: F("x")}, NotOf(eq("x", "a")))), `(not (eq $x "a"))`},
+
+		{"missing of another field is kept", Simplify(OrOf(&IsNull{X: F("y")}, &Not{Strict: true, X: eq("x", "a")})), `(or (isnull $y) (not! (eq $x "a")))`},
+
+		{"a strict test on two fields needs both missing tests", Simplify(OrOf(&IsNull{X: F("x")}, &Not{Strict: true, X: &Cmp{Op: Eq, L: F("x"), R: F("y")}})), `(or (isnull $x) (not! (eq $x $y)))`},
+
+		{"both missing tests fold a test on two fields", Simplify(OrOf(&IsNull{X: F("x")}, &IsNull{X: F("y")}, &Not{Strict: true, X: &Cmp{Op: Eq, L: F("x"), R: F("y")}})), `(not (eq $x $y))`},
+
+		{"the other alternatives stay", Simplify(OrOf(&IsNull{X: F("x")}, &Not{Strict: true, X: eq("x", "a")}, eq("y", "b"))), `(or (not (eq $x "a")) (eq $y "b"))`},
+
+		{"missing or a positive test stays", Simplify(OrOf(&IsNull{X: F("x")}, eq("x", "a"))), `(or (isnull $x) (eq $x "a"))`},
+
+		{"an optional field folds like any field", Simplify(OrOf(&IsNull{X: &Field{Name: "x", Optional: true}}, &Not{Strict: true, X: eq("x", "a")})), `(not (eq $x "a"))`},
+
+		{"missing or empty text is isempty", Simplify(OrOf(&IsNull{X: F("x")}, eq("x", ""))), `(isempty $x)`},
+
+		{"present and not empty text is not isempty", Simplify(&Not{Strict: true, X: eq("x", "")}), `(not (isempty $x))`},
+
+		{"presence and not empty text is not isempty", Simplify(AndOf(present("x"), NotOf(eq("x", "")))), `(not (isempty $x))`},
+
+		{"a null test is never unknown", Simplify(&Not{Strict: true, X: &IsNull{X: F("x")}}), `(not (isnull $x))`},
+
+		{"simplify pushes a negation down", Simplify(&Not{X: AndOf(eq("x", "a"), eq("y", "b"))}), `(or (not (eq $x "a")) (not (eq $y "b")))`},
+
+		{"regroup gathers an or of negations", Regroup(OrOf(NotOf(eq("x", "a")), NotOf(eq("y", "b")))), `(not (and (eq $x "a") (eq $y "b")))`},
+
+		{"regroup leaves a strict negation alone", Regroup(OrOf(NotOf(eq("x", "a")), &Not{Strict: true, X: eq("y", "b")})), `(or (not (eq $x "a")) (not! (eq $y "b")))`},
+
+		{"regroup works inside an and", Regroup(AndOf(eq("z", "c"), OrOf(NotOf(eq("x", "a")), NotOf(eq("y", "b"))))), `(and (eq $z "c") (not (and (eq $x "a") (eq $y "b"))))`},
 	}
 	for _, c := range cases {
 		if got := DumpExpr(c.got); got != c.want {
 			t.Errorf("%s:\n got  %s\n want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// Present: a field has a value in every row once a filter requires it, until
+// a later step changes the field or the rows in a way a filter cannot see.
+func TestPresent(t *testing.T) {
+	filter := func(cond Expr) Stage { return &Filter{Cond: cond} }
+	hasValue := func(f string) Expr { return &Not{X: &IsNull{X: F(f)}} }
+	cases := []struct {
+		name   string
+		stages []Stage
+		field  string
+		want   bool
+	}{
+		{"no step before", nil, "x", false},
+		{"an explicit has-a-value test", []Stage{filter(hasValue("x"))}, "x", true},
+		{"has text", []Stage{filter(&Not{X: &IsEmpty{X: F("x")}})}, "x", true},
+		{"a positive test needs its field", []Stage{filter(eq("x", "a"))}, "x", true},
+		{"a positive test of another field", []Stage{filter(eq("y", "a"))}, "x", false},
+		{"a plain negation holds on a missing field", []Stage{filter(NotOf(eq("x", "a")))}, "x", false},
+		{"a strict negation needs its field", []Stage{filter(&Not{Strict: true, X: eq("x", "a")})}, "x", true},
+		{"one item of an and is enough", []Stage{filter(AndOf(eq("y", "b"), hasValue("x")))}, "x", true},
+		{"every alternative of an or must need it", []Stage{filter(OrOf(eq("x", "a"), eq("x", "b")))}, "x", true},
+		{"one alternative without it", []Stage{filter(OrOf(eq("x", "a"), eq("y", "b")))}, "x", false},
+		{"a missing test does not help", []Stage{filter(&IsNull{X: F("x")})}, "x", false},
+		{"sort and limit keep it", []Stage{filter(eq("x", "a")), &Sort{}, &Limit{N: "5"}}, "x", true},
+		{"another field assigned in between", []Stage{filter(eq("x", "a")), &Extend{Sets: []Assign{{Name: "y", Value: Str("1")}}}}, "x", true},
+		{"the field assigned in between", []Stage{filter(eq("x", "a")), &Extend{Sets: []Assign{{Name: "x", Value: F("z")}}}}, "x", false},
+		{"an aggregate in between", []Stage{filter(eq("x", "a")), &Aggregate{Keys: []Key{{Name: "x"}}}}, "x", false},
+		{"an earlier filter after an aggregate does not count", []Stage{filter(eq("x", "a")), &Aggregate{}, filter(eq("y", "b"))}, "x", false},
+		{"kept by a keep list", []Stage{filter(eq("x", "a")), &Project{Mode: Keep, Cols: []Col{{Name: "x"}}}}, "x", true},
+		{"renamed in between", []Stage{filter(eq("x", "a")), &Project{Mode: Rename, Cols: []Col{{Name: "x", From: F("w")}}}}, "x", false},
+	}
+	for _, c := range cases {
+		if got := Present(c.stages, len(c.stages), c.field); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }

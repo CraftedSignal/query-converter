@@ -153,23 +153,40 @@ func NNF(e Expr) Expr {
 //	(and (not (isnull f)) (eq f 1))        becomes  (eq f 1)
 //	(and (not (isnull f)) (not (eq f 1)))  becomes  (not! (eq f 1))
 //
+// The same holds the other way round in an Or, and for empty text:
+//
+//	(or (isnull f) (not! (eq f 1)))        becomes  (not (eq f 1))
+//	(or (isnull f) (eq f ""))              becomes  (isempty f)
+//	(not! (eq f ""))                       becomes  (not (isempty f))
+//
 // The fold applies only to tests whose operands are plain fields and literals.
-func Simplify(e Expr) Expr {
+//
+// Simplify first pushes every negation down to the tests (NNF), so that two
+// spellings of one condition give one form: (not (and a b)) and
+// (or (not a) (not b)) both come out as the second. A writer that prefers the
+// first calls Regroup.
+func Simplify(e Expr) Expr { return simplify(NNF(e)) }
+
+func simplify(e Expr) Expr {
 	switch x := e.(type) {
 	case *Or:
 		items := make([]Expr, len(x.Items))
 		for i, item := range x.Items {
-			items[i] = Simplify(item)
+			items[i] = simplify(item)
 		}
-		return OrOf(distinct(items)...)
+		flat, ok := OrOf(items...).(*Or)
+		if !ok {
+			return OrOf(items...)
+		}
+		return foldMissing(distinct(flat.Items))
 	case *Not:
 		c := *x
-		c.X = Simplify(x.X)
-		return &c
+		c.X = simplify(x.X)
+		return tidyNot(&c)
 	case *And:
 		items := make([]Expr, len(x.Items))
 		for i, item := range x.Items {
-			items[i] = Simplify(item)
+			items[i] = simplify(item)
 		}
 		flat, ok := AndOf(items...).(*And)
 		if !ok {
@@ -219,7 +236,7 @@ func Simplify(e Expr) Expr {
 				}
 			}
 			if covered {
-				items[i] = &Not{Span: item.Pos(), X: test, Strict: true}
+				items[i] = tidyNot(&Not{Span: item.Pos(), X: test, Strict: true})
 				for _, name := range fields {
 					drop[presentAt[name]] = true
 				}
@@ -234,6 +251,125 @@ func Simplify(e Expr) Expr {
 		return AndOf(kept...)
 	}
 	return e
+}
+
+// Regroup is the writer's inverse of the negation push-down: an Or of two or
+// more items that are all plain negations becomes one negation of their And,
+// (or (not a) (not b)) → (not (and a b)), which most languages spell more
+// readably. Everything else is returned as it is.
+func Regroup(e Expr) Expr {
+	switch x := e.(type) {
+	case *And:
+		items := make([]Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = Regroup(item)
+		}
+		return &And{Span: x.Span, Items: items}
+	case *Or:
+		items := make([]Expr, len(x.Items))
+		negated := len(x.Items) > 1
+		for i, item := range x.Items {
+			items[i] = Regroup(item)
+			if n, ok := items[i].(*Not); !ok || n.Strict {
+				negated = false
+			}
+		}
+		if !negated {
+			return &Or{Span: x.Span, Items: items}
+		}
+		inner := make([]Expr, len(items))
+		for i, item := range items {
+			inner[i] = item.(*Not).X
+		}
+		return &Not{Span: x.Span, X: &And{Span: x.Span, Items: inner}}
+	}
+	return e
+}
+
+// emptyText reports whether c is `field == ""`.
+func emptyText(c *Cmp) bool {
+	if _, ok := c.L.(*Field); !ok || c.Op != Eq {
+		return false
+	}
+	lit, ok := c.R.(*Lit)
+	return ok && lit.Kind == String && lit.Text == ""
+}
+
+// tidyNot gives a negation its one form: a null test is never unknown, and
+// "present and not empty text" is the negation of IsEmpty.
+func tidyNot(n *Not) Expr {
+	switch x := n.X.(type) {
+	case *IsNull, *IsEmpty:
+		if n.Strict {
+			return &Not{Span: n.Span, X: n.X}
+		}
+	case *Cmp:
+		if n.Strict && emptyText(x) {
+			return &Not{Span: n.Span, X: &IsEmpty{Span: x.Span, X: x.L}}
+		}
+	}
+	return n
+}
+
+// foldMissing is the Or side of the presence fold: "f is missing, or a test
+// of f does not hold" is the plain negation of the test, and "f is missing
+// or empty text" is IsEmpty.
+func foldMissing(items []Expr) Expr {
+	missingAt := map[string]int{}
+	for i, item := range items {
+		if null, ok := item.(*IsNull); ok {
+			if f, ok := null.X.(*Field); ok {
+				missingAt[f.Name] = i
+			}
+		}
+	}
+	if len(missingAt) == 0 {
+		return OrOf(items...)
+	}
+	drop := map[int]bool{}
+	for i, item := range items {
+		if c, ok := item.(*Cmp); ok && emptyText(c) {
+			if at, ok := missingAt[c.L.(*Field).Name]; ok {
+				items[i] = &IsEmpty{Span: c.Span, X: c.L}
+				drop[at] = true
+			}
+			continue
+		}
+		n, ok := item.(*Not)
+		if !ok {
+			continue
+		}
+		fields, ok := plainOperands(n.X)
+		if !ok || len(fields) == 0 {
+			continue
+		}
+		if n.Strict {
+			// Every field the test reads needs its own "is missing" item.
+			covered := true
+			for _, name := range fields {
+				if _, ok := missingAt[name]; !ok {
+					covered = false
+				}
+			}
+			if !covered {
+				continue
+			}
+			items[i] = &Not{Span: n.Span, X: n.X}
+		}
+		// A plain negation is already true when one of its fields is missing.
+		for _, name := range fields {
+			if at, ok := missingAt[name]; ok {
+				drop[at] = true
+			}
+		}
+	}
+	var kept []Expr
+	for i, item := range items {
+		if !drop[i] {
+			kept = append(kept, item)
+		}
+	}
+	return OrOf(kept...)
 }
 
 func distinct(items []Expr) []Expr {

@@ -59,6 +59,15 @@ between the tokens of a step, so that it survives when the step is written nativ
   `Root.Stages` at its position. Everything else (plain comments anywhere, carriers with reason
   `source` or `metadata`, any carrier before the data source) goes to `Query.Blocks` in source
   order.
+- Text that is not part of the query and that the language has no comment syntax for (a title
+  or description around a KQL query, a `/* … */` block, a `#`, `//` or `--` line in SPL) is a
+  block with reason `Comment` and `What` `prose`, and one note in `Query.Notes` with the code
+  `not-query-text` says that it was kept as a comment. Use it only for text that stands apart
+  from the steps: whole lines before the first step, after the last one or between two steps.
+  Text inside a step that cannot be read stays `Unreadable`.
+- A further query in the same text (KQL: after a blank line, a line that starts a new query) is
+  one block with reason `NotMapped` and `What` `plan.WhatStatement` that holds the rest of the
+  text. The driver translates it as a query of its own and puts the result after this one.
 
 **R6. Kept text.** Use the smallest unit that is safe.
 
@@ -92,6 +101,11 @@ are not calls: `startswith`, `like`, `match`, `cidrmatch`, `isnull`, `in` read i
 `Cmp`, `In`, `IsNull`, `IsEmpty`. Field names are kept exactly as written, without the source's
 quoting; a dotted path is one name; an index with a non-literal key is `Index`.
 
+**R8a. Placeholders.** A reader reads the placeholders the writers put where the source names
+no data (W7) as "nothing stated": KQL `Source` and `Source_<n>`, SPL `index=YOUR_INDEX` and
+`index=YOUR_INDEX_<n>`, EQL `any`, Sigma `logsource: {}` all give `SourceNone`, and the Sigma
+title `Converted query` goes to `Query.Skipped`.
+
 **R9. Names of results.** A step that creates a field without naming it (KQL `summarize count()`
 gives `count_`, SPL `stats count` gives `count`) records the name the language gives it, so that
 later steps and other languages refer to the same field.
@@ -107,16 +121,17 @@ the same plan. The forms every reader uses:
 | A pattern whose only wildcards are one leading and/or one trailing "any characters" | `Match{Contains}`, `Match{Prefix}` or `Match{Suffix}` with the text between them. |
 | Any other wildcard pattern | `Match{Glob}` with the decoded tokens. |
 | A field tested against a lone "any characters" wildcard (`field=*`) | `Not(IsNull(field))`. |
-| Has a value / has no value | `Not(IsNull(x))` / `IsNull(x)`. "Missing or empty text" is `IsEmpty(x)`. |
+| Has a value / has no value | `Not(IsNull(x))` / `IsNull(x)`. "Missing or empty text" is `IsEmpty(x)`; `plan.Simplify` turns `(or (isnull x) (eq x ""))` and `(not! (eq x ""))` into it. In a language whose text values are never missing but empty (KQL), a comparison with `""` reads as `IsEmpty`. |
 | A list of values | `In`, with `CI` when the language compares them ignoring case. An `or` of tests stays an `Or`. A list with wildcard values reads as an `Or` of the tests above. |
 | A range `a .. b` | `And(Cmp{Ge}, Cmp{Le})`. |
 | A regular expression | `Match{Regex}` with the pattern as written, `Flavor` the language, `Full` when the language anchors it to the whole value. |
 | A free-text term (no field) | `Match` on `AnyField`: `Term` where the language matches whole terms (SPL bare terms, KQL `search`/`has`), `Contains` where it matches substrings (Sigma keywords). |
 | An escaped character in a value | The decoded character. Writers quote again for their language. |
 | `ago(1d)`, `now()` | `Call{FnAgo, Lit{Duration, "1d"}}`, `Call{FnNow}`. A relative-time string (SPL `earliest=-24h`) reads the same way. |
-| The event's time, used without naming a field (SPL `earliest=`, `timechart`, `_time`; LEQL `timeslice`; FQL `timerange`; EQL `@timestamp`) | `EventTime`. A time window is `Cmp{Ge, EventTime, Call{FnAgo, …}}`; a time bucket is `Call{FnBin, EventTime, Lit{Duration}}` as an aggregation key. |
-| Sort | Every key carries its direction explicitly, also when the language's default applies. `Nulls` is set when the source writes it. |
-| A step with an implicit row limit (SPL `sort` keeps 10000 rows) | The step and a `Limit` with the same span. |
+| The event's time: used without naming a field (SPL `earliest=`, `timechart`; LEQL `timeslice`; FQL `timerange`; Sigma `timeframe`) or by the language's own name for it (SPL `_time`, EQL `@timestamp`, KQL `TimeGenerated` and `Timestamp`), unless the query assigns that name itself | `EventTime`. A time window is `Cmp{Ge, EventTime, Call{FnAgo, …}}`; a time bucket is `Call{FnBin, EventTime, Lit{Duration}}` as an aggregation key. |
+| Sort | Every key carries its direction explicitly, also when the language's default applies, and the place of rows without the key: as written, else the language's default when it defines one (KQL: first when ascending, last when descending; SPL and EQL: last). |
+| Sort and keep the first N in one step (KQL `top`, SPL `sort N`) | `Top`. SPL `sort` without a count keeps 10000 rows: `Top` with `N` 10000. `sort 0` is a `Sort`. |
+| Any other step with an implicit row limit | The step and a `Limit` with the same span. |
 
 **R11. Speed.** Reading is linear in practice. The corpus check fails on a read over one second.
 
@@ -135,7 +150,8 @@ skip an argument, an option or a stage.
 including rows where a field is missing. Use `plan.NNF` and the language's own forms for plain
 and strict negation. Where the language has no exact form, write the closest one and record
 `w.Note(span, "missing-values", …)`; other differences use the codes listed in
-`plan/result.go`. A note states the difference in one plain sentence.
+`plan/result.go`. A note states the difference in one plain sentence. A time window may be
+written with the boundary instant included or excluded (`> ago(1d)` as `earliest=-1d`).
 
 **W4. One spelling.** The writer is a formatter with one fixed output for a plan, so that
 `Write(Read(Write(q).Text)).Text == Write(q).Text`. Shapes:
@@ -166,6 +182,7 @@ for steps and sources). Rule metadata of this language goes back to its place.
 **W7. Data sources.** A source from another language becomes the placeholder of this language
 and the skeleton carries the original: KQL `Source` (`Source_1`, `Source_2` … when the query has
 several), SPL `index=YOUR_INDEX` (`index=YOUR_INDEX_1` …), EQL `any`, Sigma `logsource: {}`.
+A source that names no data (`SourceNone`) gets the same placeholder without a carried note.
 LEQL and FQL have no data source in the query text. A pipeline language spells its placeholder
 in `Dialect.Placeholder` and writes a foreign source with `Writer.Placeholders`; the skeleton
 names the placeholder in the carried note when there are several.

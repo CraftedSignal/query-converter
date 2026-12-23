@@ -134,11 +134,94 @@ func wholeUnread(q *plan.Query) bool {
 // Translate reads query in source and writes it in target. accepts is an
 // independent syntax check of the target language (the pinned parser); nil
 // skips that check.
+//
+// A text that holds several queries (plan.WhatStatement) gives one translated
+// query each, in order, with an empty line between them.
 func Translate(source, target, query string, accepts func(lang, text string) bool) Outcome {
 	q := Read(source, query)
 	if q.Draft {
 		return Outcome{Draft: true}
 	}
+	rest := further(q)
+	if len(rest) == 0 {
+		return translateOne(q, target, accepts)
+	}
+	// Read the first query again on its own, so that its plan and everything
+	// carried from it cover its own text only.
+	out := Translate(source, target, query[:rest[0].Span.Start], accepts)
+	for _, part := range rest {
+		next := Translate(source, target, part.Text, accepts)
+		if out.Draft || next.Draft {
+			return Outcome{Draft: true}
+		}
+		out = join(out, next, part.Span.Start)
+	}
+	return out
+}
+
+// further returns the blocks of q that hold a further query, in source
+// order. A block at the very start is not one: something must come first.
+func further(q *plan.Query) []*plan.Opaque {
+	var rest []*plan.Opaque
+	for _, block := range q.Blocks {
+		if block.What == plan.WhatStatement && block.Lang == q.Lang && !block.Carrier && block.Span.Start > 0 {
+			rest = append(rest, block)
+		}
+	}
+	return rest
+}
+
+// join appends the outcome of a further query that starts at offset in the
+// source text.
+func join(first, next Outcome, offset int) Outcome {
+	shift := func(span plan.Span) plan.Span {
+		if span.Empty() {
+			return span
+		}
+		return plan.Span{Start: span.Start + offset, End: span.End + offset}
+	}
+	out := first
+	switch {
+	case first.Text == "":
+		out.Text = next.Text
+	case next.Text != "":
+		out.Text = first.Text + "\n\n" + next.Text
+	}
+	for _, note := range next.Notes {
+		note.Span = shift(note.Span)
+		out.Notes = append(out.Notes, note)
+	}
+	for _, carried := range next.Carried {
+		carried.Span = shift(carried.Span)
+		out.Carried = append(out.Carried, carried)
+	}
+	out.Steps += next.Steps
+	out.Native += next.Native
+	if next.SelfCheck != "" {
+		out.SelfCheck = strings.TrimPrefix(out.SelfCheck+"; "+next.SelfCheck, "; ")
+	}
+	out.Fidelity = worse(first.Fidelity, next.Fidelity)
+	return out
+}
+
+// worse returns the lower of two grades. One part that could not be read
+// beside one that could is a partial result.
+func worse(a, b string) string {
+	rank := map[string]int{Exact: 0, Notes: 1, Partial: 2, Unread: 3}
+	if a == Unread && b == Unread {
+		return Unread
+	}
+	if rank[b] > rank[a] {
+		a = b
+	}
+	if a == Unread {
+		return Partial
+	}
+	return a
+}
+
+// translateOne writes one read query in target and checks the result.
+func translateOne(q *plan.Query, target string, accepts func(lang, text string) bool) Outcome {
 	res := Write(target, q)
 	text := res.Text
 	if text != "" {

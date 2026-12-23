@@ -221,6 +221,9 @@ func DumpStage(st Stage) string {
 			if agg.Cond != nil {
 				aggs[i] += " if " + DumpExpr(agg.Cond)
 			}
+			if agg.Max != "" {
+				aggs[i] += " max " + agg.Max
+			}
 		}
 		return head + " by [" + strings.Join(keys, ", ") + "] [" + strings.Join(aggs, ", ") + "]"
 	case *Sort:

@@ -51,6 +51,7 @@ func CarriedOf(o *Opaque) Carried {
 //	assumed-definition  a well-known macro or function was read by its published definition
 //	function-nuance     a function differs in a named detail (rounding, indexing base, null result)
 //	missing-condition   only some conditions of a filter are translated; the whole step is carried beside them
+//	not-query-text      text around the query that is not in the query language was kept as a comment
 type Note struct {
 	Code    string
 	Message string

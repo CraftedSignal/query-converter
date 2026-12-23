@@ -79,6 +79,10 @@ func (r Reason) Lossy() bool {
 	return false
 }
 
+// WhatStatement is the What of a block that holds a further query of the
+// same text. The driver translates it as a query of its own.
+const WhatStatement = "statement"
+
 // Query is one source query.
 type Query struct {
 	Lang string
@@ -276,6 +280,9 @@ type Agg struct {
 	Args       []Expr
 	// Cond restricts the rows that count (countif, count(eval(...))).
 	Cond Expr
+	// Max is the largest number of values a collecting aggregate keeps (KQL
+	// make_set(x, 10)), as written; "" when the source sets none.
+	Max string
 }
 
 // Sort orders rows.
