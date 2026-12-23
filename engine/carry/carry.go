@@ -93,10 +93,11 @@ func safeWhat(what string) string {
 }
 
 // needsEscape reports whether text could end or break its comment: a line
-// break other than \n for a line comment, three backticks for an SPL block.
+// break other than \n for a line comment; for an SPL block three backticks,
+// or a backtick at the end, which would join the closing three.
 func needsEscape(target, text string) bool {
 	if target == plan.SPL {
-		return strings.Contains(text, "```")
+		return strings.Contains(text, "```") || strings.HasSuffix(text, "`")
 	}
 	return strings.ContainsAny(text, "\r\f\v\u0085\u2028\u2029")
 }
@@ -229,7 +230,15 @@ func comment(target, text string) string {
 	}
 	switch target {
 	case plan.SPL:
-		return "```" + strings.ReplaceAll(strings.Join(lines, "\n"), "```", "` ` `") + "```"
+		// A backtick next to the marker would join it, so a space goes between.
+		body := strings.ReplaceAll(strings.Join(lines, "\n"), "```", "` ` `")
+		if strings.HasPrefix(body, "`") {
+			body = " " + body
+		}
+		if strings.HasSuffix(body, "`") {
+			body += " "
+		}
+		return "```" + body + "```"
 	case plan.Sigma:
 		for i, line := range lines {
 			lines[i] = "#" + line

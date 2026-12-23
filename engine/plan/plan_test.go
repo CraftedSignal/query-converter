@@ -17,6 +17,19 @@ import "testing"
 //  6. Commutes: a filter moves across a step only when the step is row by row
 //     and defines nothing the filter reads.
 //  7. Groups: stages that share a span are one source step.
+//  8. Finish, event time: the language's name for the time of the event must
+//     become EventTime where it is read and TimeName where it is named, at
+//     every depth (join side, union branch, union source, sub-query in a
+//     test, binding). Another name is left alone.
+//  9. Finish, grouping key: a step that computes one field and the
+//     aggregation that groups by it become one aggregation. Not when an
+//     aggregate reads the field (it would see the old value), when another
+//     key reads it, when the step sets more fields or depends on order, when
+//     a step stands between them, or when the key already has a value.
+// 10. Finish, missing keys: the keep-missing mark is cleared only when every
+//     key is known to have a value.
+// 11. Present: the time of the event has a value from the start and through
+//     a time bucket, but not after a step that replaces it by something else.
 
 func eq(field string, value string) Expr { return &Cmp{Op: Eq, L: F(field), R: Str(value)} }
 func num(field, op, n string) Expr {
@@ -134,6 +147,14 @@ func TestPresent(t *testing.T) {
 		{"an earlier filter after an aggregate does not count", []Stage{filter(eq("x", "a")), &Aggregate{}, filter(eq("y", "b"))}, "x", false},
 		{"kept by a keep list", []Stage{filter(eq("x", "a")), &Project{Mode: Keep, Cols: []Col{{Name: "x"}}}}, "x", true},
 		{"renamed in between", []Stage{filter(eq("x", "a")), &Project{Mode: Rename, Cols: []Col{{Name: "x", From: F("w")}}}}, "x", false},
+		{"the event time has a value from the start", nil, TimeName, true},
+		{"the event time after filters and a sort", []Stage{filter(eq("y", "b")), &Sort{}}, TimeName, true},
+		{"the event time put into buckets", []Stage{&Extend{Sets: []Assign{{Name: TimeName, Value: hour(&EventTime{})}}}}, TimeName, true},
+		{"the event time replaced by a field", []Stage{&Extend{Sets: []Assign{{Name: TimeName, Value: F("z")}}}}, TimeName, false},
+		{"the event time after an aggregate", []Stage{&Aggregate{Keys: []Key{{Name: "x"}}}}, TimeName, false},
+		{"another field set to a time bucket", []Stage{&Extend{Sets: []Assign{{Name: "h", Value: hour(&EventTime{})}}}}, "h", true},
+		{"a field set to a bucket of a field without a value", []Stage{&Extend{Sets: []Assign{{Name: "h", Value: hour(F("z"))}}}}, "h", false},
+		{"a field set to a bucket of a field with a value", []Stage{filter(eq("z", "a")), &Extend{Sets: []Assign{{Name: "h", Value: hour(F("z"))}}}}, "h", true},
 	}
 	for _, c := range cases {
 		if got := Present(c.stages, len(c.stages), c.field); got != c.want {
@@ -250,6 +271,125 @@ func TestCommutesAndGroups(t *testing.T) {
 	}
 }
 
+func hour(of Expr) Expr {
+	return &Call{Fn: FnBin, Args: []Expr{of, &Lit{Kind: Duration, Text: "1h"}}}
+}
+
+func TestFinish(t *testing.T) {
+	at := func(start, end int) Span { return Span{Start: start, End: end} }
+	plain := func() *Pipeline { return &Pipeline{Source: &Source{}} }
+	with := func(stages ...Stage) *Pipeline { return &Pipeline{Source: &Source{}, Stages: stages} }
+	count := []Agg{{Name: "n", Fn: AggCount}}
+	cases := []struct {
+		name string
+		q    *Query
+		want string
+	}{
+		{"read, assigned, kept, renamed and sorted", &Query{Root: with(
+			&Filter{Cond: num("_time", "gt", "5")},
+			&Extend{Sets: []Assign{{Name: "_time", Value: hour(F("_time"))}, {Name: "x", Value: F("_time")}}},
+			&Project{Mode: Keep, Cols: []Col{{Name: "_time"}, {Name: "user"}, {Name: "day", From: hour(F("_time"))}}},
+			&Project{Mode: Rename, Cols: []Col{{Name: "when", From: F("_time")}}},
+			&Sort{Keys: []SortKey{{Value: F("_time")}}},
+		)}, "source none\nfilter (gt $@time 5)\nextend @time=bin($@time span(1h)), x=$@time\nproject keep [@time, user, day=bin($@time span(1h))]\nproject rename [when=$@time]\nsort [$@time asc]\n"},
+		{"keys, outputs, join keys, extraction and expansion", &Query{Root: with(
+			&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "_time", Right: "_time"}}, Right: with(&Filter{Cond: num("_time", "gt", "5")})},
+			&Extract{From: F("_time"), Regex: "(.*)", Names: []string{"_time"}},
+			&Expand{Field: "_time"},
+			&Aggregate{KeepMissing: true, Keys: []Key{{Name: "_time"}, {Name: "user"}}, Aggs: []Agg{{Name: "_time", Fn: AggMax, Args: []Expr{F("_time")}}}},
+		)}, "source none\njoin inner on [@time=@time] {source none | filter (gt $@time 5)}\nextract $@time \"(.*)\" [@time]\nexpand @time\naggregate keep-missing by [@time, user] [@time=max($@time)]\n"},
+		{"at every depth", &Query{
+			Lets: []*Let{{Name: "T", Table: with(&Sort{Keys: []SortKey{{Value: F("_time")}}})}, {Name: "Since", Value: F("_time")}},
+			Root: &Pipeline{
+				Source: &Source{Kind: SourceUnion, Sub: []*Pipeline{with(&Expand{Field: "_time"}), plain()}},
+				Stages: []Stage{
+					&Union{Branches: []*Pipeline{with(&Expand{Field: "_time"})}},
+					&Filter{Cond: &InQuery{X: F("_time"), Sub: with(&Project{Mode: Keep, Cols: []Col{{Name: "_time"}}})}},
+				},
+			},
+		}, "let T = {source none | sort [$@time asc]}\nlet Since = $@time\nsource union {source none | expand @time} {source none}\nunion {source none | expand @time}\nfilter (inquery $@time {source none | project keep [@time]})\n"},
+		{"another name is left alone", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "time", Value: F("_time2")}}},
+			&Sort{Keys: []SortKey{{Value: F("Timestamp")}}},
+		)}, "source none\nextend time=$_time2\nsort [$Timestamp asc]\n"},
+		{"a time bucket and the count per bucket are one aggregation", &Query{Root: with(
+			&Extend{Span: at(10, 30), Sets: []Assign{{Name: "_time", Value: hour(F("_time"))}}},
+			&Aggregate{Span: at(33, 50), Keys: []Key{{Name: "_time"}}, Aggs: count},
+		)}, "source none\naggregate by [@time=bin($@time span(1h))] [n=count()]\n"},
+		{"a computed field as the key, among other keys", &Query{Root: with(
+			&Filter{Cond: eq("user", "a")},
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{KeepMissing: true, Keys: []Key{{Name: "user"}, {Name: "day"}}, Aggs: count},
+		)}, "source none\nfilter (eq $user \"a\")\naggregate by [user, day=bin($@time span(1h))] [n=count()]\n"},
+		{"not when an aggregate reads the field", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{Keys: []Key{{Name: "day"}}, Aggs: []Agg{{Name: "last", Fn: AggMax, Args: []Expr{F("day")}}}},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate by [day] [last=max($day)]\n"},
+		{"not when an aggregate reads the replaced event time", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "_time", Value: hour(F("_time"))}}},
+			&Aggregate{Keys: []Key{{Name: "_time"}}, Aggs: []Agg{{Name: "last", Fn: AggMax, Args: []Expr{F("_time")}}}},
+		)}, "source none\nextend @time=bin($@time span(1h))\naggregate by [@time] [last=max($@time)]\n"},
+		{"not when a counting condition reads the field", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{Keys: []Key{{Name: "day"}}, Aggs: []Agg{{Name: "n", Fn: AggCount, Cond: eq("day", "a")}}},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate by [day] [n=count() if (eq $day \"a\")]\n"},
+		{"not when another key reads the field", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{Keys: []Key{{Name: "day"}, {Name: "low", Value: &Call{Fn: FnLower, Args: []Expr{F("day")}}}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate by [day, low=lower($day)] [n=count()]\n"},
+		{"not when the step sets two fields", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}, {Name: "x", Value: Str("1")}}},
+			&Aggregate{Keys: []Key{{Name: "day"}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h)), x=\"1\"\naggregate by [day] [n=count()]\n"},
+		{"not when a step stands between them", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Limit{N: "5"},
+			&Aggregate{Keys: []Key{{Name: "day"}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h))\nlimit 5\naggregate by [day] [n=count()]\n"},
+		{"not when the aggregation does not group by it", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{Keys: []Key{{Name: "user"}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate by [user] [n=count()]\n"},
+		{"not when the key already has a value", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{Keys: []Key{{Name: "day", Value: F("other")}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate by [day=$other] [n=count()]\n"},
+		{"not for rows that keep their own values", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Aggregate{Scope: PerRow, Keys: []Key{{Name: "day"}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate per-row by [day] [n=count()]\n"},
+		{"keep-missing stays when a key may be missing", &Query{Root: with(
+			&Aggregate{KeepMissing: true, Keys: []Key{{Name: "user"}, {Name: TimeName, Value: hour(&EventTime{})}}, Aggs: count},
+		)}, "source none\naggregate keep-missing by [user, @time=bin($@time span(1h))] [n=count()]\n"},
+		{"keep-missing goes when every key has a value", &Query{Root: with(
+			&Filter{Cond: eq("user", "a")},
+			&Aggregate{KeepMissing: true, Keys: []Key{{Name: "user"}, {Name: TimeName, Value: hour(&EventTime{})}}, Aggs: count},
+		)}, "source none\nfilter (eq $user \"a\")\naggregate by [user, @time=bin($@time span(1h))] [n=count()]\n"},
+		{"keep-missing goes without keys", &Query{Root: with(
+			&Aggregate{KeepMissing: true, Aggs: count},
+		)}, "source none\naggregate by [] [n=count()]\n"},
+		{"one assignment has no order", &Query{Root: with(
+			&Extend{Sequential: true, Sets: []Assign{{Name: "x", Value: Str("1")}}},
+			&Extend{Sequential: true, Sets: []Assign{{Name: "x", Value: Str("1")}, {Name: "y", Value: F("x")}}},
+		)}, "source none\nextend x=\"1\"\nextend sequential x=\"1\", y=$x\n"},
+	}
+	for _, c := range cases {
+		c.q.Lang = SPL
+		got := Dump(Finish(c.q, "_time"))
+		if got != "spl\n"+c.want {
+			t.Errorf("%s:\n got\n%s want\n%s", c.name, got, "spl\n"+c.want)
+		}
+	}
+	// The step that became a key gives its text to the aggregation.
+	q := Finish(&Query{Lang: SPL, Root: with(
+		&Extend{Span: at(10, 30), Sets: []Assign{{Name: "_time", Value: hour(F("_time"))}}},
+		&Aggregate{Span: at(33, 50), Keys: []Key{{Name: "_time"}}, Aggs: count},
+	)}, "_time")
+	if got := q.Root.Stages[0].Pos(); got != at(10, 50) {
+		t.Errorf("the joined aggregation covers %v, want [10, 50)", got)
+	}
+}
+
 func TestDump(t *testing.T) {
 	q := &Query{
 		Lang:   SPL,
@@ -283,5 +423,17 @@ opaque not-mapped spl transaction "transaction host"
 `
 	if got := Dump(q); got != want {
 		t.Errorf("dump:\n got\n%s\n want\n%s", got, want)
+	}
+	// A sub-query test says how the value is matched when it is not equality.
+	sub := &Pipeline{Source: &Source{}}
+	for expr, want := range map[Expr]string{
+		&InQuery{X: F("x"), Sub: sub}:                       "(inquery $x {source none})",
+		&InQuery{X: F("x"), Sub: sub, CI: true}:             "(inquery~ $x {source none})",
+		&InQuery{X: F("x"), Sub: sub, CI: true, Kind: Term}: "(inquery-term~ $x {source none})",
+		&InQuery{X: F("x"), Sub: sub, Kind: Contains}:       "(inquery-contains $x {source none})",
+	} {
+		if got := DumpExpr(expr); got != want {
+			t.Errorf("dump: got %s, want %s", got, want)
+		}
 	}
 }

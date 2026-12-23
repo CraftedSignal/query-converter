@@ -116,11 +116,7 @@ func alike(lang, text string) string {
 				s.Sequential = false
 			}
 		case *plan.Aggregate:
-			present := true
-			for _, key := range s.Keys {
-				present = present && key.Value == nil && plan.Present(q.Root.Stages, i, key.Name)
-			}
-			if present {
+			if plan.KeysPresent(q.Root.Stages, i) {
 				s.KeepMissing = false
 			}
 		}

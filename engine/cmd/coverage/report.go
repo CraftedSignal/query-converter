@@ -20,10 +20,17 @@ const (
 	// error or an unfinished source.
 	none = "none"
 
-	topCarried   = 40
-	maxExamples  = 10
-	carriedRunes = 100
-	sourceRunes  = 200
+	topCarried  = 40
+	topBlockers = 15
+	// maxBlockerPairs: a run of more pairs prints the blockers of the bar
+	// pairs only; the report file has all of them.
+	maxBlockerPairs = 6
+	// whatAfterCarried is the part a fixed-shape language keeps only because
+	// an earlier step is carried. It is a consequence, never the blocker.
+	whatAfterCarried = "after-carried-step"
+	maxExamples      = 10
+	carriedRunes     = 100
+	sourceRunes      = 200
 
 	releaseBar = 0.02
 )
@@ -80,6 +87,16 @@ type carriedRow struct {
 	Example string `json:"example"`
 }
 
+// blockerRow says how many queries of one pair a kind of part keeps partial.
+type blockerRow struct {
+	Reason string `json:"reason"`
+	What   string `json:"what"`
+	// Queries have a part of this kind. For Sole of them it is the only kind:
+	// translating it makes them complete.
+	Queries int `json:"queries"`
+	Sole    int `json:"sole"`
+}
+
 type countRow struct {
 	Code  string `json:"code"`
 	Count int    `json:"count"`
@@ -109,10 +126,14 @@ type report struct {
 	// Carried holds the top lossy carried parts and Notes the note codes, both
 	// by target language. Errors counts the codes of error answers.
 	Carried map[string][]carriedRow `json:"carried"`
-	Notes   map[string][]countRow   `json:"notes"`
-	Errors  []countRow              `json:"errors"`
+	// Blockers, by pair: the kinds of lossy parts by the queries they hold
+	// back, the sole blockers first.
+	Blockers map[string][]blockerRow `json:"blockers"`
+	Notes    map[string][]countRow   `json:"notes"`
+	Errors   []countRow              `json:"errors"`
 
 	SelfChecks        map[string]int `json:"selfChecks"`
+	SelfCheckNames    []countRow     `json:"selfCheckNames"`
 	SelfCheckExamples []example      `json:"selfCheckExamples"`
 	Panics            int            `json:"panics"`
 	Timeouts          int            `json:"timeouts"`
@@ -129,6 +150,8 @@ func summarize(jobs []job, results []result) *report {
 	}
 	pairs := map[string]*tally{}
 	carried := map[string]map[carriedKey]*carriedRow{}
+	blockers := map[string]map[carriedKey]*blockerRow{}
+	checkNames := map[string]int{}
 	notes := map[string]map[string]int{}
 	errorCodes := map[string]int{}
 
@@ -143,11 +166,15 @@ func summarize(jobs []job, results []result) *report {
 		}
 
 		lossy := false
+		kinds := map[carriedKey]bool{}
 		for _, part := range response.Carried {
 			if !plan.Reason(part.Reason).Lossy() {
 				continue
 			}
 			lossy = true
+			if part.What != whatAfterCarried {
+				kinds[carriedKey{reason: part.Reason, what: part.What}] = true
+			}
 			key := carriedKey{part.Reason, part.What, part.Language}
 			if carried[j.target] == nil {
 				carried[j.target] = map[carriedKey]*carriedRow{}
@@ -158,6 +185,20 @@ func summarize(jobs []job, results []result) *report {
 				carried[j.target][key] = row
 			}
 			row.Count++
+		}
+		for kind := range kinds {
+			if blockers[name] == nil {
+				blockers[name] = map[carriedKey]*blockerRow{}
+			}
+			row := blockers[name][kind]
+			if row == nil {
+				row = &blockerRow{Reason: kind.reason, What: kind.what}
+				blockers[name][kind] = row
+			}
+			row.Queries++
+			if len(kinds) == 1 {
+				row.Sole++
+			}
 		}
 		for _, note := range response.Notes {
 			if notes[j.target] == nil {
@@ -212,6 +253,7 @@ func summarize(jobs []job, results []result) *report {
 			}
 			selfChecked = true
 			r.SelfChecks[name]++
+			checkNames[got.selfCheck]++
 			if len(r.SelfCheckExamples) < maxExamples {
 				r.SelfCheckExamples = append(r.SelfCheckExamples, example{Pair: name, Source: short(j.query.Query, sourceRunes), Message: d.Message})
 			}
@@ -258,6 +300,18 @@ func summarize(jobs []job, results []result) *report {
 		})
 		r.Carried[target] = list[:min(len(list), topCarried)]
 	}
+	r.Blockers = map[string][]blockerRow{}
+	for pair, rows := range blockers {
+		var list []blockerRow
+		for _, row := range rows {
+			list = append(list, *row)
+		}
+		slices.SortFunc(list, func(a, b blockerRow) int {
+			return cmp.Or(cmp.Compare(b.Sole, a.Sole), cmp.Compare(b.Queries, a.Queries), cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.What, b.What))
+		})
+		r.Blockers[pair] = list[:min(len(list), topBlockers)]
+	}
+	r.SelfCheckNames = ranked(checkNames)
 	for target, counts := range notes {
 		r.Notes[target] = ranked(counts)
 	}
@@ -419,6 +473,20 @@ func (r *report) print(w io.Writer) {
 		fmt.Fprintln(w, "  none")
 	}
 
+	fmt.Fprintf(w, "\n3b. What keeps a query partial, by pair (top %d; sole: queries in which it is the only kind of lossy part)\n", topBlockers)
+	for _, t := range r.Pairs {
+		rows := r.Blockers[t.Pair]
+		if len(rows) == 0 || (len(r.Pairs) > maxBlockerPairs && !slices.Contains(barPairs, t.Pair)) {
+			continue
+		}
+		fmt.Fprintf(w, "\n  %s: %d of %d queries have a lossy part\n", t.Pair, t.Lossy, t.Conversions)
+		var cells [][]string
+		for _, row := range rows {
+			cells = append(cells, []string{fmt.Sprint(row.Sole), fmt.Sprint(row.Queries), row.Reason, row.What})
+		}
+		table(w, []string{"sole", "queries", "reason", "what"}, cells)
+	}
+
 	fmt.Fprintf(w, "\n4. Note codes, by target\n")
 	for _, target := range languages {
 		for _, row := range r.Notes[target] {
@@ -439,6 +507,9 @@ func (r *report) print(w io.Writer) {
 		if n := r.SelfChecks[t.Pair]; n > 0 {
 			fmt.Fprintf(w, "  %-14s %d\n", t.Pair, n)
 		}
+	}
+	for _, row := range r.SelfCheckNames {
+		fmt.Fprintf(w, "  %7d  %s\n", row.Count, row.Code)
 	}
 	examples(r.SelfCheckExamples)
 

@@ -2,7 +2,8 @@ package plan
 
 // Present reports whether every row that reaches stages[i] is known to have
 // a value in the named field: an earlier filter requires one, and no step in
-// between changes the field or brings in rows the filter did not see.
+// between changes the field or brings in rows the filter did not see. The
+// time of the event (TimeName) has a value from the start.
 //
 // Writers use it where languages differ on rows without a value: a group-by
 // key that is Present needs no guard, whatever the two languages do with a
@@ -16,6 +17,14 @@ func Present(stages []Stage, i int, name string) bool {
 			}
 		case *Sort, *Limit, *Top, *Dedup:
 			// These only drop or reorder rows.
+		case *Extend:
+			for k := len(st.Sets) - 1; k >= 0; k-- {
+				if st.Sets[k].Name == name {
+					// With an order, an earlier assignment of the same step
+					// could change what the value reads.
+					return !st.Sequential && valuePresent(stages, j, st.Sets[k].Value)
+				}
+			}
 		case *Project:
 			if st.Mode == Keep && keeps(st, name) {
 				continue
@@ -29,7 +38,41 @@ func Present(stages []Stage, i int, name string) bool {
 			}
 		}
 	}
+	return name == TimeName
+}
+
+// valuePresent reports whether a computed value is known for every row that
+// reaches stages[i]: a field or the event time that is Present, or a bucket
+// of one (rounding keeps a value a value).
+func valuePresent(stages []Stage, i int, value Expr) bool {
+	switch x := value.(type) {
+	case *EventTime:
+		return Present(stages, i, TimeName)
+	case *Field:
+		return Present(stages, i, x.Name)
+	case *Call:
+		return x.Fn == FnBin && len(x.Args) > 0 && valuePresent(stages, i, x.Args[0])
+	}
 	return false
+}
+
+// KeysPresent reports whether every key of the aggregation at stages[i] is
+// known to have a value in every row that reaches it. Then the languages'
+// different rules for rows without a key give the same groups.
+func KeysPresent(stages []Stage, i int) bool {
+	agg, ok := stages[i].(*Aggregate)
+	if !ok {
+		return false
+	}
+	for _, key := range agg.Keys {
+		if key.Value == nil && !Present(stages, i, key.Name) {
+			return false
+		}
+		if key.Value != nil && !valuePresent(stages, i, key.Value) {
+			return false
+		}
+	}
+	return true
 }
 
 // keeps reports whether a keep list passes the field through unchanged.

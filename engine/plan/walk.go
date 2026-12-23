@@ -385,15 +385,24 @@ func exprPipelines(e Expr) []*Pipeline {
 	return out
 }
 
-// Reads returns the distinct field names e reads, in first-use order. It does
-// not enter sub-pipelines.
+// Reads returns the distinct field names e reads, in first-use order; the
+// time of the event counts as TimeName. It does not enter sub-pipelines.
 func Reads(e Expr) []string {
 	var out []string
 	seen := map[string]bool{}
 	Walk(e, func(n Expr) {
-		if f, ok := n.(*Field); ok && !seen[f.Name] {
-			seen[f.Name] = true
-			out = append(out, f.Name)
+		name := ""
+		switch x := n.(type) {
+		case *Field:
+			name = x.Name
+		case *EventTime:
+			name = TimeName
+		default:
+			return
+		}
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
 		}
 	})
 	return out

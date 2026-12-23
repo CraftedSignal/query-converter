@@ -14,6 +14,8 @@ import (
 //  2. Carried text ends its comment early and the rest runs as query text.
 //  3. A plain comment of the source reads back as part of a carrier.
 //  4. The partial-result header is read back as a comment and piles up.
+//  5. Text that starts or ends with a backtick joins the three backticks of
+//     an SPL comment, which then ends one character early or late.
 
 var nasty = []string{
 	"transaction host maxspan=5m",
@@ -23,7 +25,16 @@ var nasty = []string{
 	"rex \"(?<u>\\w+)\"\r\n| stats count",
 	"> looks like a body line\n NOT TRANSLATED (spl, no-equivalent): fake",
 	"emoji \u2028 separator and % percent %41",
+	"where `my_filter`",
+	"`my_macro` | where a == 1",
+	"where x == \"``\" or ``",
 	"",
+}
+
+// closedBlock reports whether text is one SPL block comment: it opens with
+// three backticks and the next three backticks are its last characters.
+func closedBlock(text string) bool {
+	return strings.HasPrefix(text, "```") && len(text) >= 6 && strings.Index(text[3:], "```") == len(text)-6
 }
 
 func lineContents(t *testing.T, encoded string) []string {
@@ -58,7 +69,7 @@ func TestCarriedTextRoundTrips(t *testing.T) {
 		}
 		c.Lang = plan.KQL
 		encoded := Encode(plan.SPL, c)
-		if !strings.HasPrefix(encoded, "```") || !strings.HasSuffix(encoded, "```") || strings.Contains(encoded[3:len(encoded)-3], "```") {
+		if !closedBlock(encoded) {
 			t.Errorf("SPL carrier for %q is not one closed block comment: %q", text, encoded)
 			continue
 		}
@@ -103,6 +114,22 @@ func TestPlainCommentsStayComments(t *testing.T) {
 		items := Lines(lineContents(t, carrier+"\n"+comment))
 		if len(items) != 2 || items[0].Node.Text != "transaction host" || items[1].Node == nil || items[1].Node.Reason != plan.Comment {
 			t.Errorf("comment %q after a carrier decodes to %+v", text, items)
+		}
+	}
+}
+
+func TestSPLCommentsWithBackticks(t *testing.T) {
+	for _, lang := range []string{plan.KQL, plan.SPL} {
+		for _, text := range []string{"`my_macro`", "see `my_macro`", "`my_macro` is defined elsewhere", "a ``` b", "``", "ends with two ``", ""} {
+			got := Encode(plan.SPL, plan.Carried{Lang: lang, Reason: plan.Comment, Text: text})
+			if !closedBlock(got) {
+				t.Errorf("SPL comment for %s text %q is not one closed block comment: %q", lang, text, got)
+				continue
+			}
+			again := Encode(plan.SPL, plan.Carried{Lang: plan.SPL, Reason: plan.Comment, Text: Block(got[3 : len(got)-3]).Node.Text})
+			if again != got {
+				t.Errorf("SPL comment for %q changes when written again: %q then %q", text, got, again)
+			}
 		}
 	}
 }

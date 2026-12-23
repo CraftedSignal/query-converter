@@ -398,7 +398,11 @@ func DumpExpr(e Expr) string {
 	case *In:
 		return "(in" + ci(x.CI) + " " + DumpExpr(x.X) + " " + dumpList(x.Items) + ")"
 	case *InQuery:
-		return "(inquery" + ci(x.CI) + " " + DumpExpr(x.X) + " " + DumpPipeline(x.Sub) + ")"
+		head := "(inquery"
+		if x.Kind != "" {
+			head += "-" + string(x.Kind)
+		}
+		return head + ci(x.CI) + " " + DumpExpr(x.X) + " " + DumpPipeline(x.Sub) + ")"
 	case *IsNull:
 		return "(isnull " + DumpExpr(x.X) + ")"
 	case *IsEmpty:

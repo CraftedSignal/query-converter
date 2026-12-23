@@ -21,12 +21,13 @@ type Field struct {
 // free-text search term (SPL bare terms, Sigma keywords, KQL search).
 type AnyField struct{ Span }
 
-// EventTime is the time of the event, for a construct that uses it without
-// naming a field: SPL earliest= and timechart, LEQL timeslice, FQL timerange.
-// A reader uses it only there; a time field the query names stays a Field.
-// A writer spells it as its language's event-time field (SPL _time, EQL
-// @timestamp) or, where the schema decides the name (KQL), as the usual one
-// with the note "assumed-definition".
+// EventTime reads the time of the event. A reader uses it for its language's
+// event-time field (SPL _time, EQL @timestamp, KQL TimeGenerated and
+// Timestamp) and for constructs that use the time without naming a field
+// (SPL earliest=, LEQL timeslice, FQL timerange). Where a plan names that
+// field instead of reading it, the name is TimeName; Finish sets both.
+// A writer spells it as its language's event-time field or, where the schema
+// decides the name (KQL), as the usual one with the note "assumed-definition".
 type EventTime struct{ Span }
 
 // LitKind is the type of a literal.
@@ -145,12 +146,18 @@ type In struct {
 	CI    bool
 }
 
-// InQuery is true when X equals a value of the single column Sub returns.
+// InQuery tests X against the values of the single column Sub returns. It is
+// true when X equals one of them or, with Kind set, when X matches one of
+// them in that way (Term for KQL "has_any (table)", Contains for an SPL
+// subsearch that returns wildcard patterns).
 type InQuery struct {
 	Span
 	X   Expr
 	Sub *Pipeline
 	CI  bool
+	// Kind is "" for equality, otherwise Term, Contains, Prefix or Suffix
+	// with the value of the sub-query as the pattern.
+	Kind MatchKind
 }
 
 // IsNull is true when X is missing or null.

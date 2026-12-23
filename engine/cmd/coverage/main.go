@@ -39,6 +39,7 @@ const (
 	exitNoStart = 2
 
 	codeSelfCheck     = "self-check"
+	checkTargetParser = "target-parser"
 	codeEngineFailure = "engine-failure"
 )
 
@@ -65,6 +66,9 @@ type result struct {
 	// failure is "", failurePanic or failureTimeout; message explains a panic.
 	failure, message string
 	steps, native    int
+	// selfCheck names the check the translation did not pass, "" when it
+	// passed.
+	selfCheck string
 }
 
 const (
@@ -234,6 +238,11 @@ func convert(id int64, j job) (r result) {
 		return result{failure: failure, message: "translate.Translate: " + message}
 	}
 	r.steps, r.native = out.Steps, out.Native
+	// Translate ran here without the target parser, so a self-check that only
+	// Convert reports is the parser's.
+	if r.selfCheck = out.SelfCheck; r.selfCheck == "" && hasCode(r.response, codeSelfCheck) {
+		r.selfCheck = checkTargetParser
+	}
 	// Translate runs here without the target parser. A step is only native
 	// when Convert, which runs it, showed a translation.
 	switch r.response.Status {

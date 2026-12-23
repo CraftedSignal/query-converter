@@ -167,8 +167,8 @@ detection:
     condition: not filter
 @@ eql
 any where ?User == null or not User : "admin"
-@@ leql target notes=missing-values
-where(User != NOCASE("admin"))
+@@ leql
+where(NOT User/ OR User != NOCASE("admin"))
 @@ fql
 User:null,User:~*!'admin'
 
@@ -213,8 +213,8 @@ detection:
     condition: not filter
 @@ eql
 any where ?User == null or User != "admin"
-@@ leql target notes=missing-values
-where(User != "admin")
+@@ leql
+where(NOT User/ OR User != "admin")
 @@ fql
 User:null,User:!['admin']
 
@@ -330,8 +330,8 @@ detection:
     condition: not filter
 @@ eql
 any where ?Cmd == null or not Cmd : "*mimi*"
-@@ leql target notes=missing-values
-where(NOT (Cmd ICONTAINS "mimi"))
+@@ leql
+where(NOT Cmd/ OR NOT (Cmd ICONTAINS "mimi"))
 @@ fql
 Cmd:null,Cmd:~*!'*mimi*'
 
@@ -429,6 +429,8 @@ detection:
     condition: not filter
 @@ eql
 any where ?User == null or not User : ("admin", "root")
+@@ leql
+where(NOT User/ OR User NOT IIN ["admin", "root"])
 
 @@ class: is-missing
 @@ kql target
@@ -448,6 +450,8 @@ detection:
     condition: selection
 @@ eql
 any where ?Host == null
+@@ leql
+where(NOT Host/)
 @@ fql
 Host:null
 
@@ -469,6 +473,8 @@ detection:
     condition: not filter
 @@ eql
 any where ?Host != null
+@@ leql
+where(Host/)
 @@ fql
 Host:!null
 
@@ -489,6 +495,8 @@ detection:
     condition: selection_1 or selection_2
 @@ eql
 any where ?Host == null or Host == ""
+@@ leql
+where(NOT Host/ OR Host = "")
 
 @@ class: has-text
 @@ kql
@@ -507,6 +515,8 @@ detection:
     condition: not filter_1 and not filter_2
 @@ eql
 any where Host != ""
+@@ leql
+where(Host != "")
 
 @@ class: greater-than
 @@ kql
@@ -727,6 +737,74 @@ Source
 search index=YOUR_INDEX EventCode=4625 User!=""
 | stats count AS count_ BY User
 | where count_ > 5
+
+@@ class: count-per-hour
+@@ kql notes=assumed-definition
+Source
+| summarize count() by bin(TimeGenerated, 1h)
+@@ spl
+search index=YOUR_INDEX
+| bin span=1h _time
+| stats count AS count_ BY _time
+@@ spl source
+search index=YOUR_INDEX
+| bin _time span=1h
+| stats count AS count_ BY _time
+@@ leql target notes=assumed-definition
+calculate(count) timeslice(1h)
+
+@@ class: count-per-hour-from-leql
+@@ leql source gives=assumed-definition
+calculate(count) timeslice(1h)
+@@ kql target
+Source
+| summarize count = count() by bin(TimeGenerated, 1h)
+@@ spl target
+search index=YOUR_INDEX
+| bin span=1h _time
+| stats count BY _time
+
+@@ class: count-per-hour-newest-first
+@@ kql notes=assumed-definition
+Source
+| summarize count() by bin(TimeGenerated, 1h)
+| sort by TimeGenerated desc
+@@ spl
+search index=YOUR_INDEX
+| bin span=1h _time
+| stats count AS count_ BY _time
+| sort 0 -_time
+
+@@ class: count-per-named-day
+@@ kql notes=assumed-definition
+Source
+| summarize count() by Day = bin(TimeGenerated, 1d)
+@@ kql source
+Source
+| extend Day = bin(TimeGenerated, 1d)
+| summarize count() by Day
+@@ spl
+search index=YOUR_INDEX
+| bin span=1d _time AS Day
+| stats count AS count_ BY Day
+
+@@ class: keep-the-time-column
+@@ kql notes=assumed-definition
+Source
+| project TimeGenerated, User
+@@ spl
+search index=YOUR_INDEX
+| table _time User
+
+@@ class: has-any-value-of-another-query
+@@ kql source
+let Bad = Source
+| where Kind == "bad"
+| project Name;
+Source
+| where User has_any (Bad)
+@@ spl target notes=result-limit,term-match
+search index=YOUR_INDEX [search index=YOUR_INDEX | where Kind = "bad" | eval User="*".Name."*" | table User]
 
 @@ class: distinct-count
 @@ kql notes=approximate-distinct

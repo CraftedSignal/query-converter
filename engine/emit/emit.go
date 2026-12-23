@@ -452,7 +452,12 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 		raw := w.Text(root.Source.Span)
 		reason := declare(d.Declare, work.Lang, no.Reason, no.What)
 		top = append(top, piece{text: carry1(plan.Carried{Lang: work.Lang, Text: raw, Reason: reason, What: no.What, Span: root.Source.Span}), at: root.Source.Span.Start})
-		text, usedLead, _ = d.Source(&plan.Source{Kind: plan.SourceNone}, nil, w)
+		// The placeholder takes the leading filter like any source, so that
+		// the text is the same when it is read back and written again.
+		text, usedLead, no = d.Source(&plan.Source{Kind: plan.SourceNone}, first, w)
+		if no != nil || text == "" {
+			text, usedLead, _ = d.Source(&plan.Source{Kind: plan.SourceNone}, nil, w)
+		}
 	} else if o := root.Source.Origin; o != nil && o.Lang != d.Lang {
 		c := w.sourceCarried(root.Source)
 		c.Reason = declare(d.Declare, o.Lang, o.Reason, o.What)
