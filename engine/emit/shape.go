@@ -222,6 +222,15 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 	} else if src.Kind == plan.SourceLet && len(src.Names) > 0 && kept[src.Names[0]] {
 		// The rows come from a binding that stays text.
 		blocked = true
+	} else if src.Kind == plan.SourceRows {
+		// A fixed shape reads events: it has no words for rows that are
+		// written in the query.
+		blocked = true
+		text := w.Text(src.Span)
+		if text == "" {
+			text = plan.DumpPipeline(&plan.Pipeline{Source: src})
+		}
+		carried = append(carried, plan.Carried{Lang: work.Lang, Text: text, Reason: declare(s.Declare, work.Lang, plan.NotMapped, rowsInQuery), What: rowsInQuery, Span: src.Span})
 	} else {
 		source(src.Origin)
 	}

@@ -155,6 +155,12 @@ func MapPipeline(p *Pipeline, fn func(Expr) Expr) *Pipeline {
 		s := *p.Source
 		s.Names = append([]string(nil), p.Source.Names...)
 		s.Args = mapList(p.Source.Args, fn)
+		if p.Source.Rows != nil {
+			s.Rows = make([][]Expr, len(p.Source.Rows))
+			for i, row := range p.Source.Rows {
+				s.Rows[i] = mapList(row, fn)
+			}
+		}
 		s.Sub = make([]*Pipeline, len(p.Source.Sub))
 		for i, sub := range p.Source.Sub {
 			s.Sub[i] = MapPipeline(sub, fn)

@@ -110,6 +110,16 @@ func dumpSource(s *Source) string {
 		out += "let " + strings.Join(s.Names, ", ")
 	case SourceOpaque:
 		out += "opaque"
+	case SourceRows:
+		rows := make([]string, len(s.Rows))
+		for i, row := range s.Rows {
+			cells := make([]string, len(row))
+			for j, cell := range row {
+				cells[j] = DumpExpr(cell)
+			}
+			rows[i] = "(" + strings.Join(cells, " ") + ")"
+		}
+		out += "rows [" + strings.Join(s.Names, ", ") + "] [" + strings.Join(rows, " ") + "]"
 	}
 	if len(s.Args) > 0 {
 		out += " args " + dumpList(s.Args)

@@ -203,6 +203,12 @@ func (c *canon) source(s *Source) *Source {
 		return out
 	case SourceLet:
 		return &Source{Kind: SourceLet, Names: append([]string(nil), s.Names...), Args: c.list(s.Args)}
+	case SourceRows:
+		out := &Source{Kind: SourceRows, Names: append([]string(nil), s.Names...)}
+		for _, row := range s.Rows {
+			out.Rows = append(out.Rows, c.list(row))
+		}
+		return out
 	case SourceOpaque:
 		out := &Source{Kind: SourceOpaque}
 		if s.Origin != nil {

@@ -151,9 +151,13 @@ const (
 	// SourceLet: Names[0] is a let binding of this query.
 	SourceLet
 	// SourceOpaque: a row source the model does not describe (externaldata,
-	// datatable, makeresults, an unknown macro). Origin holds it with a
-	// lossy reason.
+	// makeresults, an unknown macro). Origin holds it with a lossy reason.
 	SourceOpaque
+	// SourceRows: the rows are written in the query (KQL datatable and
+	// print, SPL makeresults with data). Names are the columns and Rows has
+	// one list of values per row, in the order of Names. There is no
+	// Origin: nothing has to be filled in.
+	SourceRows
 )
 
 // Source is where a pipeline's rows come from.
@@ -165,6 +169,8 @@ type Source struct {
 	// a saved function used as a table).
 	Args []Expr
 	Sub  []*Pipeline
+	// Rows are the rows of a SourceRows.
+	Rows [][]Expr
 	// Origin is the selector exactly as written in its language. A writer for
 	// that language writes Origin.Text back; every other writer emits its
 	// placeholder and carries Origin. Nil for SourceNone and SourceUnion.

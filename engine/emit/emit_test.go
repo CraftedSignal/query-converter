@@ -48,6 +48,14 @@ import (
 //  18. A filter whose tests are joined by "or" is written in part: that
 //     keeps fewer rows than the source, not more.
 //  19. The note that says how much is translated is missing or doubled.
+//
+// Ways rows that are written in the query itself can go missing:
+//
+//  20. A language without words for them writes its data-source placeholder
+//     in their place: the rows are gone without a word (at the start of the
+//     query, in a join side, in a fixed shape).
+//  21. The rows get a placeholder number, as if the user had a data source
+//     to fill in for them.
 
 const timeQuery = `T | where Timestamp > ago(1d) and User == "a" | extend Day = 1 | where Timestamp between (ago(7d) .. now()) | summarize count() by User | where Timestamp < now()`
 
@@ -360,5 +368,84 @@ func TestShapeWritesTheTestsItCan(t *testing.T) {
 		if notes != c.notes {
 			t.Errorf("%s: %d missing-condition notes, want %d (%+v)", c.name, notes, c.notes, res.Notes)
 		}
+	}
+}
+
+// rowsPipe is testPipe for a language that can write rows.
+var rowsPipe = Dialect{
+	Lang: "test",
+	Rows: true,
+	Source: func(s *plan.Source, _ *plan.Filter, w *Writer) (string, bool, *Cannot) {
+		if s.Kind == plan.SourceRows {
+			return "table", false, nil
+		}
+		return w.Placeholders(s)[0], false, nil
+	},
+	Placeholder: func(n, total int) string {
+		if total == 1 {
+			return "rows"
+		}
+		return "rows" + string(rune('0'+n))
+	},
+	Step: testPipe.Step,
+}
+
+func TestRowsInTheQuery(t *testing.T) {
+	const text = `datatable(a:long)[1, 2] | where a == 1 | join (datatable(a:long)[1]) on a`
+	place := func(part string, n int) plan.Span {
+		i := -1
+		for ; n >= 0; n-- {
+			i += 1 + strings.Index(text[i+1:], part)
+		}
+		return plan.Span{Start: i, End: i + len(part)}
+	}
+	one := &plan.Lit{Kind: plan.Int, Text: "1"}
+	table := func(span plan.Span) *plan.Source {
+		return &plan.Source{Span: span, Kind: plan.SourceRows, Names: []string{"a"}, Rows: [][]plan.Expr{{one}}}
+	}
+	filter := &plan.Filter{Span: place("where a == 1", 0), Cond: &plan.Cmp{Op: plan.Eq, L: plan.F("a"), R: one}}
+	join := &plan.Join{Span: place("join (datatable(a:long)[1]) on a", 0), Kind: plan.JoinInner, Keys: []plan.JoinKey{{Left: "a", Right: "a"}},
+		Right: &plan.Pipeline{Source: table(place("datatable(a:long)[1]", 1))}}
+	first := place("datatable(a:long)[1, 2]", 0)
+	lost := func(res plan.Result, part string) bool {
+		for _, c := range res.Carried {
+			if c.Reason.Lossy() && strings.Contains(c.Text, part) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 20, at the start: carried as lost, never just a placeholder.
+	atStart := &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: table(first), Stages: []plan.Stage{filter}}}
+	if res := WritePipe(testPipe, atStart); !lost(res, "datatable(a:long)[1, 2]") {
+		t.Errorf("pipeline, rows at the start: text %q, carried %+v; want the rows carried as lost", res.Text, res.Carried)
+	}
+	if res := WriteShape(testShape, atStart); !lost(res, "datatable(a:long)[1, 2]") {
+		t.Errorf("shape, rows at the start: text %q, carried %+v; want the rows carried as lost", res.Text, res.Carried)
+	}
+	// 20, in a join side: the join is lost with them.
+	inJoin := &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: []plan.Stage{join}}}
+	if res := WritePipe(testPipe, inJoin); strings.Contains(res.Text, "join(") || !lost(res, "datatable(a:long)[1]") {
+		t.Errorf("pipeline, rows in a join side: text %q, carried %+v; want the join carried as lost", res.Text, res.Carried)
+	}
+	// A language that has words for them writes them, and nothing is lost.
+	res := WritePipe(rowsPipe, atStart)
+	if !strings.Contains(res.Text, "table") || res.Lossy() {
+		t.Errorf("a language with rows: text %q, lossy %v; want the rows written", res.Text, res.Lossy())
+	}
+	res = WritePipe(rowsPipe, inJoin)
+	if !strings.Contains(res.Text, "join(table)") || !strings.HasPrefix(res.Text, "rows\n") {
+		t.Errorf("a join with rows: text %q; want the rows written beside the placeholder", res.Text)
+	}
+	// 21: rows at the start and one named data source in a join side: that
+	// one is the only placeholder, so it has no number.
+	named := &plan.Source{Span: place("datatable(a:long)[1]", 1), Kind: plan.SourceNamed, Names: []string{"T"},
+		Origin: &plan.Opaque{Span: place("datatable(a:long)[1]", 1), Lang: plan.KQL, Text: "T", Reason: plan.DataSource}}
+	withTable := &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: table(first), Stages: []plan.Stage{
+		&plan.Join{Span: join.Span, Kind: plan.JoinInner, Keys: join.Keys, Right: &plan.Pipeline{Source: named}}}}}
+	res = WritePipe(rowsPipe, withTable)
+	if !strings.HasPrefix(res.Text, "table\n") || !strings.Contains(res.Text, "join(rows)") {
+		t.Errorf("rows and one data source: text %q; want the rows written and the one placeholder without a number", res.Text)
 	}
 }

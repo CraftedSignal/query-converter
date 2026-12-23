@@ -70,6 +70,10 @@ import "testing"
 // 15. Canon, loose: leaving out a declared difference hides another one.
 // 16. Canon gives two answers for one plan.
 // 17. Canon changes the plan it is asked about.
+// 18. Rows written in the query (SourceRows): another cell, a row more or
+//     less, another column name or another order of the rows' cells is the
+//     same query to Canon; a copy made by MapPipeline shares its rows with
+//     the plan it was made from, so a change to one changes the other.
 
 func eq(field string, value string) Expr { return &Cmp{Op: Eq, L: F(field), R: Str(value)} }
 func num(field, op, n string) Expr {

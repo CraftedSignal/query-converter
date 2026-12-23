@@ -37,7 +37,9 @@ func No(reason plan.Reason, what string) *Cannot { return &Cannot{Reason: reason
 type Writer struct {
 	q      *plan.Query
 	source func(*plan.Source, *plan.Filter, *Writer) (string, bool, *Cannot)
-	step   func([]plan.Stage, *Writer) (string, *Cannot)
+	// rows: the language writes rows given in the query; see Dialect.Rows.
+	rows bool
+	step func([]plan.Stage, *Writer) (string, *Cannot)
 	// placeholder spells a data-source placeholder; see Dialect.Placeholder.
 	placeholder func(n, total int) string
 	// declare is the language's Declare; see Dialect.Declare.
@@ -136,7 +138,7 @@ func (w *Writer) reserve(p *plan.Pipeline) {
 			for _, sub := range s.Sub {
 				w.reserve(sub)
 			}
-		} else if !own {
+		} else if !own && (s.Kind != plan.SourceRows || !w.rows) {
 			for _, key := range slotKeys(s) {
 				if _, ok := w.slots[key]; !ok {
 					w.order = append(w.order, key)
@@ -150,6 +152,20 @@ func (w *Writer) reserve(p *plan.Pipeline) {
 			w.reserve(sub)
 		}
 	}
+}
+
+// rowsInQuery names the part that is carried for rows a language cannot write.
+const rowsInQuery = "rows"
+
+// start writes the start of a pipeline with the language's Source. Rows that
+// are written in the query go to a language that has words for them and to
+// no other: its placeholder would stand for data the user has to name, and
+// the rows would be gone.
+func (w *Writer) start(s *plan.Source, lead *plan.Filter) (string, bool, *Cannot) {
+	if s.Kind == plan.SourceRows && !w.rows {
+		return "", false, No(plan.NotMapped, rowsInQuery)
+	}
+	return w.source(s, lead, w)
 }
 
 // lead returns the filter that starts a pipeline, when its first step is one.
@@ -169,7 +185,7 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 	if p == nil || p.Source == nil {
 		return "", No(plan.NotMapped, "sub-query")
 	}
-	text, usedLead, no := w.source(p.Source, lead(p), w)
+	text, usedLead, no := w.start(p.Source, lead(p))
 	if no != nil {
 		return "", no
 	}
@@ -220,6 +236,11 @@ type Dialect struct {
 	// Any other source is written with Writer.Placeholders.
 	// Called with Kind SourceNone it must not fail.
 	Source func(s *plan.Source, lead *plan.Filter, w *Writer) (text string, usedLead bool, no *Cannot)
+	// Rows: the language has words for rows that are written in the query
+	// (plan.SourceRows). Source is called with such a source only when this
+	// is set; otherwise the rows are carried as a part that is not
+	// translated, with the language's placeholder in their place.
+	Rows bool
 	// Placeholder spells the data-source placeholder number n (from 1) of a
 	// query that needs total of them: KQL "Source" when total is 1 and
 	// "Source_2" otherwise.
@@ -407,7 +428,7 @@ func prepare(q *plan.Query, hasLets bool) (*plan.Query, []plan.Carried, map[stri
 // WritePipe writes q in a pipeline language.
 func WritePipe(d Dialect, q *plan.Query) plan.Result {
 	work, carried, kept := prepare(whole(q), d.Let != nil)
-	w := &Writer{q: work, source: d.Source, step: d.Step, placeholder: d.Placeholder, declare: d.Declare, lang: d.Lang, slots: map[string]int{}}
+	w := &Writer{q: work, source: d.Source, rows: d.Rows, step: d.Step, placeholder: d.Placeholder, declare: d.Declare, lang: d.Lang, slots: map[string]int{}}
 	w.reserve(work.Root)
 	if d.Let != nil {
 		for _, let := range work.Lets {
@@ -465,7 +486,7 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 		first = nil
 	}
 	mark := len(w.notes)
-	text, usedLead, no := d.Source(root.Source, first, w)
+	text, usedLead, no := w.start(root.Source, first)
 	if no != nil || text == "" {
 		w.notes = w.notes[:mark]
 		if no == nil {
