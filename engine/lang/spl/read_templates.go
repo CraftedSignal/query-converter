@@ -25,6 +25,9 @@ type emulation struct {
 	fn     string
 	member string
 	params string
+	// test marks a function that is a test: its form is the one a condition
+	// is written in.
+	test bool
 }
 
 var emulations = []emulation{
@@ -43,6 +46,15 @@ var emulations = []emulation{
 	{native: "ingestion_time", params: ""},
 	{native: "parse_version", params: "x"},
 	{fn: plan.FnIndexOf, params: "xs"},
+	{fn: plan.FnArrayIndexOf, params: "xx"},
+	{fn: plan.FnArrayIndexOf, params: "xs"},
+	{fn: plan.FnToBool, params: "x"},
+	{fn: plan.FnBagKeys, params: "x"},
+	{fn: plan.FnHasAny, params: "xx", test: true},
+	{fn: plan.FnHasAll, params: "xx", test: true},
+	{native: "set_intersect", params: "xx"},
+	{native: "set_difference", params: "xx"},
+	{native: "geo_distance_2points", params: "xxxx"},
 }
 
 const (
@@ -92,10 +104,14 @@ func (e emulation) standIns() []plan.Expr {
 }
 
 // written reads what the writer makes of an expression assigned to a field.
-func written(value plan.Expr) plan.Expr {
+func written(value plan.Expr, test bool) plan.Expr {
+	var step plan.Stage = &plan.Extend{Sets: []plan.Assign{{Name: standOut, Value: value}}}
+	if test {
+		step = &plan.Filter{Cond: value}
+	}
 	q := &plan.Query{Lang: plan.KQL, Root: &plan.Pipeline{
 		Source: &plan.Source{Kind: plan.SourceNone},
-		Stages: []plan.Stage{&plan.Extend{Sets: []plan.Assign{{Name: standOut, Value: value}}}},
+		Stages: []plan.Stage{step},
 	}}
 	out := Write(q)
 	if out.Text == "" || out.Lossy() {
@@ -106,6 +122,9 @@ func written(value plan.Expr) plan.Expr {
 		return nil
 	}
 	for _, st := range back.Root.Stages {
+		if f, ok := st.(*plan.Filter); ok && test {
+			return f.Cond
+		}
 		if x, ok := st.(*plan.Extend); ok {
 			for _, set := range x.Sets {
 				if set.Name == standOut {
@@ -125,7 +144,7 @@ func init() { templates = sync.OnceValue(makeTemplates) }
 func makeTemplates() []template {
 	var out []template
 	for _, e := range emulations {
-		form := written(e.call(e.standIns(), plan.Span{}))
+		form := written(e.call(e.standIns(), plan.Span{}), e.test)
 		if form == nil {
 			continue
 		}
@@ -146,6 +165,9 @@ func makeTemplates() []template {
 // emulated reads the writer's forms of other languages' functions as them.
 func emulated(q *plan.Query) {
 	text := strings.ToLower(q.Text)
+	if strings.Contains(q.Text, notTerm) {
+		q.Root = plan.MapPipeline(q.Root, addressTest)
+	}
 	for _, t := range templates() {
 		if !strings.Contains(text, t.mark) {
 			continue
@@ -166,17 +188,25 @@ func (t template) match(e plan.Expr) (plan.Expr, bool) {
 	if !unify(reflect.ValueOf(t.form), reflect.ValueOf(e), bound) || len(bound) != len(t.params) {
 		return nil, false
 	}
-	args := make([]plan.Expr, len(t.params))
-	for i := range args {
-		args[i] = bound[i]
+	// A literal stands in the form as it is, or quoted for an expression.
+	for _, quoted := range []bool{false, true} {
+		args := make([]plan.Expr, len(t.params))
+		for i, kind := range t.params {
+			args[i] = bound[i]
+			if l, ok := bound[i].(*plan.Lit); ok && kind == 's' && quoted {
+				args[i] = plan.Str(unquoted.ReplaceAllString(l.Text, "$1"))
+			}
+		}
+		out := t.call(args, e.Pos())
+		again := written(out, t.test)
+		if again != nil && plan.DumpExpr(again) == plan.DumpExpr(e) {
+			return out, true
+		}
 	}
-	out := t.call(args, e.Pos())
-	again := written(out)
-	if again == nil || plan.DumpExpr(again) != plan.DumpExpr(e) {
-		return nil, false
-	}
-	return out, true
+	return nil, false
 }
+
+var unquoted = regexp.MustCompile(`\\([^0-9A-Za-z])`)
 
 var (
 	spanType = reflect.TypeOf(plan.Span{})
@@ -282,4 +312,62 @@ func unifyText(form, got string, bound map[int]plan.Expr, bind func(int, plan.Ex
 		}
 	}
 	return true
+}
+
+// addressTest reads the writer's test for one of several addresses, or
+// prefixes of them, as the function it was written for.
+func addressTest(e plan.Expr) plan.Expr {
+	m, ok := e.(*plan.Match)
+	if !ok || m.Kind != plan.Regex || m.CI {
+		return e
+	}
+	pattern, ok := stringLit(m.Pattern)
+	if !ok {
+		return e
+	}
+	before, after := "(^|"+notTerm+")(?:", ")($|"+notTerm+")"
+	rest, a := strings.CutPrefix(pattern, before)
+	rest, b := strings.CutSuffix(rest, after)
+	if !a || !b {
+		return e
+	}
+	// An alternative ends where a bar stands outside the groups.
+	var values []plan.Expr
+	prefix, depth, from := false, 0, 0
+	for i := 0; i <= len(rest); i++ {
+		if i < len(rest) {
+			switch rest[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			case '\\':
+				i++
+				continue
+			}
+			if rest[i] != '|' || depth > 0 {
+				continue
+			}
+		}
+		alternative := rest[from:i]
+		from = i + 1
+		quoted, _, _ := strings.Cut(alternative, "(")
+		value := unquoted.ReplaceAllString(quoted, "$1")
+		tail, known := addressRest(value, true)
+		if !known || regexp.QuoteMeta(value)+tail != alternative {
+			return e
+		}
+		prefix = prefix || strings.HasSuffix(value, ".")
+		values = append(values, plan.Str(value))
+	}
+	name, args := "has_any_ipv4", []plan.Expr{m.X}
+	if prefix {
+		name = "has_any_ipv4_prefix"
+	}
+	if len(values) == 1 {
+		args = append(args, values[0])
+	} else {
+		args = append(args, &plan.Call{Span: m.Span, Fn: plan.FnArray, Args: values})
+	}
+	return &plan.Call{Span: m.Span, Native: name, Lang: plan.KQL, Args: args}
 }

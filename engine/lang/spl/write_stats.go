@@ -195,7 +195,7 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 			item += " span=" + bucket
 		}
 		keys = append(keys, item)
-		present := k.Name == plan.TimeName || k.Value == nil && p.present(k.Name)
+		present := k.Value == nil && p.present(k.Name)
 		if !inline && k.Value != nil && !sameField(k.Value, k.Name) {
 			step, no := p.key(a, k)
 			if no != nil {
@@ -210,7 +210,12 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 			}
 		}
 		if a.KeepMissing && !present && !p.keysPresent() {
-			fill = append(fill, column(k.Name))
+			if k.Name == plan.TimeName {
+				// A time cannot be filled with text.
+				p.note(a.Span, plan.NoteMissingValues, "The rows without a time are left out.")
+			} else {
+				fill = append(fill, column(k.Name))
+			}
 		}
 	}
 	if len(fill) > 0 {
@@ -221,7 +226,7 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 		// Only the distinct keys remain.
 		aggs, after = "count", append(after, "fields - count")
 	}
-	text := command + " " + aggs
+	text := command + windowOptions(a) + " " + aggs
 	if len(keys) > 0 {
 		text += " BY " + strings.Join(keys, " ")
 	}
@@ -464,4 +469,22 @@ func (p *printer) keysPresent() bool {
 // aggregates and cuts the time before them, and is written that way again.
 func (p *printer) copiesTime() bool {
 	return strings.Contains(p.w.Query().Text, "eval source_time=_time")
+}
+
+// windowOptions says which rows a running aggregation reads.
+func windowOptions(a *plan.Aggregate) string {
+	out := ""
+	if a.Scope != plan.Running {
+		return out
+	}
+	if a.SkipCurrent {
+		out += " current=f"
+	}
+	if a.Window != "" {
+		out += " window=" + a.Window
+		if len(a.Keys) > 0 && !a.AcrossKeys {
+			out += " global=f"
+		}
+	}
+	return out
 }

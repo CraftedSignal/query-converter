@@ -3,6 +3,7 @@ package spl
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -129,15 +130,14 @@ func (p *printer) ipv4Terms(c *plan.Call, prefix bool) (piece, bool, *emit.Canno
 	}
 	var parts []string
 	for _, v := range values {
-		dots := strings.Count(v, ".")
-		rest := ""
-		switch {
-		case prefix && strings.HasSuffix(v, ".") && dots >= 1 && dots <= 3:
-			rest = strings.TrimSuffix(strings.Repeat(`[0-9]{1,3}\.`, 4-dots), `\.`)
-		case dots != 3:
-			return piece{}, false, nil
+		// A value that is no address, or no prefix of one that ends in a
+		// dot, is found nowhere.
+		if rest, ok := addressRest(v, prefix); ok {
+			parts = append(parts, regexp.QuoteMeta(v)+rest)
 		}
-		parts = append(parts, regexp.QuoteMeta(v)+rest)
+	}
+	if len(parts) == 0 {
+		return atomic("false()"), true, nil
 	}
 	pattern := "(^|" + notTerm + ")(?:" + strings.Join(parts, "|") + ")($|" + notTerm + ")"
 	return p.eval(func(a []string) string { return "match(" + a[0] + ", " + quote(pattern) + ")" }, c.Args[0])
@@ -253,6 +253,11 @@ var addUnits = map[string]int{"second": 1, "minute": 60, "hour": 3600, "day": 86
 
 // kqlNative writes the KQL functions beyond those of kqlCall.
 func (p *printer) kqlNative(c *plan.Call) (piece, bool, *emit.Cannot) {
+	if fn, detail, ok := plan.Nearly(c); ok {
+		p.note(c.Span, plan.NoteFunctionNuance, detail)
+		out, no := p.value(&plan.Call{Span: c.Span, Fn: fn, Args: c.Args})
+		return out, true, no
+	}
 	n := len(c.Args)
 	switch name := strings.ToLower(c.Native); name {
 	case "trim":
@@ -296,16 +301,6 @@ func (p *printer) kqlNative(c *plan.Call) (piece, bool, *emit.Cannot) {
 	case "strcat_delim":
 		if n >= 3 {
 			return summed(p.eval(func(a []string) string { return strings.Join(a[1:], " . "+a[0]+" . ") }, c.Args...))
-		}
-	case "string_size":
-		if n == 1 {
-			p.note(c.Span, "function-nuance", "len counts characters; the source counts bytes of UTF-8.")
-			return p.eval(func(a []string) string { return "len(" + a[0] + ")" }, c.Args...)
-		}
-	case "todecimal":
-		if n == 1 {
-			p.note(c.Span, "function-nuance", "tonumber keeps about 15 digits; a decimal keeps 34.")
-			return p.eval(func(a []string) string { return "tonumber(" + a[0] + ")" }, c.Args...)
 		}
 	case "tobool", "toboolean":
 		if n == 1 {
@@ -477,6 +472,9 @@ func (p *printer) canonical(c *plan.Call) (piece, bool, *emit.Cannot) {
 			p.note(c.Span, "missing-values", "SPL holds an empty list as no value.")
 			return atomic("null()"), true, nil
 		}
+		if slices.ContainsFunc(c.Args, notLiteral) {
+			p.note(c.Span, plan.NoteFlatLists, "SPL has no list inside a list: a member that is a list itself is joined in.")
+		}
 		return p.eval(func(a []string) string { return "mvappend(" + strings.Join(a, ", ") + ")" }, c.Args...)
 	case plan.FnIndexOf:
 		if n == 2 {
@@ -636,4 +634,32 @@ func oneGroup(e plan.Expr) (int, bool) {
 		return 0, false
 	}
 	return intValue(c.Args[0])
+}
+
+const octet = `(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])`
+
+var octetText = regexp.MustCompile(`^` + octet + `$`)
+
+// addressRest gives the expression for what follows an address, or a prefix of
+// one that ends in a dot.
+func addressRest(v string, prefix bool) (string, bool) {
+	parts := strings.Split(v, ".")
+	whole := len(parts) == 4
+	if prefix && len(parts) > 1 && len(parts) <= 4 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1]
+		whole = true
+	}
+	if !whole {
+		return "", false
+	}
+	for _, part := range parts {
+		if !octetText.MatchString(part) {
+			return "", false
+		}
+	}
+	missing := 4 - len(parts)
+	if missing == 0 {
+		return "", true
+	}
+	return strings.TrimSuffix(strings.Repeat(octet+`\.`, missing), `\.`), true
 }

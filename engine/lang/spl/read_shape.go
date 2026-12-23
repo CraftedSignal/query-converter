@@ -124,7 +124,8 @@ func (c *command) sort() ([]plan.Stage, error) {
 			case "num", "str", "ip":
 				value = call("", t.text, plan.Span{Start: t.start, End: toks[end].end}, inner)
 			default:
-				return nil, errSyntax
+				// Any other call is the name an aggregation gave its result.
+				value = &plan.Field{Span: plan.Span{Start: t.start, End: toks[end].end}, Name: t.text + "(" + inner.Name + ")"}
 			}
 			i = end
 		}

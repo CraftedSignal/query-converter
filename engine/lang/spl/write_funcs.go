@@ -159,6 +159,10 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 			return atomic("case(" + strings.Join(parts, ", ") + ")"), nil
 		}
 	case plan.FnConcat:
+		// One piece alone is the piece as text.
+		if len(c.Args) == 1 && !isString(c.Args[0]) {
+			return form("tostring", c.Args[0])
+		}
 		var parts []string
 		for _, a := range c.Args {
 			v, cannot := p.value(a)

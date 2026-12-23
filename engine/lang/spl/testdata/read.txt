@@ -590,12 +590,12 @@ source named [] origin source spl "index=a"
 aggregate per-row by [h] [m=avg($b)]
 aggregate running by [h] [count=count()]
 
-@@ case: streamstats window is kept
+@@ case: streamstats with a window reads the last rows (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
 index=a | streamstats window=5 count
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl streamstats "streamstats window=5 count"
+aggregate running window=5 by [] [count=count()]
 
 @@ case: time bin in stats
 index=a | stats count by _time span=1h
@@ -1485,3 +1485,55 @@ index=a | rex field=v max_match=0 "(a|b)=(?<k>\w+)"
 spl
 source named [] origin source spl "index=a"
 extend k=?kql:extract_all("(a|b)=(\\w+)" array(2) $v)
+
+@@ case: the row before among the rows of all keys, global by default (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | streamstats current=f window=1 last(x) as prev_x by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate running window=1 across-keys before by [host] [prev_x=last($x)]
+
+@@ case: a window of each key, global=f (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | streamstats window=5 global=f count as n by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate running window=5 by [host] [n=count()]
+
+@@ case: written-out values appended are a list of them (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/multivalue-eval-functions)
+index=a | eval l=mvappend("a", "b"), m=mvappend(x, "b")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential l=array("a" "b"), m=array_concat($x "b")
+
+@@ case: the writer's test for address prefixes is that function (https://learn.microsoft.com/en-us/kusto/query/has-any-ipv4-prefix-function)
+index=a | where match(x, "(^|[^0-9A-Za-z])(?:10\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]))($|[^0-9A-Za-z])")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter ?kql:has_any_ipv4_prefix($x "10.")
+
+@@ case: a format with only text verbs joins its pieces (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/text-functions)
+index=a | eval m=printf("h=%s u=%s.", h, u)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend m=concat("h=" $h " u=" $u ".")
+
+@@ case: a remark between backticks in the middle of a step is a comment (https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/search-commands/add-comments-to-searches)
+index=a user=b `comment: known accounts` | head 1
+@@ plan
+spl
+block comment spl "known accounts"
+source named [] origin source spl "index=a"
+filter (eq~ $user "b")
+limit 1
+
+@@ case: a result named like the call that made it sorts by that name (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/sort)
+index=a | stats latest(t) BY h | sort - latest(t)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [h] [`latest(t)`=latest($t)]
+top 10000 [$`latest(t)` desc nulls-last]

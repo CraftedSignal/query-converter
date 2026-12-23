@@ -94,6 +94,14 @@ func (r *reader) scan() scanResult {
 				continue
 			}
 			stop := i + 3 + end + 3
+			// Backticks that end the line with the closing ones close too.
+			run := stop
+			for run < len(t) && t[run] == '`' {
+				run++
+			}
+			if run == len(t) || t[run] == '\n' {
+				stop = run
+			}
 			r.block(carry.Block(t[i+3:i+3+end]), i, stop)
 			mask(i, stop)
 			i = stop - 1
@@ -114,6 +122,9 @@ func (r *reader) scan() scanResult {
 			}
 			if content, ok := commentMacro(t[i+1 : end-1]); ok {
 				r.block(carry.Item{Node: &plan.Opaque{Reason: plan.Comment, Text: content}}, i, end)
+				mask(i, end)
+			} else if text, ok := remark(t[i+1:end-1], t[:i]); ok {
+				r.block(carry.Item{Node: &plan.Opaque{Reason: plan.Comment, Text: text}}, i, end)
 				mask(i, end)
 			}
 			i = end - 1
@@ -252,6 +263,22 @@ func macroEnd(t string, i int) int {
 		}
 	}
 	return -1
+}
+
+// remark reads text between backticks that says something in the middle of a
+// step: no macro has a space in its name, and a macro named comment: is a
+// remark. One that is a whole step is kept as that step.
+func remark(body, before string) (string, bool) {
+	body = strings.TrimSpace(body)
+	text, comment := strings.CutPrefix(body, "comment:")
+	name, _, _ := strings.Cut(body, "(")
+	if !comment && !strings.ContainsAny(strings.TrimSpace(name), " \t\n") {
+		return "", false
+	}
+	if strings.HasSuffix(strings.TrimSpace(before), "|") {
+		return "", false
+	}
+	return strings.TrimSpace(text), true
 }
 
 // commentMacro reads the text of the comment macro.

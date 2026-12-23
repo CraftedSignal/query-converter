@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -160,6 +161,30 @@ func (c *command) keys(toks []token, timeSpan *plan.Lit) ([]plan.Key, error) {
 	return out, nil
 }
 
+// running says which rows a streamstats reads: the last window of them, without
+// the row itself, and whether the window is counted over all rows before the
+// ones of the row's keys are taken (global, which is true unless it says not).
+func running(opts map[string]option, out *plan.Aggregate) bool {
+	if w, ok := opts["window"]; ok && w.value != "0" {
+		if n, err := strconv.Atoi(w.value); err != nil || n < 0 {
+			return false
+		}
+		out.Window = w.value
+	}
+	if current, ok := opts["current"]; ok {
+		out.SkipCurrent = !truthy(current.value)
+	}
+	global, ok := opts["global"]
+	out.AcrossKeys = out.Window != "" && len(out.Keys) > 0 && (!ok || truthy(global.value))
+	return true
+}
+
+// runningOptions are the options of streamstats that the step itself holds or
+// that the model cannot say.
+var runningOptions = map[string]bool{"current": true, "window": true, "global": true}
+
+var resetOptions = []string{"reset_on_change", "reset_before", "reset_after", "time_window"}
+
 // harmless options of stats, eventstats and streamstats: the value that means
 // the default, or "" for any value.
 var statsDefaults = map[string]string{"partitions": "", "current": "t", "window": "0", "global": "t", "allnum": "f"}
@@ -167,7 +192,18 @@ var statsDefaults = map[string]string{"partitions": "", "current": "t", "window"
 func (c *command) stats() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "partitions", "current", "window", "global", "allnum", "delim", "dedup_splitvals",
 		"reset_on_change", "reset_before", "reset_after", "time_window")
+	if c.name == "streamstats" {
+		for _, name := range resetOptions {
+			if _, ok := opts[name]; ok {
+				c.keep(plan.NotMapped, "streamstats-"+name)
+				return nil, nil
+			}
+		}
+	}
 	for name, o := range opts {
+		if c.name == "streamstats" && runningOptions[name] {
+			continue
+		}
 		def, ok := statsDefaults[name]
 		if !ok || def == "t" && !truthy(o.value) || def == "f" && truthy(o.value) || def == "0" && o.value != "0" {
 			return nil, errNotMapped
@@ -202,6 +238,9 @@ func (c *command) stats() ([]plan.Stage, error) {
 	}
 	if len(out.Aggs) == 0 {
 		return nil, errSyntax
+	}
+	if out.Scope == plan.Running && !running(opts, out) {
+		return nil, errNotMapped
 	}
 	return []plan.Stage{out}, nil
 }

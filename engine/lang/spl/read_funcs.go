@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -112,6 +113,9 @@ func (r *reader) function(n *node) plan.Expr {
 			return out
 		}
 	}
+	if name == "mvappend" && len(args) > 0 && !slices.ContainsFunc(args, notLiteral) {
+		return call(plan.FnArray, n.name, span, args...)
+	}
 	switch name {
 	case "true", "false":
 		if len(args) == 0 {
@@ -120,6 +124,10 @@ func (r *reader) function(n *node) plan.Expr {
 	case "null":
 		if len(args) == 0 {
 			return &plan.Lit{Span: span, Kind: plan.Null}
+		}
+	case "printf":
+		if pieces, ok := printfPieces(args, span); ok {
+			return call(plan.FnConcat, n.name, span, pieces...)
 		}
 	case "substr":
 		// SPL counts from 1; the model from 0.
@@ -201,4 +209,39 @@ func fromZero(start plan.Expr) plan.Expr {
 		}
 	}
 	return &plan.Arith{Span: start.Pos(), Op: "-", L: start, R: &plan.Lit{Span: start.Pos(), Kind: plan.Int, Text: "1"}}
+}
+
+// notLiteral reports a member of a list that is not written out: it may be a
+// list itself, which SPL joins in.
+func notLiteral(e plan.Expr) bool {
+	_, ok := e.(*plan.Lit)
+	return !ok
+}
+
+// printfPieces gives the pieces a format with no other verb than %s joins.
+func printfPieces(args []plan.Expr, span plan.Span) ([]plan.Expr, bool) {
+	if len(args) == 0 {
+		return nil, false
+	}
+	format, ok := stringLit(args[0])
+	if !ok {
+		return nil, false
+	}
+	parts := strings.Split(format, "%s")
+	if len(parts) != len(args) || len(parts) < 2 {
+		return nil, false
+	}
+	var pieces []plan.Expr
+	for i, part := range parts {
+		if strings.Contains(strings.ReplaceAll(part, "%%", ""), "%") {
+			return nil, false
+		}
+		if part != "" {
+			pieces = append(pieces, &plan.Lit{Span: span, Kind: plan.String, Text: strings.ReplaceAll(part, "%%", "%")})
+		}
+		if i+1 < len(args) {
+			pieces = append(pieces, args[i+1])
+		}
+	}
+	return pieces, true
 }

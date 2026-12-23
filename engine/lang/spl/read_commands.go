@@ -246,7 +246,7 @@ var splCommands = setOf(strings.Fields(`abstract accum addcoltotals addinfo addt
 anomalydetection appendcols appendpipe arules associate audit autoregress bucketdir cluster cofilter collect concurrency
 contingency correlate datamodelsimple dbinspect delete delta diff erex extract kv fields fieldsummary filldown findtypes
 folderize foreach format fromjson gauge geom geomfilter geostats highlight iconify inputcsv kmeans kvform
-localize localop makecontinuous map mcollect meventcollect mpreview msearch multikv mvcombine nomv outlier outputcsv
+localize localop makecontinuous map mcollect meventcollect mpreview msearch multikv mvcombine nomv outlier outputcsv predict
 outputlookup outputtext overlap rangemap redistribute reltime replace require return reverse rtorder run script scrub
 selfjoin sendalert sendemail set setfields sichart sirare sistats sitimechart sitop strcat tags tags timewrap tojson transaction
 transpose trendline tscollect typeahead typelearner typer uniq untable x11 xmlkv xmlunescape xpath xyseries`))

@@ -6,6 +6,7 @@ package spl
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -365,7 +366,7 @@ func rowsSet(p *plan.Pipeline) {
 func idioms(q *plan.Query) {
 	for _, p := range plan.Pipelines(q) {
 		rowsSet(p)
-		p.Stages = placedSorts(helpers(lookups(listLimits(unmatched(p.Stages)))))
+		p.Stages = filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages)))))))
 	}
 	// Mapping copies the sub-queries, which a writer then no longer finds in
 	// the query, so it is done only where the raw event is named.
@@ -880,4 +881,64 @@ func placeOf(place, k plan.SortKey) bool {
 		missing, there = there, missing
 	}
 	return a && b && missing == 0 && there == 1 && plan.DumpExpr(test.X) == plan.DumpExpr(k.Value)
+}
+
+// asAggregated reads the form the writer gives the any value of the rows that
+// pass a test: the first value of if(test, x, null()).
+func asAggregated(stages []plan.Stage) []plan.Stage {
+	var out []plan.Stage
+	for _, st := range stages {
+		if x, ok := st.(*plan.Aggregate); ok {
+			copied := *x
+			copied.Aggs = append([]plan.Agg(nil), x.Aggs...)
+			for i, a := range copied.Aggs {
+				if a.Fn == plan.AggAny && a.Cond == nil && len(a.Args) == 1 {
+					if c, ok := a.Args[0].(*plan.Call); ok && c.Fn == plan.FnIf && len(c.Args) == 3 && isNull(c.Args[2]) {
+						copied.Aggs[i].Cond, copied.Aggs[i].Args = c.Args[0], []plan.Expr{c.Args[1]}
+					}
+				}
+			}
+			out = append(out, &copied)
+			continue
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func isNull(e plan.Expr) bool {
+	l, ok := e.(*plan.Lit)
+	return ok && l.Kind == plan.Null
+}
+
+// filledTests reads a negation of fields that an earlier step filled as the
+// plain one: they have a value, so both forms say the same.
+func filledTests(stages []plan.Stage) []plan.Stage {
+	for i, st := range stages {
+		x, ok := st.(*plan.Filter)
+		if !ok {
+			continue
+		}
+		filled := func(e plan.Expr) bool {
+			n, ok := e.(*plan.Not)
+			if !ok || !n.Strict {
+				return false
+			}
+			reads := plan.Reads(n.X)
+			return len(reads) > 0 && !slices.ContainsFunc(reads, func(name string) bool {
+				return !filledBefore(stages[:i], name) || !plan.Present(stages, i, name)
+			})
+		}
+		if has(x.Cond, filled) {
+			copied := *x
+			copied.Cond = plan.Map(x.Cond, func(e plan.Expr) plan.Expr {
+				if filled(e) {
+					return &plan.Not{Span: e.Pos(), X: e.(*plan.Not).X}
+				}
+				return e
+			})
+			stages[i] = &copied
+		}
+	}
+	return stages
 }
