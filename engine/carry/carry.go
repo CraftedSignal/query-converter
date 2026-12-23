@@ -41,6 +41,7 @@ const (
 	headSource        = "DATA SOURCE"
 	headMetadata      = "RULE METADATA"
 	headDisplay       = "DISPLAY ONLY"
+	headNoEffect      = "NO EFFECT"
 	headPartial       = "PARTIAL TRANSLATION:"
 	escapedMark       = "escaped"
 	bodyMark          = ">"
@@ -74,6 +75,8 @@ func explain(target string, reason plan.Reason) string {
 		return "replace the placeholder with your data source."
 	case plan.Display:
 		return "it only changes how results are shown."
+	case plan.NoEffect:
+		return "by its usual definition this step changes nothing."
 	}
 	return ""
 }
@@ -141,6 +144,8 @@ func head(target string, c plan.Carried, escaped bool) string {
 		word = headMetadata
 	case plan.Display:
 		word = headDisplay
+	case plan.NoEffect:
+		word = headNoEffect
 	default:
 		fields = append(fields, string(c.Reason))
 	}
@@ -230,7 +235,7 @@ func comment(target, text string) string {
 	return strings.Join(lines, "\n")
 }
 
-var headLine = regexp.MustCompile(`^ ?(` + headNotTranslated + `|` + headSource + `|` + headMetadata + `|` + headDisplay + `) \(([^()]*)\)(?:: .*)?$`)
+var headLine = regexp.MustCompile(`^ ?(` + headNotTranslated + `|` + headSource + `|` + headMetadata + `|` + headDisplay + `|` + headNoEffect + `) \(([^()]*)\)(?:: .*)?$`)
 
 func isBody(content string) (string, bool) {
 	content = strings.TrimPrefix(content, " ")
@@ -314,6 +319,8 @@ func parseHead(content string) (*plan.Opaque, bool, bool) {
 		node.Reason = plan.Metadata
 	case headDisplay:
 		node.Reason = plan.Display
+	case headNoEffect:
+		node.Reason = plan.NoEffect
 	default:
 		if len(rest) == 0 {
 			return nil, false, false

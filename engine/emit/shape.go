@@ -14,13 +14,15 @@ type Shape struct {
 	// Accept says whether the language can take a source step, given the
 	// steps taken so far (in order). It returns nil to take it. It looks at
 	// the kind and position of the step; Render reports a step whose
-	// expressions turn out not to be writable.
+	// expressions turn out not to be writable. An Opaque step reaches Accept
+	// only when its text is in this language and was readable.
 	Accept func(group []plan.Stage, taken [][]plan.Stage) *Cannot
 	// Render writes the query for the taken steps, without comments.
 	//
 	// carried lists the parts that are not native. Only a language that keeps
-	// carried parts inside its own syntax (Sigma) uses it; the others ignore
-	// it, because WriteShape adds their comment carriers.
+	// carried parts inside its own syntax (Sigma) uses it: it writes every
+	// entry whose reason is not Comment under carry.SigmaKey, in this order.
+	// The others ignore it, because WriteShape adds their comment carriers.
 	//
 	// When a taken step cannot be written after all, Render returns its index
 	// in taken and the reason; WriteShape carries that step and calls Render
@@ -37,13 +39,19 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot) (
 	onlyFilters := true
 	for i, group := range groups {
 		refuse := func(reason plan.Reason, what string) {
-			skipped = append(skipped, group...)
 			if o, ok := group[0].(*plan.Opaque); ok {
 				c := plan.CarriedOf(o)
 				c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
 				refused = append(refused, c)
+				// A step that does not change the rows (presentation, an
+				// empty tuning macro) does not stand in the way of the
+				// steps after it.
+				if o.Reason.Lossy() {
+					skipped = append(skipped, group...)
+				}
 				return
 			}
+			skipped = append(skipped, group...)
 			refused = append(refused, carriedStep(q, group, declare(s.Declare, q.Lang, reason, what), what))
 		}
 		if no := failed[i]; no != nil {
@@ -56,6 +64,12 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot) (
 		}
 		if uses {
 			refuse(plan.NotMapped, "let")
+			continue
+		}
+		// A step kept as text in another language, or one nobody could read,
+		// is never the shape's to take.
+		if o, ok := group[0].(*plan.Opaque); ok && (o.Lang != s.Lang || o.Reason == plan.Unreadable) {
+			refuse(o.Reason, o.What)
 			continue
 		}
 		filter, isFilter := group[0].(*plan.Filter)
@@ -126,6 +140,15 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 		break
 	}
 
+	// A comment between the tokens of a carried step is already in the
+	// carried text.
+	outside := carried[:0:0]
+	for _, c := range carried {
+		if c.Reason != plan.Comment || !heldBy(refused, c.Span) {
+			outside = append(outside, c)
+		}
+	}
+	carried = outside
 	var before, after []string
 	if carry.InText(s.Lang) {
 		for _, c := range carried {

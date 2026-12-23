@@ -11,7 +11,7 @@ import (
 var separators = map[string]string{KQL: "|;", SPL: "|", EQL: "|", LEQL: "", FQL: "", Sigma: ""}
 
 // Units returns the spans of the accounting units of q: every block, every
-// let, the data source and every top-level stage. Stages of one source step
+// skipped header, every let, the data source and every top-level stage. Stages of one source step
 // share a span and count once.
 func Units(q *Query) []Span {
 	var out []Span
@@ -28,6 +28,9 @@ func Units(q *Query) []Span {
 	}
 	for _, block := range q.Blocks {
 		add(block.Span)
+	}
+	for _, span := range q.Skipped {
+		add(span)
 	}
 	for _, let := range q.Lets {
 		add(let.Span)

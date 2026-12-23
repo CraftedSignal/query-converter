@@ -25,6 +25,11 @@ type Carried struct {
 	Span   Span
 }
 
+// Holds reports whether the carried text includes the source text of span.
+func (c Carried) Holds(span Span) bool {
+	return !span.Empty() && c.Span.Start <= span.Start && span.End <= c.Span.End
+}
+
 // CarriedOf makes the Carried entry for an opaque node.
 func CarriedOf(o *Opaque) Carried {
 	return Carried{Lang: o.Lang, Text: o.Text, Reason: o.Reason, What: o.What, Span: o.Span}

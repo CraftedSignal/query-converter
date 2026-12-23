@@ -64,6 +64,10 @@ const (
 	// Display: a step that only changes presentation (KQL render). No effect
 	// on the grade.
 	Display Reason = "display"
+	// NoEffect: a step that changes nothing by its usual definition (an empty
+	// tuning macro such as the "<detection>_filter" macros of Splunk security
+	// content). Kept as text so that the hook survives. No effect on the grade.
+	NoEffect Reason = "no-effect"
 )
 
 // Lossy reports whether a part carried for this reason makes the result partial.
@@ -85,7 +89,15 @@ type Query struct {
 	// Blocks are the parts that are not steps: rule metadata, comments and
 	// decoded carriers with reason Metadata or Comment, in source order.
 	Blocks []*Opaque
-	Lets   []*Let
+	// Skipped lists text the reader dropped on purpose: the header line of an
+	// earlier partial translation (carry.Item.Header). It counts as owned
+	// text and no writer sees it.
+	Skipped []Span
+	// Notes are assumptions the reader made about text whose meaning the
+	// query does not settle (a well-known macro read by its usual
+	// definition). They reach the result beside the writer's notes.
+	Notes []Note
+	Lets  []*Let
 	// Root is never nil. An input in which nothing can be read is a Root with
 	// a single Opaque stage that holds the whole text with reason Unreadable.
 	Root *Pipeline

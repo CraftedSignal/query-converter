@@ -1,0 +1,197 @@
+# Language packages
+
+Each query language is one package, `engine/lang/<name>`, with two functions:
+
+```go
+func Read(text string) *plan.Query      // text of this language → plan
+func Write(q *plan.Query) plan.Result   // plan from any language → text of this language
+```
+
+`translate.Translate(source, target, query, …)` is `Write(target, Read(source, query))` plus a
+self-check. Translation between any two languages works because every reader produces the same
+plan for the same meaning and every writer accepts every plan.
+
+The Go files are the reference for the model: `engine/plan/plan.go` (steps), `expr.go`
+(expressions), `truth.go` (missing values), `funcs.go` (canonical function names), `dump.go`
+(the text form used in tests), `account.go` (accounting), `engine/carry/carry.go` (parts kept as
+text), `engine/emit` (writer skeletons).
+
+The one rule above all others: **nothing is dropped and nothing is guessed.** A part that is not
+fully understood is kept as text in an `Opaque` node. A wrong native translation is worse than a
+carried part.
+
+## Reader
+
+**R1. Total.** `Read` returns a plan for every input. Never nil, no error value. `Query.Lang` is
+the language constant, `Query.Text` is the input unchanged, `Root` and `Root.Source` are never
+nil. Text from which nothing can be read gives `Source{Kind: SourceNone}` and one
+`Opaque{Reason: Unreadable}` stage that spans the whole text.
+
+**R2. Spans.** Every node made from text carries its `Span` (byte offsets into `Query.Text`,
+half-open). A node the reader makes up while rewriting has the zero span and lives inside a
+stage that has a real one.
+
+**R3. Accounting.** The units of a query are: every comment or metadata block
+(`Query.Blocks`), every `let` (`Query.Lets`), the data source (`Root.Source`), every top-level
+step (`Root.Stages`). `plan.Coverage(q)` must return nil: every byte outside the unit spans is
+white space or a step separator. A step's span runs from its first token to its last token: it
+excludes the leading pipe and a comment after its last token, and includes anything between its
+tokens. When one source step reads into several stages, give all of them the same span (see
+`plan.Groups`); a writer then writes all of them or carries the step once.
+
+**R4. Draft.** Set `Query.Draft` only when the text cannot be finished: it ends inside a string,
+a quoted name, a block comment or an open bracket, or its last step ends with a pipe, a comma, a
+binary operator or a keyword that still needs its operand. The rest of the plan may then be
+empty. Text that is wrong in the middle is not a draft: read what can be read and keep the rest
+as `Unreadable`.
+
+**R5. Comments and carriers.** Every comment of the source becomes a block, also a comment
+between the tokens of a step, so that it survives when the step is written natively.
+
+- Line comments (`//`, `#`): hand each run of consecutive comment lines to `carry.Lines` (the
+  text after the marker, one entry per line). Block comments (SPL triple backticks): hand the
+  content to `carry.Block`.
+- An item with `Header` set is the header of an earlier partial translation: append its span to
+  `Query.Skipped` and make no node.
+- Otherwise set `Item.Node.Span` (first marker to the end of the last line, without the line
+  break) and place the node: a decoded carrier (`Node.Carrier`) that stands after the data
+  source and whose reason is not `source`, `metadata` or `comment` is a **step**, appended to
+  `Root.Stages` at its position. Everything else (plain comments anywhere, carriers with reason
+  `source` or `metadata`, any carrier before the data source) goes to `Query.Blocks` in source
+  order.
+
+**R6. Kept text.** Use the smallest unit that is safe.
+
+- A function the model has no canonical name for: `Call{Native: name, Lang: lang}` (see R8).
+  The step stays structured.
+- An expression that cannot be parsed inside a step that can: `OpaqueExpr`.
+- A step: an `*Opaque` stage. `Text` is the exact text of the step without its leading pipe.
+- Reasons: `Unreadable` (the syntax was not understood), `NotMapped` (understood, but the model
+  has no node for it), `External` (it needs a definition that is not in the query: a macro, a
+  saved function), `Display` (it only changes presentation: KQL `render`), `NoEffect` (it
+  changes nothing by its usual definition: an empty tuning macro).
+- An assumption about text whose meaning the query does not settle (a well-known macro read by
+  its usual definition) is recorded in `Query.Notes` with the code `assumed-definition`.
+- `What` names the construct for the scoreboard, lower case and without arguments: the command
+  or operator name (`transaction`, `mv-apply`, `evaluate`), `fn:<name>`, `macro:<name>`.
+
+**R7. Meaning.** Tests in the plan are two-valued (package comment of `plan`): on a missing or
+null operand every positive test is false, `Not` is plain negation, `Not{Strict: true}` is true
+only when every field read is present and the test is false. Turn the language's own rules for
+missing values into that form with `plan.Truth` (`Known`, `Strict`, `TNot`, `TAnd`, `TOr`) and
+store `Truth.T`. Pass every filter condition through `plan.Simplify`. Case sensitivity is
+explicit: set `CI` exactly where the language ignores case. The first tier's files are the
+reference for each language's rules (`engine/null_semantics.go`, `predicates.go`, `emit.go`,
+`filter_types.go`, `scalar.go`): the plan of a query must mean what the first tier takes it to
+mean.
+
+**R8. Canonical names.** Map a native function to a name of `funcs.go` only when its meaning
+matches the comment there exactly, including argument order (reorder the arguments to the
+canonical order) and index base (convert a literal index; otherwise keep the native call). Tests
+are not calls: `startswith`, `like`, `match`, `cidrmatch`, `isnull`, `in` read into `Match`,
+`Cmp`, `In`, `IsNull`, `IsEmpty`. Field names are kept exactly as written, without the source's
+quoting; a dotted path is one name; an index with a non-literal key is `Index`.
+
+**R9. Names of results.** A step that creates a field without naming it (KQL `summarize count()`
+gives `count_`, SPL `stats count` gives `count`) records the name the language gives it, so that
+later steps and other languages refer to the same field.
+
+**R10. Same meaning, same plan.** Two queries that mean the same in two languages must dump to
+the same plan. The forms every reader uses:
+
+| Meaning | Plan |
+|---|---|
+| A field compared with a literal | `Cmp` with the field on the left. `5 < x` reads as `Cmp{Gt, x, 5}`. |
+| Not equal | `Not(Cmp{Eq})`, plain or strict by the language's rule for a missing field (R7). |
+| A wildcard pattern with no wildcard in it | `Cmp{Eq}`. |
+| A pattern whose only wildcards are one leading and/or one trailing "any characters" | `Match{Contains}`, `Match{Prefix}` or `Match{Suffix}` with the text between them. |
+| Any other wildcard pattern | `Match{Glob}` with the decoded tokens. |
+| A field tested against a lone "any characters" wildcard (`field=*`) | `Not(IsNull(field))`. |
+| Has a value / has no value | `Not(IsNull(x))` / `IsNull(x)`. "Missing or empty text" is `IsEmpty(x)`. |
+| A list of values | `In`, with `CI` when the language compares them ignoring case. An `or` of tests stays an `Or`. A list with wildcard values reads as an `Or` of the tests above. |
+| A range `a .. b` | `And(Cmp{Ge}, Cmp{Le})`. |
+| A regular expression | `Match{Regex}` with the pattern as written, `Flavor` the language, `Full` when the language anchors it to the whole value. |
+| A free-text term (no field) | `Match` on `AnyField`: `Term` where the language matches whole terms (SPL bare terms, KQL `search`/`has`), `Contains` where it matches substrings (Sigma keywords). |
+| An escaped character in a value | The decoded character. Writers quote again for their language. |
+| `ago(1d)`, `now()` | `Call{FnAgo, Lit{Duration, "1d"}}`, `Call{FnNow}`. A relative-time string (SPL `earliest=-24h`) reads the same way. |
+| Sort | Every key carries its direction explicitly, also when the language's default applies. `Nulls` is set when the source writes it. |
+| A step with an implicit row limit (SPL `sort` keeps 10000 rows) | The step and a `Limit` with the same span. |
+
+**R11. Speed.** Reading is linear in practice. The corpus check fails on a read over one second.
+
+## Writer
+
+**W1. Skeleton.** KQL and SPL build on `emit.WritePipe`; Sigma, EQL, LEQL and FQL on
+`emit.WriteShape`. The skeleton owns carrying, comment placement, data-source placeholders and
+let inlining. The language supplies how a source, a step and an expression are spelled.
+
+**W2. Nothing dropped.** For anything the language cannot say, or has no rule for yet, return
+`emit.No(reason, what)`: `plan.NoEquivalent` when the language cannot say it, `plan.NotMapped`
+when only the rule is missing. Never write a weaker or a stronger form without a note, never
+skip an argument, an option or a stage.
+
+**W3. Same truth table.** Write each test so that it is true for exactly the rows the plan says,
+including rows where a field is missing. Use `plan.NNF` and the language's own forms for plain
+and strict negation. Where the language has no exact form, write the closest one and record
+`w.Note(span, "missing-values", …)`; other differences use the codes listed in
+`plan/result.go`. A note states the difference in one plain sentence.
+
+**W4. One spelling.** The writer is a formatter with one fixed output for a plan, so that
+`Write(Read(Write(q).Text)).Text == Write(q).Text`. Shapes:
+
+| Language | Shape |
+|---|---|
+| KQL | `let` statements, one per line, each ending in `;`. The data source on its own line, then one step per line starting with `\| `. |
+| SPL | `search index=YOUR_INDEX` plus the first filter's terms when all of them are search terms, then one step per line starting with `\| `. Commands and functions lower case; `AND`, `OR`, `NOT`, `AS`, `BY` upper case. |
+| EQL | The event query on one line (`any where …`, or `<category> where …` when the condition starts with that test), each pipe on its own line. A sequence has one line per step. |
+| LEQL | One line: `where(…) groupby(…) calculate(…) sort(…) limit(…)`, each clause only when needed. |
+| FQL | One line. |
+| Sigma | YAML with the keys in this order: `title`, the other metadata keys, `logsource`, `detection` (selections, then `condition`), `fields`, `x-untranslated`. |
+
+Prefer the idiomatic spelling (SPL `Cmd="*mimi*"`, KQL `contains`, Sigma `|contains`) over a
+regular expression whenever it has the same truth table, case behaviour included.
+
+A step that came from one source step may be written as several lines: return them joined by a
+line break and `| `.
+
+**W5. Exact quoting.** A value may contain the language's own syntax characters: quotes,
+backslashes, wildcards, pipes, line breaks, comment markers. Quote so that the reader gets the
+same value back; when the language cannot spell a value, return `emit.No`.
+
+**W6. Own text comes back.** An `Opaque` step, a source `Origin`, a `Call{Native}` or an
+`OpaqueExpr` whose `Lang` is this language is written back as its text (the skeleton does this
+for steps and sources). Rule metadata of this language goes back to its place.
+
+**W7. Data sources.** A source from another language becomes the placeholder of this language
+and the skeleton carries the original: KQL `Source` (`Source_1`, `Source_2` … when the query has
+several, see `Writer.Slots`), SPL `index=YOUR_INDEX` (`index=YOUR_INDEX_1` …), EQL `any`, Sigma
+`logsource: {}`. LEQL and FQL have no data source in the query text.
+
+## Tests
+
+Expectations come first and from the vendor's documentation and the model's definition, never
+from the code's output.
+
+```go
+func TestRead(t *testing.T)       { langtest.Reads(t, "testdata/read.txt", Read) }
+func TestCorpus(t *testing.T)     { langtest.Corpus(t, plan.KQL, Read) }
+func TestFixedPoint(t *testing.T) { langtest.FixedPoint(t, plan.KQL, Read, Write) }
+```
+
+`testdata/read.txt` holds cases of a query and the `plan.Dump` it must read to:
+
+```
+@@ case: equality and a substring test
+T | where User == "admin" and Cmd contains "mimi"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $User "admin") (contains~ $Cmd "mimi"))
+```
+
+`langtest.Corpus` runs the reader on the real queries of the language (a local, untracked
+corpus): accounting must hold on every query, and the log ranks what is not read yet.
+`langtest.FixedPoint` runs the writer on those readings: the written text must be complete, read
+back to the same plan and write to the same text.
+
+Run from `engine/` with `GOWORK=off`.

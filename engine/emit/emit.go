@@ -446,14 +446,30 @@ func partialFilter(d Dialect, w *Writer, group []plan.Stage) (text string, ok bo
 	return text, true
 }
 
+// heldBy reports whether a carried part other than a comment includes span.
+func heldBy(carried []plan.Carried, span plan.Span) bool {
+	for _, c := range carried {
+		if c.Reason != plan.Comment && c.Holds(span) {
+			return true
+		}
+	}
+	return false
+}
+
 // place merges the comment and metadata blocks into the output lines: a block
 // that stood before the data source goes to the top, any other block goes
 // before the first step that starts after it.
 func place(lang string, blocks []*plan.Opaque, top, body []piece, sourceAt int, carried *[]plan.Carried) []string {
 	var lines []string
 	sort.SliceStable(top, func(i, j int) bool { return top[i].at < top[j].at })
+	// A comment between the tokens of a carried step is already in the
+	// carried text.
+	steps := append([]plan.Carried(nil), *carried...)
 	var head, rest []*plan.Opaque
 	for _, block := range blocks {
+		if block.Reason == plan.Comment && heldBy(steps, block.Span) {
+			continue
+		}
 		if block.Span.Start <= sourceAt {
 			head = append(head, block)
 		} else {

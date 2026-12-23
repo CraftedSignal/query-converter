@@ -132,3 +132,19 @@ func TestHeader(t *testing.T) {
 		t.Errorf("the SPL header must decode as the header: %q", spl)
 	}
 }
+
+func TestNoEffectCarrier(t *testing.T) {
+	c := plan.Carried{Lang: plan.SPL, Text: "`windows_x_filter`", Reason: plan.NoEffect, What: "macro:windows_x_filter"}
+	want := "// NO EFFECT (spl, macro:windows_x_filter): by its usual definition this step changes nothing.\n// > `windows_x_filter`"
+	got := Encode(plan.KQL, c)
+	if got != want {
+		t.Fatalf("carrier:\n got  %q\n want %q", got, want)
+	}
+	node := Lines(lineContents(t, got))[0].Node
+	if node == nil || !node.Carrier || node.Reason != plan.NoEffect || node.Text != c.Text || node.What != c.What {
+		t.Errorf("decoded %+v", node)
+	}
+	if Header(plan.KQL, []plan.Carried{c}) != "" {
+		t.Errorf("a step without effect does not make the result partial")
+	}
+}

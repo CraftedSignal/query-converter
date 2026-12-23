@@ -144,7 +144,8 @@ func Translate(source, target, query string, accepts func(lang, text string) boo
 	if text != "" {
 		text = carry.Header(target, res.Carried) + text
 	}
-	out := Outcome{Text: text, Notes: res.Notes, Carried: res.Carried}
+	notes := append(append([]plan.Note(nil), q.Notes...), res.Notes...)
+	out := Outcome{Text: text, Notes: notes, Carried: res.Carried}
 	if problem := check(q, target, text, res, accepts); problem != "" {
 		res = whole(q, plan.NotMapped, "self-check")
 		out = Outcome{Carried: res.Carried, SelfCheck: problem}
@@ -203,6 +204,17 @@ func carriers(q *plan.Query) map[carriedKey]int {
 	return out
 }
 
+// held reports whether the text of o is inside a larger carried part (a
+// comment between the tokens of a carried step).
+func held(carried []plan.Carried, o *plan.Opaque) bool {
+	for _, c := range carried {
+		if c.Holds(o.Span) && strings.Contains(c.Text, o.Text) {
+			return true
+		}
+	}
+	return false
+}
+
 // check is the self-check of one translation. It returns "" when the output
 // is sound and the name of the failed check otherwise.
 func check(q *plan.Query, target, text string, res plan.Result, accepts func(lang, text string) bool) string {
@@ -224,6 +236,9 @@ func check(q *plan.Query, target, text string, res plan.Result, accepts func(lan
 			continue
 		}
 		if o.Lang == target && strings.Contains(text, o.Text) {
+			continue
+		}
+		if held(res.Carried, o) {
 			continue
 		}
 		return "dropped-part"

@@ -11,6 +11,10 @@ type Expr interface {
 type Field struct {
 	Span
 	Name string
+	// Optional: the source marks the field as possibly absent from the schema
+	// (EQL ?field). The meaning per row is the same; only a writer for that
+	// language uses it.
+	Optional bool
 }
 
 // AnyField stands for the whole event as text. It is the subject of a
