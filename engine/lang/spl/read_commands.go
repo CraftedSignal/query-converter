@@ -237,5 +237,6 @@ func init() {
 		"mvexpand": (*command).mvexpand, "fillnull": (*command).fillnull, "convert": (*command).convert,
 		"spath": (*command).spath, "stats": (*command).stats, "eventstats": (*command).stats,
 		"streamstats": (*command).stats, "chart": (*command).chart, "timechart": (*command).chart,
+		"iplocation": (*command).iplocation, "makemv": (*command).makemv, "return": (*command).returned,
 	}
 }

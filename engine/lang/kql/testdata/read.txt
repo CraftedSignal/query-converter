@@ -477,12 +477,13 @@ kql
 source named [T] origin source kql "T"
 extract $Msg "(?s)cmd: (.*)" [Cmd]
 
-@@ case: parse with a typed column is kept
+@@ case: parse with a typed column converts after the match
 T | parse Msg with * "n=" N:long " " *
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql parse "parse Msg with * \"n=\" N:long \" \" *"
+extract $Msg "(?s)n=(.*?) " [N]
+extend N=toint($N)
 
 @@ case: search step and free text
 T | search "mimikatz" and Account:"bob"
@@ -538,7 +539,7 @@ T | where Url in (ioc)
 kql
 let ioc = {source opaque origin source kql externaldata "externaldata(u:string) [@\"https://x/y.csv\"] with (format=\"csv\")"}
 source named [T] origin source kql "T"
-filter (in $Url [$ioc])
+filter (inquery $Url {source let ioc origin source kql "ioc" | project keep [u]})
 
 @@ case: range and print
 union (range x from 1 to 3 step 1), (print a=1)
@@ -870,12 +871,14 @@ source named [T] origin source kql "T"
 aggregate keep-missing by [k] [r=sum($x)]
 extend r=(+ (/ $r 1000) $k)
 
-@@ case: an expression over two aggregates is kept
+@@ case: an expression over two aggregates computes them first
 T | summarize r = sum(a) / count() by k
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql summarize "summarize r = sum(a) / count() by k"
+aggregate keep-missing by [k] [_r_1=sum($a), _r_2=count()]
+extend r=(/ $_r_1 $_r_2)
+project drop [_r_1, _r_2]
 
 @@ case: text between two steps
 T
@@ -991,3 +994,90 @@ T | as N | extend _key = 1 | lookup kind=leftouter (N | summarize m = avg(x) | e
 kql
 source named [T] origin source kql "T"
 aggregate per-row by [] [m=avg($x)]
+
+@@ case: has_any over an externaldata table takes the declared column
+let Bad = externaldata(domain:string, note:string) ["https://example.com/x.csv"]; T | where url has_any (Bad)
+@@ plan
+kql
+let Bad = {source opaque origin source kql externaldata "externaldata(domain:string, note:string) [\"https://example.com/x.csv\"]"}
+source named [T] origin source kql "T"
+filter (inquery-term~ $url {source let Bad origin source kql "Bad" | project keep [domain]})
+
+@@ case: membership in a table that ends without a project
+let Bad = datatable(ip:string) ["1.1.1.1"]; T | where a in (Bad)
+@@ plan
+kql
+let Bad = {source opaque origin not-mapped kql datatable "datatable(ip:string) [\"1.1.1.1\"]"}
+source named [T] origin source kql "T"
+filter (inquery $a {source let Bad origin source kql "Bad" | project keep [ip]})
+
+@@ case: parse with one column takes the whole text
+T | parse RawData with Domain:string
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $RawData "(?s)^(.*)" [Domain]
+
+@@ case: parse with text first and a typed column
+T | parse m with "id=" Id ", ms=" Ms:long
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $m "(?s)id=(.*?), ms=(.*)" [Id, Ms]
+extend Ms=toint($Ms)
+
+@@ case: parse-where keeps the matching rows
+T | parse-where m with * "id=" Id
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (regex $m "(?s)id=(.*)")
+extract $m "(?s)id=(.*)" [Id]
+
+@@ case: mv-expand of a converted column keeps its name
+T | mv-expand todynamic(Folders)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend Folders=parse_json($Folders)
+expand Folders
+
+@@ case: search at the start looks at every table
+search "mimikatz" | take 1
+@@ plan
+kql
+source none
+filter (term~ $* "mimikatz")
+limit 1
+
+@@ case: summarize an expression over two aggregates
+T | summarize span = max(t) - min(t) by a
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [a] [_span_1=max($t), _span_2=min($t)]
+extend span=(- $_span_1 $_span_2)
+project drop [_span_1, _span_2]
+
+@@ case: a number that ends in a dot
+T | where a > 1000.
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (gt $a 1000.0)
+
+@@ case: let statements without a query are unfinished
+let a = 1; let b = T | take 1;
+@@ plan
+kql
+draft
+let a = 1
+let b = {source named [T] origin source kql "T" | limit 1}
+source none
+
+@@ case: the first row of each key and every row without one
+T | as _d1 | where isnotempty(k) | summarize take_any(*) by k | union (_d1 | where isempty(k))
+@@ plan
+kql
+source named [T] origin source kql "T"
+dedup keep-missing [$k]

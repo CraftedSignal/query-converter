@@ -309,7 +309,7 @@ func summarize(jobs []job, results []result) *report {
 		slices.SortFunc(list, func(a, b blockerRow) int {
 			return cmp.Or(cmp.Compare(b.Sole, a.Sole), cmp.Compare(b.Queries, a.Queries), cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.What, b.What))
 		})
-		r.Blockers[pair] = list[:min(len(list), topBlockers)]
+		r.Blockers[pair] = list
 	}
 	r.SelfCheckNames = ranked(checkNames)
 	for target, counts := range notes {
@@ -481,10 +481,13 @@ func (r *report) print(w io.Writer) {
 		}
 		fmt.Fprintf(w, "\n  %s: %d of %d queries have a lossy part\n", t.Pair, t.Lossy, t.Conversions)
 		var cells [][]string
-		for _, row := range rows {
+		for _, row := range rows[:min(len(rows), topBlockers)] {
 			cells = append(cells, []string{fmt.Sprint(row.Sole), fmt.Sprint(row.Queries), row.Reason, row.What})
 		}
 		table(w, []string{"sole", "queries", "reason", "what"}, cells)
+		if more := len(rows) - topBlockers; more > 0 {
+			fmt.Fprintf(w, "  and %d more kinds (all are in the JSON output)\n", more)
+		}
 	}
 
 	fmt.Fprintf(w, "\n4. Note codes, by target\n")

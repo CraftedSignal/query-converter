@@ -93,6 +93,21 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 			if _, ok := c.Args[0].(*plan.EventTime); ok {
 				return p.value(c.Args[0])
 			}
+			return p.textTime(c.Span, c.Args[0])
+		}
+	case plan.FnExtract:
+		if len(c.Args) == 3 {
+			pattern, lit := c.Args[1].(*plan.Lit)
+			group, ok := natural(2)
+			if lit && pattern.Kind == plan.String && ok && group <= 9 {
+				if out, written, cannot := p.captured(c.Args[0], pattern.Text, group); written {
+					return out, cannot
+				}
+			}
+		}
+	case plan.FnBag:
+		if out, written, cannot := p.object(c); written {
+			return out, cannot
 		}
 	case plan.FnParseJSON:
 		// SPL holds JSON as the text it is; spath reads its members.
@@ -297,6 +312,17 @@ func (p *printer) kqlCall(c *plan.Call) (piece, bool, *emit.Cannot) {
 			return piece{text: "floor(" + a.text + ") - floor(" + b.text + ")", bind: bindSum}, true, no
 		}
 		return piece{text: "floor(" + a.at(bindProduct) + " / " + size + ") - floor(" + b.at(bindProduct) + " / " + size + ")", bind: bindSum}, true, no
+	case "column_ifexists":
+		if len(c.Args) != 2 {
+			break
+		}
+		name, ok := c.Args[0].(*plan.Lit)
+		if !ok || name.Kind != plan.String {
+			break
+		}
+		out, no := p.value(&plan.Call{Span: c.Span, Fn: plan.FnCoalesce, Args: []plan.Expr{&plan.Field{Span: c.Span, Name: name.Text}, c.Args[1]}})
+		p.note(c.Span, "function-nuance", "The default also replaces an empty value of a column that exists.")
+		return out, true, no
 	case "ipv4_is_private":
 		if len(c.Args) == 1 {
 			out, no := p.networks(kqlPrivateNetworks, c.Args[0])

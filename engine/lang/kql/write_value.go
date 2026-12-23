@@ -17,6 +17,12 @@ func (c *speller) eventTime(x *plan.EventTime) string { return c.timeName(x.Span
 // it. span is the part of a KQL query that the node comes from.
 func (c *speller) timeName(span plan.Span) string {
 	if !c.own {
+		// A plan that came through another language keeps the KQL name.
+		for _, name := range eventTimeNames {
+			if c.w.Query().TimeField == name {
+				return name
+			}
+		}
 		c.w.Note(span, "assumed-definition", "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.")
 		return sentinelTime
 	}

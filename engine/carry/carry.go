@@ -13,6 +13,9 @@
 //	```NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.
 //	> mv-apply x on (where x > 1)```
 //
+// A part that is not lost but set aside has its own first word: DATA SOURCE,
+// TIME RANGE, RULE METADATA, DISPLAY ONLY, NO EFFECT.
+//
 // Sigma keeps carried parts under the top-level key SigmaKey. LEQL and FQL
 // have no comment syntax: their carried parts travel in the response only.
 package carry
@@ -43,6 +46,7 @@ const (
 	headMetadata      = "RULE METADATA"
 	headDisplay       = "DISPLAY ONLY"
 	headNoEffect      = "NO EFFECT"
+	headTimeRange     = "TIME RANGE"
 	headPartial       = "PARTIAL TRANSLATION:"
 	escapedMark       = "escaped"
 	bodyMark          = ">"
@@ -78,6 +82,8 @@ func explain(target string, reason plan.Reason) string {
 		return "it only changes how results are shown."
 	case plan.NoEffect:
 		return "by its usual definition this step changes nothing."
+	case plan.TimeRange:
+		return "set this time range on the search."
 	}
 	return ""
 }
@@ -148,6 +154,8 @@ func head(target string, c plan.Carried, escaped bool) string {
 		word = headDisplay
 	case plan.NoEffect:
 		word = headNoEffect
+	case plan.TimeRange:
+		word = headTimeRange
 	default:
 		fields = append(fields, string(c.Reason))
 	}
@@ -251,7 +259,7 @@ func comment(target, text string) string {
 	return strings.Join(lines, "\n")
 }
 
-var headLine = regexp.MustCompile(`^ ?(` + headNotTranslated + `|` + headSource + `|` + headMetadata + `|` + headDisplay + `|` + headNoEffect + `) \(([^()]*)\)(?:: .*)?$`)
+var headLine = regexp.MustCompile(`^ ?(` + headNotTranslated + `|` + headSource + `|` + headMetadata + `|` + headDisplay + `|` + headNoEffect + `|` + headTimeRange + `) \(([^()]*)\)(?:: .*)?$`)
 
 func isBody(content string) (string, bool) {
 	content = strings.TrimPrefix(content, " ")
@@ -351,6 +359,8 @@ func parseHead(content string) (*plan.Opaque, bool, bool) {
 		node.Reason = plan.Display
 	case headNoEffect:
 		node.Reason = plan.NoEffect
+	case headTimeRange:
+		node.Reason = plan.TimeRange
 	default:
 		if len(rest) == 0 {
 			return nil, false, false

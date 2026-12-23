@@ -413,6 +413,7 @@ func (p *printer) window(x *plan.Cmp) (term, bool) {
 	case *plan.Call:
 		if v.Fn == plan.FnFromUnix && len(v.Args) == 1 {
 			if l, ok := v.Args[0].(*plan.Lit); ok && number(l) && !strings.HasPrefix(l.Text, "-") {
+				p.boundary(x)
 				return atom(key + l.Text), true
 			}
 		}
@@ -428,7 +429,20 @@ func (p *printer) window(x *plan.Cmp) (term, bool) {
 		if p.foreign() {
 			p.note(x.Span, "time-format", "SPL reads this time in the time zone of the user who searches.")
 		}
+		p.boundary(x)
 		return atom(key + m[2] + "/" + m[3] + "/" + m[1] + ":" + clock), true
 	}
 	return term{}, false
+}
+
+// boundary says which instant of a fixed bound falls the other way: earliest
+// includes its time and latest does not.
+func (p *printer) boundary(x *plan.Cmp) {
+	switch {
+	case !p.foreign():
+	case x.Op == plan.Gt:
+		p.note(x.Span, "function-nuance", "earliest also keeps an event at exactly this time, which the source leaves out.")
+	case x.Op == plan.Le:
+		p.note(x.Span, "function-nuance", "latest leaves out an event at exactly this time, which the source keeps.")
+	}
 }

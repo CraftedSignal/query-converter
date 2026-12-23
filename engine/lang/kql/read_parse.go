@@ -16,12 +16,14 @@ const (
 	reCaptureR = "(.*)"
 )
 
-// parse reads "parse value with * "text" name * …" as an Extract. Only the
-// forms whose matching a regular expression states exactly are read: simple
-// mode, a leading "*", text columns, and text after every column but the last.
-func (p *parser) parse(span plan.Span) plan.Stage {
+// parse reads "parse value with * "text" name * …" as an Extract: in simple
+// mode the text is literal, in regex mode it is a regular expression. A typed
+// column is converted by a step of its own. matched (parse-where) keeps the
+// rows that match only.
+func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 	opts := p.options()
-	if kind, ok := opts["kind"]; ok && kind != "simple" {
+	kind := opts["kind"]
+	if kind != "" && kind != "simple" && kind != "regex" {
 		p.notMapped()
 	}
 	delete(opts, "kind")
@@ -38,24 +40,31 @@ func (p *parser) parse(span plan.Span) plan.Stage {
 		head.fail()
 	}
 	p.pos = with + 1
-	if !p.accept("*") {
-		p.notMapped() // where the first text may start is not settled
-	}
-	var re strings.Builder
-	re.WriteString(reDotAll)
 	// open: a column waits for the text that ends it; skip: a "*" was read.
-	open, skip, literals := false, false, 0
+	skip := p.accept("*")
+	open, literals := false, 0
+	var re, anchor strings.Builder
+	anchor.WriteString(reDotAll)
+	var types []plan.Assign
 	for !p.done() {
 		switch t := p.peek(); {
 		case t.kind == tString:
 			p.pos++
+			text := regexp.QuoteMeta(t.text)
+			if kind == "regex" {
+				compiled, err := regexp.Compile(t.text)
+				if err != nil || compiled.NumSubexp() > 0 {
+					p.notMapped() // its groups would count as columns
+				}
+				text = "(?:" + t.text + ")"
+			}
 			if open {
 				re.WriteString(reCapture)
 				open = false
 			} else if skip && literals > 0 {
 				re.WriteString(reSkip)
 			}
-			re.WriteString(regexp.QuoteMeta(t.text))
+			re.WriteString(text)
 			skip = false
 			literals++
 		case t.text == "*":
@@ -66,14 +75,24 @@ func (p *parser) parse(span plan.Span) plan.Stage {
 			skip = true
 		default:
 			name := p.name()
-			if p.accept(":") {
-				if kind := p.next().text; kind != "string" {
-					p.notMapped() // a value that does not convert changes the match
-				}
-			}
-			// A column must follow text directly.
-			if open || skip || literals == 0 {
+			// A column must follow text directly, or start the value.
+			if open || skip || literals == 0 && len(out.Names) > 0 {
 				p.notMapped()
+			}
+			if literals == 0 {
+				anchor.WriteString("^")
+			}
+			if p.accept(":") {
+				typ := p.next().text
+				fn, ok := conversions[typ]
+				if !ok {
+					p.notMapped()
+				}
+				if typ != "string" && fn != "" {
+					call := &plan.Call{Span: span, Fn: fn, Native: typ, Lang: plan.KQL, Args: []plan.Expr{plan.F(name)}}
+					types = append(types, plan.Assign{Span: span, Name: name, Value: call})
+					p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "function-nuance", "parse reads %s as %s; here the text is converted after the match.", name, typ))
+				}
 			}
 			out.Names = append(out.Names, name)
 			open = true
@@ -85,6 +104,14 @@ func (p *parser) parse(span plan.Span) plan.Stage {
 	if len(out.Names) == 0 {
 		p.notMapped()
 	}
-	out.Regex = re.String()
-	return out
+	out.Regex = anchor.String() + re.String()
+	var stages []plan.Stage
+	if matched {
+		stages = append(stages, &plan.Filter{Span: span, Cond: &plan.Match{Span: span, Kind: plan.Regex, X: out.From, Pattern: &plan.Lit{Span: span, Kind: plan.String, Text: out.Regex}, Flavor: plan.KQL}})
+	}
+	stages = append(stages, out)
+	if types != nil {
+		stages = append(stages, &plan.Extend{Span: span, Sets: types})
+	}
+	return stages
 }

@@ -45,6 +45,9 @@ type Language struct {
 	Read func(text string) *plan.Query
 	// Write never fails: a part its language cannot say comes back carried.
 	Write func(q *plan.Query) plan.Result
+	// Frames are the ways to write one test alone in the language, tried in
+	// order. They are used to read a carried time range again.
+	Frames []Frame
 }
 
 // Outcome is the result of one translation.
@@ -232,14 +235,40 @@ func worse(a, b string) string {
 }
 
 // translateOne writes one read query in target and checks the result.
+//
+// What an earlier translation carried and the target can say comes back as
+// query text first: a data source in the target's language, and a time range
+// where the target has words for one.
 func translateOne(q *plan.Query, target string, accepts Check) Outcome {
-	res := Write(target, q)
+	q = sourced(q, target)
+	work, places := revived(q, target)
+	res := Write(target, work)
+	if lands(res.Carried, places) {
+		// The target cannot write a time range that was read again: it stays
+		// the carried part it was.
+		work = q
+		res = Write(target, work)
+	}
+	q = work
+	if res.Text == "" && !res.Lossy() {
+		// Nothing is written and nothing is named as lost: the target has no
+		// words for a query that is only this.
+		res = whole(q, plan.NoEquivalent, "empty-query")
+	}
 	text := res.Text
 	if text != "" {
 		text = carry.Header(target, res.Carried) + text
 	}
 	notes := append(append([]plan.Note(nil), q.Notes...), res.Notes...)
-	out := Outcome{Text: text, Notes: notes, Carried: res.Carried}
+	if text != "" {
+		for _, c := range res.Carried {
+			if c.Reason == plan.TimeRange {
+				notes = append(notes, plan.Notef(c.Span, "time-range", "The time range is not part of the translated query: set it on the search. The condition is kept beside the result."))
+				break
+			}
+		}
+	}
+	out := Outcome{Text: text, Notes: once(notes), Carried: res.Carried}
 	problem := check(q, target, text, res)
 	if problem == "" && text != "" && accepts != nil {
 		switch err := accepts(target, text); {

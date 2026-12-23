@@ -322,6 +322,11 @@ func (p *printer) compare(c *plan.Cmp, negated bool) (piece, *emit.Cannot) {
 // elapsed gives a timespan compared with the difference of two times as the
 // number of seconds eval gets from subtracting them.
 func (p *printer) elapsed(difference, span plan.Expr) (plan.Expr, bool) {
+	sign := ""
+	if l, lit := span.(*plan.Lit); lit && l.Kind == plan.Duration && strings.HasPrefix(l.Text, "-") {
+		positive := *l
+		positive.Text, sign, span = l.Text[1:], "-", &positive
+	}
 	n, ok := seconds(span)
 	if l, lit := span.(*plan.Lit); lit && l.Kind == plan.Duration && zeroSpan.MatchString(l.Text) {
 		n, ok = 0, true
@@ -332,7 +337,7 @@ func (p *printer) elapsed(difference, span plan.Expr) (plan.Expr, bool) {
 	if p.foreign() {
 		p.note(span.Pos(), "time-format", "The times are subtracted as epoch seconds, which a time held as text is not.")
 	}
-	return &plan.Lit{Span: span.Pos(), Kind: plan.Int, Text: strconv.Itoa(n)}, true
+	return &plan.Lit{Span: span.Pos(), Kind: plan.Int, Text: sign + strconv.Itoa(n)}, true
 }
 
 var zeroSpan = regexp.MustCompile(`^0+[smhdw]$`)
@@ -454,6 +459,9 @@ func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 		return x, no
 	}
 	lit, isLit := m.Pattern.(*plan.Lit)
+	if around, ok := fieldPatterns[m.Kind]; ok && !isLit && p.foreign() {
+		return p.fieldMatch(x, m, around[0], around[1])
+	}
 	switch m.Kind {
 	case plan.Regex:
 		if !isLit {
@@ -541,6 +549,11 @@ func (p *printer) value(e plan.Expr) (piece, *emit.Cannot) {
 		bind := arithBind[x.Op]
 		if bind == 0 {
 			return piece{}, emit.No(plan.NotMapped, "arithmetic")
+		}
+		// A difference of times is a number of seconds, so a timespan
+		// divides it as the number of its seconds.
+		if n, ok := seconds(x.R); ok && x.Op == "/" && p.subtracted(x.L) {
+			return p.value(&plan.Arith{Span: x.Span, Op: "/", L: x.L, R: &plan.Lit{Span: x.Span, Kind: plan.Int, Text: strconv.Itoa(n)}})
 		}
 		if d, ok := x.R.(*plan.Lit); ok && d.Kind == plan.Duration {
 			if !relativeUnit.MatchString(d.Text) || x.Op != "+" && x.Op != "-" {
@@ -652,6 +665,9 @@ func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 }
 
 func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
+	if out, ok, no := p.urlMember(x); ok {
+		return out, no
+	}
 	if input, path, ok := jsonPath(x); ok {
 		p.json(x.Span)
 		v, no := p.value(input)

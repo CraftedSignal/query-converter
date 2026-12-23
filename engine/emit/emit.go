@@ -182,7 +182,15 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 	}
 	for _, group := range groups {
 		if o := foreign(group, w.lang); o != nil {
-			return "", No(o.Reason, o.What)
+			// A step that does not change the rows is carried beside the
+			// step that holds this pipeline, which is then written without it.
+			if len(group) == 1 && (o.Reason == plan.Display || o.Reason == plan.NoEffect) {
+				c := plan.CarriedOf(o)
+				c.Reason = declare(w.declare, o.Lang, o.Reason, o.What)
+				w.extra = append(w.extra, c)
+				continue
+			}
+			return "", No(lost(o.Reason), o.What)
 		}
 		if o, ok := group[0].(*plan.Opaque); ok && len(group) == 1 {
 			text += " | " + o.Text
@@ -248,17 +256,28 @@ func carriedStep(q *plan.Query, group []plan.Stage, reason plan.Reason, what str
 	return plan.Carried{Lang: q.Lang, Text: text, Reason: reason, What: what, Span: span}
 }
 
-// foreign returns the stage of a step that the language cannot write back: an
-// opaque stage in another language, or one nobody could read. A step may hold
-// such a stage beside others (a reader that understood only a part of it);
-// the step is then carried whole.
+// foreign returns the stage of a step that the language cannot write back as
+// a step: an opaque stage in another language, one nobody could read, or a
+// time range (the text of a test, not of a step). A step may hold such a
+// stage beside others (a reader that understood only a part of it); the step
+// is then carried whole.
 func foreign(group []plan.Stage, lang string) *plan.Opaque {
 	for _, st := range group {
-		if o, ok := st.(*plan.Opaque); ok && (o.Lang != lang || o.Reason == plan.Unreadable) {
+		if o, ok := st.(*plan.Opaque); ok && (o.Lang != lang || o.Reason == plan.Unreadable || o.Reason == plan.TimeRange) {
 			return o
 		}
 	}
 	return nil
+}
+
+// lost is the reason for a step that is not written although it does more
+// than its reason says: a step that holds a display-only part beside others,
+// or inside a nested pipeline, is not display-only itself.
+func lost(reason plan.Reason) plan.Reason {
+	if reason.Lossy() {
+		return reason
+	}
+	return plan.NotMapped
 }
 
 // carriedGroup is the carried entry for a step that has a foreign stage.
@@ -268,7 +287,7 @@ func carriedGroup(q *plan.Query, group []plan.Stage, o *plan.Opaque, reason plan
 		c.Reason = reason
 		return c
 	}
-	return carriedStep(q, group, reason, o.What)
+	return carriedStep(q, group, lost(reason), o.What)
 }
 
 func named(text, name string) bool {
@@ -508,7 +527,7 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 		if no == nil {
 			no = No(plan.NotMapped, "step")
 		}
-		reason := declare(d.Declare, work.Lang, no.Reason, no.What)
+		reason := declare(d.Declare, work.Lang, lost(no.Reason), no.What)
 		body = append(body, piece{text: carry1(carriedStep(work, group, reason, no.What)), at: span.Start})
 		// A filter still narrows the rows with the tests that can be written.
 		// The whole step stays carried, so translating back restores it.

@@ -191,6 +191,23 @@ decides the name (KQL), the name the query's own text uses, else the usual one w
 for it, `Query.TimeField`, as it writes every other field name unchanged; when that is empty it
 refuses (or uses a documented default with the note `assumed-definition`).
 
+**W6b. The searched time range.** EQL, LEQL and Sigma take the time range of a search beside
+the query (`plan.TimeBeside`). For them the skeleton takes a test that only limits the time of
+the event by a value that is the same for every row (`plan.TimeBound`) out of a filter and
+carries it with the reason `time-range` and the test's own text, where the range of the search
+means the same: the test is joined to the rest of its filter by `and`, it keeps the same rows
+before every earlier step, and its text has a place of its own. The writer of such a language
+never sees these tests; one that stays (after an aggregation, on a join side) is refused like
+any other. The result has the note `time-range` and is not partial for it. When such a part is
+translated on, the driver reads it again in its own language and a target that has words for a
+time range writes it natively, at the start of the query.
+
+**W6c. A step that is not written is lost.** The reason a step is carried with is never weaker
+than what happened: a step that holds a display-only part beside other stages, or inside a join
+side, is carried as not translated. A display-only step inside a nested pipeline is carried
+beside the step that holds the pipeline, which is written without it. A result without any
+text is partial, whatever its parts say.
+
 **W7. Data sources.** A source from another language becomes the placeholder of this language
 and the skeleton carries the original: KQL `Source` (`Source_1`, `Source_2` … when the query has
 several), SPL `index=YOUR_INDEX` (`index=YOUR_INDEX_1` …), EQL `any`, Sigma `logsource: {}`.
@@ -198,6 +215,9 @@ A source that names no data (`SourceNone`) gets the same placeholder without a c
 LEQL and FQL have no data source in the query text. A pipeline language spells its placeholder
 in `Dialect.Placeholder` and writes a foreign source with `Writer.Placeholders`; the skeleton
 names the placeholder in the carried note when there are several.
+When the target is the language a carried source was written in, the driver puts it back in
+place of the placeholder: only when the query reads one placeholder and nothing else, and one
+source is carried without the name of a placeholder.
 
 ## Tests
 

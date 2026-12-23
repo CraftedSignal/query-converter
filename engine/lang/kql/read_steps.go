@@ -94,8 +94,8 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 		return one(&plan.Union{Span: span, Branches: p.union()})
 	case "mv-expand", "mvexpand":
 		return p.expand(span)
-	case "parse":
-		return one(p.parse(span))
+	case "parse", "parse-where":
+		return p.parse(span, name == "parse-where")
 	case "search":
 		return one(p.searchStep(span))
 	case "":
@@ -362,10 +362,14 @@ func (p *parser) summarize(span plan.Span) []plan.Stage {
 		}
 	}
 	var after []plan.Assign
+	var drop []plan.Col
 	for _, item := range items {
-		if agg, set, ok := item.wrapped(out.Keys); ok {
-			out.Aggs = append(out.Aggs, agg)
+		if aggs, set, temps, ok := item.wrapped(out.Keys); ok {
+			out.Aggs = append(out.Aggs, aggs...)
 			after = append(after, set)
+			for _, name := range temps {
+				drop = append(drop, plan.Col{Name: name})
+			}
 			continue
 		}
 		out.Aggs = append(out.Aggs, item.aggregate()...)
@@ -374,10 +378,14 @@ func (p *parser) summarize(span plan.Span) []plan.Stage {
 		p.fail()
 	}
 	p.pos = p.end
+	stages := []plan.Stage{out}
 	if after != nil {
-		return []plan.Stage{out, &plan.Extend{Span: span, Sets: after}}
+		stages = append(stages, &plan.Extend{Span: span, Sets: after})
 	}
-	return []plan.Stage{out}
+	if drop != nil {
+		stages = append(stages, &plan.Project{Span: span, Mode: plan.Drop, Cols: drop})
+	}
+	return stages
 }
 
 func (p *parser) distinct(span plan.Span) plan.Stage {
@@ -536,7 +544,17 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 	case named:
 		out = append(out, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
 	default:
-		p.notMapped()
+		// A conversion of a column, left unnamed, keeps the column's name.
+		call, ok := value.(*plan.Call)
+		if !ok || call.Fn != plan.FnParseJSON || len(call.Args) != 1 {
+			p.notMapped()
+		}
+		column, ok := call.Args[0].(*plan.Field)
+		if !ok || strings.Contains(column.Name, ".") {
+			p.notMapped()
+		}
+		name = column.Name
+		out = append(out, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
 	}
 	out = append(out, &plan.Expand{Span: span, Field: name})
 	p.pos = to

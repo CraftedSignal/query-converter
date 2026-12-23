@@ -220,6 +220,10 @@ func (r *reader) finish() {
 		q.Root.Stages = []plan.Stage{&plan.Opaque{Span: q.Root.Span, Lang: plan.KQL, Text: q.Text, Reason: plan.Unreadable, What: whatProse}}
 		return
 	}
+	if !r.hasQuery && len(q.Lets) > 0 && len(q.Blocks) == 0 {
+		// Bindings without a query: the query is still to come.
+		q.Draft = true
+	}
 	r.textAround()
 	r.placeComments()
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })

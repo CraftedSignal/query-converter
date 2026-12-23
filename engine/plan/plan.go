@@ -29,6 +29,9 @@ func (s Span) Pos() Span { return s }
 // Empty reports whether the span covers no bytes.
 func (s Span) Empty() bool { return s.End <= s.Start }
 
+// moveTo sets the place of the node that embeds s.
+func (s *Span) moveTo(to Span) { *s = to }
+
 // Language names used in Query.Lang, Opaque.Lang and the registry.
 const (
 	KQL   = "kql"
@@ -68,7 +71,19 @@ const (
 	// tuning macro such as the "<detection>_filter" macros of Splunk security
 	// content). Kept as text so that the hook survives. No effect on the grade.
 	NoEffect Reason = "no-effect"
+	// TimeRange: a test that limits the time of the event (TimeBound), for a
+	// target that takes the searched time range beside the query and not in
+	// it. Text is the test as written. No effect on the grade; the result
+	// has the note "time-range".
+	TimeRange Reason = "time-range"
 )
+
+// TimeBeside reports whether a language takes the searched time range beside
+// the query and has no words for it in the query: an EQL search and a LEQL
+// log search get their range from the request, a Sigma rule from the system
+// that runs it. A writer for such a language carries a test that limits the
+// time of the event with the reason TimeRange.
+func TimeBeside(lang string) bool { return lang == EQL || lang == LEQL || lang == Sigma }
 
 // Lossy reports whether a part carried for this reason makes the result partial.
 func (r Reason) Lossy() bool {

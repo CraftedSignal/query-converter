@@ -14,7 +14,7 @@ func total(e plan.Expr) bool {
 		return true
 	case *plan.Call:
 		switch x.Fn {
-		case plan.FnLower, plan.FnUpper, plan.FnLen, plan.FnConcat, plan.FnToString, plan.FnTrim, plan.FnLTrim, plan.FnRTrim:
+		case plan.FnLower, plan.FnUpper, plan.FnLen, plan.FnConcat, plan.FnReplaceRe, plan.FnToString, plan.FnTrim, plan.FnLTrim, plan.FnRTrim:
 			for _, a := range x.Args {
 				if !total(a) {
 					return false

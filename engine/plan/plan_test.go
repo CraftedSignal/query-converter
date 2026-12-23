@@ -39,6 +39,11 @@ import "testing"
 //     key is known to have a value.
 // 11. Present: the time of the event has a value from the start and through
 //     a time bucket, but not after a step that replaces it by something else.
+// 12. TimeBound: only a test that limits the time of the event by a value
+//     that is the same for every row is a time range. A comparison with a
+//     field, an equality, a negation, an "or" with another test, a test of
+//     another field, and a value from a sub-query or from text nobody read
+//     are not: taking one of them out of a filter would change the rows.
 
 func eq(field string, value string) Expr { return &Cmp{Op: Eq, L: F(field), R: Str(value)} }
 func num(field, op, n string) Expr {
@@ -539,5 +544,48 @@ func TestInlineLetsUnusedChains(t *testing.T) {
 		if names(got.Unused) != c.unused || names(got.Query.Lets) != c.kept {
 			t.Errorf("%s: unused [%s] kept [%s], want unused [%s] kept [%s]", c.name, names(got.Unused), names(got.Query.Lets), c.unused, c.kept)
 		}
+	}
+}
+
+func TestTimeBound(t *testing.T) {
+	now := &Call{Fn: FnNow}
+	ago := func(d string) Expr { return &Call{Fn: FnAgo, Args: []Expr{&Lit{Kind: Duration, Text: d}}} }
+	when := &Lit{Kind: Time, Text: "2024-01-01T00:00:00Z"}
+	cmp := func(op CmpOp, l, r Expr) Expr { return &Cmp{Op: op, L: l, R: r} }
+	at := &EventTime{}
+	cases := []struct {
+		name string
+		e    Expr
+		want bool
+	}{
+		{"after a relative time", cmp(Ge, at, ago("1d")), true},
+		{"strictly after", cmp(Gt, at, ago("1d")), true},
+		{"before now", cmp(Lt, at, now), true},
+		{"up to a fixed time", cmp(Le, at, when), true},
+		{"the time on the right", cmp(Lt, ago("7d"), at), true},
+		{"a calculated start", cmp(Ge, at, &Call{Fn: FnStartOfDay, Args: []Expr{ago("7d")}}), true},
+		{"now minus a duration", cmp(Ge, at, &Arith{Op: "-", L: now, R: &Lit{Kind: Duration, Text: "2h"}}), true},
+		{"a function of the language", cmp(Ge, at, &Call{Native: "datetime_add", Lang: KQL, Args: []Expr{Str("day"), &Lit{Kind: Int, Text: "-1"}, now}}), true},
+		{"both ends", AndOf(cmp(Ge, at, ago("7d")), cmp(Lt, at, now)), true},
+		{"equal to a time", cmp(Eq, at, when), false},
+		{"compared with a field", cmp(Gt, at, F("LastSeen")), false},
+		{"compared with a calculation on a field", cmp(Gt, at, &Arith{Op: "-", L: F("LastSeen"), R: &Lit{Kind: Duration, Text: "1h"}}), false},
+		{"another field", cmp(Gt, F("Created"), ago("1d")), false},
+		{"a bucket of the time", cmp(Ge, &Call{Fn: FnBin, Args: []Expr{at, &Lit{Kind: Duration, Text: "1h"}}}, ago("1d")), false},
+		{"the time on both sides", cmp(Gt, at, at), false},
+		{"negated", NotOf(cmp(Ge, at, ago("1d"))), false},
+		{"or another test", OrOf(cmp(Ge, at, ago("1d")), eq("user", "a")), false},
+		{"and another test", AndOf(cmp(Ge, at, ago("1d")), eq("user", "a")), false},
+		{"a value from a sub-query", cmp(Ge, at, &Scalar{Sub: &Pipeline{Source: &Source{}}}), false},
+		{"a value nobody read", cmp(Ge, at, &OpaqueExpr{Lang: KQL, Text: "x", Reason: NotMapped}), false},
+		{"no test at all", nil, false},
+	}
+	for _, c := range cases {
+		if got := TimeBound(c.e); got != c.want {
+			t.Errorf("%s: TimeBound(%s) = %v, want %v", c.name, DumpExpr(c.e), got, c.want)
+		}
+	}
+	if TimeRange.Lossy() {
+		t.Errorf("a time range does not make a result partial")
 	}
 }

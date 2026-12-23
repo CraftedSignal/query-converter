@@ -468,6 +468,12 @@ func (l *lexer) number(start int) {
 		l.i++
 		digits()
 	}
+	// "1000." is a real; "1..5" is a range and "a.1." a path.
+	if l.i < len(text) && text[l.i] == '.' && (l.i+1 == len(text) || strings.IndexByte(" \t\r\n),;|]*/+-<>=!", text[l.i+1]) >= 0) {
+		l.i++
+		l.emit(tNumber, start, text[start:l.i]+"0")
+		return
+	}
 	if l.i+1 < len(text) && (text[l.i] == 'e' || text[l.i] == 'E') {
 		j := l.i + 1
 		if j < len(text) && (text[j] == '+' || text[j] == '-') {

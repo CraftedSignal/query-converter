@@ -616,6 +616,159 @@ Source
 @@ spl target
 search index=YOUR_INDEX earliest=-1d
 
+@@ class: filter-in-a-time-window
+@@ kql notes=assumed-definition
+Source
+| where TimeGenerated >= ago(1d) and User =~ "admin"
+@@ spl
+search index=YOUR_INDEX earliest=-1d User="admin"
+@@ eql target from=kql notes=time-range
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > TimeGenerated >= ago(1d)
+@@ eql target from=spl notes=time-range
+any where User : "admin"
+// TIME RANGE (spl): set this time range on the search.
+// > earliest=-1d
+@@ sigma target from=kql notes=time-range
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: time-range
+      text: 'TimeGenerated >= ago(1d)'
+@@ sigma target from=spl notes=time-range
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+x-untranslated:
+    - language: spl
+      reason: time-range
+      text: 'earliest=-1d'
+@@ leql target notes=time-range
+where(User = NOCASE("admin"))
+
+@@ class: time-window-as-its-own-step
+@@ kql source
+Source
+| where Timestamp > ago(7d)
+| where User =~ "admin"
+@@ eql target notes=time-range
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(7d)
+@@ leql target notes=time-range
+where(User = NOCASE("admin"))
+
+@@ class: time-window-between-two-times
+@@ kql source
+Source
+| where Timestamp between (ago(7d) .. ago(1d)) and User =~ "admin"
+@@ eql target notes=time-range
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp between (ago(7d) .. ago(1d))
+
+@@ class: time-window-read-back-and-written-natively
+@@ eql source
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(7d)
+@@ kql target
+Source
+| where Timestamp > ago(7d)
+| where User =~ "admin"
+@@ spl target
+search index=YOUR_INDEX earliest=-7d
+| search User="admin"
+@@ sigma target notes=time-range
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: time-range
+      text: 'Timestamp > ago(7d)'
+
+
+@@ class: time-window-that-names-a-binding-stays-carried
+@@ eql source
+// let lookback = 7d
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(lookback)
+@@ kql target notes=time-range
+// let lookback = 7d
+Source
+| where User =~ "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(lookback)
+
+@@ class: time-window-the-target-cannot-write-stays-carried
+@@ eql source
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp >= startofday(ago(7d))
+@@ fql target notes=time-range
+User:~*'admin'
+
+@@ class: time-window-read-back-with-both-ends
+@@ eql source
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp between (ago(7d) .. ago(1d))
+@@ kql target
+Source
+| where Timestamp >= ago(7d) and Timestamp <= ago(1d)
+| where User =~ "admin"
+
+@@ class: data-source-carried-and-put-back
+@@ spl source
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=YOUR_INDEX FileName="a.exe"
+@@ eql source
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+any where FileName : "a.exe"
+@@ sigma source
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        FileName: 'a.exe'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: source
+      text: 'DeviceProcessEvents'
+@@ kql target
+DeviceProcessEvents
+| where FileName =~ "a.exe"
+
+@@ class: data-source-not-put-back-over-a-real-source
+@@ spl source
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=main FileName="a.exe"
+@@ kql target
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=main
+Source
+| where FileName =~ "a.exe"
+
 @@ class: two-filters
 @@ kql
 Source

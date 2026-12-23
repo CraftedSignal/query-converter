@@ -244,7 +244,12 @@ func (p *parser) searchSource() (*plan.Source, []plan.Stage, bool) {
 		q.expect("search")
 		opts := q.options()
 		q.hints(opts, p.span(p.pos, p.end), "kind")
-		q.expect("in")
+		if !q.accept("in") {
+			// search without tables looks at all of them: no data source.
+			source = &plan.Source{Kind: plan.SourceNone}
+			filter = q.searchFilter(opts, p.pos)
+			return
+		}
 		var branches []*plan.Pipeline
 		for _, item := range q.group().items() {
 			table := item.table()
@@ -261,16 +266,7 @@ func (p *parser) searchSource() (*plan.Source, []plan.Stage, bool) {
 		} else {
 			source = &plan.Source{Span: at, Kind: plan.SourceUnion, Sub: branches}
 		}
-		if q.done() {
-			q.fail()
-		}
-		span := q.span(q.pos, q.end)
-		q.search, q.searchCS = true, opts["kind"] == "case_sensitive"
-		cond := q.expr().truth().T
-		if !q.done() || !hasTest(cond) {
-			q.notMapped()
-		}
-		filter = &plan.Filter{Span: span, Cond: plan.Simplify(cond)}
+		filter = q.searchFilter(opts, q.pos)
 	})
 	if reason != "" {
 		p.r.q.Notes = p.r.q.Notes[:notes]
@@ -278,6 +274,21 @@ func (p *parser) searchSource() (*plan.Source, []plan.Stage, bool) {
 	}
 	p.pos = q.pos
 	return source, []plan.Stage{filter}, true
+}
+
+// searchFilter reads the predicate that fills the rest of a leading search;
+// from is where the text that the filter stands for starts.
+func (p *parser) searchFilter(opts map[string]string, from int) plan.Stage {
+	if p.done() {
+		p.fail()
+	}
+	span := p.span(from, p.end)
+	p.search, p.searchCS = true, opts["kind"] == "case_sensitive"
+	cond := p.expr().truth().T
+	if !p.done() || !hasTest(cond) {
+		p.notMapped()
+	}
+	return &plan.Filter{Span: span, Cond: plan.Simplify(cond)}
 }
 
 // table reads one table expression without steps.

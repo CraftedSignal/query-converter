@@ -157,3 +157,39 @@ func Opaques(q *Query) []*Opaque {
 	pipeline(q.Root)
 	return out
 }
+
+// Pipelines returns every pipeline of q at any depth: the root, the tables of
+// bindings, join sides, union branches and sub-queries.
+func Pipelines(q *Query) []*Pipeline {
+	var out []*Pipeline
+	var add func(p *Pipeline)
+	add = func(p *Pipeline) {
+		if p == nil {
+			return
+		}
+		out = append(out, p)
+		if s := p.Source; s != nil {
+			for _, arg := range s.Args {
+				for _, sub := range exprPipelines(arg) {
+					add(sub)
+				}
+			}
+			for _, sub := range s.Sub {
+				add(sub)
+			}
+		}
+		for _, st := range p.Stages {
+			for _, sub := range SubPipelines(st) {
+				add(sub)
+			}
+		}
+	}
+	for _, let := range q.Lets {
+		add(let.Table)
+		for _, sub := range exprPipelines(let.Value) {
+			add(sub)
+		}
+	}
+	add(q.Root)
+	return out
+}

@@ -13,6 +13,10 @@ const lineBreak = "\n| "
 
 // writeStep writes the stages of one source step, one line each.
 func writeStep(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
+	// A parse step of KQL is written back as it was, once for all its stages.
+	if at := group[0].Pos(); w.Query().Lang == plan.KQL && isParse(w.Query().Text, at) && sameSpan(group) {
+		return w.Text(at), nil
+	}
 	var lines []string
 	for _, st := range group {
 		c := newSpeller(w)
@@ -31,6 +35,15 @@ func writeStep(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
 		lines = append(lines, out...)
 	}
 	return strings.Join(lines, lineBreak), nil
+}
+
+func sameSpan(group []plan.Stage) bool {
+	for _, st := range group[1:] {
+		if st.Pos() != group[0].Pos() {
+			return false
+		}
+	}
+	return true
 }
 
 func line(text string) ([]string, *emit.Cannot) { return []string{text}, nil }
@@ -386,6 +399,19 @@ func (c *speller) perRow(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	return lines, nil
 }
 
+// dedupNumber counts the dedups up to and including x.
+func (c *speller) dedupNumber(x *plan.Dedup) int {
+	n, found := 0, 0
+	c.walkStages(func(_ []plan.Stage, _ int, st plan.Stage) {
+		if dedup, ok := st.(*plan.Dedup); ok {
+			if n++; dedup == x {
+				found = n
+			}
+		}
+	})
+	return found
+}
+
 // perRowNumber counts the aggregations per row up to and including x.
 func (c *speller) perRowNumber(x *plan.Aggregate) int {
 	n, found := 0, 0
@@ -561,23 +587,37 @@ func (c *speller) dedup(x *plan.Dedup) ([]string, *emit.Cannot) {
 	}
 	keys := make([]plan.Key, len(x.Keys))
 	names := make([]string, len(x.Keys))
+	present := true
 	for i, key := range x.Keys {
-		f, ok := key.(*plan.Field)
-		if !ok {
+		name := plan.TimeName
+		switch f := key.(type) {
+		case *plan.Field:
+			name = f.Name
+		case *plan.EventTime:
+		default:
 			return nil, emit.No(plan.NotMapped, "dedup")
 		}
-		if x.KeepMissing && !c.presentAt(x, f.Name) {
-			return nil, emit.No(plan.NotMapped, "dedup")
-		}
-		keys[i] = plan.Key{Name: f.Name}
-		names[i] = c.column(f.Name, x.Span)
-	}
-	var lines []string
-	if !x.KeepMissing {
-		lines = c.keyGuards(x, keys)
+		present = present && (name == plan.TimeName || c.presentAt(x, name))
+		keys[i] = plan.Key{Name: name}
+		names[i] = c.column(name, x.Span)
 	}
 	c.w.Note(x.Span, "row-order", "KQL keeps any one row of each combination of keys, not the first one.")
-	return append(lines, "summarize take_any(*) by "+strings.Join(names, ", ")), nil
+	one := "summarize take_any(*) by " + strings.Join(names, ", ")
+	if !x.KeepMissing {
+		return append(c.keyGuards(x, keys), one), nil
+	}
+	if present {
+		return line(one)
+	}
+	// The rows without a key stay, all of them.
+	name := "_dedup" + strconv.Itoa(c.dedupNumber(x))
+	lines := []string{"as " + name}
+	missing := make([]string, len(names))
+	for i, column := range names {
+		lines = append(lines, "where isnotempty("+column+")")
+		missing[i] = "isempty(" + column + ")"
+	}
+	return append(lines, one, "union ("+name+" | where "+strings.Join(missing, " or ")+")"), nil
 }
 
 func (c *speller) joinKeys(keys []plan.JoinKey) (string, *emit.Cannot) {
@@ -685,14 +725,8 @@ func (c *speller) lookup(x *plan.Lookup) ([]string, *emit.Cannot) {
 	return line("lookup kind=leftouter " + right + " on " + on)
 }
 
-// extract writes the capture groups of a regular expression as columns. A
-// parse step of KQL is written as it was.
+// extract writes the capture groups of a regular expression as columns.
 func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
-	if c.own {
-		if text := c.w.Text(x.Span); isParse(c.w.Query().Text, x.Span) {
-			return line(text)
-		}
-	}
 	if _, row := x.From.(*plan.AnyField); row {
 		return nil, emit.No(plan.NotMapped, "extract")
 	}

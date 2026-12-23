@@ -550,3 +550,62 @@ func Commutes(f *Filter, skipped []Stage) bool {
 	}
 	return true
 }
+
+// TimeBound reports whether e only limits the time of the event by a value
+// that is the same for every row: a comparison (before or after, not equal)
+// of the event time with a literal, now, a relative time or a calculation of
+// those, or an And of such tests. A language that takes the searched time
+// range beside the query carries such a test with the reason TimeRange.
+func TimeBound(e Expr) bool {
+	switch x := e.(type) {
+	case *And:
+		for _, item := range x.Items {
+			if !TimeBound(item) {
+				return false
+			}
+		}
+		return len(x.Items) > 0
+	case *Cmp:
+		if x.Op == Eq {
+			return false
+		}
+		_, left := x.L.(*EventTime)
+		_, right := x.R.(*EventTime)
+		switch {
+		case left && !right:
+			return constant(x.R)
+		case right && !left:
+			return constant(x.L)
+		}
+	}
+	return false
+}
+
+// constant reports whether e reads nothing of the row: it is built from
+// literals, calls and arithmetic alone.
+func constant(e Expr) bool {
+	if e == nil {
+		return false
+	}
+	same := true
+	Walk(e, func(n Expr) {
+		switch n.(type) {
+		case *Lit, *Call, *Arith, *Neg:
+		default:
+			same = false
+		}
+	})
+	return same
+}
+
+// At returns a copy of e in which every node has the place span. What a
+// reader returns for a text that is not the query's own (a carried part read
+// again) gets the place of that part this way. Sub-queries are not entered.
+func At(e Expr, span Span) Expr {
+	return Map(e, func(n Expr) Expr {
+		if s, ok := n.(interface{ moveTo(Span) }); ok {
+			s.moveTo(span)
+		}
+		return n
+	})
+}

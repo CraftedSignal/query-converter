@@ -143,8 +143,8 @@ func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot)
 var aggregateCommands = map[plan.AggScope]string{plan.PerGroup: "stats", plan.PerRow: "eventstats", plan.Running: "streamstats"}
 
 func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
-	if len(a.Aggs) == 1 && (a.Aggs[0].Fn == plan.AggArgMax || a.Aggs[0].Fn == plan.AggArgMin) {
-		return p.pickRow(a)
+	if at, ok := picking(a); ok {
+		return p.pickRow(a, at)
 	}
 	command := aggregateCommands[a.Scope]
 	if command == "" || len(a.Aggs) == 0 && (len(a.Keys) == 0 || a.Scope != plan.PerGroup) {
@@ -282,11 +282,24 @@ func (p *printer) key(a *plan.Aggregate, k plan.Key) (string, *emit.Cannot) {
 	return p.extend(&plan.Extend{Span: k.Span, Sets: []plan.Assign{{Span: k.Span, Name: k.Name, Value: k.Value}}})
 }
 
+// picking finds the one aggregate that keeps a whole row.
+func picking(a *plan.Aggregate) (int, bool) {
+	at, found := 0, 0
+	for i, agg := range a.Aggs {
+		if agg.Fn == plan.AggArgMax || agg.Fn == plan.AggArgMin {
+			at = i
+			found++
+		}
+	}
+	return at, found == 1
+}
+
 // pickRow writes the aggregation that keeps, per group, the row where a value
-// is largest or smallest.
-func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
-	no := emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Aggs[0].Native))
-	agg := a.Aggs[0]
+// is largest or smallest. What else it computes over the group is added to
+// every row first.
+func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
+	agg := a.Aggs[at]
+	no := emit.No(plan.NotMapped, "fn:"+strings.ToLower(agg.Native))
 	if a.Scope != plan.PerGroup || len(agg.Args) < 2 || agg.Cond != nil {
 		return "", no
 	}
@@ -297,13 +310,30 @@ func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
 	if !ok || agg.Name != by && !eventTime {
 		return "", no
 	}
-	var keys, fill []string
+	var keys, fill, lines, cut []string
 	for _, k := range a.Keys {
-		if k.Value != nil && !sameField(k.Value, k.Name) || strings.Contains(k.Name, "*") {
+		if strings.Contains(k.Name, "*") {
 			return "", no
 		}
+		if k.Value != nil && !sameField(k.Value, k.Name) {
+			// The computed key must not replace what the row is picked by
+			// or reports.
+			if k.Name == by || k.Name == agg.Name || reads(a, k.Name) {
+				return "", no
+			}
+			step, cannot := p.key(a, k)
+			if cannot != nil {
+				return "", cannot
+			}
+			if k.Name == plan.TimeName {
+				cut = append(cut, step)
+			} else {
+				lines = append(lines, step)
+			}
+		}
 		keys = append(keys, column(k.Name))
-		if a.KeepMissing && !p.present(k.Name) && !p.keysPresent() {
+		computedTime := k.Name == plan.TimeName
+		if a.KeepMissing && !computedTime && !p.present(k.Name) && !p.keysPresent() {
 			fill = append(fill, column(k.Name))
 		}
 	}
@@ -318,13 +348,31 @@ func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
 			columns = append(columns, column(name))
 		}
 	}
+	if len(fill) > 0 {
+		lines = append(lines, `fillnull value="" `+strings.Join(fill, " "))
+	}
+	lines = append(lines, cut...)
+	if len(a.Aggs) > 1 {
+		others := *a
+		others.Aggs = append(append([]plan.Agg(nil), a.Aggs[:at]...), a.Aggs[at+1:]...)
+		aggs, after, cannot := p.aggregates(&others)
+		if cannot != nil {
+			return "", cannot
+		}
+		step := "eventstats " + aggs
+		if len(keys) > 0 {
+			step += " BY " + strings.Join(keys, " ")
+		}
+		lines = append(append(lines, step), after...)
+		if columns != nil {
+			for _, other := range others.Aggs {
+				columns = append(columns, column(other.Name))
+			}
+		}
+	}
 	sign := ""
 	if agg.Fn == plan.AggArgMax {
 		sign = "-"
-	}
-	var lines []string
-	if len(fill) > 0 {
-		lines = append(lines, `fillnull value="" `+strings.Join(fill, " "))
 	}
 	lines = append(lines, "sort 0 "+sign+column(by))
 	if len(keys) > 0 {

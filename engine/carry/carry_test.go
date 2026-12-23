@@ -16,6 +16,8 @@ import (
 //  4. The partial-result header is read back as a comment and piles up.
 //  5. Text that starts or ends with a backtick joins the three backticks of
 //     an SPL comment, which then ends one character early or late.
+//  6. A carried time range reads back as a plain comment, so that a second
+//     translation no longer knows it is one.
 
 var nasty = []string{
 	"transaction host maxspan=5m",
@@ -89,6 +91,8 @@ func TestReasonsAndHeads(t *testing.T) {
 		{plan.Carried{Lang: plan.Sigma, Text: "title: x\nlevel: high", Reason: plan.Metadata}, "// RULE METADATA (sigma)\n// > title: x\n// > level: high"},
 		{plan.Carried{Lang: plan.KQL, Text: "render timechart", Reason: plan.Display, What: "render"}, "// DISPLAY ONLY (kql, render): it only changes how results are shown.\n// > render timechart"},
 		{plan.Carried{Lang: plan.SPL, Text: "`my_macro`", Reason: plan.External, What: "macro:my_macro"}, "// NOT TRANSLATED (spl, external, macro:my_macro): it needs a definition that is not in the query.\n// > `my_macro`"},
+		{plan.Carried{Lang: plan.KQL, Text: "Timestamp > ago(1d)", Reason: plan.TimeRange}, "// TIME RANGE (kql): set this time range on the search.\n// > Timestamp > ago(1d)"},
+		{plan.Carried{Lang: plan.SPL, Text: "earliest=-24h", Reason: plan.TimeRange}, "// TIME RANGE (spl): set this time range on the search.\n// > earliest=-24h"},
 		{plan.Carried{Lang: plan.KQL, Text: " a note", Reason: plan.Comment}, "// a note"},
 	}
 	for _, c := range cases {
@@ -100,6 +104,10 @@ func TestReasonsAndHeads(t *testing.T) {
 		if item.Reason != c.c.Reason || item.Text != c.c.Text {
 			t.Errorf("decoded %q as (%s, %q)", got, item.Reason, item.Text)
 		}
+	}
+	// A time range is not counted in the header of a partial result.
+	if got := Header(plan.EQL, []plan.Carried{{Lang: plan.KQL, Text: "Timestamp > ago(1d)", Reason: plan.TimeRange}}); got != "" {
+		t.Errorf("a result that only carries a time range has the header %q", got)
 	}
 	if Encode(plan.LEQL, cases[0].c) != "" || Encode(plan.FQL, cases[0].c) != "" || InText(plan.LEQL) {
 		t.Errorf("LEQL and FQL have no in-text carrier")

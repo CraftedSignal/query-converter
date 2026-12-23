@@ -1218,3 +1218,24 @@ spl
 source named [] origin source spl "index=a"
 filter (inquery-prefix~ $user {source named [] origin source spl "index=b" | project keep [name]})
 
+
+@@ case: makemv splits a field
+index=a | makemv delim="," tags
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend tags=split($tags ",")
+
+@@ case: rex in sed mode replaces every match
+index=a | rex field=card mode=sed "s/[0-9]{4}-/XXXX-/g"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend card=replace_re($card "[0-9]{4}-" "XXXX-")
+
+@@ case: a subsearch that returns a field of its first results
+index=a [search index=b | return 100 ioc]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery~ $ioc {source named [] origin source spl "index=b" | limit 100 | project keep [ioc]})

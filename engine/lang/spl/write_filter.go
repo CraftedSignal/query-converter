@@ -115,6 +115,9 @@ func selects(e plan.Expr) bool {
 // prepared simplifies a condition and spells tests of private addresses as
 // the network tests they are, so that each is placed like any other test.
 func prepared(cond plan.Expr) plan.Expr {
+	if has(cond, func(e plan.Expr) bool { _, ok := e.(*plan.Arith); return ok }) && has(cond, isSpan) {
+		cond = plan.Map(cond, constantSpans)
+	}
 	if !has(cond, func(e plan.Expr) bool { _, ok := networksOf(e); return ok }) {
 		return plan.Simplify(cond)
 	}
@@ -130,6 +133,11 @@ func prepared(cond plan.Expr) plan.Expr {
 		}
 		return plan.OrOf(tests...)
 	}))
+}
+
+func isSpan(e plan.Expr) bool {
+	l, ok := e.(*plan.Lit)
+	return ok && l.Kind == plan.Duration
 }
 
 // networksOf reports a test for a private address and the networks it means.

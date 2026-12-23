@@ -1,6 +1,10 @@
 package kql
 
-import "github.com/craftedsignal/query-converter/engine/plan"
+import (
+	"regexp"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
 
 // boundTable reports whether the range is just the name of a tabular let.
 func (p *parser) boundTable() bool {
@@ -26,14 +30,15 @@ func (p *parser) termTable() *plan.Pipeline {
 	return sub
 }
 
-// letTable reads a bare table name that has more columns than the one that
-// counts.
+// letTable reads a bare table name whose column the plan cannot tell from the
+// name alone: the table has more columns than the one that counts, or does not
+// end in a step that names it.
 func (p *parser) letTable() (*plan.Pipeline, bool) {
 	if !p.boundTable() {
 		return nil, false
 	}
-	_, single, known := p.r.columns(p.r.lets[p.peek().text].Table, 0)
-	if !known || single {
+	_, named, known := p.r.columns(p.r.lets[p.peek().text].Table, 0)
+	if !known || named {
 		return nil, false
 	}
 	sub := p.nested()
@@ -41,11 +46,11 @@ func (p *parser) letTable() (*plan.Pipeline, bool) {
 	return sub, true
 }
 
-// firstColumn makes sub return its first column only; false when that column
-// is not known.
+// firstColumn makes sub return its first column only, by name; false when
+// that column is not known.
 func (p *parser) firstColumn(sub *plan.Pipeline) bool {
-	name, single, known := p.r.columns(sub, 0)
-	if !known || single {
+	name, named, known := p.r.columns(sub, 0)
+	if !known || named {
 		return known
 	}
 	if n := len(sub.Stages); n > 0 {
@@ -69,35 +74,52 @@ func (p *parser) firstColumn(sub *plan.Pipeline) bool {
 // maxTableDepth bounds the chain of lets that columns follows.
 const maxTableDepth = 32
 
-// columns returns the first column of a pipeline and whether it is the only
-// one, as far as a project or summarize step tells.
-func (r *reader) columns(p *plan.Pipeline, depth int) (first string, single, known bool) {
+// declared matches the first column of the schema of a literal table.
+var declared = regexp.MustCompile(`^(?:externaldata|datatable)\s*\(\s*(?:\[\s*['"]([^'"\]]+)['"]\s*\]|([\p{L}_][\p{L}\p{N}_]*))\s*:`)
+
+// columns returns the first column of a pipeline and whether the pipeline
+// already returns that column alone and by name, as far as its steps or the
+// declared schema of its source tell.
+func (r *reader) columns(p *plan.Pipeline, depth int) (first string, named, known bool) {
+	// more: a later step adds columns after the first one.
+	more := false
 	for i := len(p.Stages) - 1; i >= 0; i-- {
 		switch x := p.Stages[i].(type) {
-		case *plan.Filter, *plan.Sort, *plan.Limit, *plan.Top:
+		case *plan.Filter, *plan.Sort, *plan.Limit, *plan.Top, *plan.Expand:
+		case *plan.Extend, *plan.Extract:
+			more = true
 		case *plan.Project:
 			if x.Mode != plan.Keep || x.Cols[0].Glob {
 				return "", false, false
 			}
-			return x.Cols[0].Name, len(x.Cols) == 1, true
+			return x.Cols[0].Name, len(x.Cols) == 1 && !more, true
 		case *plan.Aggregate:
-			if x.Scope != plan.PerGroup {
+			switch {
+			case x.Scope != plan.PerGroup:
 				return "", false, false
+			case len(x.Keys) > 0:
+				return x.Keys[0].Name, len(x.Keys) == 1 && len(x.Aggs) == 0 && !more, true
+			case len(x.Aggs) > 0:
+				return x.Aggs[0].Name, len(x.Aggs) == 1 && !more, true
 			}
-			if len(x.Keys) > 0 {
-				return x.Keys[0].Name, len(x.Keys) == 1 && len(x.Aggs) == 0, true
-			}
-			if len(x.Aggs) == 0 {
-				return "", false, false
-			}
-			return x.Aggs[0].Name, len(x.Aggs) == 1, true
+			return "", false, false
 		default:
 			return "", false, false
 		}
 	}
-	if s := p.Source; s != nil && s.Kind == plan.SourceLet && depth < maxTableDepth && len(s.Args) == 0 && len(s.Names) == 1 {
+	s := p.Source
+	if s == nil {
+		return "", false, false
+	}
+	if s.Kind == plan.SourceLet && depth < maxTableDepth && len(s.Args) == 0 && len(s.Names) == 1 {
 		if let := r.lets[s.Names[0]]; let != nil && let.Table != nil {
-			return r.columns(let.Table, depth+1)
+			name, named, known := r.columns(let.Table, depth+1)
+			return name, named && !more, known
+		}
+	}
+	if s.Kind == plan.SourceOpaque && s.Origin != nil {
+		if m := declared.FindStringSubmatch(s.Origin.Text); m != nil {
+			return m[1] + m[2], false, true
 		}
 	}
 	return "", false, false

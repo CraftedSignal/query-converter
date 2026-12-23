@@ -24,6 +24,11 @@ const perRowKey = "_key"
 func perRow(stages []plan.Stage) []plan.Stage {
 	var out []plan.Stage
 	for i := 0; i < len(stages); i++ {
+		if dedup, used := readKeepMissing(stages[i:]); dedup != nil {
+			out = append(out, dedup)
+			i += used - 1
+			continue
+		}
 		if agg, used := readPerRow(stages[i:]); agg != nil {
 			out = append(out, agg)
 			i += used - 1
@@ -68,11 +73,7 @@ func readPerRow(stages []plan.Stage) (*plan.Aggregate, int) {
 		if !ok {
 			return nil, 0
 		}
-		if and, ok := filter.Cond.(*plan.And); ok {
-			guards = append(guards, and.Items...)
-		} else {
-			guards = append(guards, filter.Cond)
-		}
+		guards = append(guards, operands(filter.Cond)...)
 		inner = inner[1:]
 	}
 	if len(inner) != 1 {
@@ -88,15 +89,11 @@ func readPerRow(stages []plan.Stage) (*plan.Aggregate, int) {
 		if !ok {
 			return nil, 0
 		}
-		empty, ok := not.X.(*plan.IsEmpty)
+		field, ok := emptyField(not.X)
 		if !ok {
 			return nil, 0
 		}
-		field, ok := empty.X.(*plan.Field)
-		if !ok {
-			return nil, 0
-		}
-		guarded[field.Name] = true
+		guarded[field] = true
 	}
 	if keyed {
 		if len(look.Keys) != len(agg.Keys) || len(guards) > 0 && len(guarded) != len(agg.Keys) {
@@ -146,4 +143,99 @@ func constantKey(st plan.Stage) bool {
 func dropsKey(st plan.Stage) bool {
 	x, ok := st.(*plan.Project)
 	return ok && x.Mode == plan.Drop && len(x.Cols) == 1 && x.Cols[0].Name == perRowKey
+}
+
+// EQL "unique" keeps the first row of each key and every row without one, which
+// KQL writes as
+//
+//	| as N | where isnotempty(k) | summarize take_any(*) by k
+//	| union (N | where isempty(k))
+
+// takeAny is the aggregate that keeps one row of each group.
+const takeAny = "take_any"
+
+// readKeepMissing reads these steps back as one dedup.
+func readKeepMissing(stages []plan.Stage) (*plan.Dedup, int) {
+	name, ok := asName(stages[0])
+	if !ok {
+		return nil, 0
+	}
+	at := 1
+	present := map[string]bool{}
+	for ; at < len(stages); at++ {
+		filter, ok := stages[at].(*plan.Filter)
+		if !ok {
+			break
+		}
+		for _, item := range operands(filter.Cond) {
+			not, ok := item.(*plan.Not)
+			if !ok {
+				return nil, 0
+			}
+			field, ok := emptyField(not.X)
+			if !ok {
+				return nil, 0
+			}
+			present[field] = true
+		}
+	}
+	if at+1 >= len(stages) {
+		return nil, 0
+	}
+	agg, ok := stages[at].(*plan.Aggregate)
+	if !ok || len(agg.Aggs) != 1 || agg.Aggs[0].Native != takeAny || len(agg.Aggs[0].Args) != 1 || len(agg.Keys) != len(present) {
+		return nil, 0
+	}
+	if _, star := agg.Aggs[0].Args[0].(*plan.Star); !star {
+		return nil, 0
+	}
+	union, ok := stages[at+1].(*plan.Union)
+	if !ok || len(union.Branches) != 1 {
+		return nil, 0
+	}
+	branch := union.Branches[0]
+	source := branch.Source
+	if source.Kind != plan.SourceNamed && source.Kind != plan.SourceLet || len(source.Names) != 1 || source.Names[0] != name || len(branch.Stages) != 1 {
+		return nil, 0
+	}
+	filter, ok := branch.Stages[0].(*plan.Filter)
+	if !ok {
+		return nil, 0
+	}
+	missing := []plan.Expr{filter.Cond}
+	if or, ok := filter.Cond.(*plan.Or); ok {
+		missing = or.Items
+	}
+	if len(missing) != len(agg.Keys) {
+		return nil, 0
+	}
+	out := &plan.Dedup{Span: plan.Span{Start: stages[0].Pos().Start, End: union.End}, KeepMissing: true}
+	for i, key := range agg.Keys {
+		field, ok := emptyField(missing[i])
+		if !ok || key.Value != nil || field != key.Name || !present[field] {
+			return nil, 0
+		}
+		out.Keys = append(out.Keys, plan.F(key.Name))
+	}
+	return out, at + 2
+}
+
+func operands(e plan.Expr) []plan.Expr {
+	if and, ok := e.(*plan.And); ok {
+		return and.Items
+	}
+	return []plan.Expr{e}
+}
+
+// emptyField returns the field of an isempty test.
+func emptyField(e plan.Expr) (string, bool) {
+	empty, ok := e.(*plan.IsEmpty)
+	if !ok {
+		return "", false
+	}
+	field, ok := empty.X.(*plan.Field)
+	if !ok {
+		return "", false
+	}
+	return field.Name, true
 }

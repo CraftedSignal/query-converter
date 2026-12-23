@@ -53,6 +53,8 @@ func CarriedOf(o *Opaque) Carried {
 //	missing-condition   only some conditions of a filter are translated; the whole step is carried beside them
 //	not-query-text      text around the query that is not in the query language was kept as a comment
 //	not-checked         the result is larger than the independent syntax checker's limit
+//	time-range          a test on the time of the event is kept beside the query: set it as the search's time range
+//	repaired-input      the reader corrected a character that cannot be meant (typographic quotes)
 type Note struct {
 	Code    string
 	Message string

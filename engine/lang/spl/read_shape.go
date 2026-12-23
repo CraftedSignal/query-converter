@@ -188,8 +188,11 @@ var namedGroup = regexp.MustCompile(`\(\?P?<([A-Za-z_][A-Za-z0-9_]*)>`)
 
 func (c *command) rex() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "field", "max_match", "mode", "offset_field")
-	if _, ok := opts["mode"]; ok {
-		return nil, errNotMapped
+	if m, ok := opts["mode"]; ok {
+		if !strings.EqualFold(m.value, "sed") || len(opts) > 2 || len(toks) != 1 || toks[0].kind != tString {
+			return nil, errNotMapped
+		}
+		return c.substitute(opts["field"].value, evalString(toks[0].inner()))
 	}
 	if _, ok := opts["offset_field"]; ok {
 		return nil, errNotMapped
@@ -389,4 +392,64 @@ func (c *command) spath() ([]plan.Stage, error) {
 	}
 	c.r.assume(c.span, "spath reads JSON or XML; it is read as JSON.")
 	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: output, Value: value}}}}, nil
+}
+
+// iplocation reads the command as the fields it adds, each a member of the
+// place an address is in.
+func (c *command) iplocation() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "prefix", "allfields", "lang")
+	if _, other := opts["lang"]; other || strings.EqualFold(opts["allfields"].value, "true") || len(toks) != 1 || !isName(toks[0]) || strings.Contains(toks[0].name(), "*") {
+		return nil, errNotMapped
+	}
+	place := &plan.Call{Span: c.span, Native: geoFunction, Lang: plan.KQL, Args: []plan.Expr{field(toks[0])}}
+	out := &plan.Extend{Span: c.span}
+	for _, m := range geoMembers {
+		out.Sets = append(out.Sets, plan.Assign{Span: c.span, Name: opts["prefix"].value + m.field,
+			Value: &plan.Index{Span: c.span, X: place, Key: &plan.Lit{Span: c.span, Kind: plan.String, Text: m.member}}})
+	}
+	c.r.assume(c.span, "iplocation is read as a look-up of the address; another database may answer differently.")
+	return []plan.Stage{out}, nil
+}
+
+// sedReplace is a substitution of every match by a text that refers to nothing.
+var sedReplace = regexp.MustCompile(`^s/((?:\\.|[^/\\])+)/([^/\\&$]*)/g$`)
+
+// substitute reads rex in sed mode.
+func (c *command) substitute(name, expression string) ([]plan.Stage, error) {
+	m := sedReplace.FindStringSubmatch(expression)
+	if m == nil {
+		return nil, errNotMapped
+	}
+	if name == "" {
+		return nil, errNotMapped
+	}
+	value := call(plan.FnReplaceRe, "rex", c.span, &plan.Field{Span: c.span, Name: name},
+		&plan.Lit{Span: c.span, Kind: plan.String, Text: strings.ReplaceAll(m[1], `\/`, "/")}, &plan.Lit{Span: c.span, Kind: plan.String, Text: m[2]})
+	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: name, Value: value}}}}, nil
+}
+
+// makemv reads the splitting of a field at a delimiter.
+func (c *command) makemv() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "delim", "tokenizer", "allowempty", "setsv")
+	delim, ok := opts["delim"]
+	if !ok || len(opts) != 1 || len(toks) != 1 || !isName(toks[0]) || strings.Contains(toks[0].name(), "*") {
+		return nil, errNotMapped
+	}
+	name := toks[0].name()
+	value := call(plan.FnSplit, "makemv", c.span, &plan.Field{Span: c.span, Name: name}, &plan.Lit{Span: c.span, Kind: plan.String, Text: evalString(delim.value)})
+	c.r.q.Notes = append(c.r.q.Notes, plan.Notef(c.span, "function-nuance", "makemv drops the empty values a split keeps."))
+	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: name, Value: value}}}}, nil
+}
+
+// returned reads return with a count and field names: the first results,
+// those fields.
+func (c *command) returned() ([]plan.Stage, error) {
+	toks, n := c.toks, "1"
+	if len(toks) > 0 && toks[0].kind == tWord && intText.MatchString(toks[0].text) {
+		n, toks = toks[0].text, toks[1:]
+	}
+	if len(toks) != 1 || !isName(toks[0]) || strings.HasPrefix(toks[0].name(), "$") || strings.Contains(toks[0].name(), "*") {
+		return nil, errNotMapped
+	}
+	return []plan.Stage{&plan.Limit{Span: c.span, N: n}, &plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(toks)}}, nil
 }

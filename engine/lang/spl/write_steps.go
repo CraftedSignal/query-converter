@@ -9,6 +9,22 @@ import (
 )
 
 func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
+	if prefix, address, ok := located(st); ok {
+		return p.iplocation(prefix, address)
+	}
+	st, steps, no := p.lookedUp(st)
+	if no != nil {
+		return "", no
+	}
+	text, no := p.plain(st)
+	if len(steps) > 0 && no == nil {
+		text = strings.Join(append(steps, text), p.br())
+	}
+	return text, no
+}
+
+// plain writes a step that needs no command before it.
+func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 	switch x := st.(type) {
 	case *plan.Filter:
 		return p.filter(prepared(x.Cond))
@@ -114,7 +130,7 @@ func fillValue(x *plan.Extend) (*plan.Lit, []string, bool) {
 	var names []string
 	for _, set := range x.Sets {
 		c, ok := set.Value.(*plan.Call)
-		if !ok || c.Fn != plan.FnCoalesce || len(c.Args) != 2 {
+		if !ok || c.Fn != plan.FnCoalesce || c.Native != "fillnull" || len(c.Args) != 2 {
 			return nil, nil, false
 		}
 		f, ok := fieldName(c.Args[0])

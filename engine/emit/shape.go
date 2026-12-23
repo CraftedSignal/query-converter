@@ -37,7 +37,11 @@ type Shape struct {
 // blocked says that the rows the steps see are not the ones the output reads
 // (the data source itself is a carried part with steps of its own): then no
 // step can be taken.
-func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, blocked bool) (taken [][]plan.Stage, takenAt []int, refused []plan.Carried) {
+//
+// part holds, for a filter that failed as a whole, the tests of it that can
+// be written. They are taken in its place while the step itself is carried:
+// the rows are narrowed as far as the language can say.
+func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, part map[int]*plan.Filter, blocked bool) (taken [][]plan.Stage, takenAt []int, refused []plan.Carried) {
 	groups := plan.Groups(q.Root.Stages)
 	var skipped []plan.Stage
 	if blocked {
@@ -59,9 +63,13 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, b
 				return
 			}
 			skipped = append(skipped, group...)
-			refused = append(refused, carriedStep(q, group, declare(s.Declare, q.Lang, reason, what), what))
+			refused = append(refused, carriedStep(q, group, declare(s.Declare, q.Lang, lost(reason), what), what))
 		}
 		if no := failed[i]; no != nil {
+			if f := part[i]; f != nil && (len(skipped) == 0 || onlyFilters && plan.Commutes(f, skipped)) && s.Accept([]plan.Stage{f}, taken) == nil {
+				taken = append(taken, []plan.Stage{f})
+				takenAt = append(takenAt, i)
+			}
 			refuse(no.Reason, no.What)
 			continue
 		}
@@ -101,6 +109,73 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, b
 		onlyFilters = onlyFilters && isFilter
 	}
 	return taken, takenAt, refused
+}
+
+// withRanges adds the time ranges to the refused steps, each before the first
+// step that starts after it. A range inside a step that is carried whole for
+// a lossy reason is left out: that part has its text.
+func withRanges(lost, ranges []plan.Carried) []plan.Carried {
+	if len(ranges) == 0 {
+		return lost
+	}
+	var free []plan.Carried
+	for _, r := range ranges {
+		held := false
+		for _, c := range lost {
+			held = held || (c.Reason.Lossy() && c.Holds(r.Span))
+		}
+		if !held {
+			free = append(free, r)
+		}
+	}
+	var out []plan.Carried
+	for _, c := range lost {
+		for len(free) > 0 && free[0].Span.Start < c.Span.Start {
+			out, free = append(out, free[0]), free[1:]
+		}
+		out = append(out, c)
+	}
+	return append(out, free...)
+}
+
+// conditions counts the tests a condition joins by "and".
+func conditions(e plan.Expr) int {
+	if and, ok := e.(*plan.And); ok {
+		return len(and.Items)
+	}
+	return 1
+}
+
+// writable returns the tests of the filter at taken[bad] that the language
+// can write, for a filter that Render refused as a whole. It returns nil when
+// the step is not one filter of tests joined by "and", when none of them can
+// be written, or when each can: then it is their combination that fails.
+func writable(s Shape, q *plan.Query, taken [][]plan.Stage, bad int, carried []plan.Carried, w *Writer) *plan.Filter {
+	if len(taken[bad]) != 1 {
+		return nil
+	}
+	f, ok := taken[bad][0].(*plan.Filter)
+	if !ok {
+		return nil
+	}
+	and, ok := f.Cond.(*plan.And)
+	if !ok || len(and.Items) < 2 {
+		return nil
+	}
+	notes := w.notes
+	trial := append([][]plan.Stage(nil), taken...)
+	var good []plan.Expr
+	for _, item := range and.Items {
+		trial[bad] = []plan.Stage{&plan.Filter{Span: f.Span, Cond: item}}
+		if _, at, no := s.Render(q, trial, carried, w); no == nil || at != bad {
+			good = append(good, item)
+		}
+	}
+	w.notes = notes
+	if len(good) == 0 || len(good) == len(and.Items) {
+		return nil
+	}
+	return &plan.Filter{Span: f.Span, Cond: plan.AndOf(good...)}
 }
 
 // WriteShape writes q in a language with a fixed shape.
@@ -151,21 +226,43 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 		source(src.Origin)
 	}
 
+	// The searched time range is set beside a query in this language. Only a
+	// translation takes it out: a query in the language itself is written
+	// back as it was read.
+	var ranges []plan.Carried
+	if plan.TimeBeside(s.Lang) && work.Lang != s.Lang && !blocked {
+		work, ranges = timeRange(work, kept)
+		w.q = work
+	}
+
 	failed := map[int]*Cannot{}
+	part := map[int]*plan.Filter{}
 	var text string
 	var refused []plan.Carried
 	for {
-		taken, takenAt, lost := fit(s, work, kept, failed, blocked)
+		taken, takenAt, lost := fit(s, work, kept, failed, part, blocked)
+		lost = withRanges(lost, ranges)
 		all := append(append([]plan.Carried(nil), carried...), lost...)
 		sort.SliceStable(all, func(i, j int) bool { return all[i].Span.Start < all[j].Span.Start })
 		w.notes = nil
 		out, bad, no := s.Render(work, taken, all, w)
 		if no != nil && bad >= 0 && bad < len(taken) {
-			failed[takenAt[bad]] = no
+			at := takenAt[bad]
+			if failed[at] == nil {
+				// The first failure of this step: keep the tests of a filter
+				// that can be written.
+				if f := writable(s, work, taken, bad, all, w); f != nil {
+					part[at] = f
+				}
+				failed[at] = no
+			} else {
+				delete(part, at) // the tests that could be written alone fail together
+			}
 			continue
 		}
 		if no != nil {
 			// Render cannot say which step failed: carry every step.
+			part = map[int]*plan.Filter{}
 			for _, at := range takenAt {
 				failed[at] = no
 			}
@@ -175,6 +272,14 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 			out = ""
 		}
 		text, refused = out, lost
+		if out != "" {
+			for _, at := range takenAt {
+				if f := part[at]; f != nil {
+					all, _ := plan.Groups(work.Root.Stages)[at][0].(*plan.Filter).Cond.(*plan.And)
+					w.Note(f.Span, "missing-condition", "%d of %d conditions of this filter are translated; the step is kept whole beside the result.", conditions(f.Cond), len(all.Items))
+				}
+			}
+		}
 		break
 	}
 	// A carried part may still name a binding that was put in place.
