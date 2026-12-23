@@ -157,6 +157,9 @@ func TestCompare(t *testing.T) {
 	counted := func(name string) plan.Stage {
 		return &plan.Aggregate{Keys: []plan.Key{{Name: "a"}}, Aggs: []plan.Agg{{Name: name, Fn: plan.AggCount, Native: "count"}}}
 	}
+	written := func(format string) plan.Stage {
+		return &plan.Extend{Sets: []plan.Assign{{Name: "d", Value: &plan.Call{Fn: plan.FnFormatTime, Args: []plan.Expr{plan.F("a"), plan.Str(format)}}}}}
+	}
 	whole := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("a.+b"), Full: true}
 	part := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("^a.+b$")}
 
@@ -198,6 +201,8 @@ func TestCompare(t *testing.T) {
 		{"a dot that may stand for a line break, declared", query(keep(at(0, 14), whole)), read(keep(plan.Span{}, part)), nil, note(plan.NoteRegexDialect), Same},
 		{"a result under the name the language gives it, declared", query(counted("Hits")), read(counted("count")), nil, note(plan.NoteColumnName), Same},
 		{"a result under another name, not declared", query(counted("Hits")), read(counted("count")), nil, nil, Differs},
+		{"a time written with other letters, declared", query(written("%H:%M %Z")), read(written("%H:%M UTC")), nil, note(plan.NoteTimeFormat), Same},
+		{"a time written with other letters, not declared", query(written("%H:%M %Z")), read(written("%H:%M UTC")), nil, nil, Differs},
 		{"a dot that may stand for a line break, not declared", query(keep(at(0, 14), whole)), read(keep(plan.Span{}, part)), nil, nil, Differs},
 		// 9.
 		{"whole term written as any place, declared", query(keep(at(0, 14), text(plan.Term, true))),

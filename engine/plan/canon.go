@@ -2,9 +2,12 @@ package plan
 
 import (
 	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 )
 
 // Loose names the details a comparison with Canon leaves out. A translation
@@ -35,6 +38,9 @@ type Loose struct {
 	// Names: what the result of an aggregation is called (note
 	// "column-name"): a language that cannot name it gives it its own name.
 	Names bool
+	// Format: the letters with which a time is written as text or read from
+	// it (note "time-format"): which time it is still counts.
+	Format bool
 }
 
 // Canon renders what q means: two plans that are the same query by the rules
@@ -993,6 +999,9 @@ func (c *canon) node(e Expr) Expr {
 		if x.Kind == Duration {
 			return seconds(x.Text)
 		}
+		if x.Kind == Time {
+			x.Text = moment(x.Text)
+		}
 		if x.Kind == Null && c.loose.Empty {
 			return Str("")
 		}
@@ -1004,6 +1013,12 @@ func (c *canon) node(e Expr) Expr {
 			}
 		}
 	case *Cmp:
+		if l, ok := x.L.(*Call); ok && x.Op == Eq && !x.CI && len(l.Args) == 1 && (l.Fn == FnLower || l.Fn == FnUpper) {
+			// Both sides in one letter case: compared without letter case.
+			if r, ok := x.R.(*Call); ok && r.Fn == l.Fn && len(r.Args) == 1 {
+				x.L, x.R, x.CI = l.Args[0], r.Args[0], true
+			}
+		}
 		if lit, ok := x.R.(*Lit); ok && lit.Kind == Bool {
 			// A language without truth values holds them as text.
 			x.R = Str(lit.Text)
@@ -1043,8 +1058,13 @@ func (c *canon) node(e Expr) Expr {
 		if x.Kind == Regex {
 			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
 				form := readRegex(lit.Text, x.Full, c.loose.Dialect)
+				own := x.Flavor == EQL && !c.loose.Dialect && luceneOnly(lit.Text)
 				x.Full, x.Flavor, x.CI = false, "", x.CI || form.ci
-				if kind, text, ok := form.term(); ok {
+				if own {
+					// Operators of one dialect: the same text is another
+					// expression anywhere else.
+					x.Pattern = Str(ownDialect + form.text())
+				} else if kind, text, ok := form.term(); ok {
 					x.Kind, x.Pattern = kind, Str(text)
 				} else if tokens, ok := form.glob(); ok {
 					x.Kind, x.Glob, x.Pattern = Glob, tokens, nil
@@ -1095,6 +1115,9 @@ func (c *canon) node(e Expr) Expr {
 				if lit, ok := x.Args[1].(*Lit); ok && lit.Kind == String {
 					x.Args[1] = Str(timeFormat(lit.Text))
 				}
+				if c.loose.Format {
+					x.Args = x.Args[:1]
+				}
 			}
 		case FnStartOfHour, FnStartOfDay:
 			// The start of the hour or the day is the time in buckets of one.
@@ -1136,6 +1159,22 @@ func (c *canon) node(e Expr) Expr {
 		}
 		if c.loose.Case {
 			x.CI = false
+		}
+		if all && x.CI {
+			// The items without a letter that has two cases are compared
+			// the same with and without letter case: they are a list of
+			// their own, as when they are written apart.
+			var plain, cased []Expr
+			for _, text := range texts {
+				if uncased([]string{text}) {
+					plain = append(plain, Str(text))
+				} else {
+					cased = append(cased, Str(text))
+				}
+			}
+			if len(plain) > 0 && len(cased) > 0 {
+				return c.logic(&Or{Items: []Expr{c.node(&In{X: x.X, Items: plain}), c.node(&In{X: x.X, Items: cased, CI: true})}})
+			}
 		}
 		x.Items = sorted(x.Items)
 		if c.loose.Empty {
@@ -1197,6 +1236,23 @@ func (c *canon) node(e Expr) Expr {
 		}
 		if opposite := complement(x); opposite != nil {
 			return opposite
+		}
+		if list, ok := x.X.(*In); ok && x.Strict {
+			// "Has the field, and it is none of these", empty text among
+			// them: the field has text, and is none of the rest.
+			var rest []Expr
+			for _, item := range list.Items {
+				if lit, ok := item.(*Lit); !ok || lit.Kind != String || lit.Text != "" {
+					rest = append(rest, item)
+				}
+			}
+			if len(rest) < len(list.Items) {
+				items := []Expr{&Not{X: &IsEmpty{X: list.X}}}
+				if len(rest) > 0 {
+					items = append(items, c.node(&Not{X: c.node(&In{X: list.X, Items: rest, CI: list.CI}), Strict: true}))
+				}
+				return c.logic(&And{Items: items})
+			}
 		}
 		if x.Strict && c.loose.Empty {
 			// "Every field it reads has a value" is "none of them is empty".
@@ -1285,7 +1341,21 @@ func (c *canon) letterCase(value Expr, ci bool, texts []string) (Expr, bool) {
 			texts[i] = strings.ToLower(text)
 		}
 	}
-	return value, ci
+	// Text without a letter that has two cases is the same with and without
+	// letter case.
+	return value, ci && !uncased(texts)
+}
+
+// uncased reports whether no character of the texts has another letter case.
+func uncased(texts []string) bool {
+	for _, text := range texts {
+		for _, r := range text {
+			if unicode.SimpleFold(r) != r {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // relative reports whether a value depends on the moment the query runs and
@@ -1457,6 +1527,52 @@ func oneFormat(x *Call) Expr {
 // seconds writes a time span as its number of seconds: a language without a
 // type for time spans counts them so (5m and 300 are one value). A span it
 // cannot read stays as it is.
+// written reads a moment as the languages write one: a date, or a date and a
+// time of day, with one digit or two for the month, the day and the hour,
+// with a fraction of the second or without, and with a zone or without.
+var written = regexp.MustCompile(`^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?)?\s*(Z|z|[+-]\d{2}:?\d{2})?$`)
+
+// moment writes a point in time in one spelling: at the zero meridian, the
+// time of day always there, the fraction of a second only when it is not
+// zero. A moment without a zone is at the zero meridian (so Kusto, EQL and
+// FQL read it; the zone of a Splunk search is the user's and not in the
+// query). Text it cannot read stays as it is.
+func moment(text string) string {
+	m := written.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return text
+	}
+	pad := func(s string) string {
+		if len(s) == 1 {
+			return "0" + s
+		}
+		if s == "" {
+			return "00"
+		}
+		return s
+	}
+	zone := strings.ToUpper(m[8])
+	switch {
+	case zone == "":
+		zone = "Z"
+	case zone != "Z" && !strings.Contains(zone, ":"):
+		zone = zone[:3] + ":" + zone[3:]
+	}
+	iso := m[1] + "-" + pad(m[2]) + "-" + pad(m[3]) + "T" + pad(m[4]) + ":" + pad(m[5]) + ":" + pad(m[6])
+	if m[7] != "" {
+		iso += "." + m[7]
+	}
+	at, err := time.Parse(time.RFC3339Nano, iso+zone)
+	if err != nil {
+		return text
+	}
+	return at.UTC().Format(time.RFC3339Nano)
+}
+
+// ownDialect marks the canonical text of a regular expression that only its
+// own dialect reads the way it is meant.
+const ownDialect = "(?lucene)"
+
 func seconds(text string) *Lit {
 	units := []struct {
 		suffix string
@@ -1584,26 +1700,34 @@ func absorbed(e Expr) Expr {
 			out = append(out, AndOf(kept...))
 		}
 	}
-	// What the items say about a field having a value holds inside each of
-	// them. A negation "for the rows that have the field" says so too, but
-	// only a test that stays as it is makes another such negation plain.
-	has, sure := map[string]int{}, map[string]int{}
-	for _, item := range out {
-		if !and {
-			raise(has, lacking(item))
-			continue
-		}
-		raise(has, required(item, true))
-		raise(sure, required(item, false))
-	}
-	if !and {
-		sure = has
-	}
-	if len(has) > 0 {
-		for i, item := range out {
-			out[i] = given(item, has, sure)
+	// What the other items say about a field having a value holds inside an
+	// item. A negation "for the rows that have the field" says so too; it
+	// makes such a negation plain where that one stands deeper, and stays as
+	// it is beside one of its own depth: one of the two has to say it.
+	facts := make([][2]map[string]int, len(out))
+	for i, item := range out {
+		if and {
+			facts[i] = [2]map[string]int{required(item, true), required(item, false)}
+		} else {
+			facts[i][0] = lacking(item)
+			facts[i][1] = facts[i][0]
 		}
 	}
+	rewritten := make([]Expr, len(out))
+	for i, item := range out {
+		has, sure := map[string]int{}, map[string]int{}
+		for j := range out {
+			if j != i {
+				raise(has, facts[j][0])
+				raise(sure, facts[j][1])
+			}
+		}
+		rewritten[i] = item
+		if len(has) > 0 {
+			rewritten[i] = given(item, has, sure)
+		}
+	}
+	out = rewritten
 	if and {
 		return AndOf(out...)
 	}
@@ -1640,6 +1764,12 @@ func required(e Expr, strict bool) map[string]int {
 	case *Or:
 		return shared(x.Items, func(item Expr) map[string]int { return required(item, strict) })
 	case *Not:
+		if empty, ok := x.X.(*IsEmpty); ok {
+			// "Is not empty": the field has text.
+			if f, ok := empty.X.(*Field); ok {
+				return map[string]int{f.Name: texted}
+			}
+		}
 		if !x.Strict || !strict {
 			return nil
 		}
@@ -1722,13 +1852,13 @@ func given(e Expr, has, sure map[string]int) Expr {
 	case *And:
 		items := make([]Expr, len(x.Items))
 		for i, item := range x.Items {
-			items[i] = given(item, has, sure)
+			items[i] = given(item, has, has)
 		}
 		return settled(&And{Items: items})
 	case *Or:
 		items := make([]Expr, len(x.Items))
 		for i, item := range x.Items {
-			items[i] = given(item, has, sure)
+			items[i] = given(item, has, has)
 		}
 		return settled(&Or{Items: items})
 	case *IsEmpty:

@@ -130,6 +130,13 @@ type Match struct {
 	Flavor string
 }
 
+// LuceneOperators are the characters that the regular expressions of EQL
+// (Lucene's) read as operators when no backslash stands before them and they
+// are outside a set of characters: the empty language, any text, both of two
+// expressions, a number range or a named expression, anything but, a quoted
+// run. Every other dialect reads them as themselves.
+const LuceneOperators = `#@&<>~"`
+
 // GlobTok is one piece of a wildcard pattern.
 type GlobTok struct {
 	// Lit is literal text when Any and One are false.

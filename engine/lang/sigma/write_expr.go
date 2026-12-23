@@ -528,10 +528,6 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 	return fail(unruled("expression"))
 }
 
-// eqlOperators are characters that are operators in EQL regular expressions
-// and plain text in Sigma's.
-var eqlOperators = regexp.MustCompile(`[~&@<>#"]`)
-
 func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 	fail := func(c *emit.Cannot) (atom, *emit.Cannot) { return atom{}, c }
 	keyword := false
@@ -625,7 +621,7 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 		if x.Full {
 			pattern = "^(?:" + pattern + ")$"
 		}
-		if x.Flavor == plan.EQL && eqlOperators.MatchString(lit.Text) {
+		if x.Flavor == plan.EQL && strings.ContainsAny(lit.Text, plan.LuceneOperators) {
 			b.note(noteDialect, "The regular expression uses characters that EQL and Sigma read differently.")
 		}
 		return regex(pattern)

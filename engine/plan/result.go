@@ -73,6 +73,7 @@ const (
 	NoteMissingCondition = "missing-condition"
 	NoteRegexDialect     = "regex-dialect"
 	NoteColumnName       = "column-name"
+	NoteTimeFormat       = "time-format"
 	NoteTimeRange        = "time-range"
 	NoteNotChecked       = "not-checked"
 )

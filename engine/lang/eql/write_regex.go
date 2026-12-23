@@ -39,7 +39,7 @@ func (w *writer) term(m *plan.Match, text string) string {
 
 // operators are the characters that Lucene can read as operators and that are
 // plain characters elsewhere.
-const operators = `#@&<>~"`
+const operators = plan.LuceneOperators
 
 // regex turns a pattern of another language into one that matches the whole
 // value in EQL. caseless is set for a leading "i" flag. ok is false for syntax

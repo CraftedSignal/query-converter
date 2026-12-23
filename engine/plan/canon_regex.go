@@ -193,6 +193,10 @@ func (f regexForm) term() (kind MatchKind, text string, ok bool) {
 // it: the test carries that mark.
 func (f regexForm) text() string {
 	core := uncaptured(plainEscapes(namedGroups(f.core)))
+	// A group around everything groups nothing.
+	for inside := unwrapped(core); inside != core; inside = unwrapped(core) {
+		core = inside
+	}
 	flags := f.flags
 	if f.dotAll && !f.dialect && hasDot(core) {
 		flags = "s" + flags
@@ -329,9 +333,22 @@ func escapedAt(s string, i int) bool {
 	return n%2 == 1
 }
 
-// needlessEscapes are the characters that stand for themselves in every
-// dialect, with a backslash before them or without one.
+// needlessEscapes are the characters that stand for themselves with a
+// backslash before them in every dialect, and without one in every dialect
+// but the one that has LuceneOperators (see luceneOnly).
 const needlessEscapes = "/:=!%,;'\"_`&@#~"
+
+// luceneOnly reports whether a regular expression of EQL uses one of the
+// operators only its dialect has. Such an expression says something else than
+// its text does in any other dialect.
+func luceneOnly(pattern string) bool {
+	found := false
+	scanRegex(pattern, func(i, depth int) bool {
+		found = strings.IndexByte(LuceneOperators, pattern[i]) >= 0
+		return found
+	})
+	return found
+}
 
 // plainEscapes drops the backslash before a character that needs none ("\/").
 // A hyphen needs one only inside a character class.

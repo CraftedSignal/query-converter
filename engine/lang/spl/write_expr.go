@@ -442,7 +442,7 @@ const notTerm = "[^0-9A-Za-z]"
 
 // lucene are characters that only an EQL-style regular expression reads as
 // operators.
-const lucene = `~@&<>#"`
+const lucene = plan.LuceneOperators
 
 func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 	subject := m.X

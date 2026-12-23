@@ -52,6 +52,14 @@ const (
 	FnMinOf = "min_of" // min_of(a, b, ...)
 	FnMaxOf = "max_of" // max_of(a, b, ...)
 	FnRand  = "rand"   // rand(): number in [0, 1)
+	FnSin   = "sin"    // sin(x): x in radians, as for cos and tan
+	FnCos   = "cos"    // cos(x)
+	FnTan   = "tan"    // tan(x)
+	FnAsin  = "asin"   // asin(x): radians, null outside [-1, 1], as for acos
+	FnAcos  = "acos"   // acos(x)
+	FnAtan  = "atan"   // atan(x)
+	FnAtan2 = "atan2"  // atan2(y, x): the angle of the point (x, y)
+	FnPi    = "pi"     // pi()
 	FnBin   = "bin"    // bin(value, size): value rounded down to a multiple of size; size a Duration literal for times
 
 	// Time.

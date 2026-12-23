@@ -55,6 +55,8 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.Dialect = true
 		case plan.NoteColumnName:
 			loose.Names = true
+		case plan.NoteTimeFormat:
+			loose.Format = true
 		}
 	}
 	want, got := plan.Canon(source, loose), plan.Canon(result, loose)
