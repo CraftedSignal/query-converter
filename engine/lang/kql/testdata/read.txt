@@ -1226,3 +1226,40 @@ T | summarize (p50, p95)=percentiles(d, 50, 95) by k
 kql
 source named [T] origin source kql "T"
 aggregate keep-missing by [k] [p50=percentile($d 50), p95=percentile($d 95)]
+
+@@ case: nothing is in an empty list
+let L = dynamic([]); T | where a has_any (L) or b in (L) or c in~ (dynamic([]))
+@@ plan
+kql
+let L = array()
+source named [T] origin source kql "T"
+filter false
+
+@@ case: everything is outside an empty list
+T | where a !in (dynamic([])) and b == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $b 1)
+
+@@ case: has_all of an empty list is not guessed
+T | where a has_all (dynamic([]))
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql empty-list "where a has_all (dynamic([]))"
+
+@@ case: every text contains the empty text
+T | where a contains "" and b startswith_cs "" and c endswith "" | take 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque no-effect kql where "where a contains \"\" and b startswith_cs \"\" and c endswith \"\""
+limit 1
+
+@@ case: no text is without the empty text
+T | where a !contains "" or b !endswith_cs ""
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter false

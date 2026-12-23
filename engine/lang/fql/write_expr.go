@@ -96,9 +96,6 @@ func (n *node) isList() bool {
 // condition can only hold when a property has a value.
 type condWriter struct {
 	own bool
-	// filled is set where the source never misses a text value: KQL, whose
-	// text fields are empty instead.
-	filled bool
 	// alternative counts the "or" nodes around the one being written: under
 	// one, a test elsewhere that needs the property no longer shows, in the
 	// text, that the negation beside it needs no null alternative.
@@ -114,9 +111,9 @@ func (c *condWriter) note(span plan.Span, code, message string) {
 	c.notes = append(c.notes, plan.Note{Code: code, Message: message, Span: span})
 }
 
-func writeCondition(cond plan.Expr, span plan.Span, own, filled bool, w *emit.Writer) (string, *emit.Cannot) {
+func writeCondition(cond plan.Expr, span plan.Span, own bool, w *emit.Writer) (string, *emit.Cannot) {
 	whole := []plan.Stage{&plan.Filter{Span: span, Cond: cond}}
-	c := &condWriter{own: own, filled: filled, present: func(name string) bool { return plan.Present(whole, 1, name) }}
+	c := &condWriter{own: own, present: func(name string) bool { return plan.Present(whole, 1, name) }}
 	n, no := c.node(cond)
 	if no != nil {
 		return "", no
@@ -617,13 +614,8 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 		return c.keepMissing(n, name, negated, strict), nil
 	}
 	if anyRun && pattern.String() == "*" {
-		// Any text at all: the property has a value. A source that never
-		// misses one holds it for every record, also for one without it here.
+		// Any text at all: the property has a value.
 		switch {
-		case !negated && c.filled:
-			return group(true, test(name+":"+nullWord), test(name+":!"+nullWord)), nil
-		case negated && c.filled:
-			return nil, emit.No(plan.NoEquivalent, "constant")
 		case !negated:
 			return test(name + ":!" + nullWord), nil
 		case !strict:

@@ -15,11 +15,12 @@ const placeholderBase = "Source"
 var placeholder = regexp.MustCompile(`^` + placeholderBase + `(_[0-9]+)?$`)
 
 const (
-	whatLet      = "let"
-	whatSource   = "source"
-	fnPrefix     = "fn:"
-	wordMaterial = "materialize"
-	watchlist    = "_GetWatchlist"
+	whatLet       = "let"
+	whatSource    = "source"
+	fnPrefix      = "fn:"
+	wordMaterial  = "materialize"
+	watchlist     = "_GetWatchlist"
+	whatEmptyList = "empty-list"
 )
 
 // qualifiers are the functions that qualify a table name.
@@ -281,7 +282,7 @@ func (p *parser) source() (*plan.Source, []plan.Stage) {
 // and a filter. Any other form stays one piece of text.
 func (p *parser) searchSource() (*plan.Source, []plan.Stage, bool) {
 	var source *plan.Source
-	var filter plan.Stage
+	var filter []plan.Stage
 	notes := len(p.r.q.Notes)
 	q := *p
 	reason := try(func() {
@@ -317,12 +318,12 @@ func (p *parser) searchSource() (*plan.Source, []plan.Stage, bool) {
 		return nil, nil, false
 	}
 	p.pos = q.pos
-	return source, []plan.Stage{filter}, true
+	return source, filter, true
 }
 
 // searchFilter reads the predicate that fills the rest of a leading search;
 // from is where the text that the filter stands for starts.
-func (p *parser) searchFilter(opts map[string]string, from int) plan.Stage {
+func (p *parser) searchFilter(opts map[string]string, from int) []plan.Stage {
 	if p.done() {
 		p.fail()
 	}
@@ -332,7 +333,7 @@ func (p *parser) searchFilter(opts map[string]string, from int) plan.Stage {
 	if !p.done() || !hasTest(cond) {
 		p.notMapped()
 	}
-	return &plan.Filter{Span: span, Cond: plan.Simplify(cond)}
+	return p.filter(span, plan.Simplify(cond))
 }
 
 // table reads one table expression without steps.

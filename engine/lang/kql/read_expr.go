@@ -185,6 +185,10 @@ func (p *parser) operator(start int, left node) node {
 	if s, ok := stringOps[op]; ok {
 		p.pos++
 		pattern := p.additive().value()
+		if lit, ok := pattern.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text == "" && (s.kind == plan.Contains || s.kind == plan.Prefix || s.kind == plan.Suffix) {
+			// Every text holds the empty text, also an empty one.
+			return sign(plan.TNot(nothing(p.since(start))))
+		}
 		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: s.kind, X: subject(left.value()), Pattern: pattern, CI: s.ci}))
 	}
 	return left
@@ -314,6 +318,35 @@ func values(nodes []node, out []plan.Expr) []plan.Expr {
 	return out
 }
 
+// emptyList reports whether a list holds nothing: no item, or only the names
+// of bindings of an empty array.
+func (p *parser) emptyList(items []plan.Expr) bool {
+	for _, item := range items {
+		if !p.emptyArray(item, 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *parser) emptyArray(e plan.Expr, depth int) bool {
+	switch x := e.(type) {
+	case *plan.Call:
+		return x.Fn == plan.FnArray && len(x.Args) == 0
+	case *plan.Field:
+		if let := p.r.lets[x.Name]; let != nil && let.Value != nil && let.Params == nil && depth < maxTableDepth {
+			return p.emptyArray(let.Value, depth+1)
+		}
+	}
+	return false
+}
+
+// nothing is a membership test no row passes.
+func nothing(span plan.Span) plan.Truth {
+	bool := func(v string) *plan.Lit { return &plan.Lit{Span: span, Kind: plan.Bool, Text: v} }
+	return plan.Truth{T: bool("false"), F: bool("true")}
+}
+
 func (p *parser) membership(start int, x plan.Expr, ci bool) plan.Truth {
 	inner := p.group()
 	inner.search = false // a list holds values, not search terms
@@ -331,6 +364,9 @@ func (p *parser) membership(start int, x plan.Expr, ci bool) plan.Truth {
 		return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: ci})
 	}
 	items := values(inner.list(), nil)
+	if p.emptyList(items) {
+		return nothing(p.since(start))
+	}
 	return plan.Known(&plan.In{Span: p.since(start), X: x, Items: items, CI: ci})
 }
 
@@ -355,8 +391,13 @@ func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
 	} else {
 		items = values(inner.list(), nil)
 	}
-	if len(items) == 0 {
-		p.fail()
+	if p.emptyList(items) {
+		if op != "has_any" {
+			// What has_all says of no terms is not written down here.
+			p.r.failed = whatEmptyList
+			p.notMapped()
+		}
+		return nothing(p.since(start))
 	}
 	span := p.since(start)
 	truths := make([]plan.Truth, len(items))

@@ -130,7 +130,7 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	one := func(st plan.Stage) []plan.Stage { return []plan.Stage{st} }
 	switch name {
 	case "where", "filter":
-		return one(p.where(span))
+		return p.where(span)
 	case "extend":
 		return one(p.extend(span))
 	case "project", "project-keep", "project-away", "project-rename", "project-reorder":
@@ -165,7 +165,7 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	case "parse", "parse-where":
 		return p.parse(span, name == "parse-where")
 	case "search":
-		return one(p.searchStep(span))
+		return p.searchStep(span)
 	case "":
 		p.fail()
 	}
@@ -238,12 +238,58 @@ func (p *parser) conjuncts() plan.Expr {
 	return plan.Simplify(plan.AndOf(items...))
 }
 
-func (p *parser) where(span plan.Span) plan.Stage {
+func (p *parser) where(span plan.Span) []plan.Stage {
 	p.hintOptions(span)
 	if p.done() {
 		p.fail()
 	}
-	return &plan.Filter{Span: span, Cond: p.conjuncts()}
+	return p.filter(span, p.conjuncts())
+}
+
+// filter is the step that keeps the rows where cond holds. A test that every
+// row passes (a text contains the empty text) is left out of the condition; a
+// step of nothing else has no effect and only keeps its text.
+func (p *parser) filter(span plan.Span, cond plan.Expr) []plan.Stage {
+	if cond == nil {
+		p.notMapped()
+	}
+	cond = withoutTrue(cond)
+	if truth(cond) {
+		return []plan.Stage{&plan.Opaque{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.NoEffect, What: "where"}}
+	}
+	return []plan.Stage{&plan.Filter{Span: span, Cond: cond}}
+}
+
+// truth reports whether e is the literal true.
+func truth(e plan.Expr) bool {
+	lit, ok := e.(*plan.Lit)
+	return ok && lit.Kind == plan.Bool && lit.Text == "true"
+}
+
+// withoutTrue takes the literal true out of a condition.
+func withoutTrue(e plan.Expr) plan.Expr {
+	switch x := e.(type) {
+	case *plan.And:
+		var kept []plan.Expr
+		for _, item := range x.Items {
+			if item = withoutTrue(item); !truth(item) {
+				kept = append(kept, item)
+			}
+		}
+		if len(kept) == 0 {
+			return &plan.Lit{Kind: plan.Bool, Text: "true"}
+		}
+		return plan.AndOf(kept...)
+	case *plan.Or:
+		items := make([]plan.Expr, len(x.Items))
+		for i, item := range x.Items {
+			if items[i] = withoutTrue(item); truth(items[i]) {
+				return items[i]
+			}
+		}
+		return plan.OrOf(items...)
+	}
+	return e
 }
 
 // items returns the comma-separated parts of the rest of the step.
@@ -675,7 +721,7 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 }
 
 // searchStep reads the predicate of search as a filter.
-func (p *parser) searchStep(span plan.Span) plan.Stage {
+func (p *parser) searchStep(span plan.Span) []plan.Stage {
 	opts := p.options()
 	p.hints(opts, span, "kind")
 	p.search = true
@@ -687,7 +733,7 @@ func (p *parser) searchStep(span plan.Span) plan.Stage {
 	if !hasTest(cond) {
 		p.notMapped()
 	}
-	return &plan.Filter{Span: span, Cond: plan.Simplify(cond)}
+	return p.filter(span, plan.Simplify(cond))
 }
 
 // hasTest reports whether a search predicate is made of tests.
@@ -702,7 +748,9 @@ func hasTest(e plan.Expr) bool {
 		for _, item := range x.Items {
 			ok = ok && hasTest(item)
 		}
-	case *plan.Field, *plan.Lit, *plan.Call:
+	case *plan.Lit:
+		ok = x.Kind == plan.Bool
+	case *plan.Field, *plan.Call:
 		ok = false
 	}
 	return ok
