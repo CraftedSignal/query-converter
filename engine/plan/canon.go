@@ -1729,12 +1729,7 @@ func (c *canon) node(e Expr) Expr {
 		if lit, ok := x.X.(*Lit); ok {
 			return boolean(lit.Kind == Null)
 		}
-		if c.loose.Missing {
-			return boolean(false)
-		}
-		if c.loose.Empty {
-			return &IsEmpty{X: x.X}
-		}
+		return c.null(x.X)
 	case *IsEmpty:
 		// A value has text exactly when it is there and is not empty text.
 		x.X = readAsText(x.X)
@@ -1751,8 +1746,8 @@ func (c *canon) node(e Expr) Expr {
 			// Every event has its text: there is no row without it.
 			x.Strict = false
 		}
-		if opposite := complement(x); opposite != nil {
-			return opposite
+		if turned := c.turned(x); turned != Expr(x) {
+			return c.logic(turned)
 		}
 		if list, ok := x.X.(*In); ok && x.Strict {
 			// "Has the field, and it is none of these", empty text among
@@ -1790,14 +1785,62 @@ func (c *canon) node(e Expr) Expr {
 	return e
 }
 
-// complement writes "the field is there and is not below the number" as "is
-// at least the number": an order test of a field against a number or a time
-// holds only for a field that is there, so its strict negation is the test
-// the other way round. The same goes for a value that is there whenever its
-// fields are (total).
-func complement(not *Not) Expr {
+// turned writes the negated order tests of a condition the other way round,
+// through "and" and "or". "The field is there and is not below the number"
+// is "is at least the number": an order test of a field against a number or
+// a time holds only for a field that is there, so its strict negation is the
+// test the other way round. The same goes for a value that is there whenever
+// its fields are (total). The plain negation of such a test of a field holds
+// for the rows without the field as well: "is not below the number" is "is
+// at least the number, or has no value".
+func (c *canon) turned(e Expr) Expr {
+	switch x := e.(type) {
+	case *And:
+		return AndOf(c.eachTurned(x.Items)...)
+	case *Or:
+		return OrOf(c.eachTurned(x.Items)...)
+	case *Not:
+		opposite := complement(x)
+		switch {
+		case opposite == nil:
+		case x.Strict:
+			return opposite
+		default:
+			if f, ok := opposite.L.(*Field); ok {
+				return OrOf(opposite, c.null(f))
+			}
+		}
+	}
+	return e
+}
+
+func (c *canon) eachTurned(items []Expr) []Expr {
+	out := make([]Expr, len(items))
+	for i, item := range items {
+		out[i] = c.turned(item)
+	}
+	return out
+}
+
+// null writes "has no value". Where the rows without a value are not compared
+// (Loose.Missing) no row is left for it, and where empty text is no value
+// (Loose.Empty) it is "has no text".
+func (c *canon) null(of Expr) Expr {
+	switch {
+	case c.loose.Missing:
+		return boolean(false)
+	case c.loose.Empty:
+		return &IsEmpty{X: of}
+	}
+	return &IsNull{X: of}
+}
+
+// complement returns the test the other way round of a negated order test of
+// a value that is there whenever its fields are, against a number or a time;
+// nil for any other negation.
+func complement(not *Not) *Cmp {
 	x, ok := not.X.(*Cmp)
-	if !ok || !not.Strict || x.Op == Eq {
+	if !ok || x.Op == Eq {
 		return nil
 	}
 	if !total(x.L) {
@@ -2309,10 +2352,12 @@ func truth(e Expr) (value, ok bool) {
 
 // logic brings an And, Or or Not whose parts are canonical to canonical form.
 func (c *canon) logic(e Expr) Expr {
-	e = Simplify(settled(e))
+	// A negation that folding makes strict or plain is turned again.
+	tidy := func(e Expr) Expr { return Simplify(settled(c.turned(Simplify(settled(e))))) }
+	e = tidy(e)
 	for {
 		// Taking a test out can show another one that says the same.
-		after := Simplify(settled(absorbed(e, c.loose.Empty)))
+		after := tidy(absorbed(e, c.loose.Empty))
 		if DumpExpr(after) == DumpExpr(e) {
 			return inOrder(after)
 		}
