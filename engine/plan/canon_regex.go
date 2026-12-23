@@ -612,10 +612,10 @@ var groupName = regexp.MustCompile(`^\?P?<([A-Za-z_][A-Za-z0-9_]*)>`)
 func namedGroups(regex string) string { return strings.ReplaceAll(regex, "(?P<", "(?<") }
 
 // captureGroups numbers the capture groups of a regular expression as a
-// match returns them: byName holds the number of every named group, at the
-// places where each name starts.
-func captureGroups(s string) (byName map[string]int, names []Span) {
-	byName = map[string]int{}
+// match returns them: byName holds the numbers of the groups of every name
+// (alternatives may share one), names the places where each name starts.
+func captureGroups(s string) (byName map[string][]int, names []Span) {
+	byName = map[string][]int{}
 	count := 0
 	scanRegex(s, func(i, _ int) bool {
 		if s[i] != '(' {
@@ -625,7 +625,7 @@ func captureGroups(s string) (byName map[string]int, names []Span) {
 		switch m := groupName.FindStringSubmatch(rest); {
 		case m != nil:
 			count++
-			byName[m[1]] = count
+			byName[m[1]] = append(byName[m[1]], count)
 			names = append(names, Span{Start: i + 1, End: i + 1 + len(m[0])})
 		case !strings.HasPrefix(rest, "?"):
 			count++

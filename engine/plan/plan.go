@@ -424,7 +424,10 @@ type Lookup struct {
 
 // Extract runs a regular expression over From and puts its capture groups
 // into Names, in group order (SPL rex, KQL extract and parse with regex).
-// Rows that do not match are kept; their Names stay missing.
+// Rows that do not match are kept; their Names stay missing. A name that
+// stands more than once (groups of one name in alternatives, as SPL rex
+// allows) gets the value of the first of its groups that took part in the
+// match: a writer without such groups writes coalesce over them.
 type Extract struct {
 	Span
 	From  Expr

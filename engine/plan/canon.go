@@ -1016,18 +1016,35 @@ func fields(x *Extract) []Stage {
 		return []Stage{x}
 	}
 	// A name stands for the group of that name; without such a group the
-	// names go by position.
+	// names go by position. A name that several groups have (alternatives)
+	// gets the value of the first of them that took part in the match.
 	byName, _ := captureGroups(x.Regex)
-	out := make([]Stage, len(x.Names))
-	for i, name := range x.Names {
-		number, ok := byName[name]
-		if !ok {
-			number = i + 1
+	var out []Stage
+	done := map[string]bool{}
+	for _, name := range x.Names {
+		if done[name] {
+			continue
 		}
-		group := &Lit{Kind: Int, Text: strconv.Itoa(number)}
-		value := &Call{Fn: FnExtract, Args: []Expr{x.From, Str(x.Regex), group}}
-		extraction(value)
-		out[i] = &Extend{Sets: []Assign{{Name: name, Value: value}}}
+		done[name] = true
+		numbers := byName[name]
+		if len(numbers) == 0 {
+			for j, other := range x.Names {
+				if other == name {
+					numbers = append(numbers, j+1)
+				}
+			}
+		}
+		values := make([]Expr, len(numbers))
+		for j, number := range numbers {
+			value := &Call{Fn: FnExtract, Args: []Expr{x.From, Str(x.Regex), &Lit{Kind: Int, Text: strconv.Itoa(number)}}}
+			extraction(value)
+			values[j] = value
+		}
+		value := values[0]
+		if len(values) > 1 {
+			value = &Call{Fn: FnCoalesce, Args: values}
+		}
+		out = append(out, &Extend{Sets: []Assign{{Name: name, Value: value}}})
 	}
 	return out
 }
