@@ -79,6 +79,7 @@ const (
 	NoteNotChecked       = "not-checked"
 	NoteEventText        = "event-text"
 	NoteFunctionNuance   = "function-nuance"
+	NoteFlatLists        = "flat-lists"
 )
 
 // Notef builds a note.

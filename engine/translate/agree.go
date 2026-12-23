@@ -62,6 +62,8 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.EventText = true
 		case plan.NoteFunctionNuance:
 			loose.Nuance = true
+		case plan.NoteFlatLists:
+			loose.Lists = true
 		}
 	}
 	want, got := plan.Canon(source, loose), plan.Canon(result, loose)

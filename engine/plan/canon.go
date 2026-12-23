@@ -51,6 +51,10 @@ type Loose struct {
 	// "event-text"): a language without a field for that text is written
 	// with this name.
 	EventText bool
+	// Lists: a list of values and the values joined into one list are one
+	// function (note "flat-lists"): a language without lists inside lists
+	// holds a list of lists as one list.
+	Lists bool
 	// Nuance: a function of one language and the canonical function that
 	// stands for it but for a named detail are one function (note
 	// "function-nuance", see Nearly).
@@ -410,9 +414,9 @@ func (c *canon) stage(st Stage) []Stage {
 		}
 		x.Keys = sorted(x.Keys)
 	case *Sort:
-		x.Keys = c.sortKeys(x.Keys)
+		x.Keys = c.sortKeys(c.placed(x.Keys))
 	case *Top:
-		return []Stage{&Sort{Keys: c.sortKeys(x.Keys)}, &Limit{N: x.N}}
+		return []Stage{&Sort{Keys: c.sortKeys(c.placed(x.Keys))}, &Limit{N: x.N}}
 	case *Join:
 		x.Right = c.pipeline(x.Right)
 		if x.Right != nil {
@@ -629,6 +633,59 @@ func (c *canon) rows(a *Agg) {
 func (c *canon) nothing(e Expr) bool {
 	lit, ok := e.(*Lit)
 	return ok && (lit.Kind == Null || c.loose.Empty && lit.Kind == String && lit.Text == "")
+}
+
+// placed reads a key that says only whether the key after it has a value as
+// what it says: where the rows without that value go. if(isnull(v), 0, 1)
+// before v puts them first, whatever v says for itself, since they are all
+// in the first group. Where empty text is no value, a test for either says
+// the same.
+func (c *canon) placed(keys []SortKey) []SortKey {
+	var out []SortKey
+	for i := 0; i < len(keys); i++ {
+		if i+1 < len(keys) {
+			if first, ok := c.placesMissing(keys[i], keys[i+1].Value); ok {
+				next := keys[i+1]
+				if next.Nulls = NullsLast; first {
+					next.Nulls = NullsFirst
+				}
+				out, i = append(out, next), i+1
+				continue
+			}
+		}
+		out = append(out, keys[i])
+	}
+	return out
+}
+
+// placesMissing reports whether a sort key only tells the rows without a
+// value from the others, and whether it puts them first.
+func (c *canon) placesMissing(key SortKey, value Expr) (first, ok bool) {
+	pick, isCall := key.Value.(*Call)
+	if !isCall || pick.Fn != FnIf || len(pick.Args) != 3 {
+		return false, false
+	}
+	var of Expr
+	switch t := pick.Args[0].(type) {
+	case *IsNull:
+		of = t.X
+	case *IsEmpty:
+		if !c.loose.Empty {
+			return false, false
+		}
+		of = t.X
+	default:
+		return false, false
+	}
+	if DumpExpr(of) != DumpExpr(value) {
+		return false, false
+	}
+	less, lok := decided(&Cmp{Op: Lt, L: pick.Args[1], R: pick.Args[2]})
+	more, mok := decided(&Cmp{Op: Gt, L: pick.Args[1], R: pick.Args[2]})
+	if !lok || !mok || less == more {
+		return false, false
+	}
+	return less != key.Desc, true
 }
 
 func (c *canon) sortKeys(keys []SortKey) []SortKey {
@@ -1443,6 +1500,9 @@ func (c *canon) node(e Expr) Expr {
 		}
 		if readsText[x.Fn] && len(x.Args) > 0 {
 			x.Args[0] = readAsText(x.Args[0])
+		}
+		if c.loose.Lists && x.Fn == FnArrayConcat {
+			x.Fn = FnArray
 		}
 		switch x.Fn {
 		case FnExtract:
