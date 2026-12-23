@@ -38,11 +38,13 @@ type Writer struct {
 	q      *plan.Query
 	source func(*plan.Source, *plan.Filter, *Writer) (string, bool, *Cannot)
 	step   func([]plan.Stage, *Writer) (string, *Cannot)
-	lang   string
-	notes  []plan.Note
-	extra  []plan.Carried
-	slots  map[string]int
-	order  []string
+	// placeholder spells a data-source placeholder; see Dialect.Placeholder.
+	placeholder func(n, total int) string
+	lang        string
+	notes       []plan.Note
+	extra       []plan.Carried
+	slots       map[string]int
+	order       []string
 }
 
 // Note records an assumption. See plan.Note for the codes.
@@ -91,16 +93,34 @@ func slotKeys(s *plan.Source) []string {
 	return []string{""}
 }
 
-// Slots returns the placeholder numbers for a data source that this language
-// cannot name (it comes from another language, or the source has none), and
-// the number of distinct placeholders in the whole query. A language writes
-// its single placeholder when total is 1 and numbered ones otherwise. The
-// same dataset gets the same number everywhere in the query.
-func (w *Writer) Slots(s *plan.Source) (slots []int, total int) {
+// Placeholders returns this language's placeholders for a data source that it
+// cannot name (it comes from another language, or the query has none): one
+// per dataset of the source. The same dataset gets the same placeholder
+// everywhere in the query.
+func (w *Writer) Placeholders(s *plan.Source) []string {
+	var out []string
 	for _, key := range slotKeys(s) {
-		slots = append(slots, w.slots[key])
+		n := w.slots[key]
+		if n == 0 {
+			n = 1
+		}
+		total := len(w.order)
+		if total == 0 {
+			total = 1
+		}
+		out = append(out, w.placeholder(n, total))
 	}
-	return slots, len(w.order)
+	return out
+}
+
+// sourceCarried is the carried entry for a foreign data source. When the
+// query has several placeholders, the entry names its own.
+func (w *Writer) sourceCarried(s *plan.Source) plan.Carried {
+	c := plan.CarriedOf(s.Origin)
+	if names := w.Placeholders(s); len(w.order) > 1 && len(names) == 1 && c.What == "" && c.Reason == plan.DataSource {
+		c.What = names[0]
+	}
+	return c
 }
 
 func (w *Writer) reserve(p *plan.Pipeline) {
@@ -151,7 +171,7 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 		return "", no
 	}
 	if o := p.Source.Origin; o != nil && o.Lang != w.lang {
-		w.extra = append(w.extra, plan.CarriedOf(o))
+		w.extra = append(w.extra, w.sourceCarried(p.Source))
 	}
 	groups := plan.Groups(p.Stages)
 	if usedLead {
@@ -186,9 +206,13 @@ type Dialect struct {
 	// start with a filter.
 	//
 	// A source whose Origin is in this language is written back as Origin.Text.
-	// Any other source is written as the placeholder(s) from Writer.Slots.
+	// Any other source is written with Writer.Placeholders.
 	// Called with Kind SourceNone it must not fail.
 	Source func(s *plan.Source, lead *plan.Filter, w *Writer) (text string, usedLead bool, no *Cannot)
+	// Placeholder spells the data-source placeholder number n (from 1) of a
+	// query that needs total of them: KQL "Source" when total is 1 and
+	// "Source_2" otherwise.
+	Placeholder func(n, total int) string
 	// Step writes one source step: the stages that share its span, in order.
 	// The text has no leading pipe.
 	Step func(group []plan.Stage, w *Writer) (string, *Cannot)
@@ -276,7 +300,7 @@ func prepare(q *plan.Query, hasLets bool) (*plan.Query, []plan.Carried, map[stri
 // WritePipe writes q in a pipeline language.
 func WritePipe(d Dialect, q *plan.Query) plan.Result {
 	work, carried, kept := prepare(whole(q), d.Let != nil)
-	w := &Writer{q: work, source: d.Source, step: d.Step, lang: d.Lang, slots: map[string]int{}}
+	w := &Writer{q: work, source: d.Source, step: d.Step, placeholder: d.Placeholder, lang: d.Lang, slots: map[string]int{}}
 	w.reserve(work.Root)
 	if d.Let != nil {
 		for _, let := range work.Lets {
@@ -345,7 +369,7 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 		top = append(top, piece{text: carry1(plan.Carried{Lang: work.Lang, Text: raw, Reason: reason, What: no.What, Span: root.Source.Span}), at: root.Source.Span.Start})
 		text, usedLead, _ = d.Source(&plan.Source{Kind: plan.SourceNone}, nil, w)
 	} else if o := root.Source.Origin; o != nil && o.Lang != d.Lang {
-		c := plan.CarriedOf(o)
+		c := w.sourceCarried(root.Source)
 		c.Reason = declare(d.Declare, o.Lang, o.Reason, o.What)
 		top = append(top, piece{text: carry1(c), at: o.Span.Start})
 	}

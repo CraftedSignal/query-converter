@@ -164,8 +164,10 @@ for steps and sources). Rule metadata of this language goes back to its place.
 
 **W7. Data sources.** A source from another language becomes the placeholder of this language
 and the skeleton carries the original: KQL `Source` (`Source_1`, `Source_2` … when the query has
-several, see `Writer.Slots`), SPL `index=YOUR_INDEX` (`index=YOUR_INDEX_1` …), EQL `any`, Sigma
-`logsource: {}`. LEQL and FQL have no data source in the query text.
+several), SPL `index=YOUR_INDEX` (`index=YOUR_INDEX_1` …), EQL `any`, Sigma `logsource: {}`.
+LEQL and FQL have no data source in the query text. A pipeline language spells its placeholder
+in `Dialect.Placeholder` and writes a foreign source with `Writer.Placeholders`; the skeleton
+names the placeholder in the carried note when there are several.
 
 ## Tests
 

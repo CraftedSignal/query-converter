@@ -81,7 +81,7 @@ func explain(target string, reason plan.Reason) string {
 	return ""
 }
 
-var whatUnsafe = regexp.MustCompile(`[^A-Za-z0-9_:.\-]`)
+var whatUnsafe = regexp.MustCompile(`[^A-Za-z0-9_:.=\-]`)
 
 func safeWhat(what string) string {
 	what = whatUnsafe.ReplaceAllString(what, "_")
@@ -171,7 +171,13 @@ func Encode(target string, c plan.Carried) string {
 		return ""
 	}
 	if c.Reason == plan.Comment {
-		return comment(target, c.Text)
+		text := c.Text
+		// A comment from another language gets the usual space after a
+		// line-comment marker. A comment of this language stays as written.
+		if c.Lang != target && target != plan.SPL && text != "" && text[0] != ' ' && text[0] != '\t' {
+			text = " " + text
+		}
+		return comment(target, text)
 	}
 	if target == plan.Sigma {
 		return ""
