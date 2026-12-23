@@ -39,6 +39,17 @@ import "testing"
 //     key is known to have a value.
 // 11. Present: the time of the event has a value from the start and through
 //     a time bucket, but not after a step that replaces it by something else.
+//     Through an aggregation: a key has a value in every row of the result
+//     when the aggregation leaves out the rows without it or when it had one
+//     in every row before, a count always, and no other field is there any
+//     more; an aggregation that keeps the rows (per row, running) changes no
+//     other field. Through a join: the rows of an inner, left outer, left semi
+//     or left anti join are rows of the left side with their own fields, the
+//     other kinds bring rows of the right side that have none of them.
+//     Through a union: the rows it adds count as much as the rows before it,
+//     so a test on one side only says nothing, and the time of the event is
+//     there only when every branch gives events: not rows written in the
+//     query, groups, or a binding nobody followed.
 // 12. TimeBound: only a test that limits the time of the event by a value
 //     that is the same for every row is a time range. A comparison with a
 //     field, an equality, a negation, an "or" with another test, a test of
@@ -58,7 +69,12 @@ import "testing"
 //     is missing otherwise, a key filled or computed before the grouping or
 //     in it, a column computed in the list or before it, a join that takes
 //     one left row per key, a lookup table or the query that reads it, a
-//     text that holds JSON parsed or not, capture groups by name or number.
+//     text that holds JSON parsed or not, capture groups by name or number,
+//     the row with the greatest value (for a computed key, of all rows, or
+//     some of its fields) as sorted rows and the first of them, rows looked
+//     up in a query as a join that keeps the rows without a match, the first
+//     group around a whole expression as the whole match, a whole number to
+//     the base sixteen.
 // 14. Canon: two queries give one text: another operator, another kind of
 //     text test, letter case, rows without the field kept or dropped, a test
 //     before or after counting, assignments that read each other, another
@@ -66,7 +82,10 @@ import "testing"
 //     fixed bound with or without the bound itself, the whole value or a
 //     part of it, a dot that stops at a line break or not, a test of another
 //     field beside it, a key filled with another text or one key of two, a
-//     computed key that an aggregate reads, the group after an unnamed one.
+//     computed key that an aggregate reads, the group after an unnamed one,
+//     a key computed another way or read by the value it is sorted by, a
+//     group around a part or the first of two, the first row where any row
+//     was not asked for, a join that drops rows a lookup keeps.
 // 15. Canon, loose: leaving out a declared difference hides another one.
 // 16. Canon gives two answers for one plan.
 // 17. Canon changes the plan it is asked about.
@@ -187,7 +206,44 @@ func TestPresent(t *testing.T) {
 		{"sort and limit keep it", []Stage{filter(eq("x", "a")), &Sort{}, &Limit{N: "5"}}, "x", true},
 		{"another field assigned in between", []Stage{filter(eq("x", "a")), &Extend{Sets: []Assign{{Name: "y", Value: Str("1")}}}}, "x", true},
 		{"the field assigned in between", []Stage{filter(eq("x", "a")), &Extend{Sets: []Assign{{Name: "x", Value: F("z")}}}}, "x", false},
-		{"an aggregate in between", []Stage{filter(eq("x", "a")), &Aggregate{Keys: []Key{{Name: "x"}}}}, "x", false},
+		{"a key of an aggregate that leaves out the rows without it", []Stage{&Aggregate{Keys: []Key{{Name: "x"}}}}, "x", true},
+		{"a key of an aggregate that keeps the rows without it", []Stage{&Aggregate{Keys: []Key{{Name: "x"}}, KeepMissing: true}}, "x", false},
+		{"a key that had a value before an aggregate that keeps the rows without it",
+			[]Stage{filter(eq("x", "a")), &Aggregate{Keys: []Key{{Name: "x"}}, KeepMissing: true}}, "x", true},
+		{"a field that is no key of the aggregate in between", []Stage{filter(eq("x", "a")), &Aggregate{Keys: []Key{{Name: "y"}}}}, "x", false},
+		{"a key computed from the event time, the rows without it kept",
+			[]Stage{&Aggregate{Keys: []Key{{Name: "h", Value: hour(&EventTime{})}}, KeepMissing: true}}, "h", true},
+		{"a key computed from a field without a value, the rows without it kept",
+			[]Stage{&Aggregate{Keys: []Key{{Name: "h", Value: hour(F("z"))}}, KeepMissing: true}}, "h", false},
+		{"a count", []Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}}, "n", true},
+		{"a sum", []Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggSum, Args: []Expr{F("b")}}}}}, "n", false},
+		{"an aggregate that keeps the rows changes no other field",
+			[]Stage{filter(eq("x", "a")), &Aggregate{Scope: PerRow, Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}}, "x", true},
+		{"the event time as a key of an aggregate that keeps the rows without it",
+			[]Stage{&Aggregate{Keys: []Key{{Name: TimeName}}, KeepMissing: true}}, TimeName, true},
+		{"after an inner join", []Stage{filter(eq("x", "a")), &Join{Kind: JoinInner}}, "x", true},
+		{"after a left outer join", []Stage{filter(eq("x", "a")), &Join{Kind: JoinLeftOuter}}, "x", true},
+		{"after a left anti join", []Stage{filter(eq("x", "a")), &Join{Kind: JoinLeftAnti}}, "x", true},
+		{"after a right outer join", []Stage{filter(eq("x", "a")), &Join{Kind: JoinRightOuter}}, "x", false},
+		{"after a full outer join", []Stage{filter(eq("x", "a")), &Join{Kind: JoinFullOuter}}, "x", false},
+		{"the event time after a left outer join", []Stage{&Join{Kind: JoinLeftOuter}}, TimeName, true},
+		{"the event time after a right semi join", []Stage{&Join{Kind: JoinRightSemi}}, TimeName, false},
+		{"after a union with rows that passed no such test",
+			[]Stage{filter(eq("x", "a")), &Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceNone}}}}}, "x", false},
+		{"after a union with rows that passed such a test too",
+			[]Stage{filter(eq("x", "a")), &Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceNone}, Stages: []Stage{filter(eq("x", "b"))}}}}}, "x", true},
+		{"after a union, the test only on the rows it adds",
+			[]Stage{&Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceNone}, Stages: []Stage{filter(eq("x", "b"))}}}}}, "x", false},
+		{"the event time after a union with other events",
+			[]Stage{&Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceNamed, Names: []string{"T"}}, Stages: []Stage{filter(eq("x", "b"))}}}}}, TimeName, true},
+		{"the event time after a union with rows written in the query",
+			[]Stage{&Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceRows, Names: []string{"x"}}}}}}, TimeName, false},
+		{"the event time after a union with groups of events",
+			[]Stage{&Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceNone}, Stages: []Stage{&Aggregate{Keys: []Key{{Name: "x"}}}}}}}}, TimeName, false},
+		{"the event time after a union with a union of events as its source",
+			[]Stage{&Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceUnion, Sub: []*Pipeline{{Source: &Source{Kind: SourceNone}}, {Source: &Source{Kind: SourceNone}}}}}}}}, TimeName, true},
+		{"the event time after a union with a binding as its source",
+			[]Stage{&Union{Branches: []*Pipeline{{Source: &Source{Kind: SourceLet, Names: []string{"b"}}}}}}, TimeName, false},
 		{"an earlier filter after an aggregate does not count", []Stage{filter(eq("x", "a")), &Aggregate{}, filter(eq("y", "b"))}, "x", false},
 		{"kept by a keep list", []Stage{filter(eq("x", "a")), &Project{Mode: Keep, Cols: []Col{{Name: "x"}}}}, "x", true},
 		{"renamed in between", []Stage{filter(eq("x", "a")), &Project{Mode: Rename, Cols: []Col{{Name: "x", From: F("w")}}}}, "x", false},

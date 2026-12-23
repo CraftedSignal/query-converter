@@ -443,6 +443,25 @@ func unwrapped(s string) string {
 	return s[len("(?:") : len(s)-1]
 }
 
+// wholeGroup returns the inside of an expression that is one capture group
+// around everything, and the expression itself when it is not.
+func wholeGroup(s string) string {
+	if !strings.HasPrefix(s, "(") || strings.HasPrefix(s, "(?") {
+		return s
+	}
+	closes := -1
+	scanRegex(s, func(i, depth int) bool {
+		if s[i] == ')' && depth == 0 {
+			closes = i
+		}
+		return closes >= 0
+	})
+	if closes != len(s)-1 {
+		return s
+	}
+	return s[1 : len(s)-1]
+}
+
 // escapedAt reports whether the character at i has a backslash that escapes it.
 func escapedAt(s string, i int) bool {
 	n := 0

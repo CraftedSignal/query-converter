@@ -4,12 +4,47 @@ package plan
 // a value in the named field: an earlier filter requires one, and no step in
 // between changes the field or brings in rows the filter did not see. The
 // time of the event (TimeName) has a value from the start, and so has a count
-// after the aggregation that computes it.
+// after the aggregation that computes it. A key of an aggregation has one in
+// every row of the result when the aggregation leaves out the rows without it.
+// After a union the rows it adds must have the value too.
 //
 // Writers use it where languages differ on rows without a value: a group-by
 // key that is Present needs no guard, whatever the two languages do with a
 // missing key.
 func Present(stages []Stage, i int, name string) bool {
+	return presentFrom(nil, stages, i, name)
+}
+
+// presentAtEnd is Present for the rows a whole pipeline gives.
+func presentAtEnd(p *Pipeline, name string) bool {
+	return p != nil && presentFrom(p.Source, p.Stages, len(p.Stages), name)
+}
+
+// atStart reports whether every row a source gives has a value in the field.
+// Events have their time; a union has what all of its parts have. Rows
+// written in the query, a binding and a source nobody read are not known to
+// have anything. Without a source the rows are events.
+func atStart(from *Source, name string) bool {
+	if from == nil {
+		return name == TimeName
+	}
+	switch from.Kind {
+	case SourceNone, SourceNamed:
+		return name == TimeName
+	case SourceUnion:
+		for _, sub := range from.Sub {
+			if !presentAtEnd(sub, name) {
+				return false
+			}
+		}
+		return len(from.Sub) > 0
+	}
+	return false
+}
+
+// presentFrom is Present for the stages of a pipeline that reads from a
+// source.
+func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 	for j := min(i, len(stages)) - 1; j >= 0; j-- {
 		switch st := stages[j].(type) {
 		case *Filter:
@@ -23,7 +58,7 @@ func Present(stages []Stage, i int, name string) bool {
 				if st.Sets[k].Name == name {
 					// With an order, an earlier assignment of the same step
 					// could change what the value reads.
-					return !st.Sequential && valuePresent(stages, j, st.Sets[k].Value)
+					return !st.Sequential && valueFrom(from, stages, j, st.Sets[k].Value)
 				}
 			}
 		case *Project:
@@ -40,27 +75,67 @@ func Present(stages []Stage, i int, name string) bool {
 					return a.Fn == AggCount || a.Fn == AggDCount
 				}
 			}
+			if st.Scope != PerGroup {
+				// The rows stay, each with its own fields.
+				continue
+			}
+			key := -1
+			for k := range st.Keys {
+				if st.Keys[k].Name == name {
+					key = k
+				}
+			}
+			switch {
+			case key < 0:
+				// Of the rows only the keys and the results are left.
+				return false
+			case !st.KeepMissing:
+				return true
+			case st.Keys[key].Value != nil:
+				return valueFrom(from, stages, j, st.Keys[key].Value)
+			}
+			// The key is the field as it was before.
+		case *Join:
+			switch st.Kind {
+			case JoinInner, JoinInnerUnique, JoinLeftOuter, JoinLeftSemi, JoinLeftAnti:
+				// Every row is a row of the left side with its own fields.
+				continue
+			}
 			return false
+		case *Union:
+			// The rows before the union are among its rows, with the rows
+			// of every branch.
+			for _, branch := range st.Branches {
+				if !presentAtEnd(branch, name) {
+					return false
+				}
+			}
 		default:
 			if !untouched(st, name) {
 				return false
 			}
 		}
 	}
-	return name == TimeName
+	return atStart(from, name)
 }
 
 // valuePresent reports whether a computed value is known for every row that
 // reaches stages[i]: a field or the event time that is Present, or a bucket
 // of one (rounding keeps a value a value).
 func valuePresent(stages []Stage, i int, value Expr) bool {
+	return valueFrom(nil, stages, i, value)
+}
+
+// valueFrom is valuePresent for the stages of a pipeline that reads from a
+// source.
+func valueFrom(from *Source, stages []Stage, i int, value Expr) bool {
 	switch x := value.(type) {
 	case *EventTime:
-		return Present(stages, i, TimeName)
+		return presentFrom(from, stages, i, TimeName)
 	case *Field:
-		return Present(stages, i, x.Name)
+		return presentFrom(from, stages, i, x.Name)
 	case *Call:
-		return x.Fn == FnBin && len(x.Args) > 0 && valuePresent(stages, i, x.Args[0])
+		return x.Fn == FnBin && len(x.Args) > 0 && valueFrom(from, stages, i, x.Args[0])
 	}
 	return false
 }

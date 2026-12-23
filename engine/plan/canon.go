@@ -3,6 +3,7 @@ package plan
 import (
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,9 @@ type Loose struct {
 	// Format: the letters with which a time is written as text or read from
 	// it (note "time-format"): which time it is still counts.
 	Format bool
+	// AnyRow: the value of the first or the last row of a group is the value
+	// of any row. The source asks for any row, so every row is right.
+	AnyRow bool
 }
 
 // Canon renders what q means: two plans that are the same query by the rules
@@ -248,6 +252,9 @@ func (c *canon) stage(st Stage) []Stage {
 		return nil
 	}
 	st = MapStage(st, c.node)
+	if x, ok := st.(*Lookup); ok {
+		st = lookedUp(x)
+	}
 	switch x := st.(type) {
 	case *Filter:
 		x.Cond = test(x.Cond)
@@ -272,12 +279,15 @@ func (c *canon) stage(st Stage) []Stage {
 		if c.loose.Missing || len(x.Keys) == 0 {
 			x.KeepMissing = false
 		}
-		if first := firstRow(x); first != nil {
+		if first := c.firstRow(x); first != nil {
 			return first
 		}
 		for i := range x.Aggs {
 			c.rows(&x.Aggs[i])
 			byTime(&x.Aggs[i])
+			if a := &x.Aggs[i]; c.loose.AnyRow && (a.Fn == AggFirst || a.Fn == AggLast) {
+				a.Fn = AggAny
+			}
 		}
 	case *Extract:
 		return fields(x)
@@ -340,21 +350,6 @@ func (c *canon) stage(st Stage) []Stage {
 		for i, branch := range x.Branches {
 			x.Branches[i] = c.pipeline(branch)
 		}
-	case *Lookup:
-		if x.Right == nil && x.Table != "" {
-			// A table by its name is a data source; the columns it gives are
-			// the keys and the ones asked for.
-			right := &Pipeline{Source: &Source{Kind: SourceNone}}
-			if x.Out != nil {
-				var cols []Col
-				for _, key := range x.Keys {
-					cols = append(cols, Col{Name: key.Right})
-				}
-				right.Stages = []Stage{&Project{Mode: Keep, Cols: append(cols, x.Out...)}}
-			}
-			x.Right, x.Table, x.Out = right, "", nil
-		}
-		x.Right = c.pipeline(x.Right)
 	case *Sequence:
 		for i := range x.Steps {
 			x.Steps[i].Cond = test(x.Steps[i].Cond)
@@ -363,29 +358,94 @@ func (c *canon) stage(st Stage) []Stage {
 	return []Stage{st}
 }
 
-// firstRow writes "the whole row with the greatest value, for every key" as
-// what it is: the rows by that value, greatest first, and the first row of
-// every key. A row without the value is never the one, so such rows go last.
-func firstRow(x *Aggregate) []Stage {
-	if x.Scope != PerGroup || len(x.Keys) == 0 || len(x.Aggs) != 1 {
+// lookedUp writes a lookup as what it is: a join with the table or the query
+// that keeps the rows without a match. A table by its name is a data source;
+// the columns it gives are the keys and the ones asked for.
+func lookedUp(x *Lookup) Stage {
+	right := &Pipeline{Source: &Source{Kind: SourceNone}}
+	if x.Right != nil {
+		right = &Pipeline{Source: x.Right.Source, Stages: append([]Stage(nil), x.Right.Stages...)}
+	}
+	if x.Out != nil {
+		var cols []Col
+		for _, key := range x.Keys {
+			cols = append(cols, Col{Name: key.Right})
+		}
+		right.Stages = append(right.Stages, &Project{Mode: Keep, Cols: append(cols, x.Out...)})
+	}
+	return &Join{Span: x.Span, Kind: JoinLeftOuter, Keys: x.Keys, Right: right}
+}
+
+// firstRow writes "the row with the greatest value, for every key" as what it
+// is: the rows by that value, greatest first, and the first row of every key,
+// or the first row of all when there is no key. A row without the value is
+// never the one, so such rows go last. Of the row either all is kept, or the
+// keys, the value and the fields that are listed.
+// A key that is computed is assigned first, unless the value or another key
+// reads a field of that name: they mean the field as it was.
+func (c *canon) firstRow(x *Aggregate) []Stage {
+	if x.Scope != PerGroup || len(x.Aggs) != 1 {
 		return nil
 	}
 	a := x.Aggs[0]
-	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) != 2 || a.Cond != nil {
+	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) < 2 || a.Cond != nil {
 		return nil
 	}
-	if _, row := a.Args[1].(*Star); !row {
-		return nil
+	var cols []Col
+	if _, row := a.Args[1].(*Star); !row || len(a.Args) != 2 {
+		// The value keeps its name only when it is a field by that name.
+		if of, ok := fieldName(a.Args[0]); !ok || of != a.Name {
+			return nil
+		}
+		for _, key := range x.Keys {
+			cols = append(cols, Col{Name: key.Name})
+		}
+		for _, arg := range a.Args {
+			name, ok := fieldName(arg)
+			if !ok {
+				return nil
+			}
+			cols = append(cols, Col{Name: name})
+		}
 	}
 	keys := make([]Expr, len(x.Keys))
+	var sets []Assign
+	read := Reads(a.Args[0])
 	for i, key := range x.Keys {
 		if key.Value != nil {
-			return nil
+			sets = append(sets, Assign{Name: key.Name, Value: key.Value})
+			read = append(read, Reads(key.Value)...)
 		}
 		keys[i] = named(key.Name)
 	}
+	for _, set := range sets {
+		if slices.Contains(read, set.Name) {
+			return nil
+		}
+	}
 	by := SortKey{Value: a.Args[0], Desc: a.Fn == AggArgMax, Nulls: NullsLast}
-	return []Stage{&Sort{Keys: []SortKey{by}}, &Dedup{Keys: sorted(keys), KeepMissing: x.KeepMissing}}
+	stages := []Stage{&Sort{Keys: []SortKey{by}}, &Dedup{Keys: sorted(keys), KeepMissing: x.KeepMissing}}
+	if len(keys) == 0 {
+		stages[1] = &Limit{N: "1"}
+	}
+	if len(sets) > 0 {
+		stages = append(c.assignments(&Extend{Sets: sets}), stages...)
+	}
+	if cols != nil {
+		stages = append(stages, &Project{Mode: Keep, Cols: cols})
+	}
+	return stages
+}
+
+// fieldName returns the name of a field that is read as it is.
+func fieldName(e Expr) (string, bool) {
+	switch x := e.(type) {
+	case *Field:
+		return x.Name, true
+	case *EventTime:
+		return TimeName, true
+	}
+	return "", false
 }
 
 // named reads the field of a name: the time of the event has a node of its own.
@@ -721,7 +781,6 @@ func fields(x *Extract) []Stage {
 	// A name stands for the group of that name; without such a group the
 	// names go by position.
 	byName, _ := captureGroups(x.Regex)
-	regex := Str(plainEscapes(unnamedGroups(x.Regex)))
 	out := make([]Stage, len(x.Names))
 	for i, name := range x.Names {
 		number, ok := byName[name]
@@ -729,9 +788,31 @@ func fields(x *Extract) []Stage {
 			number = i + 1
 		}
 		group := &Lit{Kind: Int, Text: strconv.Itoa(number)}
-		out[i] = &Extend{Sets: []Assign{{Name: name, Value: &Call{Fn: FnExtract, Args: []Expr{x.From, regex, group}}}}}
+		value := &Call{Fn: FnExtract, Args: []Expr{x.From, Str(x.Regex), group}}
+		extraction(value)
+		out[i] = &Extend{Sets: []Assign{{Name: name, Value: value}}}
 	}
 	return out
+}
+
+// extraction writes the text a regular expression takes from a value in its
+// one form: the groups without their names, and the first group as the whole
+// match when it is around everything.
+func extraction(x *Call) {
+	if len(x.Args) < 2 {
+		return
+	}
+	lit, ok := x.Args[1].(*Lit)
+	if !ok || lit.Kind != String {
+		return
+	}
+	regex := plainEscapes(unnamedGroups(lit.Text))
+	if len(x.Args) == 3 && DumpExpr(x.Args[2]) == DumpExpr(&Lit{Kind: Int, Text: "1"}) {
+		if inside := wholeGroup(regex); inside != regex {
+			regex, x.Args[2] = inside, &Lit{Kind: Int, Text: "0"}
+		}
+	}
+	x.Args[1] = Str(regex)
 }
 
 // aggregate appends an aggregation in its one form.
@@ -1013,6 +1094,12 @@ func (c *canon) node(e Expr) Expr {
 		if x.Kind == Duration {
 			return seconds(x.Text)
 		}
+		if x.Kind == Int && len(x.Text) > 2 && strings.EqualFold(x.Text[:2], "0x") {
+			// A whole number to the base sixteen is that number.
+			if n, err := strconv.ParseUint(x.Text[2:], 16, 64); err == nil {
+				x.Text = strconv.FormatUint(n, 10)
+			}
+		}
 		if x.Kind == Time {
 			x.Text = moment(x.Text)
 		}
@@ -1130,11 +1217,7 @@ func (c *canon) node(e Expr) Expr {
 	case *Call:
 		switch x.Fn {
 		case FnExtract:
-			if len(x.Args) > 1 {
-				if lit, ok := x.Args[1].(*Lit); ok && lit.Kind == String {
-					x.Args[1] = Str(plainEscapes(unnamedGroups(lit.Text)))
-				}
-			}
+			extraction(x)
 		case FnConcat:
 			return oneFormat(x)
 		case FnFormatTime, FnParseTime:

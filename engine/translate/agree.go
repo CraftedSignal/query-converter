@@ -23,16 +23,17 @@ const differenceRunes = 400
 // Otherwise it returns Same, or Differs with the first line in which the two
 // differ.
 //
-// Three things are the same on both sides without a note. A text field of
+// Four things are the same on both sides without a note. A text field of
 // KQL is never missing, it is empty: a query from or to KQL cannot keep the
 // two apart. A source that does not say where the rows without a sort key go
-// leaves every place right. And the field one side reads as the time of the
+// leaves every place right, and one that asks for the value of any row of a
+// group leaves every row right. And the field one side reads as the time of the
 // event is that field on the other side too: a language without a field of
 // its own for it is written with the source's name (Query.TimeField), which
 // its reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source)}
+	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source)}
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -67,7 +68,8 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 }
 
 // placesNulls reports whether a query says, for one of its sort keys, where
-// the rows without that key go.
+// the rows without that key go. The row with the greatest or the smallest
+// value says it too: a row without the value is never the one.
 func placesNulls(q *plan.Query) bool {
 	for _, p := range plan.Pipelines(q) {
 		for _, st := range p.Stages {
@@ -77,10 +79,33 @@ func placesNulls(q *plan.Query) bool {
 				keys = x.Keys
 			case *plan.Top:
 				keys = x.Keys
+			case *plan.Aggregate:
+				for _, a := range x.Aggs {
+					if a.Fn == plan.AggArgMax || a.Fn == plan.AggArgMin {
+						return true
+					}
+				}
 			}
 			for _, key := range keys {
 				if key.Nulls != plan.NullsDefault {
 					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// takesAnyRow reports whether a query asks for the value of any row of a
+// group.
+func takesAnyRow(q *plan.Query) bool {
+	for _, p := range plan.Pipelines(q) {
+		for _, st := range p.Stages {
+			if agg, ok := st.(*plan.Aggregate); ok {
+				for _, a := range agg.Aggs {
+					if a.Fn == plan.AggAny {
+						return true
+					}
 				}
 			}
 		}

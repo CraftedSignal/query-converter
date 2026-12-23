@@ -183,6 +183,17 @@ func TestCompare(t *testing.T) {
 		return q
 	}
 	b := eq(plan.Span{}, "b", "y")
+	// The whole row with the greatest value of every group, and the rows by
+	// that value with the first of every group: the rows without the value
+	// are never the ones, wherever a sort puts them.
+	greatest := &plan.Aggregate{Keys: []plan.Key{{Name: "a"}}, Aggs: []plan.Agg{{Name: "b", Fn: plan.AggArgMax, Native: "arg_max", Args: []plan.Expr{plan.F("b"), &plan.Star{}}}}}
+	firstOf := func(nulls plan.NullOrder) []plan.Stage {
+		return []plan.Stage{&plan.Sort{Keys: []plan.SortKey{{Value: plan.F("b"), Desc: true, Nulls: nulls}}}, &plan.Dedup{Keys: []plan.Expr{plan.F("a")}}}
+	}
+	// The value of one row of every group: of any row, or of the first.
+	taken := func(fn string) plan.Stage {
+		return &plan.Aggregate{Keys: []plan.Key{{Name: "a"}}, Aggs: []plan.Agg{{Name: "v", Fn: fn, Native: fn, Args: []plan.Expr{plan.F("b")}}}}
+	}
 
 	cases := []struct {
 		name    string
@@ -199,6 +210,10 @@ func TestCompare(t *testing.T) {
 			inPlace(), read(keep(plan.Span{}, b), keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
 		{"a binding kept as text, its step in the query gone",
 			inPlace(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Differs},
+		{"the row with the greatest value, as the first of the rows with those without the value last", query(greatest), read(firstOf(plan.NullsLast)...), nil, nil, Same},
+		{"the row with the greatest value, as the first of the rows with those without the value anywhere", query(greatest), read(firstOf(plan.NullsDefault)...), nil, nil, Differs},
+		{"the value of any row asked for, that of the first row taken", query(taken(plan.AggAny)), read(taken(plan.AggFirst)), nil, nil, Same},
+		{"the value of the first row asked for, that of any row taken", query(taken(plan.AggFirst)), read(taken(plan.AggAny)), nil, nil, Differs},
 		{"a negation that is gone", query(keep(at(0, 14), &plan.Not{X: a})), read(keep(plan.Span{}, a)), nil, nil, Differs},
 		{"another operator", query(keep(at(0, 14), &plan.Cmp{Op: plan.Lt, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})),
 			read(keep(plan.Span{}, &plan.Cmp{Op: plan.Le, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})), nil, nil, Differs},
