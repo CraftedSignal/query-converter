@@ -344,6 +344,10 @@ func (in *inliner) expr(e Expr) Expr {
 			}
 		}
 		if (x.Fn == FnHasAny || x.Fn == FnHasAll) && len(x.Args) == 2 {
+			if one, ok := x.Args[1].(*Lit); ok && one.Kind == String {
+				// One text bound as a dynamic value is a list of one.
+				return &Match{Span: x.Span, Kind: Term, X: x.Args[0], Pattern: one, CI: true}
+			}
 			if list, ok := x.Args[1].(*Call); ok && list.Fn == FnArray {
 				tests := make([]Expr, len(list.Args))
 				for i, item := range list.Args {

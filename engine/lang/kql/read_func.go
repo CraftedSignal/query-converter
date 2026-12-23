@@ -294,6 +294,24 @@ next:
 var privateNetworks = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 
 // testCall reads the functions that are tests in the plan.
+// bound is what a let gives the name e, or e.
+func (p *parser) bound(e plan.Expr) plan.Expr {
+	if x, ok := e.(*plan.Field); ok {
+		if let := p.r.lets[x.Name]; let != nil && let.Value != nil && let.Params == nil {
+			return let.Value
+		}
+	}
+	return e
+}
+
+func literalNodes(exprs []plan.Expr) []node {
+	out := make([]node, len(exprs))
+	for i, e := range exprs {
+		out[i] = value(e)
+	}
+	return out
+}
+
 // collection reports whether e is a list or a bag written in the query.
 func (p *parser) collection(e plan.Expr, depth int) bool {
 	switch x := e.(type) {
@@ -338,9 +356,18 @@ func (p *parser) testCall(span plan.Span, name string, args []node, vals []plan.
 		return test(plan.TNot(plan.Known(&plan.IsEmpty{Span: span, X: vals[0]}))), true
 	case (name == "ipv4_is_in_range" || name == "ipv6_is_in_range") && n == 2:
 		return test(cidr(vals[0], vals[1])), true
+	case name == "ipv4_is_match" && n == 2:
+		// Without a prefix length the function compares two addresses.
+		if lit, ok := p.bound(vals[1]).(*plan.Lit); ok && lit.Kind == plan.String && strings.Contains(lit.Text, "/") {
+			return test(cidr(vals[0], lit)), true
+		}
 	case (name == "ipv4_is_in_any_range" || name == "ipv6_is_in_any_range") && n >= 2:
 		var truths []plan.Truth
-		for _, network := range values(args[1:], nil) {
+		networks := values(args[1:], nil)
+		for i := range networks {
+			networks[i] = p.bound(networks[i])
+		}
+		for _, network := range values(literalNodes(networks), nil) {
 			// A list that is not literal has no plan form.
 			if lit, ok := network.(*plan.Lit); !ok || lit.Kind != plan.String {
 				return node{}, false

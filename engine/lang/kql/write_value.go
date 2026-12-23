@@ -20,11 +20,16 @@ func (c *speller) timeName(span plan.Span) string {
 		// A plan that came through another language keeps the KQL name.
 		for _, name := range eventTimeNames {
 			if c.w.Query().TimeField == name {
-				return name
+				return c.freeTimeName(name)
 			}
 		}
-		c.w.Note(span, "assumed-definition", "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.")
-		return sentinelTime
+		name := c.freeTimeName(sentinelTime)
+		if name == sentinelTime {
+			c.w.Note(span, "assumed-definition", "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.")
+		} else {
+			c.w.Note(span, "assumed-definition", "The event time is written as %s (Microsoft Defender XDR), because the query has another column of the name TimeGenerated.", name)
+		}
+		return name
 	}
 	q := c.w.Query()
 	bound := map[string]bool{}
@@ -41,10 +46,10 @@ func (c *speller) timeName(span plan.Span) string {
 			}
 		}
 		if found != "" {
-			return found
+			return c.freeTimeName(found)
 		}
 	}
-	return sentinelTime
+	return c.freeTimeName(sentinelTime)
 }
 
 // column writes the name of a column; span is the step that names it.

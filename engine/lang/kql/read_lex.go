@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -317,22 +318,47 @@ func (l *lexer) emit(kind tokKind, start int, text string) {
 
 var operators = []string{"==", "=~", "!=", "!~", "<>", "<=", ">=", "..", "=>", "||", "&&"}
 
-// unescape writes the character that a backslash before c stands for.
-func unescape(b *strings.Builder, c byte) {
-	switch c {
-	case 'n':
-		b.WriteByte('\n')
-	case 'r':
-		b.WriteByte('\r')
-	case 't':
-		b.WriteByte('\t')
-	case '\\', '"', '\'':
-		b.WriteByte(c)
-	default:
-		// Not a KQL escape: keep both characters.
-		b.WriteByte('\\')
-		b.WriteByte(c)
+// escapes are the one-character escapes of a string literal.
+var escapes = map[byte]byte{'\\': '\\', '"': '"', '\'': '\'', 'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v'}
+
+// codeEscapes are the escapes that give a character by its number: the
+// letter, the base and the most digits that are read.
+var codeEscapes = map[byte]struct{ base, digits int }{'u': {16, 4}, 'U': {16, 8}, 'x': {16, 2}}
+
+// unescape writes the character that a backslash before s stands for and
+// returns how many bytes of s it takes. s is not empty.
+//
+// Anything that is no escape keeps both characters. Kusto's library gives the
+// bare character, but the queries that hold one, "\Windows\System32\en-US",
+// mean the path.
+func unescape(b *strings.Builder, s string) int {
+	if r, ok := escapes[s[0]]; ok {
+		b.WriteByte(r)
+		return 1
 	}
+	base, start, most := 8, 0, 3
+	if code, ok := codeEscapes[s[0]]; ok {
+		base, start, most = code.base, 1, code.digits
+	}
+	end := start
+	for end < len(s) && end-start < most && digitIn(s[end], base) {
+		end++
+	}
+	if end > start {
+		n, err := strconv.ParseUint(s[start:end], base, 32)
+		if err == nil && utf8.ValidRune(rune(n)) {
+			b.WriteRune(rune(n))
+			return end
+		}
+	}
+	b.WriteByte('\\')
+	b.WriteByte(s[0])
+	return 1
+}
+
+func digitIn(c byte, base int) bool {
+	_, err := strconv.ParseUint(string(c), base, 8)
+	return err == nil
 }
 
 // typographic are the quotation marks that text copied from a web page holds
@@ -359,8 +385,7 @@ func (l *lexer) pasted() bool {
 	var b strings.Builder
 	for i := 0; i < end; i++ {
 		if rest[i] == '\\' && i+1 < end {
-			i++
-			unescape(&b, rest[i])
+			i += unescape(&b, rest[i+1:end])
 			continue
 		}
 		b.WriteByte(rest[i])
@@ -523,8 +548,7 @@ func (l *lexer) quoted(start, quote int, verbatim bool) {
 			l.unterminated(start, i)
 			return
 		case c == '\\' && !verbatim && i+1 < len(text) && text[i+1] != '\n':
-			i++
-			unescape(&b, text[i])
+			i += unescape(&b, text[i+1:])
 		default:
 			b.WriteByte(c)
 		}

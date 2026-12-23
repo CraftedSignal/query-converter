@@ -76,6 +76,9 @@ func combine(level int, items []frag) frag {
 type speller struct {
 	w   *emit.Writer
 	own bool // the plan was read from KQL
+	// plain holds the names of the event time that are fields of their own
+	// in the pipeline of the step.
+	plain map[string]bool
 	// lost: an earlier step was not written.
 	lost bool
 	no   *emit.Cannot
@@ -679,6 +682,11 @@ func (c *speller) index(x *plan.Index) frag {
 		if identifier(lit.Text) {
 			return atom(base + "." + lit.Text)
 		}
+	}
+	// The pinned parser does not read an index directly on a name in
+	// brackets.
+	if strings.HasPrefix(base, "['") && strings.HasSuffix(base, "']") {
+		base = "(" + base + ")"
 	}
 	return atom(base + "[" + c.value(x.Key) + "]")
 }

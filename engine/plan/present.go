@@ -42,6 +42,9 @@ func atStart(from *Source, name string) bool {
 	return false
 }
 
+// oneOf lists the aggregates that give one of the values of their group.
+var oneOf = map[string]bool{AggMin: true, AggMax: true, AggFirst: true, AggLast: true, AggAny: true}
+
 // presentFrom is Present for the stages of a pipeline that reads from a
 // source.
 func presentFrom(from *Source, stages []Stage, i int, name string) bool {
@@ -71,8 +74,11 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 		case *Aggregate:
 			for _, a := range st.Aggs {
 				if a.Name == name {
-					// A count is a number for every row of the result.
-					return a.Fn == AggCount || a.Fn == AggDCount
+					// A count is a number for every row of the result. Every
+					// group has a row: one value of a value that every row
+					// had is there too.
+					return a.Fn == AggCount || a.Fn == AggDCount ||
+						oneOf[a.Fn] && a.Cond == nil && len(a.Args) == 1 && valueFrom(from, stages, j, a.Args[0])
 				}
 			}
 			if st.Scope != PerGroup {

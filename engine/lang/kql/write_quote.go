@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -39,12 +40,33 @@ func dottedPath(name string) bool {
 var bracketQuoter = strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
 
 // bracket writes a name that is not a plain identifier.
-func bracket(name string) string { return "['" + bracketQuoter.Replace(name) + "']" }
+func bracket(name string) string { return "['" + visible(bracketQuoter.Replace(name)) + "']" }
 
 var quoter = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
 
 // quote writes a string literal.
-func quote(s string) string { return `"` + quoter.Replace(s) + `"` }
+func quote(s string) string { return `"` + visible(quoter.Replace(s)) + `"` }
+
+// visible writes the characters that do not show, controls and format marks,
+// by their number.
+func visible(s string) string {
+	hidden := func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+	if strings.IndexFunc(s, hidden) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case !hidden(r):
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			fmt.Fprintf(&b, `\U%08x`, r)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	return b.String()
+}
 
 // columnName writes the name of a column: in brackets when it is not a plain
 // identifier. A dot belongs to the name.

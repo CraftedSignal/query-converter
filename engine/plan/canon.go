@@ -122,22 +122,116 @@ func Canon(q *Query, loose Loose) string {
 	return Dump(out)
 }
 
-type canon struct{ loose Loose }
+type canon struct {
+	loose Loose
+	// filled holds the keys of the pipeline at hand that an earlier step
+	// gave empty text where they have no value (see unfilled and stays).
+	filled map[string]bool
+}
 
 func (c *canon) pipeline(p *Pipeline) *Pipeline {
 	if p == nil {
 		return nil
 	}
 	out := &Pipeline{Source: c.source(p.Source)}
+	defer func(outer map[string]bool) { c.filled = outer }(c.filled)
+	c.filled = map[string]bool{}
 	for _, st := range p.Stages {
 		for _, part := range c.stage(st) {
 			out.Stages = c.add(out.Stages, part)
+			c.stays(part)
 		}
 	}
 	if c.loose.Names {
 		out.Stages = unnamed(out.Stages)
 	}
 	return out
+}
+
+// other is the form for the steps of another pipeline: the keys filled in
+// this one say nothing there.
+func (c *canon) other() *canon { return &canon{loose: c.loose, filled: map[string]bool{}} }
+
+// stays keeps the filled keys (c.filled) across a step that follows the
+// fill: a key stays filled until a step gives the field another value, drops
+// it, or brings rows that never saw the fill.
+func (c *canon) stays(st Stage) {
+	if len(c.filled) == 0 {
+		return
+	}
+	only := func(keep func(name string) bool) {
+		for name := range c.filled {
+			if !keep(name) {
+				delete(c.filled, name)
+			}
+		}
+	}
+	none := func(string) bool { return false }
+	without := func(names ...string) {
+		for _, name := range names {
+			delete(c.filled, name)
+		}
+	}
+	switch x := st.(type) {
+	case *Filter, *Sort, *Limit, *Top, *Dedup:
+	case *Join:
+		switch x.Kind {
+		case JoinInner, JoinInnerUnique, JoinLeftOuter, JoinLeftSemi, JoinLeftAnti:
+			// Every row is a row of this side with its own fields.
+		default:
+			only(none)
+		}
+	case *Extend:
+		for _, set := range x.Sets {
+			without(set.Name)
+		}
+	case *Project:
+		switch x.Mode {
+		case Keep:
+			only(func(name string) bool { return keeps(x, name) })
+		case Drop, Rename:
+			for _, col := range x.Cols {
+				if col.Glob {
+					only(none)
+					return
+				}
+				without(col.Name)
+				if f, ok := col.From.(*Field); ok {
+					without(f.Name)
+				}
+			}
+		}
+	case *Aggregate:
+		if x.Scope != PerGroup {
+			for _, agg := range x.Aggs {
+				without(agg.Name)
+			}
+			return
+		}
+		only(func(name string) bool {
+			for _, key := range x.Keys {
+				if key.Name == name {
+					return key.Value == nil
+				}
+			}
+			return false
+		})
+	case *Extract:
+		without(x.Names...)
+	case *Expand:
+		// Every row it makes has the other fields of the row it came from.
+		without(x.Field)
+	case *Lookup:
+		if x.Out == nil {
+			only(none)
+			return
+		}
+		for _, col := range x.Out {
+			without(col.Name)
+		}
+	default:
+		only(none)
+	}
 }
 
 // unnamed calls every result of an aggregation and every key it computes by
@@ -326,7 +420,7 @@ func (c *canon) stage(st Stage) []Stage {
 				}
 			}
 			if x.FirstMatch && !unique {
-				x.Right.Stages = c.add(x.Right.Stages, once)
+				x.Right.Stages = c.other().add(x.Right.Stages, once)
 			}
 			if x.FirstMatch || unique {
 				x.FirstMatch = false
@@ -336,7 +430,7 @@ func (c *canon) stage(st Stage) []Stage {
 			x.Keys = append([]JoinKey(nil), x.Keys...)
 			for i, key := range x.Keys {
 				if key.Left != key.Right {
-					x.Right.Stages = c.add(x.Right.Stages, &Extend{Sets: []Assign{{Name: key.Left, Value: named(key.Right)}}})
+					x.Right.Stages = c.other().add(x.Right.Stages, &Extend{Sets: []Assign{{Name: key.Left, Value: named(key.Right)}}})
 					x.Keys[i].Right = key.Left
 				}
 			}
@@ -916,13 +1010,24 @@ func (c *canon) unfilled(stages []Stage, keys []Expr, inKey map[string]bool, kee
 	every := true
 	for _, key := range keys {
 		f, isField := key.(*Field)
-		if isField && (inKey[f.Name] || filled[f.Name]) {
+		if isField && (inKey[f.Name] || filled[f.Name] || c.filled[f.Name]) {
 			continue
 		}
 		every = every && has(rest, len(rest), key)
 	}
 	if !every && !keepMissing {
 		return stages, keepMissing, false
+	}
+	// The fills are gone from the steps: what they did holds for the steps
+	// after this one too.
+	if c.filled == nil {
+		c.filled = map[string]bool{}
+	}
+	for name := range filled {
+		c.filled[name] = true
+	}
+	for name := range inKey {
+		c.filled[name] = true
 	}
 	return rest, keepMissing || every && !c.loose.Missing, true
 }

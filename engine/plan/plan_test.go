@@ -28,6 +28,18 @@ import "testing"
 //     with the source's own name (Query.TimeField): it must be the name the
 //     query uses, also when the name occurs only as a column, and it must
 //     stay empty when the query never names the event time.
+//     Two names for the time of the event (KQL TimeGenerated and Timestamp)
+//     are one field only as long as they hold one value. A name that is
+//     given a value of the other, a name that is given a value while the
+//     other is still used afterwards, and the second of two names that one
+//     step keeps side by side must be a field of its own from there on:
+//     named the time, it would overwrite the time the query still reads, or
+//     give two results of one step one name. The same holds for the steps
+//     after a binding, a union or a join that brings such a field, and a
+//     sub-query decides for itself. A name that is given the other name
+//     itself, a bucket of itself, or any value while nothing else is used
+//     afterwards stays the time, as does the one name of a language that has
+//     only one.
 //  9. Finish, grouping key: a step that computes one field and the
 //     aggregation that groups by it become one aggregation, also for several
 //     such steps in a row and inside a sub-query of a binding's value, and
@@ -41,7 +53,9 @@ import "testing"
 //     a time bucket, but not after a step that replaces it by something else.
 //     Through an aggregation: a key has a value in every row of the result
 //     when the aggregation leaves out the rows without it or when it had one
-//     in every row before, a count always, and no other field is there any
+//     in every row before, a count always, the least, greatest, first, last or
+//     any value of a value that every row had (with no condition on the rows:
+//     every group has a row), and no other field is there any
 //     more; an aggregation that keeps the rows (per row, running) changes no
 //     other field. Through a join: the rows of an inner, left outer, left semi
 //     or left anti join are rows of the left side with their own fields, the
@@ -217,6 +231,14 @@ func TestPresent(t *testing.T) {
 			[]Stage{&Aggregate{Keys: []Key{{Name: "h", Value: hour(F("z"))}}, KeepMissing: true}}, "h", false},
 		{"a count", []Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}}, "n", true},
 		{"a sum", []Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggSum, Args: []Expr{F("b")}}}}}, "n", false},
+		{"the greatest of the event time", []Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggMax, Args: []Expr{&EventTime{}}}}}}, "n", true},
+		{"the least of a field that every row has",
+			[]Stage{filter(hasValue("b")), &Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggMin, Args: []Expr{F("b")}}}}}, "n", true},
+		{"any value of a field that every row has, the rows without a key kept",
+			[]Stage{filter(hasValue("b")), &Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggAny, Args: []Expr{F("b")}}}, KeepMissing: true}}, "n", true},
+		{"the greatest of a field that may be missing", []Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggMax, Args: []Expr{F("b")}}}}}, "n", false},
+		{"the greatest of the event time over the rows that pass a test",
+			[]Stage{&Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggMax, Args: []Expr{&EventTime{}}, Cond: eq("x", "a")}}}}, "n", false},
 		{"an aggregate that keeps the rows changes no other field",
 			[]Stage{filter(eq("x", "a")), &Aggregate{Scope: PerRow, Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}}, "x", true},
 		{"the event time as a key of an aggregate that keeps the rows without it",
@@ -560,6 +582,105 @@ opaque not-mapped spl transaction "transaction host"
 	}
 }
 
+func TestFinishTwoTimeNames(t *testing.T) {
+	with := func(stages ...Stage) *Pipeline { return &Pipeline{Source: &Source{}, Stages: stages} }
+	set := func(name string, value Expr) *Extend { return &Extend{Sets: []Assign{{Name: name, Value: value}}} }
+	keep := func(names ...string) *Project {
+		cols := make([]Col, len(names))
+		for i, name := range names {
+			cols[i] = Col{Name: name}
+		}
+		return &Project{Mode: Keep, Cols: cols}
+	}
+	by := func(field string) *Sort { return &Sort{Keys: []SortKey{{Value: F(field)}}} }
+	after := func(field string) *Filter { return &Filter{Cond: num(field, "gt", "5")} }
+	count := []Agg{{Name: "n", Fn: AggCount}}
+	latest := with(&Aggregate{Keys: []Key{{Name: "k"}}, Aggs: []Agg{{Name: "Timestamp", Fn: AggMax, Args: []Expr{F("TimeGenerated")}}}})
+	const bucket = "bin($@time span(1h))"
+	cases := []struct {
+		name string
+		q    *Query
+		want string
+	}{
+		{"both read: one field", &Query{Root: with(after("Timestamp"), by("TimeGenerated"))},
+			"source none\nfilter (gt $@time 5)\nsort [$@time asc]\n"},
+		{"given a value of the other: a field of its own", &Query{Root: with(
+			set("Timestamp", hour(F("TimeGenerated"))), keep("Timestamp", "user"), by("Timestamp"),
+		)}, "source none\nextend Timestamp=" + bucket + "\nproject keep [Timestamp, user]\nsort [$Timestamp asc]\n"},
+		{"given the other name itself: still one field", &Query{Root: with(
+			set("Timestamp", F("TimeGenerated")), keep("Timestamp", "user"),
+		)}, "source none\nextend @time=$@time\nproject keep [@time, user]\n"},
+		{"both kept side by side: the second is a field of its own", &Query{Root: with(
+			keep("Timestamp", "TimeGenerated", "user"), by("Timestamp"),
+		)}, "source none\nproject keep [Timestamp=$@time, @time, user]\nsort [$Timestamp asc]\n"},
+		{"given another value while the other is used afterwards", &Query{Root: with(
+			set("Timestamp", F("FirstSeen")), after("TimeGenerated"), keep("Timestamp"),
+		)}, "source none\nextend Timestamp=$FirstSeen\nfilter (gt $@time 5)\nproject keep [Timestamp]\n"},
+		{"given another value with nothing else afterwards: the time", &Query{Root: with(
+			after("TimeGenerated"), set("Timestamp", F("FirstSeen")), keep("Timestamp"),
+		)}, "source none\nfilter (gt $@time 5)\nextend @time=$FirstSeen\nproject keep [@time]\n"},
+		{"its own bucket: the time", &Query{Root: with(
+			after("Timestamp"), &Aggregate{Keys: []Key{{Name: "TimeGenerated", Value: hour(F("TimeGenerated"))}}, Aggs: count},
+		)}, "source none\nfilter (gt $@time 5)\naggregate by [@time=" + bucket + "] [n=count()]\n"},
+		{"its own bucket while the other is used afterwards", &Query{Root: with(
+			set("TimeGenerated", hour(F("TimeGenerated"))), keep("Timestamp", "TimeGenerated"),
+		)}, "source none\nextend TimeGenerated=" + bucket + "\nproject keep [@time, TimeGenerated]\n"},
+		{"two results of one aggregation", &Query{Root: with(
+			&Aggregate{Keys: []Key{{Name: "user"}}, Aggs: []Agg{
+				{Name: "Timestamp", Fn: AggMax, Args: []Expr{F("Timestamp")}},
+				{Name: "TimeGenerated", Fn: AggAny, Args: []Expr{F("TimeGenerated")}},
+			}},
+			by("Timestamp"),
+		)}, "source none\naggregate by [user] [Timestamp=max($@time), @time=any($@time)]\nsort [$Timestamp asc]\n"},
+		{"two keys of one aggregation", &Query{Root: with(
+			&Aggregate{Keys: []Key{{Name: "Timestamp"}, {Name: "TimeGenerated"}}, Aggs: count},
+		)}, "source none\naggregate by [Timestamp=$@time, @time] [n=count()]\n"},
+		{"what a binding gives", &Query{
+			Lets: []*Let{{Name: "T", Table: with(set("Timestamp", hour(F("TimeGenerated"))))}},
+			Root: &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"T"}}, Stages: []Stage{by("Timestamp"), after("TimeGenerated")}},
+		}, "let T = {source none | extend Timestamp=" + bucket + "}\nsource let T\nsort [$Timestamp asc]\nfilter (gt $@time 5)\n"},
+		{"what a branch of the source gives", &Query{Root: &Pipeline{
+			Source: &Source{Kind: SourceUnion, Sub: []*Pipeline{with(set("Timestamp", hour(F("TimeGenerated")))), with()}},
+			Stages: []Stage{by("Timestamp")},
+		}}, "source union {source none | extend Timestamp=" + bucket + "} {source none}\nsort [$Timestamp asc]\n"},
+		{"what a branch of a union gives", &Query{Root: with(
+			&Union{Branches: []*Pipeline{with(set("Timestamp", hour(F("TimeGenerated"))))}}, by("Timestamp"),
+		)}, "source none\nunion {source none | extend Timestamp=" + bucket + "}\nsort [$Timestamp asc]\n"},
+		{"what the other side of a join brings", &Query{Root: with(
+			&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: latest}, by("Timestamp"),
+		)}, "source none\njoin inner on [k=k] {source none | aggregate by [k] [Timestamp=max($@time)]}\nsort [$Timestamp asc]\n"},
+		{"not what the other side brings when this side used the name", &Query{Root: with(
+			after("Timestamp"), &Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: latest}, by("Timestamp"),
+		)}, "source none\nfilter (gt $@time 5)\njoin inner on [k=k] {source none | aggregate by [k] [Timestamp=max($@time)]}\nsort [$@time asc]\n"},
+		{"the keys of a join, each on its side", &Query{Root: with(
+			&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "Timestamp", Right: "Timestamp"}}, Right: with(set("Timestamp", hour(F("TimeGenerated"))))},
+		)}, "source none\njoin inner on [@time=Timestamp] {source none | extend Timestamp=" + bucket + "}\n"},
+		{"a sub-query decides for itself", &Query{Root: with(
+			&Filter{Cond: &InQuery{X: F("user"), Sub: with(set("Timestamp", hour(F("TimeGenerated"))), keep("Timestamp"))}}, by("Timestamp"),
+		)}, "source none\nfilter (inquery $user {source none | extend Timestamp=" + bucket + " | project keep [Timestamp]})\nsort [$@time asc]\n"},
+		{"a sub-query of a step that has a field of its own", &Query{Root: with(
+			set("Timestamp", hour(F("TimeGenerated"))), &Filter{Cond: &InQuery{X: F("Timestamp"), Sub: with(keep("Timestamp"))}},
+		)}, "source none\nextend Timestamp=" + bucket + "\nfilter (inquery $Timestamp {source none | project keep [@time]})\n"},
+		{"one assignment after the other in one step", &Query{Root: with(
+			&Extend{Sequential: true, Sets: []Assign{{Name: "Timestamp", Value: hour(F("TimeGenerated"))}, {Name: "later", Value: F("Timestamp")}}},
+		)}, "source none\nextend sequential Timestamp=" + bucket + ", later=$Timestamp\n"},
+		{"all assignments of one step at once", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "Timestamp", Value: hour(F("TimeGenerated"))}, {Name: "later", Value: F("Timestamp")}}},
+		)}, "source none\nextend Timestamp=" + bucket + ", later=$@time\n"},
+	}
+	for _, c := range cases {
+		c.q.Lang = KQL
+		got := Dump(Finish(c.q, "TimeGenerated", "Timestamp"))
+		if got != "kql\n"+c.want {
+			t.Errorf("%s:\n got\n%s want\n%s", c.name, got, "kql\n"+c.want)
+		}
+		// Finishing a finished plan must change nothing here either.
+		if again := Dump(Finish(c.q, "TimeGenerated", "Timestamp")); again != got {
+			t.Errorf("%s: finishing twice changes the plan:\n first\n%s second\n%s", c.name, got, again)
+		}
+	}
+}
+
 func TestFinishTimeField(t *testing.T) {
 	with := func(stages ...Stage) *Pipeline { return &Pipeline{Source: &Source{}, Stages: stages} }
 	cases := []struct {
@@ -574,6 +695,7 @@ func TestFinishTimeField(t *testing.T) {
 		{"only inside a binding", &Query{Lets: []*Let{{Name: "T", Table: with(&Sort{Keys: []SortKey{{Value: F("_time")}}})}}, Root: with()}, []string{"_time"}, "_time"},
 		{"only inside a sub-query", &Query{Root: with(&Filter{Cond: &InQuery{X: F("user"), Sub: with(&Filter{Cond: num("_time", "gt", "5")})}})}, []string{"_time"}, "_time"},
 		{"the first of two names", &Query{Root: with(&Filter{Cond: num("Timestamp", "gt", "5")}, &Sort{Keys: []SortKey{{Value: F("TimeGenerated")}}})}, []string{"TimeGenerated", "Timestamp"}, "Timestamp"},
+		{"not a name that holds a value of its own", &Query{Root: with(&Extend{Sets: []Assign{{Name: "Timestamp", Value: hour(F("TimeGenerated"))}}}, &Sort{Keys: []SortKey{{Value: F("Timestamp")}}})}, []string{"TimeGenerated", "Timestamp"}, "TimeGenerated"},
 		{"never named", &Query{Root: with(&Filter{Cond: eq("user", "a")})}, []string{"_time"}, ""},
 		{"a construct that reads the time without a name", &Query{Root: with(&Filter{Cond: &Cmp{Op: Gt, L: &EventTime{}, R: &Lit{Kind: Int, Text: "5"}}})}, []string{"_time"}, ""},
 		{"a language without a name", &Query{Root: with(&Filter{Cond: num("timestamp", "gt", "5")})}, nil, ""},
@@ -582,6 +704,40 @@ func TestFinishTimeField(t *testing.T) {
 		if got := Finish(c.q, c.names...).TimeField; got != c.want {
 			t.Errorf("%s: TimeField = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// A list of terms bound by let is a test for each term; one text bound as a
+// dynamic value is a list of one. A value that is no text stays the call.
+func TestInlineLetsListOfTerms(t *testing.T) {
+	has := func(fn, list string) Expr { return &Call{Fn: fn, Args: []Expr{F("x"), F(list)}} }
+	q := &Query{
+		Lang: KQL,
+		Lets: []*Let{
+			{Name: "Names", Value: &Call{Fn: FnArray, Args: []Expr{Str("a"), Str("b")}}},
+			{Name: "One", Value: Str("a")},
+			{Name: "Count", Value: &Lit{Kind: Int, Text: "5"}},
+		},
+		Root: &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{"T"}}, Stages: []Stage{
+			&Filter{Cond: has(FnHasAny, "Names")},
+			&Filter{Cond: has(FnHasAll, "Names")},
+			&Filter{Cond: has(FnHasAny, "One")},
+			&Filter{Cond: has(FnHasAll, "One")},
+			&Filter{Cond: has(FnHasAny, "Count")},
+			&Filter{Cond: has(FnHasAny, "column")},
+		}},
+	}
+	want := `kql
+source named [T]
+filter (or (term~ $x "a") (term~ $x "b"))
+filter (and (term~ $x "a") (term~ $x "b"))
+filter (term~ $x "a")
+filter (term~ $x "a")
+filter has_any($x 5)
+filter has_any($x $column)
+`
+	if dump := Dump(InlineLets(q).Query); dump != want {
+		t.Errorf("inlined plan:\n got\n%s\n want\n%s", dump, want)
 	}
 }
 

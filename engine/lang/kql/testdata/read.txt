@@ -1344,3 +1344,25 @@ kql
 source named [T] origin source kql "T"
 extract $Msg "(?s)^(.*?) from (-?\\d+)" [Proto, Port]
 extend Port=toint($Port)
+
+@@ case: unicode, hex and octal escapes of a string literal
+T | where a == "\x41\u0042\U00000043\104" and b == "x\qy\8"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a "ABCD") (eq $b "x\\qy\\8"))
+
+@@ case: ipv4_is_match against a network is a CIDR match
+T | where ipv4_is_match(ip, "169.254.0.0/16")
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (cidr $ip "169.254.0.0/16")
+
+@@ case: ipv4_is_in_any_range of a list bound by let
+let nets = dynamic(["10.0.0.0/8", "192.168.0.0/16"]); T | where ipv4_is_in_any_range(ip, nets)
+@@ plan
+kql
+let nets = array("10.0.0.0/8" "192.168.0.0/16")
+source named [T] origin source kql "T"
+filter (or (cidr $ip "10.0.0.0/8") (cidr $ip "192.168.0.0/16"))

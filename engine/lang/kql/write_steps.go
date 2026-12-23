@@ -18,9 +18,10 @@ func writeStep(group []plan.Stage, w *emit.Writer, lost bool) (string, *emit.Can
 		return w.Text(at), nil
 	}
 	var lines []string
+	plain := plainTimeNames(w.Query())
 	for _, st := range group {
 		c := newSpeller(w)
-		c.lost = lost
+		c.lost, c.plain = lost, plain[st]
 		out, no := c.stage(st)
 		if no == nil {
 			no = c.no
@@ -135,11 +136,6 @@ func (c *speller) extend(x *plan.Extend) ([]string, *emit.Cannot) {
 	return lines, nil
 }
 
-func isEventTime(e plan.Expr) bool {
-	_, ok := e.(*plan.EventTime)
-	return ok
-}
-
 // globPattern matches the name patterns that can be written without brackets.
 var globPattern = regexp.MustCompile(`^[\p{L}\p{N}_*.]+$`)
 
@@ -178,15 +174,6 @@ func (c *speller) project(x *plan.Project) ([]string, *emit.Cannot) {
 			items = append(items, c.column(col.Name, x.Span))
 		case x.Mode != plan.Keep:
 			return nil, emit.No(plan.NotMapped, command)
-		case c.own && col.Name == plan.TimeName && isEventTime(col.From):
-			// One time column under the name of the other: two names, or
-			// the assignment reads as the column alone.
-			value := c.value(col.From)
-			name := eventTimeNames[0]
-			if value == name {
-				name = eventTimeNames[1]
-			}
-			items = append(items, name+" = "+value)
 		default:
 			// A member path alone names its column with underscores.
 			if f, ok := col.From.(*plan.Field); ok && f.Name != col.Name && strings.ReplaceAll(f.Name, ".", "_") == col.Name && c.field(f.Name) == f.Name {
