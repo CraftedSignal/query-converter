@@ -169,6 +169,7 @@ func translateFrom(source, target, query string, from int, accepts Check) Outcom
 	if q.Draft {
 		return Outcome{Draft: true}
 	}
+	latest(q, from)
 	rest := further(q, from)
 	if len(rest) == 0 {
 		return translateOne(q, target, accepts)
@@ -202,6 +203,25 @@ func further(q *plan.Query, from int) []*plan.Opaque {
 		}
 	}
 	return rest
+}
+
+// latest drops the bindings before from that the text after it binds again:
+// a query that binds a name itself does not read the binding of that name
+// from a query before it.
+func latest(q *plan.Query, from int) {
+	again := map[string]bool{}
+	for _, let := range q.Lets {
+		if let.Span.Start >= from {
+			again[let.Name] = true
+		}
+	}
+	var lets []*plan.Let
+	for _, let := range q.Lets {
+		if let.Span.Start >= from || !again[let.Name] {
+			lets = append(lets, let)
+		}
+	}
+	q.Lets = lets
 }
 
 // above returns where the comment lines right above a further query begin, or

@@ -40,6 +40,7 @@ func InlineLets(q *Query) Inlined {
 	out := *q
 	out.Lets = nil
 	var all []*Let
+	inlinable := map[*Let]bool{}
 	for _, let := range q.Lets {
 		c := *let
 		c.Value = Map(let.Value, in.expr)
@@ -48,7 +49,8 @@ func InlineLets(q *Query) Inlined {
 		}
 		all = append(all, &c)
 		if c.Opaque == nil && !in.shadowed[c.Name] && !tabularParam(c.Params) {
-			in.lets[c.Name] = &c
+			// A name bound again: what follows reads this binding.
+			in.lets[c.Name], inlinable[&c] = &c, true
 		}
 	}
 	out.Root = MapPipeline(in.splice(q.Root), in.expr)
@@ -83,11 +85,10 @@ func InlineLets(q *Query) Inlined {
 	}
 	result := Inlined{Query: &out}
 	for _, let := range all {
-		_, inlinable := in.lets[let.Name]
 		switch {
 		case used[let.Name]:
 			out.Lets = append(out.Lets, let)
-		case !inlinable || !in.replaced[let.Name] || !reached[let.Name]:
+		case !inlinable[let] || !in.replaced[let] || !reached[let.Name]:
 			result.Unused = append(result.Unused, let)
 		}
 	}
@@ -183,14 +184,16 @@ type inliner struct {
 	lets     map[string]*Let // bindings that may be replaced, already resolved
 	shadowed map[string]bool
 	defined  map[string]bool
-	replaced map[string]bool
+	// replaced holds the bindings whose value was put in place somewhere. A
+	// name may be bound more than once: each binding counts for itself.
+	replaced map[*Let]bool
 }
 
-func (in *inliner) note(name string) {
+func (in *inliner) note(let *Let) {
 	if in.replaced == nil {
-		in.replaced = map[string]bool{}
+		in.replaced = map[*Let]bool{}
 	}
-	in.replaced[name] = true
+	in.replaced[let] = true
 }
 
 // collectDefined records every field name a stage defines, at any depth.
@@ -285,7 +288,7 @@ func (in *inliner) splice(p *Pipeline) *Pipeline {
 		} else {
 			table = MapPipeline(table, func(e Expr) Expr { return e })
 		}
-		in.note(let.Name)
+		in.note(let)
 		c.Source = table.Source
 		c.Stages = append(append([]Stage(nil), table.Stages...), c.Stages...)
 	}
@@ -331,14 +334,14 @@ func (in *inliner) expr(e Expr) Expr {
 	switch x := e.(type) {
 	case *Field:
 		if let, ok := in.lets[x.Name]; ok && let.Params == nil && let.Value != nil {
-			in.note(let.Name)
+			in.note(let)
 			return Map(let.Value, func(n Expr) Expr { return n })
 		}
 	case *Call:
 		if x.Fn == "" {
 			if let, ok := in.lets[x.Native]; ok && let.Params != nil && let.Value != nil {
 				if sub, ok := bind(let.Params, x.Args); ok {
-					in.note(let.Name)
+					in.note(let)
 					return Map(let.Value, sub)
 				}
 			}
@@ -372,7 +375,7 @@ func (in *inliner) expr(e Expr) Expr {
 			// A scalar binding was already replaced (children come first);
 			// what is left here can only be a tabular binding.
 			if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil {
-				in.note(let.Name)
+				in.note(let)
 				return &InQuery{Span: x.Span, X: x.X, CI: x.CI, Sub: MapPipeline(let.Table, func(n Expr) Expr { return n })}
 			}
 		}

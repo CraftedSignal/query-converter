@@ -45,7 +45,9 @@ import (
 //     bindings before it, so a name it reads is taken for a field and the
 //     steps of a table it starts from are gone. Or it gets more than the
 //     bindings: a comment or a step of the query before it comes out twice.
-//     Or what it carries points into another text than the whole one.
+//     Or what it carries points into another text than the whole one. Or a
+//     name it binds itself is taken from the query before, or the binding
+//     before is kept beside its own.
 
 func TestNoTextIsNotExact(t *testing.T) {
 	cases := []struct{ source, target, query string }{
@@ -200,6 +202,22 @@ func TestCompare(t *testing.T) {
 		return q
 	}
 	b := eq(plan.Span{}, "b", "y")
+	// A query that starts from the rows of two bindings, for a target that
+	// has no words for that: the start is kept as text, and with it the steps
+	// of the bindings it names, which stand elsewhere in the text.
+	both := func() *plan.Query {
+		q := query(keep(at(64, 72), eq(at(64, 72), "a", "x")))
+		side := func(name string, start, end int) (*plan.Let, *plan.Pipeline) {
+			table := &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: []plan.Stage{keep(at(start+8, end), eq(at(start+8, end), "b", "y"))}}
+			return &plan.Let{Span: at(start, end), Name: name, Table: table}, &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceLet, Names: []string{name}}}
+		}
+		first, one := side("A", 0, 20)
+		second, two := side("B", 22, 42)
+		q.Lets = []*plan.Let{first, second}
+		q.Root.Source = &plan.Source{Span: at(44, 60), Kind: plan.SourceUnion, Sub: []*plan.Pipeline{one, two}}
+		return q
+	}
+	union := plan.Carried{Lang: plan.KQL, Text: "union A, B", Reason: plan.NoEquivalent, What: "union", Span: at(44, 60)}
 	// Text taken from the text of the event, and from the field a language
 	// without one for it is written with.
 	taken0 := func(from plan.Expr) plan.Stage {
@@ -233,6 +251,8 @@ func TestCompare(t *testing.T) {
 			bound(), read(keep(plan.Span{}, b), keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
 		{"a binding kept as text and read by the query, its step gone",
 			bound(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Differs},
+		{"the rows of two queries as the start, kept as text", both(), read(keep(plan.Span{}, a), carrier(union)), []plan.Carried{union}, nil, Same},
+		{"the rows of two queries as the start, in no text", both(), read(keep(plan.Span{}, a)), nil, nil, Differs},
 		{"a binding in no text, its step written where the query reads it",
 			bound(), read(keep(plan.Span{}, b), keep(plan.Span{}, a)), nil, nil, Same},
 		{"a binding kept as text, its step written where the query reads it",
@@ -334,6 +354,24 @@ func TestFurtherQuerySeesBindings(t *testing.T) {
 			if c.Span.End > len(text) || !strings.Contains(text[c.Span.Start:c.Span.End], strings.TrimSpace(c.Text)) {
 				t.Errorf("%s: carried %q is not at %d-%d of the whole text", target, c.Text, c.Span.Start, c.Span.End)
 			}
+		}
+	}
+}
+
+// 12. A further query that binds a name itself reads its own binding, and the
+// one of the query before is no part of it.
+func TestFurtherQueryBindsAgain(t *testing.T) {
+	first := "let Bad = dynamic([\"a.example\"]);\nEvents\n| where Url has_any (Bad)"
+	second := "let Bad = dynamic([\"b.example\"]);\nEvents\n| where Url has_any (Bad)\n| take 5"
+	for _, target := range []string{plan.SPL, plan.LEQL} {
+		alone := Translate(plan.KQL, target, first, nil)
+		own := Translate(plan.KQL, target, second, nil)
+		out := Translate(plan.KQL, target, first+"\n\n"+second, nil)
+		if want := alone.Text + "\n\n" + own.Text; out.Text != want || out.SelfCheck != "" {
+			t.Errorf("%s: self-check %q\n got\n%s\n want\n%s", target, out.SelfCheck, out.Text, want)
+		}
+		if len(out.Carried) != len(alone.Carried)+len(own.Carried) {
+			t.Errorf("%s: %d parts carried, want %d and %d", target, len(out.Carried), len(alone.Carried), len(own.Carried))
 		}
 	}
 }

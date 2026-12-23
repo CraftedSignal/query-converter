@@ -2,6 +2,7 @@ package plan
 
 import (
 	"math"
+	"math/big"
 	"regexp"
 	"slices"
 	"sort"
@@ -1245,6 +1246,9 @@ func (c *canon) node(e Expr) Expr {
 				return &Call{Fn: FnAgo, Args: []Expr{lit}}
 			}
 		}
+		if sum, ok := computed(x); ok {
+			return sum
+		}
 	case *Cmp:
 		if l, ok := x.L.(*Call); ok && x.Op == Eq && !x.CI && len(l.Args) == 1 && (l.Fn == FnLower || l.Fn == FnUpper) {
 			// Both sides in one letter case: compared without letter case.
@@ -1360,7 +1364,18 @@ func (c *canon) node(e Expr) Expr {
 		case FnExtract:
 			extraction(x)
 		case FnConcat:
+			if len(x.Args) == 1 {
+				// One piece joined is the piece as text.
+				if isText(x.Args[0]) {
+					return x.Args[0]
+				}
+				return &Call{Fn: FnToString, Args: x.Args}
+			}
 			return oneFormat(x)
+		case FnReplaceRe:
+			if plain, ok := plainReplace(x); ok {
+				return plain
+			}
 		case FnFormatTime, FnParseTime:
 			if len(x.Args) > 1 {
 				if lit, ok := x.Args[1].(*Lit); ok && lit.Kind == String {
@@ -1779,6 +1794,81 @@ func (c *canon) pattern(x *Match) Expr {
 	}
 	x.Glob = tokens
 	return x
+}
+
+// computed returns the result of adding, subtracting or multiplying two
+// whole numbers that are written out. A division is left as it is: the
+// languages do not agree on what one of whole numbers gives.
+func computed(x *Arith) (Expr, bool) {
+	l, lok := x.L.(*Lit)
+	r, rok := x.R.(*Lit)
+	if !lok || !rok || l.Kind != Int || r.Kind != Int {
+		return nil, false
+	}
+	a, aok := new(big.Int).SetString(l.Text, 10)
+	b, bok := new(big.Int).SetString(r.Text, 10)
+	if !aok || !bok {
+		return nil, false
+	}
+	switch x.Op {
+	case "+":
+		a.Add(a, b)
+	case "-":
+		a.Sub(a, b)
+	case "*":
+		a.Mul(a, b)
+	default:
+		return nil, false
+	}
+	if !a.IsInt64() {
+		return nil, false
+	}
+	return &Lit{Kind: Int, Text: a.String()}, true
+}
+
+// textFns are the functions whose result is text.
+var textFns = map[string]bool{FnLower: true, FnUpper: true, FnSubstr: true, FnConcat: true, FnReplace: true, FnReplaceRe: true,
+	FnTrim: true, FnLTrim: true, FnRTrim: true, FnToString: true, FnFormatTime: true, FnArrayJoin: true}
+
+// isText reports whether a value is text whatever the row holds.
+func isText(e Expr) bool {
+	switch x := e.(type) {
+	case *Lit:
+		return x.Kind == String
+	case *Call:
+		return textFns[x.Fn]
+	}
+	return false
+}
+
+// plainReplace returns replace(s, text, new) for a replace_re(s, regex, new)
+// whose expression is nothing but that text and whose new text names no group
+// of it: every match is the text itself.
+func plainReplace(x *Call) (Expr, bool) {
+	if len(x.Args) != 3 {
+		return nil, false
+	}
+	regex, rok := x.Args[1].(*Lit)
+	with, wok := x.Args[2].(*Lit)
+	if !rok || !wok || regex.Kind != String || with.Kind != String {
+		return nil, false
+	}
+	tokens, ok := globOf(regex.Text, false)
+	if !ok || len(tokens) != 1 || tokens[0].Lit == "" {
+		return nil, false
+	}
+	// In the new text of an expression a backslash is written twice, and one
+	// before a digit names a group.
+	var text strings.Builder
+	for i := 0; i < len(with.Text); i++ {
+		if with.Text[i] == '\\' {
+			if i++; i == len(with.Text) || with.Text[i] != '\\' {
+				return nil, false
+			}
+		}
+		text.WriteByte(with.Text[i])
+	}
+	return &Call{Fn: FnReplace, Args: []Expr{x.Args[0], Str(tokens[0].Lit), Str(text.String())}}, true
 }
 
 // oneFormat joins a time written in pieces, concat(format_time(t, a), "T",

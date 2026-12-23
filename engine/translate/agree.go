@@ -200,7 +200,9 @@ func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 	}
 	out.Lets = lets
 	for _, p := range plan.Pipelines(out) {
-		if s := p.Source; s != nil && s.Origin != nil && (at(s.Origin.Span, true, false) || at(s.Span, true, false)) {
+		// A source that is kept as text is the result's placeholder, with
+		// everything it starts from: the rows of other queries too.
+		if s := p.Source; s != nil && (s.Origin != nil && at(s.Origin.Span, true, false) || at(s.Span, true, false)) {
 			p.Source = &plan.Source{Kind: plan.SourceNone}
 		}
 		// A binding that is carried is data the result does not describe:

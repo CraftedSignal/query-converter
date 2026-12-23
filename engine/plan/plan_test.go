@@ -1,6 +1,9 @@
 package plan
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // Ways this package can fail, each pinned below with an expectation worked
 // out by hand from the definitions in plan.go:
@@ -738,6 +741,53 @@ filter has_any($x $column)
 `
 	if dump := Dump(InlineLets(q).Query); dump != want {
 		t.Errorf("inlined plan:\n got\n%s\n want\n%s", dump, want)
+	}
+}
+
+// A name bound twice: what comes after reads the second binding. The first
+// one is unused unless something between the two read it.
+func TestInlineLetsBoundAgain(t *testing.T) {
+	number := func(text string) Expr { return &Lit{Kind: Int, Text: text} }
+	above := func(field, name string) Expr { return &Cmp{Op: Gt, L: F(field), R: F(name)} }
+	root := func(conds ...Expr) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{"T"}}, Stages: []Stage{&Filter{Cond: AndOf(conds...)}}}
+	}
+	cases := []struct {
+		name   string
+		q      *Query
+		want   string
+		unused []int // places in q.Lets
+	}{
+		{"the first binding read by nothing", &Query{Lang: KQL, Lets: []*Let{
+			{Name: "Limit", Value: number("5")},
+			{Name: "Limit", Value: number("7")},
+		}, Root: root(above("n", "Limit"))}, "kql\nsource named [T]\nfilter (gt $n 7)\n", []int{0}},
+		{"the first binding read by a binding between the two", &Query{Lang: KQL, Lets: []*Let{
+			{Name: "Limit", Value: number("5")},
+			{Name: "Twice", Value: &Arith{Op: "*", L: F("Limit"), R: number("2")}},
+			{Name: "Limit", Value: number("7")},
+		}, Root: root(above("n", "Limit"), above("m", "Twice"))}, "kql\nsource named [T]\nfilter (and (gt $n 7) (gt $m (* 5 2)))\n", nil},
+		{"both bindings read by nothing", &Query{Lang: KQL, Lets: []*Let{
+			{Name: "Spare", Value: number("1")},
+			{Name: "Spare", Value: number("2")},
+		}, Root: root(above("n", "m"))}, "kql\nsource named [T]\nfilter (gt $n $m)\n", []int{0, 1}},
+	}
+	for _, c := range cases {
+		got := InlineLets(c.q)
+		if dump := Dump(got.Query); dump != c.want {
+			t.Errorf("%s: inlined plan:\n got\n%s\n want\n%s", c.name, dump, c.want)
+		}
+		var unused []int
+		for _, let := range got.Unused {
+			for i, own := range c.q.Lets {
+				if own.Name == let.Name && DumpExpr(own.Value) == DumpExpr(let.Value) {
+					unused = append(unused, i)
+				}
+			}
+		}
+		if !slices.Equal(unused, c.unused) {
+			t.Errorf("%s: unused bindings %v, want %v", c.name, unused, c.unused)
+		}
 	}
 }
 
