@@ -2,7 +2,9 @@ package plan
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // regexForm is a regular expression in the parts that have one spelling
@@ -69,8 +71,11 @@ func readRegex(pattern string, whole, dialect bool) regexForm {
 		if f.flags != "" {
 			return f
 		}
-		f.core = controlEscapes(plainEscapes(f.core))
+		f.core = controlEscapes(plainEscapes(numbered(f.core)))
 		if alternates(f.core) {
+			// Nothing reads what a group of a test holds: a group with a
+			// number around an alternative is a group without one.
+			f.core = uncaptured(namedGroups(f.core))
 			f.branches()
 		} else {
 			if rest, ok := strings.CutPrefix(f.core, "^"); ok {
@@ -513,6 +518,52 @@ func plainEscapes(s string) string {
 		b.WriteByte(c)
 	}
 	return b.String()
+}
+
+// byNumber matches a character written by its number to the base sixteen:
+// \x41, \x{1F300}, \u00e9.
+var byNumber = regexp.MustCompile(`^(?:x([0-9A-Fa-f]{2})|x\{([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4}))`)
+
+// numbered writes a character that is given by its number as the character.
+// One that says something else on its own in a regular expression keeps a
+// backslash. Not for Lucene's dialect, where a backslash before a letter
+// gives that letter.
+func numbered(s string) string {
+	if !strings.Contains(s, `\x`) && !strings.Contains(s, `\u`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		m := byNumber.FindStringSubmatch(s[i+1:])
+		if m == nil {
+			b.WriteString(s[i : i+2])
+			i++
+			continue
+		}
+		code, _ := strconv.ParseUint(m[1]+m[2]+m[3], 16, 32)
+		r := rune(code)
+		if !utf8.ValidRune(r) {
+			b.WriteString(s[i : i+2])
+			i++
+			continue
+		}
+		if r > ' ' && r < 0x7f && !letterOrDigit(byte(r)) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+		i += len(m[0])
+	}
+	return b.String()
+}
+
+// letterOrDigit reports whether a character is a letter or a digit of ASCII:
+// one that says nothing else in a regular expression.
+func letterOrDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // controlEscapes writes the escapes for a line break, a tab and a carriage

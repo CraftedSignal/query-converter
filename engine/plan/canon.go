@@ -927,10 +927,30 @@ func (c *canon) unfilled(stages []Stage, keys []Expr, inKey map[string]bool, kee
 	return rest, keepMissing || every && !c.loose.Missing, true
 }
 
+// total reports whether a value is there whenever the fields it reads are: a
+// field, or a function of such values and literals that cannot fail.
+func total(e Expr) bool {
+	switch x := e.(type) {
+	case *Field:
+		return true
+	case *Call:
+		if !whole[x.Fn] || len(x.Args) == 0 {
+			return false
+		}
+		for _, arg := range x.Args {
+			if _, lit := arg.(*Lit); !lit && !total(arg) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // whole lists the functions that give a value, and not empty text, for every
 // row in which their arguments have one.
 var whole = map[string]bool{
-	FnLower: true, FnUpper: true, FnToString: true, FnConcat: true, FnFormatTime: true, FnBin: true,
+	FnLower: true, FnUpper: true, FnToString: true, FnConcat: true, FnFormatTime: true, FnBin: true, FnLen: true,
 	FnStartOfHour: true, FnStartOfDay: true, FnStartOfWeek: true, FnStartOfMon: true, FnStartOfYear: true,
 }
 
@@ -1131,6 +1151,15 @@ func (c *canon) node(e Expr) Expr {
 			// A language without truth values holds them as text.
 			x.R = Str(lit.Text)
 		}
+		if x.Op == Eq && tested(x.L) {
+			// A test compared with a truth value is the test or its negation.
+			switch {
+			case says(x.R, true):
+				return x.L
+			case says(x.R, false):
+				return c.logic(&Not{X: x.L})
+			}
+		}
 		if lit, ok := x.R.(*Lit); ok && x.Op == Eq {
 			// One value for a test that holds and another for one that does
 			// not, compared with one of the two, is the test or its negation.
@@ -1258,6 +1287,10 @@ func (c *canon) node(e Expr) Expr {
 			if len(x.Args) > 0 {
 				x.Args[0] = test(x.Args[0])
 			}
+			// "true" where a test holds and "false" where not is the test.
+			if len(x.Args) == 3 && says(x.Args[1], true) && says(x.Args[2], false) {
+				return x.Args[0]
+			}
 		}
 	case *In:
 		texts, all := make([]string, len(x.Items)), true
@@ -1355,6 +1388,10 @@ func (c *canon) node(e Expr) Expr {
 		if c.loose.Missing {
 			x.Strict = false
 		}
+		if x.Strict && len(Reads(x.X)) == 0 && ofEvent(x.X) {
+			// Every event has its text: there is no row without it.
+			x.Strict = false
+		}
 		if opposite := complement(x); opposite != nil {
 			return opposite
 		}
@@ -1397,13 +1434,14 @@ func (c *canon) node(e Expr) Expr {
 // complement writes "the field is there and is not below the number" as "is
 // at least the number": an order test of a field against a number or a time
 // holds only for a field that is there, so its strict negation is the test
-// the other way round.
+// the other way round. The same goes for a value that is there whenever its
+// fields are (total).
 func complement(not *Not) Expr {
 	x, ok := not.X.(*Cmp)
 	if !ok || !not.Strict || x.Op == Eq {
 		return nil
 	}
-	if _, ok := x.L.(*Field); !ok {
+	if !total(x.L) {
 		return nil
 	}
 	lit, ok := x.R.(*Lit)
@@ -1435,6 +1473,21 @@ func literals(items []Expr) bool {
 		}
 	}
 	return true
+}
+
+// says reports whether a value is the truth value, as such or as its text.
+func says(e Expr, value bool) bool {
+	lit, ok := e.(*Lit)
+	return ok && (lit.Kind == Bool || lit.Kind == String) && lit.Text == strconv.FormatBool(value)
+}
+
+// tested reports whether an expression is a test, not a value.
+func tested(e Expr) bool {
+	switch e.(type) {
+	case *And, *Or, *Not, *Cmp, *Match, *In, *InQuery, *IsNull, *IsEmpty:
+		return true
+	}
+	return false
 }
 
 func tests(items []Expr) []Expr {
@@ -2028,6 +2081,17 @@ func given(e Expr, has, sure map[string]int) Expr {
 		}
 	}
 	return e
+}
+
+// ofEvent reports whether an expression reads the text of the event.
+func ofEvent(e Expr) bool {
+	found := false
+	Walk(e, func(n Expr) {
+		if _, ok := n.(*AnyField); ok {
+			found = true
+		}
+	})
+	return found
 }
 
 // textOf lists the functions that give text for every value and no value
