@@ -16,6 +16,7 @@ type regexForm struct {
 	flags   string // other flags, as written; the body is then left as it is
 	start   bool   // a match begins at the start of the value
 	end     bool   // a match ends at the end of the value
+	whole   bool   // Lucene's kind: "^" and "$" fix nothing, its own operators do
 	core    string
 }
 
@@ -28,7 +29,7 @@ const otherFlags = "mxU"
 // its text and whose dot is any character. With dialect set, every dot counts
 // as any character.
 func readRegex(pattern string, whole, dialect bool) regexForm {
-	f := regexForm{core: pattern, dotAll: dialect, dialect: dialect}
+	f := regexForm{core: pattern, dotAll: dialect, dialect: dialect, whole: whole}
 	switch {
 	case whole:
 		f.start, f.end, f.dotAll = true, true, true
@@ -182,6 +183,223 @@ func (f regexForm) glob() ([]GlobTok, bool) {
 		tokens = append(tokens, GlobTok{Any: true})
 	}
 	return tokens, true
+}
+
+// maxRegexGlobs bounds the wildcard patterns one expression is spelled out as.
+const maxRegexGlobs = 32
+
+// The marks of a spelled-out expression beside its literal characters.
+const (
+	runMark   rune = -1 - iota // ".*"
+	oneMark                    // "."
+	startMark                  // "^"
+	endMark                    // "$"
+)
+
+// globs returns the wildcard patterns of which the expression says that one
+// matches, when it says no more than that: literal text, "." and ".*" with a
+// dot that is any character, a choice, and "^" and "$" at the ends of an
+// alternative. A choice inside text is spelled out: "a(?:b|c)" is "ab" or
+// "ac". A pattern that is any text alone is not one: it says something else
+// about a row without the value.
+func (f regexForm) globs() ([][]GlobTok, bool) {
+	if f.flags != "" {
+		return nil, false
+	}
+	p := &regexSpeller{text: []rune(f.core), whole: f.whole}
+	choices, ok := p.choice()
+	if !ok || p.at != len(p.text) {
+		return nil, false
+	}
+	var all [][]GlobTok
+	for _, marks := range choices {
+		start, end := f.start, f.end
+		if len(marks) > 0 && marks[0] == startMark {
+			start, marks = true, marks[1:]
+		}
+		if n := len(marks); n > 0 && marks[n-1] == endMark {
+			end, marks = true, marks[:n-1]
+		}
+		var tokens []GlobTok
+		literal := false
+		run := func() {
+			if n := len(tokens); n == 0 || !tokens[n-1].Any {
+				tokens = append(tokens, GlobTok{Any: true})
+			}
+		}
+		if !start {
+			run()
+		}
+		for i, mark := range marks {
+			switch mark {
+			case startMark, endMark:
+				return nil, false
+			case runMark:
+				// Any text at an open end changes nothing; elsewhere it is
+				// any text only when the dot is any character.
+				open := i == 0 && !start || i == len(marks)-1 && !end
+				if !open && !f.dotAll {
+					return nil, false
+				}
+				run()
+			case oneMark:
+				if !f.dotAll {
+					return nil, false
+				}
+				tokens = append(tokens, GlobTok{One: true})
+			default:
+				literal = true
+				if n := len(tokens); n > 0 && !tokens[n-1].Any && !tokens[n-1].One {
+					tokens[n-1].Lit += string(mark)
+				} else {
+					tokens = append(tokens, GlobTok{Lit: string(mark)})
+				}
+			}
+		}
+		if !end {
+			run()
+		}
+		if !literal {
+			return nil, false
+		}
+		all = append(all, tokens)
+	}
+	return all, true
+}
+
+// regexSpeller spells a regular expression out: every text it can stand for,
+// as literal characters and marks.
+type regexSpeller struct {
+	text  []rune
+	at    int
+	whole bool
+}
+
+// choice reads "a|b".
+func (p *regexSpeller) choice() ([][]rune, bool) {
+	var all [][]rune
+	for {
+		one, ok := p.sequence()
+		if !ok {
+			return nil, false
+		}
+		all = append(all, one...)
+		if len(all) > maxRegexGlobs {
+			return nil, false
+		}
+		if p.at == len(p.text) || p.text[p.at] != '|' {
+			return all, true
+		}
+		p.at++
+	}
+}
+
+// sequence reads the parts of one alternative, each with every way of the
+// part before it.
+func (p *regexSpeller) sequence() ([][]rune, bool) {
+	all := [][]rune{nil}
+	for p.at < len(p.text) && p.text[p.at] != '|' && p.text[p.at] != ')' {
+		next, ok := p.atom()
+		if !ok || len(all)*len(next) > maxRegexGlobs {
+			return nil, false
+		}
+		var joined [][]rune
+		for _, head := range all {
+			for _, tail := range next {
+				joined = append(joined, append(append([]rune(nil), head...), tail...))
+			}
+		}
+		all = joined
+	}
+	return all, true
+}
+
+func (p *regexSpeller) atom() ([][]rune, bool) {
+	r := p.text[p.at]
+	p.at++
+	one := func(r rune) ([][]rune, bool) { return [][]rune{{r}}, true }
+	switch r {
+	case '(':
+		if p.at < len(p.text) && p.text[p.at] == '?' {
+			if p.at+1 >= len(p.text) || p.text[p.at+1] != ':' {
+				return nil, false // a group that says more than "together"
+			}
+			p.at += 2
+		}
+		inside, ok := p.choice()
+		if !ok || p.at == len(p.text) || p.repeated(p.at+1) {
+			return nil, false
+		}
+		p.at++
+		return inside, true
+	case '.':
+		if p.at == len(p.text) || p.text[p.at] != '*' {
+			if p.repeated(p.at) {
+				return nil, false
+			}
+			return one(oneMark)
+		}
+		p.at++
+		if p.at < len(p.text) && p.text[p.at] == '?' {
+			p.at++ // as little or as much as it can, the same rows match
+		}
+		if p.repeated(p.at) {
+			return nil, false
+		}
+		return one(runMark)
+	case '^', '$':
+		if p.whole {
+			return nil, false
+		}
+		if r == '^' {
+			return one(startMark)
+		}
+		return one(endMark)
+	case '\\':
+		if p.at == len(p.text) {
+			return nil, false
+		}
+		r = p.text[p.at]
+		p.at++
+		// A letter, a digit or "_" after a backslash is a class or a special.
+		if r == '_' || r < 0x80 && letterOrDigit(byte(r)) || p.repeated(p.at) {
+			return nil, false
+		}
+		return one(r)
+	case '[', ']', '{', '}', '+', '*', '?':
+		return nil, false
+	}
+	if p.repeated(p.at) || p.whole && strings.ContainsRune(LuceneOperators, r) {
+		return nil, false
+	}
+	return one(r)
+}
+
+// repeated reports whether what ends before at is repeated or optional.
+func (p *regexSpeller) repeated(at int) bool {
+	return at < len(p.text) && strings.ContainsRune("*+?{", p.text[at])
+}
+
+// RegexGlobs returns the wildcard patterns that a test with a regular
+// expression says, one of which has to match, for a writer whose language has
+// no regular expressions. ci is set when the expression ignores letter case.
+// nearly is set when the patterns say the same only if "any character" may be
+// a line break too (NoteRegexDialect).
+func RegexGlobs(m *Match) (globs [][]GlobTok, ci, nearly, ok bool) {
+	lit, isText := m.Pattern.(*Lit)
+	if m.Kind != Regex || !isText || lit.Kind != String || m.Flavor == EQL && luceneOnly(lit.Text) {
+		return nil, false, false, false
+	}
+	for _, dialect := range []bool{false, true} {
+		form := readRegex(lit.Text, m.Full, dialect)
+		if tokens, one := form.glob(); one {
+			return [][]GlobTok{tokens}, form.ci, dialect, true
+		}
+		if globs, ok = form.globs(); ok {
+			return globs, form.ci, dialect, true
+		}
+	}
+	return nil, false, false, false
 }
 
 // termBoundaries are the spellings of "a character that ends a term": one

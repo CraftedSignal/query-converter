@@ -1,6 +1,9 @@
 package plan
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // The expectations of Canon (failure ways 13 to 17 in plan_test.go) are worked
 // out by hand from the meaning rules in plan.go: each case says whether two
@@ -283,6 +286,14 @@ func TestCanonBetweenLanguages(t *testing.T) {
 	fill := func(name, with string) Stage { return assign(name, call(FnCoalesce, F(name), Str(with))) }
 	k, j, computed := Key{Name: "k"}, Key{Name: "j"}, Key{Name: "c", Value: lower(F("x"))}
 	columns := func(cols ...Col) Stage { return &Project{Mode: Keep, Cols: cols} }
+	among := func(values ...string) Expr {
+		in := &In{X: F("a")}
+		for _, value := range values {
+			in.Items = append(in.Items, Str(value))
+		}
+		return in
+	}
+	inOrderOf := func(steps ...SeqStep) Stage { return &Sequence{Ordered: true, By: []string{"k"}, Steps: steps} }
 	join := func(kind JoinKind) Stage {
 		return &Join{Kind: kind, Keys: []JoinKey{{Left: "k", Right: "j"}}, Right: bare(keep(a))}
 	}
@@ -1178,11 +1189,101 @@ func TestCanonBetweenLanguages(t *testing.T) {
 		{"a key that is computed, by another name, when names count",
 			one(&Aggregate{Keys: []Key{k, {Name: "Day", Value: call(FnBin, F("t"), one3)}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}),
 			one(&Aggregate{Keys: []Key{k, {Name: "slot", Value: call(FnBin, F("t"), one3)}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}), Loose{}, false},
+		// A regular expression that is a choice of wildcard patterns.
+		{"a choice of plain texts is one of them in the value", one(rx(`x|y`, false, false)),
+			one(keep(OrOf(text(Contains, "p", "x", false), text(Contains, "p", "y", false)))), Loose{}, true},
+		{"a choice with a fixed end, letter case ignored", one(rx(`(?i)(?:powershell\.exe|pwsh\.exe)$`, false, false)),
+			one(keep(OrOf(text(Suffix, "p", "powershell.exe", true), text(Suffix, "p", "pwsh.exe", true)))), Loose{}, true},
+		{"a choice with two fixed ends is one of the values", one(rx(`^(?:ab|cd)$`, false, false)),
+			one(keep(OrOf(eq("p", "ab"), eq("p", "cd")))), Loose{}, true},
+		{"a choice inside plain text, spelled out", one(rx(`cmd (?:/c|/k) del`, false, false)),
+			one(keep(OrOf(text(Contains, "p", "cmd /c del", false), text(Contains, "p", "cmd /k del", false)))), Loose{}, true},
+		{"alternatives each with a fixed end of its own", one(rx(`^ab|cd$`, false, false)),
+			one(keep(OrOf(text(Prefix, "p", "ab", false), text(Suffix, "p", "cd", false)))), Loose{}, true},
+		{"a choice for the whole value", one(rx(`ab|cd`, false, true)), one(keep(OrOf(eq("p", "ab"), eq("p", "cd")))), Loose{}, true},
+		{"none of a choice of plain texts", one(keep(&Not{X: &Match{Kind: Regex, X: F("p"), Pattern: Str(`x|y`)}})),
+			one(keep(AndOf(&Not{X: text(Contains, "p", "x", false)}, &Not{X: text(Contains, "p", "y", false)}))), Loose{}, true},
+		{"a choice with any text inside an alternative, where the dot is any character", one(rx(`(?s)a.*b|cd`, false, false)),
+			one(keep(OrOf(&Match{Kind: Glob, X: F("p"), Glob: []GlobTok{{Any: true}, {Lit: "a"}, {Any: true}, {Lit: "b"}, {Any: true}}}, text(Contains, "p", "cd", false)))), Loose{}, true},
+		{"dialect: a choice with any text inside an alternative", one(rx(`a.*b|cd`, false, false)),
+			one(keep(OrOf(&Match{Kind: Glob, X: F("p"), Glob: []GlobTok{{Any: true}, {Lit: "a"}, {Any: true}, {Lit: "b"}, {Any: true}}}, text(Contains, "p", "cd", false)))), Loose{Dialect: true}, true},
+		{"a choice of plain texts, and one of them alone", one(rx(`x|y`, false, false)), one(keep(text(Contains, "p", "x", false))), Loose{}, false},
+		{"a choice of plain texts, and a choice with another text", one(rx(`x|y`, false, false)),
+			one(keep(OrOf(text(Contains, "p", "x", false), text(Contains, "p", "z", false)))), Loose{}, false},
+		{"a choice at the start of the value, and the same texts anywhere", one(rx(`^(?:ab|cd)`, false, false)),
+			one(keep(OrOf(text(Contains, "p", "ab", false), text(Contains, "p", "cd", false)))), Loose{}, false},
+		{"a choice of plain texts, and the same with letter case ignored", one(rx(`x|y`, false, false)),
+			one(keep(OrOf(text(Contains, "p", "x", true), text(Contains, "p", "y", true)))), Loose{}, false},
+		{"a choice with any text inside an alternative, where the dot is no line break", one(rx(`a.*b|cd`, false, false)),
+			one(keep(OrOf(&Match{Kind: Glob, X: F("p"), Glob: []GlobTok{{Any: true}, {Lit: "a"}, {Any: true}, {Lit: "b"}, {Any: true}}}, text(Contains, "p", "cd", false)))), Loose{}, false},
+		// A list a field is none of settles a test for one of its values.
+		{"a field is none of a list, and equal to one of them or another test",
+			one(keep(AndOf(&Not{X: among("F", "G")}, OrOf(eq("a", "F"), b)))), one(keep(AndOf(&Not{X: among("F", "G")}, b))), Loose{}, true},
+		{"a field that has a value is none of a list, and equal to one of them or another test",
+			one(keep(AndOf(&Not{X: among("F", "G"), Strict: true}, OrOf(eq("a", "F"), b)))), one(keep(AndOf(&Not{X: among("F", "G"), Strict: true}, b))), Loose{}, true},
+		{"a field is none of a list, and not one of them or another test",
+			one(keep(AndOf(&Not{X: among("F", "G")}, OrOf(&Not{X: eq("a", "F")}, b)))), one(keep(&Not{X: among("F", "G")})), Loose{}, true},
+		{"a field is one of a list, or not one of them and another test",
+			one(keep(OrOf(among("F", "G"), AndOf(&Not{X: eq("a", "F")}, b)))), one(keep(OrOf(among("F", "G"), b))), Loose{}, true},
+		{"a field is one of a list, or one of them and another test",
+			one(keep(OrOf(among("F", "G"), AndOf(eq("a", "F"), b)))), one(keep(among("F", "G"))), Loose{}, true},
+		{"a field is none of a list, and equal to another text or another test",
+			one(keep(AndOf(&Not{X: among("F", "G")}, OrOf(eq("a", "H"), b)))), one(keep(AndOf(&Not{X: among("F", "G")}, b))), Loose{}, false},
+		{"a field is none of a list, and equal to one of them in any letter case or another test",
+			one(keep(AndOf(&Not{X: among("F", "G")}, OrOf(&Cmp{Op: Eq, L: F("a"), R: Str("f"), CI: true}, b)))), one(keep(AndOf(&Not{X: among("F", "G")}, b))), Loose{}, false},
+		{"a field is none of a list, and has a value that is not one of them or another test: the rows without the field",
+			one(keep(AndOf(&Not{X: among("F", "G")}, OrOf(&Not{X: eq("a", "F"), Strict: true}, b)))), one(keep(&Not{X: among("F", "G")})), Loose{}, false},
+		// A step of a sequence several times in a row.
+		{"a step three times in a row, or once with three runs",
+			one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: a}, SeqStep{Cond: a}, SeqStep{Cond: b})), one(inOrderOf(SeqStep{Cond: a, Runs: "3"}, SeqStep{Cond: b})), Loose{}, true},
+		{"a step with two runs and once more, or with three runs",
+			one(inOrderOf(SeqStep{Cond: a, Runs: "2"}, SeqStep{Cond: a}, SeqStep{Cond: b})), one(inOrderOf(SeqStep{Cond: a, Runs: "3"}, SeqStep{Cond: b})), Loose{}, true},
+		{"one run is the step once", one(inOrderOf(SeqStep{Cond: a, Runs: "1"}, SeqStep{Cond: b})), one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: b})), Loose{}, true},
+		{"a step twice in a row, and with three runs",
+			one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: a}, SeqStep{Cond: b})), one(inOrderOf(SeqStep{Cond: a, Runs: "3"}, SeqStep{Cond: b})), Loose{}, false},
+		{"a step twice with another one between, and with two runs",
+			one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: b}, SeqStep{Cond: a})), one(inOrderOf(SeqStep{Cond: a, Runs: "2"}, SeqStep{Cond: b})), Loose{}, false},
+		{"a step twice with keys of its own that differ, and with two runs",
+			one(inOrderOf(SeqStep{Cond: a, By: []string{"u"}}, SeqStep{Cond: a, By: []string{"v"}})), one(inOrderOf(SeqStep{Cond: a, By: []string{"u"}, Runs: "2"})), Loose{}, false},
+		// A sort and a list of columns.
+		{"a sort and then a list of columns that holds the sort key, or the list first",
+			one(sortBy(F("x"), true, NullsDefault), columns(Col{Name: "x"}, Col{Name: "y"})), one(columns(Col{Name: "x"}, Col{Name: "y"}), sortBy(F("x"), true, NullsDefault)), Loose{}, true},
+		{"a sort and then a list of columns without the sort key, and the list first",
+			one(sortBy(F("x"), true, NullsDefault), columns(Col{Name: "y"})), one(columns(Col{Name: "y"}), sortBy(F("x"), true, NullsDefault)), Loose{}, false},
+		{"a sort and then a list that gives the sort key another value, and the list first",
+			one(sortBy(F("x"), true, NullsDefault), columns(Col{Name: "x", From: F("y")}, Col{Name: "y"})),
+			one(columns(Col{Name: "x", From: F("y")}, Col{Name: "y"}), sortBy(F("x"), true, NullsDefault)), Loose{}, false},
 		{"nulls: rows without the sort key", one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true}}}),
 			one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true, Nulls: NullsLast}}}), Loose{Nulls: true}, true},
 		{"nulls: up or down still counts", one(&Sort{Keys: []SortKey{{Value: F("x")}}}),
 			one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true, Nulls: NullsLast}}}), Loose{Nulls: true}, false},
 	})
+}
+
+// Conditions on which the comparison once did not come to an end.
+func TestCanonEnds(t *testing.T) {
+	id, path := F("process.entity_id"), F("file.path")
+	for name, cond := range map[string]Expr{
+		// One rule made "the field has text" a test for the rows that have
+		// the field, inside an alternative, and another made it plain again;
+		// the form before was changed in place, so the two never met.
+		"has text beside a strict negation, in an alternative": OrOf(
+			AndOf(&Not{X: &IsEmpty{X: id}}, &Not{X: &Cmp{Op: Eq, L: path, R: id}, Strict: true}),
+			eq("process.name", "outbound")),
+		"the condition of the query it was found in": AndOf(eq("event.category", "library"), OrOf(
+			AndOf(num("process.pid", "lt", "22120"),
+				&Not{X: &In{X: id, Items: []Expr{Str("192.168.1.1"), Str("")}, CI: true}, Strict: true},
+				&Not{X: &Cmp{Op: Eq, L: id, R: path}, Strict: true}),
+			eq("process.name", "outbound"))),
+	} {
+		done := make(chan string, 1)
+		go func() { done <- Canon(one(keep(cond)), Loose{}) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: the canonical form did not come to an end", name)
+		}
+	}
 }
 
 // 17. A plan with every kind of step is not changed by asking.

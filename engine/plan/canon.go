@@ -481,8 +481,44 @@ func (c *canon) stage(st Stage) []Stage {
 		for i := range x.Steps {
 			x.Steps[i].Cond = test(x.Steps[i].Cond)
 		}
+		x.Steps = inRuns(x.Steps, x.Ordered)
 	}
 	return []Stage{st}
+}
+
+// inRuns writes a step that stands several times in a row once, with the
+// number of its runs: the two say the same (EQL "with runs"). One run is the
+// step alone. Only where the steps have an order.
+func inRuns(steps []SeqStep, ordered bool) []SeqStep {
+	runs := func(step SeqStep) int {
+		if step.Runs == "" {
+			return 1
+		}
+		n, err := strconv.Atoi(step.Runs)
+		if err != nil || n < 1 {
+			return 0
+		}
+		return n
+	}
+	var out []SeqStep
+	for _, step := range steps {
+		n := runs(step)
+		if n == 1 {
+			step.Runs = ""
+		}
+		if last := len(out) - 1; ordered && last >= 0 && n > 0 && !step.Missing && !out[last].Missing {
+			before, alone := out[last], step
+			m := runs(before)
+			before.Runs, alone.Runs = "", ""
+			before.Span, alone.Span = Span{}, Span{}
+			if m > 0 && dumpSeqStep(before) == dumpSeqStep(alone) {
+				out[last].Runs = strconv.Itoa(m + n)
+				continue
+			}
+		}
+		out = append(out, step)
+	}
+	return out
 }
 
 // lookedUp writes a lookup as what it is: a join with the table or the query
@@ -784,7 +820,7 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 			}
 		}
 	case *Project:
-		return c.columns(stages, x)
+		return listFirst(c.columns(stages, x))
 	case *Join:
 		// A row without a key finds no match: where the join needs one, a
 		// step right before it that leaves one row for every key says the
@@ -808,6 +844,34 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 		}
 	}
 	return append(stages, st)
+}
+
+// listFirst puts a list of plain columns before the sort it follows, when it
+// keeps every key of the sort: the same rows in the same order either way.
+func listFirst(stages []Stage) []Stage {
+	n := len(stages)
+	if n < 2 {
+		return stages
+	}
+	list, isList := stages[n-1].(*Project)
+	order, isSort := stages[n-2].(*Sort)
+	if !isList || !isSort || list.Mode != Keep {
+		return stages
+	}
+	kept := map[string]bool{}
+	for _, col := range list.Cols {
+		if col.From != nil || col.Glob {
+			return stages
+		}
+		kept[col.Name] = true
+	}
+	for _, key := range order.Keys {
+		if f, ok := key.Value.(*Field); !ok || !kept[f.Name] {
+			return stages
+		}
+	}
+	stages[n-2], stages[n-1] = list, order
+	return stages
 }
 
 // columns appends a list of columns in its one form.
@@ -1531,6 +1595,13 @@ func (c *canon) node(e Expr) Expr {
 					x.Kind, x.Pattern = kind, Str(text)
 				} else if tokens, ok := form.glob(); ok {
 					x.Kind, x.Glob, x.Pattern = Glob, tokens, nil
+				} else if choice, ok := form.globs(); ok {
+					// One of several wildcard patterns matches.
+					items := make([]Expr, len(choice))
+					for i, tokens := range choice {
+						items[i] = &Match{Span: x.Span, Kind: Glob, X: x.X, Glob: tokens, CI: x.CI}
+					}
+					return c.logic(Map(OrOf(items...), c.node))
 				} else {
 					x.Pattern = Str(form.text())
 				}
@@ -2423,15 +2494,21 @@ func (c *canon) logic(e Expr) Expr {
 	// A negation that folding makes strict or plain is turned again.
 	tidy := func(e Expr) Expr { return Simplify(settled(c.turned(Simplify(settled(e))))) }
 	e = tidy(e)
-	for {
+	for range logicRounds {
 		// Taking a test out can show another one that says the same.
 		after := tidy(absorbed(e, c.loose.Empty))
 		if DumpExpr(after) == DumpExpr(e) {
-			return inOrder(after)
+			break
 		}
 		e = after
 	}
+	return inOrder(e)
 }
+
+// logicRounds bounds the rounds of logic. Every round says the same condition
+// in another way, so one that has not settled by then is still right: it may
+// read as a difference, it does not hold the comparison up.
+const logicRounds = 64
 
 // absorbed drops from an And and from an Or what another item already says.
 //
@@ -2459,10 +2536,15 @@ func absorbed(e Expr, empty bool) Expr {
 	default:
 		return e
 	}
+	// The condition that comes in stays as it is: logic compares with it.
+	items = append([]Expr(nil), items...)
 	said := map[string]bool{}
 	for i, item := range items {
 		items[i] = absorbed(item, empty)
 		said[DumpExpr(items[i])] = true
+		for _, one := range eachValue(items[i], and) {
+			said[DumpExpr(one)] = true
+		}
 	}
 	// opposite is the text of the plain negation of a test.
 	opposite := func(e Expr) string {
@@ -2563,6 +2645,33 @@ func absorbed(e Expr, empty bool) Expr {
 		return AndOf(out...)
 	}
 	return OrOf(out...)
+}
+
+// eachValue returns what a test with a list says about every value of the
+// list. In an "and", a field that is none of the values is not any one of
+// them; in an "or", a field that is one of them is so when it is any one.
+func eachValue(item Expr, and bool) []Expr {
+	list, isList := item.(*In)
+	not, negated := item.(*Not)
+	if negated {
+		list, isList = not.X.(*In)
+	}
+	if !isList || negated != and {
+		return nil
+	}
+	var out []Expr
+	for _, value := range list.Items {
+		one := Expr(&Cmp{Op: Eq, L: list.X, R: value, CI: list.CI})
+		if negated {
+			out = append(out, &Not{X: one})
+			if not.Strict {
+				out = append(out, &Not{X: one, Strict: true})
+			}
+			continue
+		}
+		out = append(out, one)
+	}
+	return out
 }
 
 // several reports whether a condition holds several tests.
@@ -2745,15 +2854,19 @@ func given(e Expr, has, sure map[string]int) Expr {
 			return boolean(false)
 		}
 	case *Not:
+		// A test that a field has no value is never unknown: its negation
+		// has one form (tidyNot).
 		switch inner := x.X.(type) {
 		case *IsEmpty:
 			if level(inner.X) >= texted {
 				return boolean(true)
 			}
+			return e
 		case *IsNull:
 			if level(inner.X) >= valued {
 				return boolean(true)
 			}
+			return e
 		}
 		reads := Reads(x.X)
 		there, certain := len(reads) > 0, len(reads) > 0
