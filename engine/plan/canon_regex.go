@@ -54,6 +54,10 @@ func readRegex(pattern string, whole, dialect bool) regexForm {
 			}
 			f.core = body
 		}
+		if strings.Contains(f.flags, "x") {
+			// Laid out with spaces and remarks: without them it says the same.
+			f.flags, f.core = strings.ReplaceAll(f.flags, "x", ""), laidOut(f.core)
+		}
 		if f.flags != "" {
 			return f
 		}
@@ -192,7 +196,7 @@ func (f regexForm) term() (kind MatchKind, text string, ok bool) {
 // text writes the expression in its one spelling. Letter case is not part of
 // it: the test carries that mark.
 func (f regexForm) text() string {
-	core := uncaptured(plainEscapes(namedGroups(f.core)))
+	core := greedy(uncaptured(plainEscapes(namedGroups(f.core))))
 	// A group around everything groups nothing.
 	for inside := unwrapped(core); inside != core; inside = unwrapped(core) {
 		core = inside
@@ -216,6 +220,70 @@ func (f regexForm) text() string {
 	if f.end {
 		b.WriteByte('$')
 	}
+	return b.String()
+}
+
+// laidOut takes the layout out of an expression written with the flag "x":
+// white space and remarks ("# ..." to the end of the line) outside a set of
+// characters. A space with a backslash before it stays.
+func laidOut(s string) string {
+	var b strings.Builder
+	class := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(s[i])
+		case class:
+			class = c != ']'
+			b.WriteByte(c)
+		case c == '[':
+			class = true
+			b.WriteByte(c)
+		case c == '#':
+			for i+1 < len(s) && s[i+1] != '\n' {
+				i++
+			}
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// counts matches the inside of a counted repetition: {2}, {2,}, {2,5}.
+var counts = regexp.MustCompile(`^\d+(,\d*)?$`)
+
+// greedy drops the marks that make a repetition take as little as it can
+// ("+?", "*?", "??", "{2,}?"). Whether an expression matches does not depend
+// on them; what a group holds does, so this is for expressions that only test.
+func greedy(s string) string {
+	var b strings.Builder
+	at, after := 0, -1 // after: the place right behind a repetition
+	scanRegex(s, func(i, depth int) bool {
+		switch c := s[i]; {
+		case c == '?' && after == i:
+			b.WriteString(s[at:i])
+			at, after = i+1, -1
+		case c == '*' || c == '+':
+			after = i + 1
+		case c == '?' && (i == 0 || s[i-1] != '('):
+			after = i + 1
+		case c == '}':
+			after = -1
+			if open := strings.LastIndexByte(s[:i], '{'); open > 0 && counts.MatchString(s[open+1:i]) && !escapedAt(s, open) &&
+				!(open >= 2 && s[open-2] == '\\' && strings.IndexByte("pPx", s[open-1]) >= 0) {
+				after = i + 1
+			}
+		default:
+			after = -1
+		}
+		return false
+	})
+	b.WriteString(s[at:])
 	return b.String()
 }
 

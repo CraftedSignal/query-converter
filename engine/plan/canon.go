@@ -1900,6 +1900,27 @@ func given(e Expr, has, sure map[string]int) Expr {
 	return e
 }
 
+// textOf lists the functions that give text for every value and no value
+// for none: a test of what they give is a test of the field they read.
+var textOf = map[string]bool{FnLower: true, FnUpper: true, FnToString: true, FnTrim: true, FnLTrim: true, FnRTrim: true}
+
+// testedField returns the field a tested value stands for: the field itself,
+// or one of the textOf functions of it.
+func testedField(of Expr) (string, bool) {
+	for {
+		call, ok := of.(*Call)
+		if !ok || !textOf[call.Fn] || len(call.Args) != 1 {
+			break
+		}
+		of = call.Args[0]
+	}
+	f, ok := of.(*Field)
+	if !ok {
+		return "", false
+	}
+	return f.Name, true
+}
+
 // needsValue returns the field a test reads when the test is false for a row
 // without that field: a comparison with a literal, a text test, a list test.
 func needsValue(e Expr) (string, bool) {
@@ -1916,11 +1937,7 @@ func needsValue(e Expr) (string, bool) {
 			of = x.X
 		}
 	}
-	f, ok := of.(*Field)
-	if !ok {
-		return "", false
-	}
-	return f.Name, true
+	return testedField(of)
 }
 
 // needsText returns the field a test reads when the test can hold only for a
@@ -1969,11 +1986,7 @@ func needsText(e Expr) (string, bool) {
 		}
 		of = x.X
 	}
-	f, ok := of.(*Field)
-	if !ok {
-		return "", false
-	}
-	return f.Name, true
+	return testedField(of)
 }
 
 // settled removes literal true and false from a condition.
