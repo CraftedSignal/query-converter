@@ -1,0 +1,451 @@
+package kql
+
+import (
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// placeholderSource is the table name the KQL writer uses for a data source
+// it cannot name.
+const placeholderSource = "Source"
+
+const (
+	whatLet      = "let"
+	whatSource   = "source"
+	fnPrefix     = "fn:"
+	wordMaterial = "materialize"
+)
+
+// qualifiers are the functions that qualify a table name.
+var qualifiers = words("database cluster workspace app")
+
+var rowSources = words("datatable externaldata range print find search materialize")
+
+// let reads "let name = …".
+func (r *reader) let(p *parser) {
+	start := p.pos
+	let := &plan.Let{Span: p.span(p.pos, p.end)}
+	reason := try(func() {
+		p.expect("let")
+		let.Name = p.name()
+		p.expect("=")
+		p.binding(let)
+		if !p.done() {
+			p.fail()
+		}
+	})
+	if reason != "" {
+		if let.Name == "" && start+1 < p.end {
+			let.Name = p.toks[start+1].text
+		}
+		let.Params, let.Value, let.Table = nil, nil, nil
+		let.Opaque = &plan.Opaque{Span: let.Span, Lang: plan.KQL, Text: p.text(start, p.end), Reason: reason, What: whatLet}
+	}
+	r.q.Lets = append(r.q.Lets, let)
+	r.lets[let.Name] = let
+}
+
+// binding reads the right side of a let.
+func (p *parser) binding(let *plan.Let) {
+	if p.accept("view") {
+		if !p.is("(") {
+			p.fail()
+		}
+	}
+	// (params) { body }
+	if p.is("(") {
+		if close := p.match[p.pos]; close+1 < p.end && p.toks[close+1].text == "{" {
+			params := p.group()
+			let.Params = []plan.Param{}
+			if !params.done() {
+				for _, part := range params.split(params.pos, params.end, ",") {
+					let.Params = append(let.Params, params.sub(part[0], part[1]).param())
+				}
+			}
+			body := p.group()
+			end := body.end
+			if end > body.pos && body.toks[end-1].text == ";" {
+				end--
+			}
+			if body.find(body.pos, end, ";") < end {
+				p.notMapped() // statements inside a function
+			}
+			p.value(let, body.sub(body.pos, end))
+			return
+		}
+	}
+	rest := p.sub(p.pos, p.end)
+	p.pos = p.end
+	p.value(let, rest)
+}
+
+// value reads a tabular or a scalar value into let.
+func (p *parser) value(let *plan.Let, v *parser) {
+	if v.done() {
+		p.fail()
+	}
+	// materialize(x) and (x) are x.
+	for {
+		i := v.pos
+		if v.toks[i].text == wordMaterial {
+			i++
+		}
+		if i < v.end && v.toks[i].text == "(" && v.match[i] == v.end-1 {
+			inner := v.sub(i+1, v.end-1)
+			if i == v.pos && !inner.tabular() {
+				break
+			}
+			v = inner
+			if v.done() {
+				p.fail()
+			}
+			continue
+		}
+		break
+	}
+	if v.tabular() {
+		let.Table = v.pipeline()
+		return
+	}
+	n := v.expr()
+	if !v.done() {
+		v.fail()
+	}
+	let.Value = n.value()
+}
+
+// tabular reports whether the tokens are a table expression rather than a
+// scalar one.
+func (p *parser) tabular() bool {
+	if p.done() {
+		return false
+	}
+	if p.find(p.pos, p.end, "|") < p.end {
+		return true
+	}
+	first, second := p.peek(), p.peekAt(1)
+	if first.text == "(" {
+		if close := p.match[p.pos]; close == p.end-1 {
+			return p.sub(p.pos+1, close).tabular()
+		}
+		return false
+	}
+	if first.kind != tIdent {
+		return false
+	}
+	if first.text == "union" || rowSources[first.text] && first.text != wordMaterial {
+		return true
+	}
+	bound := p.r.lets[first.text]
+	if p.pos+1 == p.end {
+		switch first.text {
+		case "true", "false", "null":
+			return false
+		}
+		return bound == nil || bound.Value == nil
+	}
+	if second.text != "(" {
+		return false
+	}
+	if qualifiers[first.text] || first.text == "table" {
+		return true
+	}
+	if p.match[p.pos+1] != p.end-1 {
+		return false
+	}
+	if bound != nil {
+		return bound.Table != nil || bound.Opaque != nil
+	}
+	return !isScalarFunction(first.text)
+}
+
+func (p *parser) param() plan.Param {
+	param := plan.Param{Name: p.name()}
+	if p.accept(":") {
+		start := p.pos
+		if p.is("(") {
+			p.group()
+		} else {
+			p.next()
+		}
+		param.Type = p.text(start, p.pos)
+	}
+	if p.accept("=") {
+		param.Default = p.expr().value()
+	}
+	if !p.done() {
+		p.fail()
+	}
+	return param
+}
+
+// pipeline reads "source | step | step".
+func (p *parser) pipeline() *plan.Pipeline {
+	out := &plan.Pipeline{Span: p.span(p.pos, p.end)}
+	for i, part := range p.split(p.pos, p.end, "|") {
+		seg := p.sub(part[0], part[1])
+		if i == 0 {
+			out.Source, out.Stages = seg.source()
+			continue
+		}
+		if seg.done() {
+			continue
+		}
+		out.Stages = append(out.Stages, seg.step()...)
+	}
+	p.pos = p.end
+	return out
+}
+
+func (p *parser) origin(span plan.Span, reason plan.Reason, what string) *plan.Opaque {
+	return &plan.Opaque{Span: span, Lang: plan.KQL, Text: p.src[span.Start:span.End], Reason: reason, What: what}
+}
+
+// source reads the first segment of a pipeline. A leading search also gives a
+// stage.
+func (p *parser) source() (*plan.Source, []plan.Stage) {
+	if p.done() {
+		return &plan.Source{Kind: plan.SourceNone}, nil
+	}
+	start, span := p.pos, p.span(p.pos, p.end)
+	if source, stages, ok := p.searchSource(); ok {
+		return source, stages
+	}
+	var out *plan.Source
+	reason := try(func() {
+		out = p.table()
+		if !p.done() {
+			p.fail()
+		}
+	})
+	if reason != "" {
+		what := whatSource
+		if t := p.toks[start]; t.kind == tIdent && (rowSources[t.text] || t.text == "union") {
+			what = t.text
+		}
+		out = &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, reason, what)}
+	}
+	return out, nil
+}
+
+// searchSource reads a leading "search in (tables) predicate" as the tables
+// and a filter. Any other form stays one piece of text.
+func (p *parser) searchSource() (*plan.Source, []plan.Stage, bool) {
+	var source *plan.Source
+	var filter plan.Stage
+	notes := len(p.r.q.Notes)
+	q := *p
+	reason := try(func() {
+		q.expect("search")
+		opts := q.options()
+		q.hints(opts, p.span(p.pos, p.end), "kind")
+		q.expect("in")
+		var branches []*plan.Pipeline
+		for _, item := range q.group().items() {
+			table := item.table()
+			if !item.done() || table.Kind != plan.SourceNamed && table.Kind != plan.SourceLet {
+				item.notMapped()
+			}
+			branches = append(branches, &plan.Pipeline{Span: table.Span, Source: table})
+		}
+		at := p.span(p.pos, q.pos)
+		if len(branches) == 1 {
+			one := *branches[0].Source
+			one.Span = at
+			source = &one
+		} else {
+			source = &plan.Source{Span: at, Kind: plan.SourceUnion, Sub: branches}
+		}
+		if q.done() {
+			q.fail()
+		}
+		span := q.span(q.pos, q.end)
+		q.search, q.searchCS = true, opts["kind"] == "case_sensitive"
+		cond := q.expr().truth().T
+		if !q.done() || !hasTest(cond) {
+			q.notMapped()
+		}
+		filter = &plan.Filter{Span: span, Cond: plan.Simplify(cond)}
+	})
+	if reason != "" {
+		p.r.q.Notes = p.r.q.Notes[:notes]
+		return nil, nil, false
+	}
+	p.pos = q.pos
+	return source, []plan.Stage{filter}, true
+}
+
+// table reads one table expression without steps.
+func (p *parser) table() *plan.Source {
+	start := p.pos
+	first := p.peek()
+	switch {
+	case first.text == "(":
+		inner := p.group()
+		if inner.done() {
+			p.fail()
+		}
+		sub := inner.pipeline()
+		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: []*plan.Pipeline{sub}}
+	case first.kind == tIdent && first.text == "union":
+		p.pos++
+		branches := p.union()
+		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: branches}
+	case first.kind == tIdent && rowSources[first.text] && p.r.lets[first.text] == nil && (first.text != "range" || p.peekAt(1).kind == tIdent):
+		p.pos = p.end
+		span := p.since(start)
+		return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.NotMapped, first.text)}
+	}
+	name, quoted := "", first.text == "["
+	switch {
+	case first.kind == tIdent && qualifiers[first.text] && p.peekAt(1).text == "(":
+		for {
+			p.next()
+			p.group()
+			if !p.accept(".") {
+				break
+			}
+			if t := p.peek(); t.kind != tIdent || !qualifiers[t.text] || p.peekAt(1).text != "(" {
+				p.name()
+				break
+			}
+		}
+		name = p.text(start, p.pos)
+	case first.kind == tIdent && first.text == "table" && p.peekAt(1).text == "(":
+		p.next()
+		p.group()
+		name = p.text(start, p.pos)
+	case first.kind == tIdent && p.peekAt(1).text == "(":
+		return p.invocation()
+	case quoted:
+		name = p.name()
+	default:
+		var glob bool
+		name, glob = p.pattern()
+		quoted = glob
+	}
+	span := p.since(start)
+	out := &plan.Source{Span: span, Kind: plan.SourceNamed, Names: []string{name}}
+	switch bound := p.r.lets[name]; {
+	case bound != nil:
+		out.Kind = plan.SourceLet
+	case name == placeholderSource && !quoted:
+		return &plan.Source{Span: span, Kind: plan.SourceNone}
+	}
+	out.Origin = p.origin(span, plan.DataSource, "")
+	return out
+}
+
+// invocation reads a function used as a table: a let function or one that is
+// defined outside the query.
+func (p *parser) invocation() *plan.Source {
+	start := p.pos
+	name := p.next().text
+	args := p.group()
+	span := p.since(start)
+	if p.r.lets[name] == nil {
+		return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.External, fnPrefix+strings.ToLower(name))}
+	}
+	out := &plan.Source{Span: span, Kind: plan.SourceLet, Names: []string{name}, Origin: p.origin(span, plan.DataSource, "")}
+	for _, n := range args.list() {
+		out.Args = append(out.Args, n.value())
+	}
+	return out
+}
+
+// options reads "name=value" parameters before the operands of a command.
+func (p *parser) options() map[string]string {
+	out := map[string]string{}
+	for {
+		i := p.pos
+		if p.peek().kind != tIdent {
+			return out
+		}
+		key := p.next().text
+		for p.accept(".") && p.peek().kind == tIdent {
+			key += "." + p.next().text
+		}
+		if !optionNames[key] && !strings.HasPrefix(key, hintPrefix) || !p.accept("=") || p.done() {
+			p.pos = i
+			return out
+		}
+		value := p.next()
+		out[key] = value.text
+		p.accept(",")
+	}
+}
+
+// hintOptions reads the "hint.x=y" parameters of a command that takes no
+// others, so that a column named like an option stays a column.
+func (p *parser) hintOptions(at plan.Span) {
+	if p.peek().text == "hint" {
+		p.hints(p.options(), at)
+	}
+}
+
+// optionNames are the parameters of the commands that are read here; hint.*
+// parameters only tune how a command runs.
+var optionNames = words("kind isfuzzy withsource flags bagexpansion with_itemindex")
+
+const hintPrefix = "hint."
+
+// hints records the execution hints of a command; any other option that is
+// not listed in known stops the command.
+func (p *parser) hints(opts map[string]string, at plan.Span, known ...string) {
+	for key := range opts {
+		if strings.HasPrefix(key, hintPrefix) {
+			continue
+		}
+		found := false
+		for _, k := range known {
+			found = found || k == key
+		}
+		if !found {
+			p.notMapped()
+		}
+	}
+	for _, key := range sortedKeys(opts) {
+		if strings.HasPrefix(key, hintPrefix) {
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(at, "assumed-definition", "The execution hint %s only affects performance and is not part of the plan.", key))
+		}
+	}
+}
+
+// union reads the options and operands of union.
+func (p *parser) union() []*plan.Pipeline {
+	at := p.span(p.pos-1, p.end)
+	opts := p.options()
+	if kind, ok := opts["kind"]; ok && kind != "outer" {
+		p.notMapped()
+	}
+	if fuzzy, ok := opts["isfuzzy"]; ok && fuzzy == "true" {
+		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(at, "assumed-definition", "union isfuzzy=true only tolerates missing tables; the plan reads all the tables named."))
+	}
+	p.hints(opts, at, "kind", "isfuzzy")
+	if p.done() {
+		p.fail()
+	}
+	var out []*plan.Pipeline
+	for _, part := range p.split(p.pos, p.end, ",") {
+		item := p.sub(part[0], part[1])
+		if item.done() {
+			p.fail()
+		}
+		if item.peek().text == "(" && item.match[item.pos] == item.end-1 {
+			item = item.group()
+			if item.done() {
+				p.fail()
+			}
+			out = append(out, item.pipeline())
+			continue
+		}
+		source := item.table()
+		if !item.done() {
+			item.fail()
+		}
+		out = append(out, &plan.Pipeline{Span: source.Span, Source: source})
+	}
+	p.pos = p.end
+	return out
+}

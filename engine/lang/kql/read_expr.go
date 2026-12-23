@@ -1,0 +1,609 @@
+package kql
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// node is a parsed expression: a value, or a condition with its three-valued
+// meaning.
+type node struct {
+	v plan.Expr
+	t *plan.Truth
+}
+
+func value(e plan.Expr) node { return node{v: e} }
+
+func test(t plan.Truth) node { return node{t: &t} }
+
+func (n node) value() plan.Expr {
+	if n.t != nil {
+		return n.t.T
+	}
+	return n.v
+}
+
+// truth reads the node as a condition; a value used as one is unknown when it
+// has no value.
+func (n node) truth() plan.Truth {
+	if n.t != nil {
+		return *n.t
+	}
+	return plan.Strict(n.v)
+}
+
+func (p *parser) enter() {
+	p.depth++
+	if p.depth > maxDepth {
+		p.fail()
+	}
+}
+
+func (p *parser) leave() { p.depth-- }
+
+func (p *parser) expr() node {
+	p.enter()
+	defer p.leave()
+	return p.chain("or", plan.TOr, func() node { return p.chain("and", plan.TAnd, p.comparison) })
+}
+
+// chain reads "a op b op c" for and / or.
+func (p *parser) chain(word string, join func(...plan.Truth) plan.Truth, operand func() node) node {
+	first := operand()
+	if !p.is(word) {
+		return first
+	}
+	items := []plan.Truth{first.truth()}
+	for p.accept(word) {
+		items = append(items, operand().truth())
+	}
+	return test(join(items...))
+}
+
+type stringOp struct {
+	kind plan.MatchKind
+	ci   bool
+}
+
+// stringOps maps each string operator to its test.
+var stringOps = func() map[string]stringOp {
+	out := map[string]stringOp{}
+	for name, kind := range map[string]plan.MatchKind{
+		"contains": plan.Contains, "has": plan.Term, "hasprefix": plan.TermPrefix,
+		"hassuffix": plan.TermSuffix, "startswith": plan.Prefix, "endswith": plan.Suffix,
+	} {
+		out[name] = stringOp{kind, true}
+		out[name+"_cs"] = stringOp{kind, false}
+	}
+	return out
+}()
+
+var comparisons = map[string]plan.CmpOp{"<": plan.Lt, "<=": plan.Le, ">": plan.Gt, ">=": plan.Ge}
+
+var mirrored = map[plan.CmpOp]plan.CmpOp{plan.Eq: plan.Eq, plan.Lt: plan.Gt, plan.Le: plan.Ge, plan.Gt: plan.Lt, plan.Ge: plan.Le}
+
+// compare builds L op R with a literal on the right.
+func compare(span plan.Span, op plan.CmpOp, l, r plan.Expr, ci bool) *plan.Cmp {
+	if _, ok := l.(*plan.Lit); ok {
+		if _, ok := r.(*plan.Lit); !ok {
+			l, r, op = r, l, mirrored[op]
+		}
+	}
+	return &plan.Cmp{Span: span, Op: op, L: l, R: r, CI: ci}
+}
+
+// equality gives the truth of l == r.
+func equality(span plan.Span, l, r node, ci bool) plan.Truth {
+	// A test compared with true or false is the test or its negation.
+	for _, pair := range [][2]node{{l, r}, {r, l}} {
+		if lit, ok := pair[1].v.(*plan.Lit); ok && lit.Kind == plan.Bool && pair[0].t != nil {
+			if lit.Text == "false" {
+				return plan.TNot(*pair[0].t)
+			}
+			return *pair[0].t
+		}
+	}
+	eq := compare(span, plan.Eq, l.value(), r.value(), ci)
+	out := plan.Known(eq)
+	a, aok := eq.L.(*plan.Field)
+	b, bok := eq.R.(*plan.Field)
+	if aok && bok {
+		// Two fields without a value are neither equal nor different.
+		out.F = plan.AndOf(out.F, plan.OrOf(
+			&plan.Not{X: &plan.IsNull{X: plan.F(a.Name)}},
+			&plan.Not{X: &plan.IsNull{X: plan.F(b.Name)}}))
+	}
+	return out
+}
+
+func (p *parser) comparison() node {
+	p.enter()
+	defer p.leave()
+	start := p.pos
+	left := p.additive()
+	if p.search {
+		return p.searchTerm(start, left)
+	}
+	return p.operator(start, left)
+}
+
+// operator reads the comparison that follows left, if there is one.
+func (p *parser) operator(start int, left node) node {
+	t := p.peek()
+	if t.kind != tOp && t.kind != tIdent {
+		return left
+	}
+	op := t.text
+	negated := false
+	if t.kind == tIdent && strings.HasPrefix(op, "!") {
+		op, negated = op[1:], true
+	}
+	sign := func(truth plan.Truth) node {
+		if negated {
+			truth = plan.TNot(truth)
+		}
+		return test(truth)
+	}
+	switch op {
+	case "==", "=~":
+		p.pos++
+		right := p.additive()
+		return test(equality(p.since(start), left, right, op == "=~"))
+	case "!=", "<>", "!~":
+		p.pos++
+		right := p.additive()
+		return test(plan.TNot(equality(p.since(start), left, right, op == "!~")))
+	case "<", "<=", ">", ">=":
+		p.pos++
+		right := p.additive()
+		return test(plan.Strict(compare(p.since(start), comparisons[op], left.value(), right.value(), false)))
+	case "in", "in~":
+		p.pos++
+		return sign(p.membership(start, left.value(), op == "in~"))
+	case "between":
+		p.pos++
+		return sign(p.between(start, left.value()))
+	case "has_any", "has_all":
+		p.pos++
+		return sign(p.hasList(start, left.value(), op))
+	case "matches":
+		if p.peekAt(1).text != "regex" {
+			return left
+		}
+		p.pos += 2
+		pattern := p.additive().value()
+		return sign(plan.Strict(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: left.value(), Pattern: pattern, Flavor: plan.KQL}))
+	}
+	if s, ok := stringOps[op]; ok {
+		p.pos++
+		pattern := p.additive().value()
+		return sign(plan.Strict(&plan.Match{Span: p.since(start), Kind: s.kind, X: subject(left.value()), Pattern: pattern, CI: s.ci}))
+	}
+	return left
+}
+
+// subject turns "*" on the left of a string test into the whole row.
+func subject(e plan.Expr) plan.Expr {
+	if s, ok := e.(*plan.Star); ok {
+		return &plan.AnyField{Span: s.Span}
+	}
+	return e
+}
+
+// searchTerm reads one predicate of search: "text", column:"text", or an
+// ordinary comparison.
+func (p *parser) searchTerm(start int, left node) node {
+	var x plan.Expr
+	term := left
+	switch {
+	case p.accept(":"):
+		x = left.value()
+		term = p.additive()
+	default:
+		if t := p.peek(); t.kind == tOp && t.text != ")" || t.kind == tIdent && t.text != "and" && t.text != "or" {
+			return p.operator(start, left)
+		}
+	}
+	lit, ok := term.v.(*plan.Lit)
+	if !ok {
+		if x != nil || term.t == nil {
+			p.notMapped()
+		}
+		return term
+	}
+	if x == nil {
+		x = &plan.AnyField{}
+	}
+	text, kind := lit.Text, plan.Term
+	lead, trail := strings.HasPrefix(text, "*"), strings.HasSuffix(text, "*")
+	text = strings.TrimSuffix(strings.TrimPrefix(text, "*"), "*")
+	switch {
+	case text == "" || strings.Contains(text, "*"):
+		p.notMapped()
+	case lead && trail:
+		kind = plan.Contains
+	case lead:
+		kind = plan.TermSuffix
+	case trail:
+		kind = plan.TermPrefix
+	}
+	lit = &plan.Lit{Span: lit.Span, Kind: plan.String, Text: text}
+	return test(plan.Strict(&plan.Match{Span: p.since(start), Kind: kind, X: x, Pattern: lit, CI: !p.searchCS}))
+}
+
+// subquery reports whether the inside of a bracket is a table expression.
+func (p *parser) subquery() bool {
+	if p.done() {
+		return false
+	}
+	if p.find(p.pos, p.end, "|") < p.end {
+		return true
+	}
+	t := p.peek()
+	if t.text == "union" || t.text == wordMaterial {
+		return true
+	}
+	if t.text == "(" && p.match[p.pos] == p.end-1 {
+		return p.sub(p.pos+1, p.end-1).subquery()
+	}
+	return false
+}
+
+// nested reads a table expression inside an expression.
+func (p *parser) nested() *plan.Pipeline {
+	for !p.done() {
+		i := p.pos
+		if p.toks[i].text == wordMaterial {
+			i++
+		}
+		if i >= p.end || p.toks[i].text != "(" || p.match[i] != p.end-1 {
+			break
+		}
+		p = p.sub(i+1, p.end-1)
+	}
+	if p.done() {
+		p.fail()
+	}
+	p.enter()
+	defer p.leave()
+	p.search = false
+	return p.pipeline()
+}
+
+// list reads comma-separated expressions that fill the range.
+func (p *parser) list() []node {
+	var out []node
+	if p.done() {
+		return out
+	}
+	for _, part := range p.split(p.pos, p.end, ",") {
+		item := p.sub(part[0], part[1])
+		if item.done() {
+			p.fail()
+		}
+		n := item.expr()
+		if !item.done() {
+			item.fail()
+		}
+		out = append(out, n)
+	}
+	p.pos = p.end
+	return out
+}
+
+// values flattens the literal arrays of a list of values.
+func values(nodes []node, out []plan.Expr) []plan.Expr {
+	for _, n := range nodes {
+		e := n.value()
+		if c, ok := e.(*plan.Call); ok && c.Fn == plan.FnArray {
+			for _, item := range c.Args {
+				out = values([]node{value(item)}, out)
+			}
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func (p *parser) membership(start int, x plan.Expr, ci bool) plan.Truth {
+	inner := p.group()
+	if inner.subquery() {
+		sub := inner.nested()
+		return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: ci})
+	}
+	items := values(inner.list(), nil)
+	return plan.Known(&plan.In{Span: p.since(start), X: x, Items: items, CI: ci})
+}
+
+func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
+	fn := plan.FnHasAny
+	if op == "has_all" {
+		fn = plan.FnHasAll
+	}
+	inner := p.group()
+	var items []plan.Expr
+	if inner.subquery() {
+		sub := inner.nested()
+		items = []plan.Expr{&plan.Scalar{Span: sub.Span, Sub: sub}}
+	} else {
+		items = values(inner.list(), nil)
+	}
+	if len(items) == 0 {
+		p.fail()
+	}
+	span := p.since(start)
+	truths := make([]plan.Truth, len(items))
+	for i, item := range items {
+		if _, ok := item.(*plan.Lit); ok {
+			truths[i] = plan.Strict(&plan.Match{Span: span, Kind: plan.Term, X: subject(x), Pattern: item, CI: true})
+		} else {
+			truths[i] = plan.Strict(&plan.Call{Span: span, Fn: fn, Native: op, Lang: plan.KQL, Args: []plan.Expr{x, item}})
+		}
+	}
+	if fn == plan.FnHasAll {
+		return plan.TAnd(truths...)
+	}
+	return plan.TOr(truths...)
+}
+
+// timeValued reports whether e is certainly a point in time.
+func timeValued(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Lit:
+		return x.Kind == plan.Time
+	case *plan.Call:
+		switch x.Fn {
+		case plan.FnAgo, plan.FnNow, plan.FnStartOfDay, plan.FnStartOfHour, plan.FnStartOfWeek, plan.FnStartOfMon, plan.FnStartOfYear, plan.FnToTime:
+			return true
+		}
+	}
+	return false
+}
+
+// between reads "(low .. high)". A time span as the upper bound of a time is
+// counted from the lower bound.
+func (p *parser) between(start int, x plan.Expr) plan.Truth {
+	inner := p.group()
+	low := inner.additive().value()
+	inner.expect("..")
+	high := inner.additive().value()
+	if !inner.done() {
+		inner.fail()
+	}
+	if lit, ok := high.(*plan.Lit); ok && lit.Kind == plan.Duration && timeValued(low) {
+		high = &plan.Arith{Span: lit.Span, Op: "+", L: low, R: high}
+	}
+	span := p.since(start)
+	return plan.TAnd(
+		plan.Strict(&plan.Cmp{Span: span, Op: plan.Ge, L: x, R: low}),
+		plan.Strict(&plan.Cmp{Span: span, Op: plan.Le, L: x, R: high}))
+}
+
+func isStar(e plan.Expr) bool {
+	_, ok := e.(*plan.Star)
+	return ok
+}
+
+func (p *parser) additive() node {
+	return p.arithmetic(p.multiplicative, "+", "-")
+}
+
+func (p *parser) multiplicative() node {
+	return p.arithmetic(p.unary, "*", "/", "%")
+}
+
+func (p *parser) arithmetic(operand func() node, ops ...string) node {
+	start := p.pos
+	left := operand()
+	for steps := 0; ; steps++ {
+		t := p.peek()
+		found := false
+		for _, op := range ops {
+			found = found || t.kind == tOp && t.text == op
+		}
+		if !found {
+			return left
+		}
+		if steps > maxDepth {
+			p.notMapped()
+		}
+		p.pos++
+		right := operand()
+		if isStar(left.v) || isStar(right.v) {
+			p.fail()
+		}
+		left = value(&plan.Arith{Span: p.since(start), Op: t.text, L: left.value(), R: right.value()})
+	}
+}
+
+func (p *parser) unary() node {
+	start := p.pos
+	switch {
+	case p.accept("-"):
+		p.enter()
+		defer p.leave()
+		x := p.unary().value()
+		if lit, ok := x.(*plan.Lit); ok && (lit.Kind == plan.Int || lit.Kind == plan.Float || lit.Kind == plan.Duration) && !strings.HasPrefix(lit.Text, "-") {
+			return value(&plan.Lit{Span: p.since(start), Kind: lit.Kind, Text: "-" + lit.Text})
+		}
+		return value(&plan.Neg{Span: p.since(start), X: x})
+	case p.accept("+"):
+		p.enter()
+		defer p.leave()
+		return p.unary()
+	}
+	return p.postfix()
+}
+
+// postfix reads member access and indexing.
+func (p *parser) postfix() node {
+	start := p.pos
+	out := p.primary()
+	for steps := 0; ; steps++ {
+		var key plan.Expr
+		switch {
+		case p.accept("."):
+			if p.is("[") {
+				continue // x.[0] is x[0]
+			}
+			at := p.pos
+			name := p.name()
+			if f, ok := out.v.(*plan.Field); ok && !strings.Contains(name, ".") {
+				out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + name})
+				continue
+			}
+			key = &plan.Lit{Span: p.since(at), Kind: plan.String, Text: name}
+		case p.is("["):
+			inner := p.group()
+			key = inner.expr().value()
+			if !inner.done() {
+				inner.fail()
+			}
+			// d["k"] is the path d.k when the key can be part of one.
+			if f, ok := out.v.(*plan.Field); ok {
+				if lit, ok := key.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text != "" && !strings.ContainsAny(lit.Text, ". ") {
+					out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + lit.Text})
+					continue
+				}
+			}
+		default:
+			return out
+		}
+		if steps > maxDepth {
+			p.notMapped()
+		}
+		out = value(&plan.Index{Span: p.since(start), X: out.value(), Key: key})
+	}
+}
+
+// Time span units of KQL by the unit the plan uses.
+var spanUnits = map[string]string{
+	"d": "d", "day": "d", "days": "d",
+	"h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h",
+	"m": "m", "min": "m", "minute": "m", "minutes": "m",
+	"s": "s", "sec": "s", "second": "s", "seconds": "s",
+	"ms": "ms", "milli": "ms", "millis": "ms", "millisec": "ms", "millisecond": "ms", "milliseconds": "ms",
+}
+
+// duration reads "1h" or "30min"; ok is false for a unit the plan lacks.
+func duration(text string) (string, bool) {
+	i := 0
+	for i < len(text) && (isDigit(text[i]) || text[i] == '.') {
+		i++
+	}
+	unit, ok := spanUnits[text[i:]]
+	if i == 0 || !ok {
+		return "", false
+	}
+	return text[:i] + unit, true
+}
+
+func number(span plan.Span, text string) *plan.Lit {
+	kind := plan.Int
+	if !strings.HasPrefix(text, "0x") && !strings.HasPrefix(text, "0X") && strings.ContainsAny(text, ".eE") {
+		kind = plan.Float
+	}
+	return &plan.Lit{Span: span, Kind: kind, Text: text}
+}
+
+func (p *parser) primary() node {
+	start := p.pos
+	t := p.peek()
+	switch t.kind {
+	case tString:
+		p.pos++
+		text := t.text
+		if p.peek().kind == tString {
+			// Adjacent literals are one string.
+			var b strings.Builder
+			b.WriteString(text)
+			for p.peek().kind == tString {
+				b.WriteString(p.next().text)
+			}
+			text = b.String()
+		}
+		return value(&plan.Lit{Span: p.since(start), Kind: plan.String, Text: text})
+	case tNumber:
+		p.pos++
+		if _, err := strconv.ParseFloat(t.text, 64); err != nil {
+			if _, err := strconv.ParseUint(t.text, 0, 64); err != nil {
+				p.fail()
+			}
+		}
+		return value(number(p.since(start), t.text))
+	case tSpan:
+		p.pos++
+		text, ok := duration(t.text)
+		if !ok {
+			return value(&plan.OpaqueExpr{Span: p.since(start), Lang: plan.KQL, Text: t.text, Reason: plan.NotMapped, What: "timespan"})
+		}
+		return value(&plan.Lit{Span: p.since(start), Kind: plan.Duration, Text: text})
+	case tIdent:
+		if p.peekAt(1).text == "(" && p.peekAt(1).kind == tOp {
+			return p.call()
+		}
+		if p.peekAt(1).kind == tRaw {
+			return p.rawLiteral()
+		}
+		p.pos++
+		switch t.text {
+		case "true", "false":
+			return value(&plan.Lit{Span: p.since(start), Kind: plan.Bool, Text: t.text})
+		}
+		if strings.HasPrefix(t.text, "!") {
+			p.fail()
+		}
+		return value(&plan.Field{Span: p.since(start), Name: t.text})
+	case tOp:
+		switch t.text {
+		case "(":
+			inner := p.group()
+			if inner.subquery() {
+				p.notMapped() // a table where a value stands
+			}
+			n := inner.expr()
+			if !inner.done() {
+				inner.fail()
+			}
+			return n
+		case "[":
+			name := p.name()
+			return value(&plan.Field{Span: p.since(start), Name: name})
+		case "*":
+			p.pos++
+			return value(&plan.Star{Span: p.since(start)})
+		}
+	}
+	p.fail()
+	return node{}
+}
+
+// rawLiteral reads datetime(...), time(...) and guid(...).
+func (p *parser) rawLiteral() node {
+	start := p.pos
+	name := p.next().text
+	raw := p.next().text
+	if n := len(raw); n >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[n-1] == raw[0] {
+		raw = raw[1 : n-1]
+	}
+	span := p.since(start)
+	lit := &plan.Lit{Span: span, Text: raw}
+	switch {
+	case raw == "null":
+		lit.Kind, lit.Text = plan.Null, ""
+	case name == "datetime" || name == "date":
+		lit.Kind = plan.Time
+	case name == "guid":
+		lit.Kind = plan.String
+	default:
+		text, ok := duration(raw)
+		if !ok {
+			return value(&plan.OpaqueExpr{Span: span, Lang: plan.KQL, Text: p.src[span.Start:span.End], Reason: plan.NotMapped, What: "timespan"})
+		}
+		lit.Kind, lit.Text = plan.Duration, text
+	}
+	return value(lit)
+}

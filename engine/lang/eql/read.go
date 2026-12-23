@@ -1,0 +1,175 @@
+// Package eql reads Elastic Event Query Language into the shared query plan.
+//
+// The expression syntax is the eql-parser module's. Its tree has no positions,
+// so the reader splits the query into its steps with a lexer of its own,
+// parses each condition with the module and attaches the tree's nodes to the
+// tokens (read_attach.go).
+package eql
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/carry"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// reader holds the state of one Read.
+type reader struct {
+	q    *plan.Query
+	toks []token // without comments
+	// close[i] is the index of the bracket that closes toks[i], or -1.
+	close []int
+}
+
+// Read reads one EQL query. It never fails: what it cannot read stays in the
+// plan as text.
+func Read(text string) *plan.Query {
+	lexed := lex(text)
+	q := &plan.Query{Lang: plan.EQL, Text: text, Root: &plan.Pipeline{
+		Span:   plan.Span{End: len(text)},
+		Source: &plan.Source{Kind: plan.SourceNone},
+	}}
+	r := &reader{q: q, toks: lexed.toks}
+	r.close = matchBrackets(r.toks)
+	q.Draft = lexed.unterminated || r.unfinished()
+
+	if len(r.toks) > 0 {
+		segments := r.segments()
+		r.body(segments[0])
+		for i := 1; i < len(segments); i++ {
+			r.pipe(segments[i], segments[i+1:])
+		}
+	}
+	r.comments(lexed.comments)
+
+	if len(q.Root.Stages) == 0 && len(q.Blocks) == 0 && len(q.Skipped) == 0 {
+		span := plan.Span{End: len(text)}
+		q.Root.Stages = []plan.Stage{r.opaque(span, plan.Unreadable, "")}
+	}
+	return q
+}
+
+func (r *reader) add(st ...plan.Stage) { r.q.Root.Stages = append(r.q.Root.Stages, st...) }
+
+func (r *reader) slice(span plan.Span) string { return r.q.Text[span.Start:span.End] }
+
+// span is the range of a non-empty run of tokens.
+func span(toks []token) plan.Span {
+	if len(toks) == 0 {
+		return plan.Span{}
+	}
+	return plan.Span{Start: toks[0].start, End: toks[len(toks)-1].end}
+}
+
+func (r *reader) opaque(at plan.Span, reason plan.Reason, what string) *plan.Opaque {
+	return &plan.Opaque{Span: at, Lang: plan.EQL, Text: r.slice(at), Reason: reason, What: what}
+}
+
+// segments splits the tokens at the top-level pipes: the body, then one
+// segment per pipe (without its "|").
+func (r *reader) segments() [][]token {
+	var out [][]token
+	start := 0
+	for i := 0; i < len(r.toks); i++ {
+		if end := r.close[i]; end > i {
+			i = end
+			continue
+		}
+		if r.toks[i].text == "|" {
+			out = append(out, r.toks[start:i])
+			start = i + 1
+		}
+	}
+	return append(out, r.toks[start:])
+}
+
+// operandWanted are the last tokens after which a query is unfinished.
+var operandWanted = set("|", ",", "==", "!=", "<", "<=", ">", ">=", ":", "=", "+", "-", "*", "/", "%", ".", "?",
+	"&&", "||", "and", "or", "not", "in", "in~", "like", "like~", "regex", "regex~", "where", "by", "with",
+	"maxspan", "until", "of", "sequence", "sample", "join")
+
+// argumentPipes are the pipes that need an argument.
+var argumentPipes = set("head", "tail", "unique", "unique_count", "sort", "filter")
+
+func set(items ...string) map[string]bool {
+	out := make(map[string]bool, len(items))
+	for _, item := range items {
+		out[item] = true
+	}
+	return out
+}
+
+// unfinished reports whether the tokens end inside a bracket or a step.
+func (r *reader) unfinished() bool {
+	n := len(r.toks)
+	if n == 0 {
+		return false
+	}
+	depth := 0
+	for _, t := range r.toks {
+		switch {
+		case opens(t):
+			depth++
+		case closes(t) && depth > 0:
+			depth--
+		}
+	}
+	last := r.toks[n-1].text
+	return depth > 0 || operandWanted[last] || (n > 1 && r.toks[n-2].text == "|" && argumentPipes[strings.ToLower(last)])
+}
+
+// comments turns every comment into a block, or into a step when it carries a
+// step of an earlier translation.
+func (r *reader) comments(all []comment) {
+	var steps []plan.Stage
+	place := func(item carry.Item, at plan.Span) {
+		if item.Header {
+			r.q.Skipped = append(r.q.Skipped, at)
+			return
+		}
+		node := item.Node
+		node.Span = at
+		if node.Lang == "" {
+			node.Lang = plan.EQL
+		}
+		afterSource := len(r.toks) > 0 && at.Start > r.toks[0].start
+		if node.Carrier && afterSource && node.Reason != plan.DataSource && node.Reason != plan.Metadata && node.Reason != plan.Comment {
+			steps = append(steps, node)
+			return
+		}
+		r.q.Blocks = append(r.q.Blocks, node)
+	}
+	for i := 0; i < len(all); {
+		c := all[i]
+		if c.block {
+			// A block comment is never a carrier: its content is the comment.
+			place(carry.Item{Node: &plan.Opaque{Text: c.content, Reason: plan.Comment}}, c.span)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(all) && !all[j].block && adjacentLines(r.q.Text[all[j-1].span.End:all[j].span.Start]) {
+			j++
+		}
+		contents := make([]string, j-i)
+		for k := range contents {
+			contents[k] = all[i+k].content
+		}
+		for _, item := range carry.Lines(contents) {
+			place(item, plan.Span{Start: all[i+item.From].span.Start, End: all[i+item.To-1].span.End})
+		}
+		i = j
+	}
+	if len(steps) > 0 {
+		r.add(steps...)
+		stages := r.q.Root.Stages
+		sort.SliceStable(stages, func(a, b int) bool { return stages[a].Pos().Start < stages[b].Pos().Start })
+	}
+}
+
+// adjacentLines reports whether the text between two comments is one line
+// break and indentation.
+func adjacentLines(between string) bool {
+	return strings.TrimSpace(between) == "" && strings.Count(between, "\n") == 1
+}

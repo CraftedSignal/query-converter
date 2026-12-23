@@ -1,0 +1,485 @@
+Expected plans of the EQL reader, written from Elastic's EQL syntax reference
+(event queries, operators, functions, sequences, pipes) and the plan model.
+
+@@ case: category and equality, == is case-sensitive
+process where process.name == "svchost.exe"
+@@ plan
+eql
+source none
+filter (and (eq $event.category "process") (eq $process.name "svchost.exe"))
+
+@@ case: any has no category test
+any where process.pid == 4
+@@ plan
+eql
+source none
+filter (eq $process.pid 4)
+
+@@ case: any where true keeps its text
+any where true
+@@ plan
+eql
+source none
+filter true
+
+@@ case: a true condition adds nothing to the category test
+process where true
+@@ plan
+eql
+source none
+filter (eq $event.category "process")
+
+@@ case: quoted category
+"my event" where a == 1
+@@ plan
+eql
+source none
+filter (and (eq $event.category "my event") (eq $a 1))
+
+@@ case: not equal drops rows in which the field is missing
+any where user.name != "root"
+@@ plan
+eql
+source none
+filter (not! (eq $user.name "root"))
+
+@@ case: not of a comparison is three-valued
+any where not x == 1
+@@ plan
+eql
+source none
+filter (not! (eq $x 1))
+
+@@ case: ordering comparisons and a literal on the left
+any where a < 1 and b <= 2 and c > 3 and d >= -4 and 5 < e and 1.5 >= f
+@@ plan
+eql
+source none
+filter (and (lt $a 1) (le $b 2) (gt $c 3) (ge $d -4) (gt $e 5) (le $f 1.5))
+
+@@ case: colon ignores case
+process where process.name : "CMD.exe"
+@@ plan
+eql
+source none
+filter (and (eq $event.category "process") (eq~ $process.name "CMD.exe"))
+
+@@ case: colon wildcards become substring tests
+any where a : "*mid*" and b : "start*" and c : "*end" and d : "a*b" and e : "a?c"
+@@ plan
+eql
+source none
+filter (and (contains~ $a "mid") (prefix~ $b "start") (suffix~ $c "end") (glob~ $d "a*b") (glob~ $e "a?c"))
+
+@@ case: a lone star means the field has a value
+any where a : "*"
+@@ plan
+eql
+source none
+filter (not (isnull $a))
+
+@@ case: colon list without wildcards is a membership test
+any where a : ("x", "y")
+@@ plan
+eql
+source none
+filter (in~ $a ["x" "y"])
+
+@@ case: colon list with wildcards is an or of tests
+any where a : ("x", "y*")
+@@ plan
+eql
+source none
+filter (or (eq~ $a "x") (prefix~ $a "y"))
+
+@@ case: negated pattern list is strict for every item
+any where not a : ("x*", "*y")
+@@ plan
+eql
+source none
+filter (and (not! (prefix~ $a "x")) (not! (suffix~ $a "y")))
+
+@@ case: like is case-sensitive, like~ is not
+any where a like "x*" and b like~ "*y"
+@@ plan
+eql
+source none
+filter (and (prefix $a "x") (suffix~ $b "y"))
+
+@@ case: like list
+any where a like ("*x*", "z")
+@@ plan
+eql
+source none
+filter (or (contains $a "x") (eq $a "z"))
+
+@@ case: regex matches the whole value
+any where a regex "c.*\\.exe" and b regex~ ("x+", "y+")
+@@ plan
+eql
+source none
+filter (and (fullregex $a "c.*\\.exe") (or (fullregex~ $b "x+") (fullregex~ $b "y+")))
+
+@@ case: in, in~ and not in
+any where a in ("x", "y") and b in~ ("z") and c not in (1, 2)
+@@ plan
+eql
+source none
+filter (and (in $a ["x" "y"]) (in~ $b ["z"]) (not! (in $c [1 2])))
+
+@@ case: not in~
+any where a not in~ ("x")
+@@ plan
+eql
+source none
+filter (not! (in~ $a ["x"]))
+
+@@ case: null tests
+any where a == null and b != null and not c == null
+@@ plan
+eql
+source none
+filter (and (isnull $a) (not (isnull $b)) (not (isnull $c)))
+
+@@ case: not over and and or follows three-valued logic
+any where not (a == 1 or b == null)
+@@ plan
+eql
+source none
+filter (and (not! (eq $a 1)) (not (isnull $b)))
+
+@@ case: boolean field and its negation
+any where a.trusted == true and b.flag and not c.flag and d == false
+@@ plan
+eql
+source none
+filter (and (eq $a.trusted true) $b.flag (not! $c.flag) (eq $d false))
+
+@@ case: optional field
+any where ?process.parent.name == "a" and not ?x : "b"
+@@ plan
+eql
+source none
+filter (and (eq $?process.parent.name "a") (not! (eq~ $?x "b")))
+
+@@ case: quoted field names and array index
+any where `odd name` == 1 and process.args[0] == "a"
+@@ plan
+eql
+source none
+filter (and (eq $`odd name` 1) (eq $`process.args[0]` "a"))
+
+@@ case: string escapes and raw strings
+any where a == "C:\\x\\\"q\"" and b == """raw\n"text\"""" and c : "C:\\Windows\\*"
+@@ plan
+eql
+source none
+filter (and (eq $a "C:\\x\\\"q\"") (eq $b "raw\\n\"text\\\"") (prefix~ $c "C:\\Windows\\"))
+
+@@ case: arithmetic
+any where a + b * 2 > 10 and c - 1 == d % 3 and -e / 2 < 0
+@@ plan
+eql
+source none
+filter (and (gt (+ $a (* $b 2)) 10) (eq (- $c 1) (% $d 3)) (lt (/ (neg $e) 2) 0))
+
+@@ case: arithmetic functions
+any where add(a, 1) == 2 and subtract(a, 1) == 0 and multiply(a, 2) == 4 and divide(a, 2) == 1 and modulo(a, 2) == 0
+@@ plan
+eql
+source none
+filter (and (eq (+ $a 1) 2) (eq (- $a 1) 0) (eq (* $a 2) 4) (eq (/ $a 2) 1) (eq (% $a 2) 0))
+
+@@ case: string test functions with and without tilde
+any where startsWith(a, "x") and endsWith~(b, "y") and stringContains(c, "z") and startswith~(d, e)
+@@ plan
+eql
+source none
+filter (and (prefix $a "x") (suffix~ $b "y") (contains $c "z") (prefix~ $d $e))
+
+@@ case: negated test function is strict
+any where not endsWith(a, "y")
+@@ plan
+eql
+source none
+filter (not! (suffix $a "y"))
+
+@@ case: test function compared with a boolean
+any where startsWith(a, "x") == false and endsWith(b, "y") == true
+@@ plan
+eql
+source none
+filter (and (not! (prefix $a "x")) (suffix $b "y"))
+
+@@ case: wildcard function
+any where wildcard(a, "*x", "*y*")
+@@ plan
+eql
+source none
+filter (or (suffix $a "x") (contains $a "y"))
+
+@@ case: cidrMatch
+any where cidrMatch(source.ip, "10.0.0.0/8") and not cidrmatch(destination.ip, "127.0.0.0/8", "::1/128")
+@@ plan
+eql
+source none
+filter (and (cidr $source.ip "10.0.0.0/8") (not! (cidr $destination.ip "127.0.0.0/8")) (not! (cidr $destination.ip "::1/128")))
+
+@@ case: value functions
+any where length(a) > 100 and concat(a, ":", b) == "x:y" and string(c) == "1" and number(d) > 2
+@@ plan
+eql
+source none
+filter (and (gt len($a) 100) (eq concat($a ":" $b) "x:y") (eq tostring($c) "1") (gt tonumber($d) 2))
+
+@@ case: substring positions become start and length
+any where substring(a, 1, 4) == "abc" and substring(a, 2) == "x"
+@@ plan
+eql
+source none
+filter (and (eq substr($a 1 3) "abc") (eq substr($a 2) "x"))
+
+@@ case: calls whose meaning differs stay native
+any where substring(a, -4) == ".exe" and indexOf(a, "x") == 0 and between(a, "[", "]") == "v" and number(b, 16) > 1
+@@ plan
+eql
+source none
+filter (and (eq ?eql:substring($a -4) ".exe") (eq ?eql:indexOf($a "x") 0) (eq ?eql:between($a "[" "]") "v") (gt ?eql:number($b 16) 1))
+
+@@ case: unknown function and match stay native calls
+any where arrayContains(a, "x") and not match(b, "y.*")
+@@ plan
+eql
+source none
+filter (and ?eql:arrayContains($a "x") (not! ?eql:match($b "y.*")))
+
+@@ case: lineage is kept as text
+process where a == 1 and descendant of [process where b == 2]
+@@ plan
+eql
+source none
+filter (and (eq $event.category "process") (eq $a 1) (opaque not-mapped eql descendant_of "descendant of [process where b == 2]"))
+
+@@ case: an unreadable part of a condition
+process where a == 1 and b ~~ 2 and c == 3
+@@ plan
+eql
+source none
+filter (and (eq $event.category "process") (eq $a 1) (opaque unreadable eql "b ~~ 2") (eq $c 3))
+
+@@ case: comments become blocks
+// first
+// second
+process where a == 1 /* inside */ and b == 2 // tail
+@@ plan
+eql
+block comment eql " first"
+block comment eql " second"
+block comment eql " inside "
+block comment eql " tail"
+source none
+filter (and (eq $event.category "process") (eq $a 1) (eq $b 2))
+
+@@ case: header and carriers
+// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=main
+any where a == 1
+// NOT TRANSLATED (spl, no-equivalent, transaction): EQL has no equivalent for this step.
+// > transaction host maxspan=5m
+@@ plan
+eql
+block source spl carrier "index=main"
+source none
+filter (eq $a 1)
+opaque no-equivalent spl transaction carrier "transaction host maxspan=5m"
+
+@@ case: a carrier before the query stays a block
+// NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.
+// > mv-apply x on (where x > 1)
+any where a == 1
+@@ plan
+eql
+block not-mapped kql mv-apply carrier "mv-apply x on (where x > 1)"
+source none
+filter (eq $a 1)
+
+@@ case: head and tail
+any where a == 1
+| head 10
+| tail 5
+@@ plan
+eql
+source none
+filter (eq $a 1)
+limit 10
+limit tail 5
+
+@@ case: count without and with fields
+any where a == 1 | count user, host.name
+@@ plan
+eql
+source none
+filter (eq $a 1)
+aggregate keep-missing by [user, host.name] [count=count()]
+
+@@ case: unique
+any where a == 1 | unique pid parent.pid
+@@ plan
+eql
+source none
+filter (eq $a 1)
+dedup keep-missing [$pid $parent.pid]
+
+@@ case: unique_count counts per key and keeps the first event
+any where a == 1 | unique_count user | filter count > 3
+@@ plan
+eql
+source none
+filter (eq $a 1)
+aggregate per-row keep-missing by [user] [count=count()]
+dedup keep-missing [$user]
+filter (gt $count 3)
+
+@@ case: count followed by the percent column is kept
+any where a == 1 | count user | filter percent > 0.5
+@@ plan
+eql
+source none
+filter (eq $a 1)
+opaque not-mapped eql count "count user"
+filter (gt $percent 0.5)
+
+@@ case: sort carries direction and missing values last
+any where a == 1 | sort b, -c
+@@ plan
+eql
+source none
+filter (eq $a 1)
+sort [$b asc nulls-last, $c desc nulls-last]
+
+@@ case: unknown pipe is kept
+any where a == 1 | window_stats count 5m
+@@ plan
+eql
+source none
+filter (eq $a 1)
+opaque not-mapped eql window_stats "window_stats count 5m"
+
+@@ case: sequence with keys, maxspan and until
+sequence by host.id, user.id with maxspan=5m
+  [process where a == 1] by process.entity_id
+  [file where b == 2] by process.parent.entity_id
+until [process where c == 3] by process.entity_id
+@@ plan
+eql
+source none
+sequence by [host.id, user.id] within span(5m) [(and (eq $event.category "process") (eq $a 1)) by [process.entity_id]] [(and (eq $event.category "file") (eq $b 2)) by [process.parent.entity_id]] until [(and (eq $event.category "process") (eq $c 3)) by [process.entity_id]]
+
+@@ case: sequence with runs and a missing event
+sequence with maxspan=30s by user.name
+  [authentication where event.outcome == "failure"] with runs=5
+  ![any where a == 1]
+@@ plan
+eql
+source none
+sequence by [user.name] within span(30s) [(and (eq $event.category "authentication") (eq $event.outcome "failure")) runs 5] [missing (eq $a 1)]
+
+@@ case: sequence followed by a pipe
+sequence [any where a == 1] [any where b == 2]
+| tail 2
+@@ plan
+eql
+source none
+sequence [(eq $a 1)] [(eq $b 2)]
+limit tail 2
+
+@@ case: optional join key cannot be said by the model
+sequence by ?user.id [any where a == 1] [any where b == 2]
+@@ plan
+eql
+source none
+opaque not-mapped eql sequence "sequence by ?user.id [any where a == 1] [any where b == 2]"
+
+@@ case: sample is unordered
+sample by host.id
+  [file where a == 1]
+  [process where b == 2]
+@@ plan
+eql
+source none
+sequence unordered by [host.id] [(and (eq $event.category "file") (eq $a 1))] [(and (eq $event.category "process") (eq $b 2))]
+
+@@ case: join is unordered and may end early
+join by user.name [any where a == 1] [any where b == 2] until [any where c == 3]
+@@ plan
+eql
+source none
+sequence unordered by [user.name] [(eq $a 1)] [(eq $b 2)] until [(eq $c 3)]
+
+@@ case: a sequence that cannot be followed is kept whole
+sequence by a [any where x == 1] nonsense [any where y == 2] | head 1
+@@ plan
+eql
+source none
+opaque unreadable eql sequence "sequence by a [any where x == 1] nonsense [any where y == 2]"
+limit 1
+
+@@ case: a fragment without category
+a == 1 and b : "x"
+@@ plan
+eql
+source none
+filter (and (eq $a 1) (eq~ $b "x"))
+
+@@ case: prose is unreadable
+hello world
+@@ plan
+eql
+source none
+opaque unreadable eql "hello world"
+
+@@ case: draft ending in an operator
+process where a ==
+@@ plan
+eql
+draft
+source none
+filter (and (eq $event.category "process") (opaque unreadable eql "a =="))
+
+@@ case: draft ending in a pipe
+any where a == 1 |
+@@ plan
+eql
+draft
+source none
+filter (eq $a 1)
+
+@@ case: draft inside a string
+any where a == "x
+@@ plan
+eql
+draft
+source none
+filter (opaque unreadable eql "a == \"x")
+
+@@ case: a legacy time unit reads like the short one
+sequence with maxspan=2minutes [any where a == 1] [any where b == 2]
+@@ plan
+eql
+source none
+sequence within span(2m) [(eq $a 1)] [(eq $b 2)]
+
+@@ case: a trailing comma in a call is not accepted
+any where a == 1 and wildcard(b, "x", "y",)
+@@ plan
+eql
+source none
+filter (and (eq $a 1) (opaque unreadable eql "wildcard(b, \"x\", \"y\",)"))
+
+@@ case: empty text
+   
+@@ plan
+eql
+source none
+opaque unreadable eql "   "

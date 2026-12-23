@@ -1,0 +1,462 @@
+package kql
+
+import (
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+type function struct {
+	fn       string
+	min, max int // accepted argument counts; max < 0 means any
+}
+
+// functions are the KQL functions whose meaning and argument order are those of
+// a canonical function. Every other call stays native.
+var functions = map[string]function{
+	"tolower": {plan.FnLower, 1, 1}, "toLower": {plan.FnLower, 1, 1},
+	"toupper": {plan.FnUpper, 1, 1}, "toUpper": {plan.FnUpper, 1, 1},
+	"strlen": {plan.FnLen, 1, 1}, "substring": {plan.FnSubstr, 2, 3},
+	"strcat": {plan.FnConcat, 1, -1}, "replace_string": {plan.FnReplace, 3, 3},
+	"replace_regex": {plan.FnReplaceRe, 3, 3}, "split": {plan.FnSplit, 2, 2},
+	"indexof": {plan.FnIndexOf, 2, 2}, "countof": {plan.FnCountOf, 2, 2},
+	"reverse": {plan.FnReverse, 1, 1}, "strrep": {plan.FnRepeat, 2, 2},
+
+	"tostring": {plan.FnToString, 1, 1}, "todouble": {plan.FnToNumber, 1, 1},
+	"toreal": {plan.FnToNumber, 1, 1}, "toint": {plan.FnToInt, 1, 1},
+	"tolong": {plan.FnToInt, 1, 1}, "tobool": {plan.FnToBool, 1, 1},
+	"toboolean": {plan.FnToBool, 1, 1}, "todatetime": {plan.FnToTime, 1, 1},
+	"totimespan": {plan.FnToSpan, 1, 1},
+
+	"iff": {plan.FnIf, 3, 3}, "iif": {plan.FnIf, 3, 3}, "case": {plan.FnCase, 3, -1},
+	"coalesce": {plan.FnCoalesce, 1, -1},
+
+	"abs": {plan.FnAbs, 1, 1}, "round": {plan.FnRound, 1, 2}, "ceiling": {plan.FnCeil, 1, 1},
+	"sqrt": {plan.FnSqrt, 1, 1}, "pow": {plan.FnPow, 2, 2}, "exp": {plan.FnExp, 1, 1},
+	"log": {plan.FnLn, 1, 1}, "log10": {plan.FnLog10, 1, 1}, "log2": {plan.FnLog2, 1, 1},
+	"min_of": {plan.FnMinOf, 2, -1}, "max_of": {plan.FnMaxOf, 2, -1}, "rand": {plan.FnRand, 0, 0},
+	// KQL floor(x, size) is bin(x, size).
+	"bin": {plan.FnBin, 2, 2}, "floor": {plan.FnBin, 2, 2},
+
+	"now": {plan.FnNow, 0, 0}, "ago": {plan.FnAgo, 1, 1},
+	"unixtime_seconds_todatetime": {plan.FnFromUnix, 1, 1},
+	"startofday":                  {plan.FnStartOfDay, 1, 1}, "startofweek": {plan.FnStartOfWeek, 1, 1},
+	"startofmonth": {plan.FnStartOfMon, 1, 1}, "startofyear": {plan.FnStartOfYear, 1, 1},
+	"hourofday": {plan.FnHourOfDay, 1, 1}, "dayofmonth": {plan.FnDayOfMonth, 1, 1},
+	"monthofyear": {plan.FnMonthOfYear, 1, 1}, "getmonth": {plan.FnMonthOfYear, 1, 1},
+	"getyear": {plan.FnYearOf, 1, 1},
+
+	"array": {plan.FnArray, 0, -1}, "pack_array": {plan.FnArray, 0, -1},
+	"array_length": {plan.FnArrayLen, 1, 1}, "strcat_array": {plan.FnArrayJoin, 2, 2},
+	"array_sort_asc": {plan.FnArraySort, 1, 1}, "array_concat": {plan.FnArrayConcat, 1, -1},
+	"array_slice": {plan.FnArraySlice, 3, 3}, "set_has_element": {plan.FnArrayHas, 2, 2},
+	"array_index_of": {plan.FnArrayIndexOf, 2, 2},
+
+	"parse_json": {plan.FnParseJSON, 1, 1}, "todynamic": {plan.FnParseJSON, 1, 1},
+	"toobject": {plan.FnParseJSON, 1, 1}, "bag_pack": {plan.FnBag, 2, -1}, "pack": {plan.FnBag, 2, -1},
+	"bag_keys": {plan.FnBagKeys, 1, 1},
+
+	"base64_decode_tostring": {plan.FnBase64Decode, 1, 1}, "base64_decodestring": {plan.FnBase64Decode, 1, 1},
+	"base64_encode_tostring": {plan.FnBase64Encode, 1, 1}, "url_decode": {plan.FnURLDecode, 1, 1},
+	"url_encode": {plan.FnURLEncode, 1, 1}, "hash_md5": {plan.FnMD5, 1, 1}, "hash_sha1": {plan.FnSHA1, 1, 1},
+	"hash_sha256": {plan.FnSHA256, 1, 1},
+}
+
+// otherScalars are built-in scalar functions without a canonical name. They
+// tell a scalar let from a tabular one.
+var otherScalars = words(`not isnull isnotnull isempty isnotempty notempty notnull toscalar trim trim_start
+	trim_end extract extract_all extractjson extract_json format_datetime format_timespan datetime_diff
+	datetime_add datetime_part dayofweek dayofyear weekofyear endofday endofweek endofmonth endofyear
+	make_datetime make_timespan bin_at replace parse_url parse_path parse_version parse_xml parse_ipv4
+	parse_command_line ipv4_is_private ipv4_is_in_range ipv6_is_in_range ipv4_is_match hash hash_sha512
+	strcat_delim todecimal toguid row_number prev next ingestion_time column_ifexists format_ipv4
+	new_guid guid translate dynamic typeof int long real double decimal bool`)
+
+func isScalarFunction(name string) bool {
+	_, ok := functions[name]
+	return ok || otherScalars[name]
+}
+
+// typedLiterals are the functions that write a literal of their type.
+var typedLiterals = map[string]plan.LitKind{
+	"int": plan.Int, "long": plan.Int, "real": plan.Float, "double": plan.Float,
+	"decimal": plan.Float, "bool": plan.Bool,
+}
+
+func (p *parser) call() node {
+	start := p.pos
+	name := p.next().text
+	inner := p.group()
+	switch name {
+	case "dynamic":
+		e := inner.dynamic()
+		if !inner.done() {
+			inner.fail()
+		}
+		return value(e)
+	case "toscalar":
+		sub := inner.nested()
+		return value(&plan.Scalar{Span: p.since(start), Sub: sub})
+	case wordMaterial:
+		if inner.subquery() {
+			p.notMapped()
+		}
+	}
+	args := inner.list()
+	span := p.since(start)
+	vals := make([]plan.Expr, len(args))
+	for i, a := range args {
+		vals[i] = a.value()
+	}
+	if n, ok := p.testCall(span, name, args, vals); ok {
+		return n
+	}
+	if kind, ok := typedLiterals[name]; ok && len(vals) == 1 {
+		if lit, ok := vals[0].(*plan.Lit); ok {
+			switch {
+			case lit.Kind == plan.Null:
+				return value(&plan.Lit{Span: span, Kind: plan.Null})
+			case lit.Kind == plan.Int || lit.Kind == plan.Float || lit.Kind == plan.Bool && kind == plan.Bool:
+				return value(&plan.Lit{Span: span, Kind: lit.Kind, Text: lit.Text})
+			}
+		}
+		if f, ok := vals[0].(*plan.Field); ok && f.Name == "null" {
+			return value(&plan.Lit{Span: span, Kind: plan.Null})
+		}
+	}
+	out := &plan.Call{Span: span, Native: name, Lang: plan.KQL, Args: vals}
+	if p.r.lets[name] != nil {
+		return value(out)
+	}
+	p.canonical(out, args)
+	return value(out)
+}
+
+// canonical gives the call its canonical name when the meanings agree.
+func (p *parser) canonical(out *plan.Call, args []node) {
+	n := len(out.Args)
+	switch out.Native {
+	case "replace":
+		// The old form is replace(regex, rewrite, text).
+		if n == 3 {
+			out.Fn, out.Args = plan.FnReplaceRe, []plan.Expr{out.Args[2], out.Args[0], out.Args[1]}
+		}
+		return
+	case "extract":
+		// extract(regex, group, text) is extract(text, regex, group).
+		if n == 3 {
+			out.Fn, out.Args = plan.FnExtract, []plan.Expr{out.Args[2], out.Args[0], out.Args[1]}
+		}
+		return
+	case "trim", "trim_start", "trim_end":
+		// KQL trims what a regular expression matches.
+		if n == 2 {
+			if lit, ok := out.Args[0].(*plan.Lit); ok && (lit.Text == `\s+` || lit.Text == `\s*`) {
+				out.Fn = map[string]string{"trim": plan.FnTrim, "trim_start": plan.FnLTrim, "trim_end": plan.FnRTrim}[out.Native]
+				out.Args = out.Args[1:]
+			}
+		}
+		return
+	case "format_datetime":
+		if n == 2 {
+			if lit, ok := out.Args[1].(*plan.Lit); ok && lit.Kind == plan.String {
+				if format, ok := strftime(lit.Text); ok {
+					out.Fn = plan.FnFormatTime
+					out.Args[1] = &plan.Lit{Span: lit.Span, Kind: plan.String, Text: format}
+				}
+			}
+		}
+		return
+	}
+	f, ok := functions[out.Native]
+	if !ok || n < f.min || f.max >= 0 && n > f.max {
+		return
+	}
+	switch f.fn {
+	case plan.FnSubstr:
+		// A negative start is read differently by different languages.
+		if lit, ok := out.Args[1].(*plan.Lit); ok && strings.HasPrefix(lit.Text, "-") {
+			return
+		}
+	case plan.FnIf:
+		out.Args[0] = plan.Simplify(args[0].truth().T)
+	case plan.FnCase:
+		if n%2 == 0 {
+			return
+		}
+		for i := 0; i+1 < n; i += 2 {
+			out.Args[i] = plan.Simplify(args[i].truth().T)
+		}
+	}
+	out.Fn = f.fn
+}
+
+// strftime converts a .NET style time format of format_datetime.
+func strftime(format string) (string, bool) {
+	specs := []struct{ from, to string }{
+		{"yyyy", "%Y"}, {"yy", "%y"}, {"MM", "%m"}, {"dd", "%d"}, {"HH", "%H"}, {"mm", "%M"}, {"ss", "%S"},
+	}
+	var b strings.Builder
+next:
+	for i := 0; i < len(format); {
+		for _, s := range specs {
+			if strings.HasPrefix(format[i:], s.from) && !strings.HasPrefix(format[i+len(s.from):], s.from[:1]) {
+				b.WriteString(s.to)
+				i += len(s.from)
+				continue next
+			}
+		}
+		if !strings.ContainsRune("-/: ._,T[]", rune(format[i])) {
+			return "", false
+		}
+		b.WriteByte(format[i])
+		i++
+	}
+	return b.String(), true
+}
+
+// testCall reads the functions that are tests in the plan.
+func (p *parser) testCall(span plan.Span, name string, args []node, vals []plan.Expr) (node, bool) {
+	n := len(vals)
+	cidr := func(x, network plan.Expr) plan.Truth {
+		return plan.Strict(&plan.Match{Span: span, Kind: plan.CIDR, X: x, Pattern: network})
+	}
+	switch {
+	case name == "not" && n == 1:
+		return test(plan.TNot(args[0].truth())), true
+	case name == "isnull" && n == 1:
+		return test(plan.Known(&plan.IsNull{Span: span, X: vals[0]})), true
+	case (name == "isnotnull" || name == "notnull") && n == 1:
+		return test(plan.TNot(plan.Known(&plan.IsNull{Span: span, X: vals[0]}))), true
+	case name == "isempty" && n == 1:
+		return test(plan.Known(&plan.IsEmpty{Span: span, X: vals[0]})), true
+	case (name == "isnotempty" || name == "notempty") && n == 1:
+		return test(plan.TNot(plan.Known(&plan.IsEmpty{Span: span, X: vals[0]}))), true
+	case (name == "ipv4_is_in_range" || name == "ipv6_is_in_range") && n == 2:
+		return test(cidr(vals[0], vals[1])), true
+	case (name == "ipv4_is_in_any_range" || name == "ipv6_is_in_any_range") && n >= 2:
+		var truths []plan.Truth
+		for _, network := range values(args[1:], nil) {
+			// A list that is not literal has no plan form.
+			if lit, ok := network.(*plan.Lit); !ok || lit.Kind != plan.String {
+				return node{}, false
+			}
+			truths = append(truths, cidr(vals[0], network))
+		}
+		if len(truths) == 0 {
+			return node{}, false
+		}
+		return test(plan.TOr(truths...)), true
+	}
+	return node{}, false
+}
+
+// dynamic reads the literal inside dynamic(...).
+func (p *parser) dynamic() plan.Expr {
+	p.enter()
+	defer p.leave()
+	start := p.pos
+	switch t := p.peek(); {
+	case t.text == "[" && t.kind == tOp:
+		inner := p.group()
+		out := &plan.Call{Fn: plan.FnArray, Native: "dynamic", Lang: plan.KQL, Args: []plan.Expr{}}
+		for _, part := range inner.split(inner.pos, inner.end, ",") {
+			if part[0] == part[1] {
+				if part[1] == inner.end {
+					break // a trailing comma
+				}
+				inner.fail()
+			}
+			item := inner.sub(part[0], part[1])
+			out.Args = append(out.Args, item.dynamic())
+			if !item.done() {
+				item.fail()
+			}
+		}
+		out.Span = p.since(start)
+		return out
+	case t.text == "{" && t.kind == tOp:
+		inner := p.group()
+		out := &plan.Call{Fn: plan.FnBag, Native: "dynamic", Lang: plan.KQL, Args: []plan.Expr{}}
+		for _, part := range inner.split(inner.pos, inner.end, ",") {
+			if part[0] == part[1] {
+				if part[1] == inner.end {
+					break
+				}
+				inner.fail()
+			}
+			item := inner.sub(part[0], part[1])
+			key := item.next()
+			if key.kind != tString && key.kind != tIdent {
+				item.fail()
+			}
+			item.expect(":")
+			out.Args = append(out.Args, &plan.Lit{Kind: plan.String, Text: key.text}, item.dynamic())
+			if !item.done() {
+				item.fail()
+			}
+		}
+		out.Span = p.since(start)
+		return out
+	case t.kind == tIdent && t.text == "null":
+		p.pos++
+		return &plan.Lit{Span: p.since(start), Kind: plan.Null}
+	}
+	return p.unary().value()
+}
+
+// aggregateNames are the columns KQL gives aggregates without a name: the
+// prefix before the column, "" when the column keeps its own name.
+var aggregateNames = map[string]string{
+	"count": "count", "countif": "countif", "dcount": "dcount", "dcountif": "dcountif",
+	"count_distinct": "count_distinct", "count_distinctif": "count_distinctif",
+	"sum": "sum", "sumif": "sumif", "avg": "avg", "avgif": "avgif", "min": "min", "minif": "minif",
+	"max": "max", "maxif": "maxif", "stdev": "stdev", "stdevif": "stdevif", "stdevp": "stdevp",
+	"variance": "variance", "varianceif": "varianceif", "variancep": "variancep",
+	"percentile": "percentile", "percentiles": "percentile", "percentilew": "percentile",
+	"percentilesw": "percentile", "percentiles_array": "percentiles",
+	"make_set": "set", "make_set_if": "set", "makeset": "set", "make_list": "list", "make_list_if": "list",
+	"makelist": "list", "make_bag": "bag", "make_bag_if": "bag", "any": "any", "anyif": "",
+	"take_any": "", "take_anyif": "", "arg_max": "", "arg_min": "", "argmax": "max", "argmin": "min",
+	"hll": "hll", "hll_merge": "hll_merge", "tdigest": "tdigest", "tdigest_merge": "merge_tdigest",
+	"binary_all_and": "binary_all_and", "binary_all_or": "binary_all_or", "binary_all_xor": "binary_all_xor",
+	"buildschema": "schema",
+}
+
+type aggregateRule struct {
+	fn    string
+	args  int // arguments before the condition
+	where bool
+}
+
+var aggregates = map[string]aggregateRule{
+	"dcount": {plan.AggDCount, 1, false}, "dcountif": {plan.AggDCount, 1, true},
+	"count_distinct": {plan.AggDCount, 1, false}, "count_distinctif": {plan.AggDCount, 1, true},
+	"sum": {plan.AggSum, 1, false}, "sumif": {plan.AggSum, 1, true},
+	"avg": {plan.AggAvg, 1, false}, "avgif": {plan.AggAvg, 1, true},
+	"min": {plan.AggMin, 1, false}, "minif": {plan.AggMin, 1, true},
+	"max": {plan.AggMax, 1, false}, "maxif": {plan.AggMax, 1, true},
+	"make_set": {plan.AggValues, 1, false}, "makeset": {plan.AggValues, 1, false}, "make_set_if": {plan.AggValues, 1, true},
+	"make_list": {plan.AggList, 1, false}, "makelist": {plan.AggList, 1, false}, "make_list_if": {plan.AggList, 1, true},
+	"any": {plan.AggAny, 1, false}, "take_any": {plan.AggAny, 1, false},
+	"anyif": {plan.AggAny, 1, true}, "take_anyif": {plan.AggAny, 1, true},
+	"stdev": {plan.AggStdev, 1, false}, "stdevif": {plan.AggStdev, 1, true},
+	"variance": {plan.AggVariance, 1, false}, "varianceif": {plan.AggVariance, 1, true},
+	"percentile": {plan.AggPercentile, 2, false},
+}
+
+// aggregate reads one item of summarize: "name = agg(args)" or "agg(args)".
+func (p *parser) aggregate() []plan.Agg {
+	start := p.pos
+	name, named := p.alias()
+	head := p.peek()
+	if head.kind != tIdent || p.peekAt(1).text != "(" {
+		p.notMapped()
+	}
+	if _, known := aggregateNames[head.text]; !known {
+		p.notMapped() // an expression over aggregates, or an unknown one
+	}
+	p.pos++
+	inner := p.group()
+	if !p.done() {
+		if p.peek().kind == tOp {
+			p.notMapped() // arithmetic on an aggregate
+		}
+		p.fail()
+	}
+	span := p.since(start)
+	var args []node
+	var at []int
+	for _, part := range inner.split(inner.pos, inner.end, ",") {
+		if part[0] == part[1] {
+			if len(args) == 0 && part[1] == inner.end {
+				break
+			}
+			inner.fail()
+		}
+		item := inner.sub(part[0], part[1])
+		n := item.expr()
+		if !item.done() {
+			item.fail()
+		}
+		args, at = append(args, n), append(at, part[0])
+	}
+	vals := make([]plan.Expr, len(args))
+	for i, a := range args {
+		vals[i] = a.value()
+	}
+	column := ""
+	if len(vals) > 0 {
+		column = p.resultName(vals[0], at[0])
+	}
+	prefix := aggregateNames[head.text]
+	named1 := func(own, suffix string) string {
+		switch {
+		case named:
+			return own
+		case prefix == "":
+			return suffix
+		}
+		return prefix + "_" + suffix
+	}
+	agg := plan.Agg{Span: span, Native: head.text, Args: vals, Name: named1(name, column)}
+	switch head.text {
+	case "count":
+		if len(vals) == 0 {
+			agg.Fn, agg.Args = plan.AggCount, nil
+		}
+		return []plan.Agg{agg}
+	case "countif":
+		if !named {
+			agg.Name = "countif_"
+		}
+		if len(vals) == 1 {
+			agg.Fn, agg.Args, agg.Cond = plan.AggCount, nil, plan.Simplify(args[0].truth().T)
+		}
+		return []plan.Agg{agg}
+	case "arg_max", "arg_min":
+		if len(vals) >= 2 {
+			agg.Fn = plan.AggArgMax
+			if head.text == "arg_min" {
+				agg.Fn = plan.AggArgMin
+			}
+		}
+		return []plan.Agg{agg}
+	case "percentiles":
+		if len(vals) >= 2 && !named {
+			out := make([]plan.Agg, 0, len(vals)-1)
+			for _, rank := range vals[1:] {
+				lit, ok := rank.(*plan.Lit)
+				if !ok || lit.Kind != plan.Int && lit.Kind != plan.Float {
+					p.notMapped()
+				}
+				out = append(out, plan.Agg{
+					Span: span, Native: head.text, Fn: plan.AggPercentile,
+					Name: "percentile_" + column + "_" + lit.Text, Args: []plan.Expr{vals[0], rank},
+				})
+			}
+			return out
+		}
+		return []plan.Agg{agg}
+	case "percentile":
+		if len(vals) == 2 && !named {
+			if lit, ok := vals[1].(*plan.Lit); ok {
+				agg.Name += "_" + strings.ReplaceAll(lit.Text, ".", "_")
+			}
+		}
+	}
+	rule, ok := aggregates[head.text]
+	want := rule.args
+	if rule.where {
+		want++
+	}
+	if ok && len(vals) == want {
+		if _, star := vals[0].(*plan.Star); !star {
+			agg.Fn, agg.Args = rule.fn, vals[:rule.args]
+			if rule.where {
+				agg.Cond = plan.Simplify(args[rule.args].truth().T)
+			}
+		}
+	}
+	return []plan.Agg{agg}
+}

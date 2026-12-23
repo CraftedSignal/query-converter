@@ -1,0 +1,809 @@
+Expected readings of KQL, from the Kusto documentation and the model in plan/.
+
+@@ case: equality and a substring test
+T | where User == "admin" and Cmd contains "mimi"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $User "admin") (contains~ $Cmd "mimi"))
+
+@@ case: case-insensitive equality and both not-equals
+T | where a =~ "x" and b != "y" and c !~ "z" and d <> 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq~ $a "x") (not (eq $b "y")) (not (eq~ $c "z")) (not (eq $d 1)))
+
+@@ case: ordered comparisons are strict when negated
+T | where not(a < 5) and b >= -2 and 5 < c and d <= 1.5
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not! (lt $a 5)) (ge $b -2) (gt $c 5) (le $d 1.5))
+
+@@ case: string operators
+T | where a has "x" and b hasprefix "y" and c hassuffix "z" and d startswith "s" and e endswith "t"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (term~ $a "x") (termprefix~ $b "y") (termsuffix~ $c "z") (prefix~ $d "s") (suffix~ $e "t"))
+
+@@ case: case-sensitive string operators
+T | where a has_cs "x" and b contains_cs "y" and c startswith_cs "s" and d endswith_cs "t" and e hasprefix_cs "p" and f hassuffix_cs "q"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (term $a "x") (contains $b "y") (prefix $c "s") (suffix $d "t") (termprefix $e "p") (termsuffix $f "q"))
+
+@@ case: negated string operators are strict
+T | where a !has "x" and b !contains "y" and c !startswith "s" and d !endswith_cs "t" and e !hasprefix "p" and f !has_cs "q"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not! (term~ $a "x")) (not! (contains~ $b "y")) (not! (prefix~ $c "s")) (not! (suffix $d "t")) (not! (termprefix~ $e "p")) (not! (term $f "q")))
+
+@@ case: regex
+T | where a matches regex @"^x\d+$" and not(b matches regex "a|b")
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (regex $a "^x\\d+$") (not! (regex $b "a|b")))
+
+@@ case: in lists
+T | where a in ("x","y") and b !in (1,2) and c in~ ("z") and d !in~ ("w")
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (in $a ["x" "y"]) (not (in $b [1 2])) (in~ $c ["z"]) (not (in~ $d ["w"])))
+
+@@ case: in a dynamic array and a let name
+let l = dynamic(["a","b"]);
+T | where x in (dynamic([1, 2])) and y in (l)
+@@ plan
+kql
+let l = array("a" "b")
+source named [T] origin source kql "T"
+filter (and (in $x [1 2]) (in $y [$l]))
+
+@@ case: in a subquery
+T | where x !in ((U | where a == 1 | project x)) and y in~ (V | distinct y)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (inquery $x {source named [U] origin source kql "U" | filter (eq $a 1) | project keep [x]})) (inquery~ $y {source named [V] origin source kql "V" | aggregate keep-missing by [y] []}))
+
+@@ case: has_any and has_all over literals
+T | where a has_any ("x", "y") and b has_all (dynamic(["p","q"]))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (or (term~ $a "x") (term~ $a "y")) (term~ $b "p") (term~ $b "q"))
+
+@@ case: negated has_any is every term absent
+T | where not(a has_any ("x", "y"))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not! (term~ $a "x")) (not! (term~ $a "y")))
+
+@@ case: has_any over a list that is not literal
+T | where a has_any (suspicious)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter has_any($a $suspicious)
+
+@@ case: between and not between
+T | where a between (1 .. 10) and b !between (2..3)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (ge $a 1) (le $a 10) (or (not! (ge $b 2)) (not! (le $b 3))))
+
+@@ case: between a time and a span
+T | where t between (datetime(2024-01-01) .. 1d)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (ge $t time(2024-01-01)) (le $t (+ time(2024-01-01) span(1d))))
+
+@@ case: null and empty tests
+T | where isnull(a) and isnotnull(b) and isempty(c) and isnotempty(d)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (isnull $a) (not (isnull $b)) (isempty $c) (not (isempty $d)))
+
+@@ case: negated null and empty tests
+T | where not(isnull(a)) and not(isnotempty(b))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (isnull $a)) (isempty $b))
+
+@@ case: present and not equal folds to strict
+T | where isnotnull(a) and a != 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (not! (eq $a 1))
+
+@@ case: cidr
+T | where ipv4_is_in_range(ip, "10.0.0.0/8") and not(ipv6_is_in_range(ip6, "fe80::/10"))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (cidr $ip "10.0.0.0/8") (not! (cidr $ip6 "fe80::/10")))
+
+@@ case: cidr any range
+T | where ipv4_is_in_any_range(ip, "10.0.0.0/8", dynamic(["192.168.0.0/16"]))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (or (cidr $ip "10.0.0.0/8") (cidr $ip "192.168.0.0/16"))
+
+@@ case: boolean field and call as condition
+T | where IsAdmin and not(IsSystem) and ipv4_is_private(ip)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and $IsAdmin (not! $IsSystem) ?kql:ipv4_is_private($ip))
+
+@@ case: boolean comparison with a literal
+T | where isempty(a) == false and (b == "x") == true
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (isempty $a)) (eq $b "x"))
+
+@@ case: or, parentheses and not of a group
+T | where not(a == "x" or b contains "y") or c == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (or (and (not (eq $a "x")) (not! (contains~ $b "y"))) (eq $c 1))
+
+@@ case: comparison of two fields
+T | where a != b
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (eq $a $b)) (or (not (isnull $a)) (not (isnull $b))))
+
+@@ case: two where steps and filter
+T
+| where a == 1
+| filter b == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $a 1)
+filter (eq $b 2)
+
+@@ case: string escapes
+T | where a == "q\"uote \\ \t" and b == 'it\'s' and c == @"C:\dir\""x" and d == @'a''b'
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a "q\"uote \\ \t") (eq $b "it's") (eq $c "C:\\dir\\\"x") (eq $d "a'b"))
+
+@@ case: obfuscated, adjacent and multi-line strings
+T | where a == h"secret" and b == "ab" "cd" and c == ```line1
+line2```
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a "secret") (eq $b "abcd") (eq $c "line1\nline2"))
+
+@@ case: numbers booleans and timespans
+T | where a == 0x1F and b == true and c > 30m and d < time(2d) and e == long(5) and f == int(null) and g > 2.5e3
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a 0x1F) (eq $b true) (gt $c span(30m)) (lt $d span(2d)) (eq $e 5) (eq $f null) (gt $g 2.5e3))
+
+@@ case: relative and absolute times
+T | where t > ago(1d) and t <= now() and u > ago(2min) and v < datetime(2024-05-01T10:00:00Z)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (gt $t ago(span(1d))) (le $t now()) (gt $u ago(span(2m))) (lt $v time(2024-05-01T10:00:00Z)))
+
+@@ case: arithmetic
+T | extend x = (a + 2) * b - -c, y = d % 3 / 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend x=(- (* (+ $a 2) $b) (neg $c)), y=(/ (% $d 3) 2)
+
+@@ case: bracket names member access and indexing
+T | where ['odd name'] == 1 and d["k"] == "v" and x[0].b == 2 and m[tostring(k)] == 3 and p.q.r == 4
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $`odd name` 1) (eq $d.k "v") (eq (index (index $x 0) "b") 2) (eq (index $m tostring($k)) 3) (eq $p.q.r 4))
+
+@@ case: member access on a call result
+T | extend a = parse_json(x).user.name, b = split(p, "/")[0]
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=(index (index parse_json($x) "user") "name"), b=(index split($p "/") 0)
+
+@@ case: string functions
+T | extend a=tolower(x), b=toupper(x), c=strlen(x), d=substring(x, 1, 2), e=strcat(x,"-",y), f=replace_string(x,"a","b"), g=replace_regex(x,"a+","b"), h=indexof(x,"a"), i=extract("a=(\\d+)", 1, x), j=countof(x,"a")
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=lower($x), b=upper($x), c=len($x), d=substr($x 1 2), e=concat($x "-" $y), f=replace($x "a" "b"), g=replace_re($x "a+" "b"), h=indexof($x "a"), i=extract($x "a=(\\d+)" 1), j=count_of($x "a")
+
+@@ case: conversions and choice
+T | extend a=tostring(x), b=todouble(x), c=toint(x), d=tolong(x), e=tobool(x), f=todatetime(x), g=totimespan(x), h=iff(x == 1, "a", "b"), i=case(x > 1, "a", x < 0, "b", "c"), j=coalesce(x, y)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=tostring($x), b=tonumber($x), c=toint($x), d=toint($x), e=tobool($x), f=totime($x), g=tospan($x), h=if((eq $x 1) "a" "b"), i=case((gt $x 1) "a" (lt $x 0) "b" "c"), j=coalesce($x $y)
+
+@@ case: arrays json and hashes
+T | extend a=array_length(x), b=parse_json(y), c=todynamic(y), d=bag_pack("k", v), e=pack_array(1,2), f=strcat_array(x, ","), g=set_has_element(x, "a"), h=base64_decode_tostring(z), i=hash_sha256(z), j=split(x, ",")
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=array_len($x), b=parse_json($y), c=parse_json($y), d=bag("k" $v), e=array(1 2), f=array_join($x ","), g=array_has($x "a"), h=base64_decode($z), i=sha256($z), j=split($x ",")
+
+@@ case: time functions
+T | extend a=startofday(t), b=hourofday(t), c=format_datetime(t, "yyyy-MM-dd HH:mm:ss"), d=bin(t, 1h), e=floor(n, 10)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=start_of_day($t), b=hour_of_day($t), c=format_time($t "%Y-%m-%d %H:%M:%S"), d=bin($t span(1h)), e=bin($n 10)
+
+@@ case: functions that do not match a canonical meaning stay native
+T | extend a=ipv4_is_private(ip), b=datetime_diff("day", a, b), c=trim("\"", s), d=dayofweek(t), e=trim(@"\s+", s)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=?kql:ipv4_is_private($ip), b=?kql:datetime_diff("day" $a $b), c=?kql:trim("\"" $s), d=?kql:dayofweek($t), e=trim($s)
+
+@@ case: dynamic object and scalar subquery
+T | extend a = dynamic({"k": [1, 'x'], "n": null}), b = toscalar(U | count)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=bag("k" array(1 "x") "n" null), b=(scalar {source named [U] origin source kql "U" | aggregate keep-missing by [] [Count=count()]})
+
+@@ case: extend with unnamed values
+T | extend tostring(a.b), strlen(c)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a_b=tostring($a.b), Column1=len($c)
+
+@@ case: project with rename and compute
+T | project a, b = c, d = tolower(e), ['f g'], h.i
+@@ plan
+kql
+source named [T] origin source kql "T"
+project keep [a, b=$c, d=lower($e), `f g`, h_i=$h.i]
+
+@@ case: project-away keep rename reorder
+T
+| project-away a, b*
+| project-keep c, d*
+| project-rename e = f
+| project-reorder g, h*
+@@ plan
+kql
+source named [T] origin source kql "T"
+project drop [a, `b*`*glob]
+project keep [c, `d*`*glob]
+project rename [e=$f]
+project reorder [g, `h*`*glob]
+
+@@ case: summarize default names
+T | summarize count(), dcount(a), sum(b), avg(b), min(t), max(t), make_set(c), make_list(c), countif(a == 1) by d
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [d] [count_=count(), dcount_a=dcount($a), sum_b=sum($b), avg_b=avg($b), min_t=min($t), max_t=max($t), set_c=values($c), list_c=list($c), countif_=count() if (eq $a 1)]
+
+@@ case: summarize aliases conditions and keys
+T | summarize n=count(), c=dcountif(a, b contains "x"), s=sumif(v, v > 0) by bin(TimeGenerated, 1h), u=tolower(User), p.q
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [TimeGenerated=bin($TimeGenerated span(1h)), u=lower($User), p_q=$p.q] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
+
+@@ case: arg_max percentile any
+T | summarize arg_max(t, *), m=arg_min(t, a, b), percentile(x, 95), percentiles(y, 50, 90), take_any(z), any(w), stdev(x), variance(x), count_distinct(k)
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [] [t=argmax($t *), m=argmin($t $a $b), percentile_x_95=percentile($x 95), percentile_y_50=percentile($y 50), percentile_y_90=percentile($y 90), z=any($z), any_w=any($w), stdev_x=stdev($x), variance_x=variance($x), count_distinct_k=dcount($k)]
+
+@@ case: an aggregate without a mapping
+T | summarize h=hll(a), make_set(b, 10) by c
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [c] [h=?hll($a), set_b=?make_set($b 10)]
+
+@@ case: summarize by without aggregates
+T | summarize by a, b
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [a, b] []
+
+@@ case: an expression over aggregates is kept
+T | summarize r = count() * 2 by a
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql summarize "summarize r = count() * 2 by a"
+
+@@ case: distinct and count
+T | distinct a, b
+| count
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [a, b] []
+aggregate keep-missing by [] [Count=count()]
+
+@@ case: summarize hint is noted not planned
+T | summarize hint.shufflekey=a count() by a
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [a] [count_=count()]
+
+@@ case: sort defaults to descending
+T | sort by a, b asc, c desc | order by d asc nulls last
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$a desc, $b asc, $c desc]
+sort [$d asc nulls-last]
+
+@@ case: top take limit
+T | top 5 by a | top 3 by b asc nulls first | take 10 | limit 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+top 5 [$a desc]
+top 3 [$b asc nulls-first]
+limit 10
+limit 2
+
+@@ case: join default kind
+T | join (U | where a == 1) on k
+@@ plan
+kql
+source named [T] origin source kql "T"
+join innerunique on [k=k] {source named [U] origin source kql "U" | filter (eq $a 1)}
+
+@@ case: join kinds and $ keys
+T
+| join kind=leftanti U on $left.a == $right.b, c
+| join kind=inner (V) on $right.y == $left.x and $left.z == $right.z
+@@ plan
+kql
+source named [T] origin source kql "T"
+join leftanti on [a=b, c=c] {source named [U] origin source kql "U"}
+join inner on [x=y, z=z] {source named [V] origin source kql "V"}
+
+@@ case: every other join kind
+T | join kind=leftouter U on k | join kind=rightouter U on k | join kind=fullouter U on k | join kind=leftsemi U on k | join kind=rightanti U on k | join kind=rightsemi U on k | join kind=anti U on k | join kind=innerunique hint.strategy=shuffle U on k
+@@ plan
+kql
+source named [T] origin source kql "T"
+join leftouter on [k=k] {source named [U] origin source kql "U"}
+join rightouter on [k=k] {source named [U] origin source kql "U"}
+join fullouter on [k=k] {source named [U] origin source kql "U"}
+join leftsemi on [k=k] {source named [U] origin source kql "U"}
+join rightanti on [k=k] {source named [U] origin source kql "U"}
+join rightsemi on [k=k] {source named [U] origin source kql "U"}
+join leftanti on [k=k] {source named [U] origin source kql "U"}
+join innerunique on [k=k] {source named [U] origin source kql "U"}
+
+@@ case: join on another condition is kept
+T | join U on $left.a > $right.b
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql join "join U on $left.a > $right.b"
+
+@@ case: leading union
+union DeviceEvents, (DeviceProcessEvents | where a == 1)
+| take 1
+@@ plan
+kql
+source union {source named [DeviceEvents] origin source kql "DeviceEvents"} {source named [DeviceProcessEvents] origin source kql "DeviceProcessEvents" | filter (eq $a 1)}
+limit 1
+
+@@ case: union step
+T | union kind=outer isfuzzy=true U, (V | take 1)
+@@ plan
+kql
+source named [T] origin source kql "T"
+union {source named [U] origin source kql "U"} {source named [V] origin source kql "V" | limit 1}
+
+@@ case: union with a source column is kept
+T | union withsource=Src U
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql union "union withsource=Src U"
+
+@@ case: lookup
+T | lookup kind=leftouter Devices on DeviceId | lookup (U | project k, v) on $left.a == $right.k
+@@ plan
+kql
+source named [T] origin source kql "T"
+lookup Devices on [DeviceId=DeviceId]
+lookup {source named [U] origin source kql "U" | project keep [k, v]} on [a=k]
+
+@@ case: mv-expand
+T | mv-expand a | mvexpand b to typeof(string) | mv-expand c = split(d, ",")
+@@ plan
+kql
+source named [T] origin source kql "T"
+expand a
+expand b
+extend b=tostring($b)
+extend c=split($d ",")
+expand c
+
+@@ case: mv-expand of several columns is kept
+T | mv-expand a, b
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql mv-expand "mv-expand a, b"
+
+@@ case: parse with a leading wildcard
+T | parse Msg with * "user=" User " ip=" Ip:string " " *
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $Msg "(?s)user=(.*?) ip=(.*?) " [User, Ip]
+
+@@ case: parse with the rest in the last column
+T | parse Msg with * "cmd: " Cmd
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $Msg "(?s)cmd: (.*)" [Cmd]
+
+@@ case: parse with a typed column is kept
+T | parse Msg with * "n=" N:long " " *
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql parse "parse Msg with * \"n=\" N:long \" \" *"
+
+@@ case: search step and free text
+T | search "mimikatz" and Account:"bob"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (term~ $* "mimikatz") (term~ $Account "bob"))
+
+@@ case: render and unmodelled steps
+T | serialize | as X | getschema | evaluate bag_unpack(d) | mv-apply x on (where x > 1) | invoke F() | render timechart
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql serialize "serialize"
+opaque not-mapped kql as "as X"
+opaque not-mapped kql getschema "getschema"
+opaque not-mapped kql evaluate "evaluate bag_unpack(d)"
+opaque not-mapped kql mv-apply "mv-apply x on (where x > 1)"
+opaque not-mapped kql invoke "invoke F()"
+opaque display kql render "render timechart"
+
+@@ case: the placeholder source
+Source | where a == 1
+@@ plan
+kql
+source none
+filter (eq $a 1)
+
+@@ case: qualified table names
+database("db").T | take 1
+@@ plan
+kql
+source named [database("db").T] origin source kql "database(\"db\").T"
+limit 1
+
+@@ case: workspace and cluster forms
+union workspace("w").SigninLogs, cluster("c").database("d").T
+@@ plan
+kql
+source union {source named [workspace("w").SigninLogs] origin source kql "workspace(\"w\").SigninLogs"} {source named [cluster("c").database("d").T] origin source kql "cluster(\"c\").database(\"d\").T"}
+
+@@ case: datatable source
+datatable(a:int)[1, 2] | take 1
+@@ plan
+kql
+source opaque origin not-mapped kql datatable "datatable(a:int)[1, 2]"
+limit 1
+
+@@ case: externaldata in a let
+let ioc = externaldata(u:string) [@"https://x/y.csv"] with (format="csv");
+T | where Url in (ioc)
+@@ plan
+kql
+let ioc = {source opaque origin not-mapped kql externaldata "externaldata(u:string) [@\"https://x/y.csv\"] with (format=\"csv\")"}
+source named [T] origin source kql "T"
+filter (in $Url [$ioc])
+
+@@ case: range and print
+union (range x from 1 to 3 step 1), (print a=1)
+@@ plan
+kql
+source union {source opaque origin not-mapped kql range "range x from 1 to 3 step 1"} {source opaque origin not-mapped kql print "print a=1"}
+
+@@ case: unknown function as source
+_GetWatchlist("vip") | project SearchKey
+@@ plan
+kql
+source opaque origin external kql fn:_getwatchlist "_GetWatchlist(\"vip\")"
+project keep [SearchKey]
+
+@@ case: scalar and tabular lets
+let n = 5;
+let s = materialize(U | where a > n);
+let c = toscalar(U | count);
+s | where b == n
+@@ plan
+kql
+let n = 5
+let s = {source named [U] origin source kql "U" | filter (gt $a $n)}
+let c = (scalar {source named [U] origin source kql "U" | aggregate keep-missing by [] [Count=count()]})
+source let s origin source kql "s"
+filter (eq $b $n)
+
+@@ case: function lets
+let f = (a:string, b:long=1) { strcat(a, b) };
+let g = (p:string) { T | where x == p };
+g("z") | extend y = f("q")
+@@ plan
+kql
+let f(a:string, b:long=1) = concat($a $b)
+let g(p:string) = {source named [T] origin source kql "T" | filter (eq $x $p)}
+source let g args ["z"] origin source kql "g(\"z\")"
+extend y=?kql:f("q")
+
+@@ case: unreadable let keeps the rest
+let a = 1 +* ;
+T | take 1
+@@ plan
+kql
+let a = opaque unreadable kql let "let a = 1 +*"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: comments
+// first
+// second
+T // tail
+| where a == 1 and // inside
+  b == 2
+@@ plan
+kql
+block comment kql " first"
+block comment kql " second"
+block comment kql " tail"
+block comment kql " inside"
+source named [T] origin source kql "T"
+filter (and (eq $a 1) (eq $b 2))
+
+@@ case: carrier step after the source
+T
+| where a == 1
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
+// > transaction host maxspan=5m
+| take 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $a 1)
+opaque no-equivalent spl transaction carrier "transaction host maxspan=5m"
+limit 1
+
+@@ case: header and source carrier
+// PARTIAL TRANSLATION: 1 part is not translated (x). Each is kept below in a NOT TRANSLATED comment at its place.
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=main
+Source
+| take 1
+@@ plan
+kql
+block source spl carrier "index=main"
+source none
+limit 1
+
+@@ case: metadata carrier after the source stays a block
+T
+// RULE METADATA (sigma)
+// > title: x
+| take 1
+@@ plan
+kql
+block metadata sigma carrier "title: x"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: prose before and after
+# My rule
+Title: something, it's odd
+
+```KQL
+T
+| take 1
+```
+## MITRE
+some text
+@@ plan
+kql
+block unreadable kql prose "# My rule\nTitle: something, it's odd\n\n```KQL"
+block unreadable kql prose "```\n## MITRE\nsome text"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: block comment is not KQL
+/*
+ * Title: x
+ */
+T | take 1
+@@ plan
+kql
+block unreadable kql prose "/*\n * Title: x\n */"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: a second query
+T | take 1
+
+U | take 2
+@@ plan
+kql
+block not-mapped kql statement "U | take 2"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: a second statement after a semicolon
+T | take 1; U | take 2
+@@ plan
+kql
+block not-mapped kql statement "U | take 2"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: a set statement
+set notruncation;
+T | take 1
+@@ plan
+kql
+block not-mapped kql set "set notruncation"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: only prose
+this is not a query, is it
+@@ plan
+kql
+source none
+opaque unreadable kql prose "this is not a query, is it"
+
+@@ case: a condition that cannot be read stays in its filter
+T | where a == 1 and b ~~ 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a 1) (opaque unreadable kql expression "b ~~ 2"))
+
+@@ case: an unreadable step keeps the others
+T | where a == 1 | summarize count() count() by x | take 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $a 1)
+opaque unreadable kql summarize "summarize count() count() by x"
+limit 2
+
+@@ case: missing pipe
+T | where a == 1 b == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque unreadable kql where "where a == 1 b == 2"
+
+@@ case: draft ends with a pipe
+T | where a == 1 |
+@@ plan
+kql
+draft
+source named [T] origin source kql "T"
+filter (eq $a 1)
+
+@@ case: draft ends inside a string
+T | where a == "x
+@@ plan
+kql
+draft
+source named [T] origin source kql "T"
+opaque unreadable kql where "where a == \"x"
+
+@@ case: draft ends with an operator
+T | where a ==
+@@ plan
+kql
+draft
+source named [T] origin source kql "T"
+opaque unreadable kql where "where a =="
+
+@@ case: draft ends inside a bracket
+T | where a in ("x"
+@@ plan
+kql
+draft
+source named [T] origin source kql "T"
+opaque unreadable kql where "where a in (\"x\""
+
+@@ case: a search over named tables
+search in (OfficeActivity) "username"
+| take 1
+@@ plan
+kql
+source named [OfficeActivity] origin source kql "OfficeActivity"
+filter (term~ $* "username")
+limit 1
+
+@@ case: a search over several tables
+search in (A, B) Account == "x"
+@@ plan
+kql
+source union {source named [A] origin source kql "A"} {source named [B] origin source kql "B"}
+filter (eq $Account "x")
+
+@@ case: index after a dot
+T | extend a = d.[0].name
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=(index (index $d 0) "name")
+
+@@ case: a fence that closes the query is not an open string
+T | take 1```
+@@ plan
+kql
+block unreadable kql prose "```"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: words after a finished statement are prose
+T | take 1;
+
+Purpose: find things that don't belong
+@@ plan
+kql
+block unreadable kql prose "Purpose: find things that don't belong"
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: a byte order mark
+﻿T | take 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+limit 1
+
+@@ case: columns named like an option or starting with a digit
+T | summarize kind = count() by 0_
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [0_] [kind=count()]
