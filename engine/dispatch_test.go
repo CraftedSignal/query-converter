@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -12,6 +13,12 @@ import (
 //     result in which every part of the source is present.
 //  3. Requests the proven tier settles for good (empty, unknown language,
 //     over the size limit) keep their answer.
+//  4. ConvertWith(TotalOnly) is the total translation alone. Ways it can go
+//     wrong: the proven tier answers after all; a check of the input that
+//     needs no parse is skipped (an oversized text reaches the translation);
+//     the translation returned is not the one the answer was made from, or
+//     one is returned for an answer that is no translation; Convert itself
+//     changes.
 
 func TestProvenTierAnswersUnchanged(t *testing.T) {
 	request := Request{ID: 7, Source: "kql", Target: "spl", Query: `T | where User == "admin"`}
@@ -64,5 +71,47 @@ func TestSettledAnswersStay(t *testing.T) {
 	same := Request{Source: "kql", Target: "kql", Query: `T | where User == "admin"`}
 	if got := Convert(same); got.Status != "success" || got.Output != same.Query {
 		t.Errorf("same language: %+v", got)
+	}
+}
+
+func TestTotalOnly(t *testing.T) {
+	request := Request{ID: 7, Source: "kql", Target: "spl", Query: `T | where User == "admin"`}
+	proven, none := ConvertWith(request, ProvenFirst)
+	if proven.Tier != 1 || none != nil {
+		t.Errorf("proven first: tier %d, translation %v; want tier 1 and none", proven.Tier, none)
+	}
+	if !reflect.DeepEqual(proven, Convert(request)) {
+		t.Errorf("Convert is not ConvertWith(ProvenFirst):\n%+v\n%+v", Convert(request), proven)
+	}
+	total, out := ConvertWith(request, TotalOnly)
+	if total.Tier != 2 || total.ID != 7 || total.Output == "" || out == nil || out.Text != total.Output {
+		t.Errorf("total only: tier %d, output %q, translation %+v; want tier 2 and the translation of the output", total.Tier, total.Output, out)
+	}
+
+	refused := Request{Source: "spl", Target: "kql", Query: "index=main | transaction host maxspan=5m"}
+	both, behind := ConvertWith(refused, ProvenFirst)
+	if both.Tier != 2 || behind == nil || behind.Text != both.Output || len(behind.Carried) != len(both.Carried) {
+		t.Errorf("refused by the proven tier: tier %d, translation %+v; want the translation behind the answer", both.Tier, behind)
+	}
+
+	settled := map[string]Request{
+		"no query":         {Source: "kql", Target: "spl", Query: "  "},
+		"unknown language": {Source: "sql", Target: "spl", Query: "x"},
+		"oversized":        {Source: "kql", Target: "spl", Query: "T | where a == \"" + strings.Repeat("x", SourceByteLimit("kql")) + "\""},
+		"not UTF-8":        {Source: "kql", Target: "spl", Query: "T | where a == \"\xff\""},
+	}
+	for name, request := range settled {
+		got, out := ConvertWith(request, TotalOnly)
+		if want := Convert(request); !reflect.DeepEqual(got, want) || out != nil {
+			t.Errorf("%s: total only answers %+v with translation %v; want Convert's answer %+v and none", name, got, out, want)
+		}
+	}
+	if got := Convert(settled["not UTF-8"]); got.Status != "error" || got.Diagnostics[0].Code != "invalid-utf8" {
+		t.Errorf("not UTF-8: %+v", got)
+	}
+
+	same := Request{Source: "kql", Target: "kql", Query: `T | where User == "admin"`}
+	if got, _ := ConvertWith(same, TotalOnly); got.Status != "success" || got.Output != same.Query {
+		t.Errorf("same language, total only: %+v", got)
 	}
 }

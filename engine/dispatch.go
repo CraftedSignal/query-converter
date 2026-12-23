@@ -14,17 +14,42 @@ import (
 // which writes what the target language can say and carries the rest as
 // named text, so a readable query always gets a result.
 func Convert(request Request) Response {
-	first := convertProven(request)
+	response, _ := ConvertWith(request, ProvenFirst)
+	return response
+}
+
+// Engines says which of the two engines may answer a request.
+type Engines int
+
+const (
+	// ProvenFirst is Convert: the proven subset answers first, the total
+	// translation takes what it refuses.
+	ProvenFirst Engines = iota
+	// TotalOnly is the total translation alone. Of the proven subset only the
+	// checks of the input that need no parse stay (language, encoding, size,
+	// an empty query), and a partial result is never reportable.
+	TotalOnly
+)
+
+// ConvertWith is Convert with a choice of engines. It also returns the total
+// translation the answer was made from, nil when the answer is not one.
+func ConvertWith(request Request, engines Engines) (Response, *translate.Outcome) {
+	var first Response
+	if engines == TotalOnly {
+		first, _ = inputRefusal(request)
+	} else {
+		first = convertProven(request)
+	}
 	switch first.Status {
 	case "empty":
-		return first
+		return first, nil
 	case "success", "warning":
-		return gradeProven(first)
+		return gradeProven(first), nil
 	case "error":
 		if len(first.Diagnostics) > 0 {
 			switch first.Diagnostics[0].Code {
 			case "invalid-language", "invalid-utf8", "resource-limit":
-				return first
+				return first, nil
 			}
 		}
 	}
@@ -71,24 +96,26 @@ func position(text string, offset int) (line, column int) {
 	return strings.Count(before, "\n") + 1, offset - strings.LastIndex(before, "\n")
 }
 
-// convertTotal is the second tier.
-func convertTotal(request Request, first Response) (response Response) {
+// convertTotal is the second tier. made is the translation behind the
+// answer, nil when the engine failed.
+func convertTotal(request Request, first Response) (response Response, made *translate.Outcome) {
 	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions(), Tier: 2}
 	defer func() {
 		if recover() != nil {
 			response = Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
 				Diagnostics: diagnostic("engine-failure", "Conversion could not finish safely. Nothing was translated.")}
+			made = nil
 		}
 	}()
 	out := translate.Translate(request.Source, request.Target, request.Query, accepts)
 	if out.Draft {
 		response.Status = "incomplete"
 		response.Diagnostics = diagnostic("incomplete-source", "The source looks unfinished. Close open quotes and brackets and complete the last step.")
-		return response
+		return response, &out
 	}
 	if request.Source == request.Target {
 		response.Status, response.Output, response.Fidelity = "success", request.Query, translate.Exact
-		return response
+		return response, &out
 	}
 	response.Output, response.Fidelity = out.Text, out.Fidelity
 	lossy, sources := 0, 0
@@ -130,7 +157,7 @@ func convertTotal(request Request, first Response) (response Response) {
 			response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "data-source-mapping", Message: mapping})
 		}
 	}
-	return response
+	return response, &out
 }
 
 // placeholderAdvice is the standing instruction for a target's data-source
