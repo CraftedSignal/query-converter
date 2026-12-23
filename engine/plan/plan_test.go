@@ -881,3 +881,33 @@ func TestTimeBound(t *testing.T) {
 		t.Errorf("a time range does not make a result partial")
 	}
 }
+
+// A running aggregation says which rows it takes its values from: every row
+// so far, the last ones only, and with or without the row itself. Failure
+// ways: the window or the "without the row itself" is not printed (two
+// different steps would compare as one), or it is printed for a step that has
+// neither (every text of a plain running aggregation would change).
+func TestDumpRunningWindow(t *testing.T) {
+	last := []Agg{{Name: "p", Fn: AggLast, Args: []Expr{F("x")}}}
+	for _, c := range []struct {
+		name string
+		st   Stage
+		want string
+	}{
+		{"every row so far", &Aggregate{Scope: Running, Aggs: last}, "aggregate running by [] [p=last($x)]"},
+		{"the row before", &Aggregate{Scope: Running, Aggs: last, Window: "1", SkipCurrent: true}, "aggregate running window=1 before by [] [p=last($x)]"},
+		{"the last five rows of the group", &Aggregate{Scope: Running, Keys: []Key{{Name: "k"}}, Aggs: last, Window: "5"}, "aggregate running window=5 by [k] [p=last($x)]"},
+		{"the rows before, all of them", &Aggregate{Scope: Running, Aggs: last, SkipCurrent: true}, "aggregate running before by [] [p=last($x)]"},
+	} {
+		if got := DumpStage(c.st); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+	same := func(a, b Stage) bool {
+		return Canon(&Query{Root: &Pipeline{Source: &Source{}, Stages: []Stage{a}}}, Loose{}) ==
+			Canon(&Query{Root: &Pipeline{Source: &Source{}, Stages: []Stage{b}}}, Loose{})
+	}
+	if same(&Aggregate{Scope: Running, Aggs: last}, &Aggregate{Scope: Running, Aggs: last, Window: "1", SkipCurrent: true}) {
+		t.Error("the value of the row before and the value of the row itself compare as one step")
+	}
+}

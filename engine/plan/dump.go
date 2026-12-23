@@ -207,6 +207,12 @@ func DumpStage(st Stage) string {
 		return "project " + mode + " " + dumpCols(x.Cols)
 	case *Aggregate:
 		head := map[AggScope]string{PerGroup: "aggregate", PerRow: "aggregate per-row", Running: "aggregate running"}[x.Scope]
+		if x.Window != "" {
+			head += " window=" + x.Window
+		}
+		if x.SkipCurrent {
+			head += " before"
+		}
 		if x.KeepMissing {
 			head += " keep-missing"
 		}

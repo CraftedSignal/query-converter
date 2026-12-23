@@ -282,6 +282,13 @@ type Aggregate struct {
 	Keys        []Key
 	Aggs        []Agg
 	KeepMissing bool
+	// Window and SkipCurrent say which rows a Running aggregation takes its
+	// values from: the last Window rows ("" means every row so far), without
+	// the row itself when SkipCurrent is set. SPL streamstats window=5 is
+	// Window "5"; current=f is SkipCurrent; KQL prev(x) is last(x) with
+	// Window "1" and SkipCurrent. Both are empty for the other scopes.
+	Window      string
+	SkipCurrent bool
 }
 
 // Key is one group-by key.

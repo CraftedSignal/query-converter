@@ -523,15 +523,21 @@ func (c *canon) firstRow(x *Aggregate) []Stage {
 	}
 	keys := make([]Expr, len(x.Keys))
 	var sets []Assign
-	read := Reads(a.Args[0])
 	for i, key := range x.Keys {
 		if key.Value != nil {
 			sets = append(sets, Assign{Name: key.Name, Value: key.Value})
-			read = append(read, Reads(key.Value)...)
 		}
 		keys[i] = named(key.Name)
 	}
-	for _, set := range sets {
+	// A key may be computed from the field of its own name: the row then
+	// holds the key under that name.
+	for i, set := range sets {
+		read := Reads(a.Args[0])
+		for j, other := range sets {
+			if j != i {
+				read = append(read, Reads(other.Value)...)
+			}
+		}
 		if slices.Contains(read, set.Name) {
 			return nil
 		}
@@ -991,6 +997,10 @@ func (c *canon) aggregate(stages []Stage, x *Aggregate) []Stage {
 	// Every key without its fill, and the keys filled in the grouping itself.
 	plain, inKey := make([]Expr, len(x.Keys)), map[string]bool{}
 	for i, key := range x.Keys {
+		if key.Value != nil && DumpExpr(key.Value) == DumpExpr(named(key.Name)) {
+			// A key that is the field of its name is that field.
+			x.Keys[i].Value, key.Value = nil, nil
+		}
 		switch {
 		case key.Value == nil:
 			plain[i] = named(key.Name)
@@ -1494,7 +1504,13 @@ func (c *canon) node(e Expr) Expr {
 			// is a value in one language and none in another. Where the
 			// two are not told apart it is passed over as well, but not at
 			// the end: there it is what the rows without a value get, and
-			// a step that groups keeps such rows.
+			// a step that groups keeps such rows. Where every field has a
+			// value (the note "missing-values"), a field is the first one.
+			if c.loose.Missing && len(x.Args) > 0 {
+				if _, isField := fieldName(x.Args[0]); isField {
+					return x.Args[0]
+				}
+			}
 			var rest []Expr
 			for i, arg := range x.Args {
 				lit, isLit := arg.(*Lit)
