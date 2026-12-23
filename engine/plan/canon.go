@@ -26,6 +26,15 @@ type Loose struct {
 	// same. One of the two languages cannot tell them apart: a text field of
 	// KQL is never missing, it is empty.
 	Empty bool
+	// Dialect: whether the dot of a regular expression also stands for a line
+	// break (note "regex-dialect").
+	Dialect bool
+	// Nulls: where rows without a sort key go. The source leaves it open, so
+	// every place is right.
+	Nulls bool
+	// Names: what the result of an aggregation is called (note
+	// "column-name"): a language that cannot name it gives it its own name.
+	Names bool
 }
 
 // Canon renders what q means: two plans that are the same query by the rules
@@ -61,7 +70,28 @@ type Loose struct {
 //   - a join that uses the first match only, and a join with a right side
 //     that has one row per key;
 //   - marks that change nothing (an optional field, the missing-key rule of an
-//     aggregation whose keys all have a value).
+//     aggregation whose keys all have a value);
+//   - a bound relative to the moment the query runs, with or without the
+//     bound itself: that moment is not part of the query, so no row can be
+//     told to lie on it;
+//   - a regular expression for the whole value and one fixed at both ends,
+//     flags in its text and marks on the test, a backslash nobody needs, one
+//     that is plain text and the plain test, and one that spells a term test
+//     (text between characters that are no letter or digit, or an end);
+//   - a test another test already says (a and (a or b); a field is not empty
+//     beside a test that holds only for a field with text);
+//   - a field used as a test and the field being true;
+//   - text without letter case in capitals or not, and the same test on the
+//     lower-case value;
+//   - count(x) and the rows in which x has a value; an aggregate of a value
+//     that is missing outside a condition and that aggregate of the rows of
+//     the condition;
+//   - a key computed or filled with empty text in the grouping or in a step
+//     before it, and the order of the keys;
+//   - a column computed in a list of columns or assigned before it; a join
+//     that takes one left row per key and one row per key before the join; a
+//     lookup table with its columns and the query that keeps them;
+//   - a text that holds JSON and its parsed value.
 //
 // Equal texts mean the same query. Different texts are a difference to look
 // at: the form does not know every equivalence.
@@ -89,6 +119,57 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 		for _, part := range c.stage(st) {
 			out.Stages = c.add(out.Stages, part)
 		}
+	}
+	if c.loose.Names {
+		out.Stages = unnamed(out.Stages)
+	}
+	return out
+}
+
+// unnamed calls every result of an aggregation by what it computes, in the
+// aggregation and in the steps that read it after it: the name itself is not
+// compared (Loose.Names).
+func unnamed(stages []Stage) []Stage {
+	names := map[string]string{}
+	read := func(e Expr) Expr {
+		if f, ok := e.(*Field); ok {
+			if to, renamed := names[f.Name]; renamed {
+				return &Field{Name: to}
+			}
+		}
+		return e
+	}
+	out := make([]Stage, len(stages))
+	for i, st := range stages {
+		st = MapStage(st, read)
+		switch x := st.(type) {
+		case *Aggregate:
+			for j, key := range x.Keys {
+				if to, renamed := names[key.Name]; renamed && key.Value == nil {
+					x.Keys[j].Name = to
+				}
+			}
+			if x.Scope == PerGroup {
+				names = map[string]string{}
+			}
+			for j, a := range x.Aggs {
+				one := DumpStage(&Aggregate{Aggs: []Agg{{Fn: a.Fn, Native: a.Native, Args: a.Args, Cond: a.Cond, Max: a.Max}}})
+				to := strings.TrimSuffix(strings.TrimPrefix(one, "aggregate by [] [="), "]")
+				names[a.Name], x.Aggs[j].Name = to, to
+			}
+		case *Project:
+			for j, col := range x.Cols {
+				if to, renamed := names[col.Name]; renamed && !col.Glob {
+					x.Cols[j].Name = to
+				}
+			}
+		case *Extend:
+			// A field that is set again is no longer the result.
+			for _, set := range x.Sets {
+				delete(names, set.Name)
+			}
+		}
+		out[i] = st
 	}
 	return out
 }
@@ -149,16 +230,33 @@ func (c *canon) stage(st Stage) []Stage {
 	st = MapStage(st, c.node)
 	switch x := st.(type) {
 	case *Filter:
+		x.Cond = test(x.Cond)
 		if value, ok := truth(x.Cond); ok && value {
 			return nil
 		}
 	case *Extend:
 		return c.assignments(x)
+	case *Project:
+		// A column computed in the list is assigned first and then kept.
+		var sets []Assign
+		for i, col := range x.Cols {
+			if x.Mode == Keep && col.From != nil && !col.Glob {
+				sets = append(sets, Assign{Name: col.Name, Value: col.From})
+				x.Cols[i].From = nil
+			}
+		}
+		if len(sets) > 0 {
+			return append(c.assignments(&Extend{Sets: sets}), x)
+		}
 	case *Aggregate:
 		if c.loose.Missing || len(x.Keys) == 0 {
 			x.KeepMissing = false
 		}
+		if first := firstRow(x); first != nil {
+			return first
+		}
 		for i := range x.Aggs {
+			c.rows(&x.Aggs[i])
 			byTime(&x.Aggs[i])
 		}
 	case *Extract:
@@ -167,6 +265,7 @@ func (c *canon) stage(st Stage) []Stage {
 		if c.loose.Missing {
 			x.KeepMissing = false
 		}
+		x.Keys = sorted(x.Keys)
 	case *Sort:
 		x.Keys = c.sortKeys(x.Keys)
 	case *Top:
@@ -179,9 +278,9 @@ func (c *canon) stage(st Stage) []Stage {
 			// matches nothing, kept or not.
 			keys := make([]Expr, len(x.Keys))
 			for i, key := range x.Keys {
-				keys[i] = F(key.Right)
+				keys[i] = named(key.Right)
 			}
-			once := &Dedup{Keys: keys}
+			once := &Dedup{Keys: sorted(keys)}
 			unique := false
 			if n := len(x.Right.Stages); n > 0 {
 				if d, ok := x.Right.Stages[n-1].(*Dedup); ok {
@@ -198,19 +297,143 @@ func (c *canon) stage(st Stage) []Stage {
 			if x.FirstMatch || unique {
 				x.FirstMatch = false
 			}
+			// A key with another name on the other side is that side given
+			// the name.
+			x.Keys = append([]JoinKey(nil), x.Keys...)
+			for i, key := range x.Keys {
+				if key.Left != key.Right {
+					x.Right.Stages = c.add(x.Right.Stages, &Extend{Sets: []Assign{{Name: key.Left, Value: named(key.Right)}}})
+					x.Keys[i].Right = key.Left
+				}
+			}
+		}
+		if x.Kind == JoinInnerUnique {
+			// One left row per key, then every match of it.
+			keys := make([]Expr, len(x.Keys))
+			for i, key := range x.Keys {
+				keys[i] = named(key.Left)
+			}
+			x.Kind = JoinInner
+			return []Stage{&Dedup{Keys: sorted(keys)}, x}
 		}
 	case *Union:
 		for i, branch := range x.Branches {
 			x.Branches[i] = c.pipeline(branch)
 		}
 	case *Lookup:
+		if x.Right == nil && x.Table != "" {
+			// A table by its name is a data source; the columns it gives are
+			// the keys and the ones asked for.
+			right := &Pipeline{Source: &Source{Kind: SourceNone}}
+			if x.Out != nil {
+				var cols []Col
+				for _, key := range x.Keys {
+					cols = append(cols, Col{Name: key.Right})
+				}
+				right.Stages = []Stage{&Project{Mode: Keep, Cols: append(cols, x.Out...)}}
+			}
+			x.Right, x.Table, x.Out = right, "", nil
+		}
 		x.Right = c.pipeline(x.Right)
+	case *Sequence:
+		for i := range x.Steps {
+			x.Steps[i].Cond = test(x.Steps[i].Cond)
+		}
 	}
 	return []Stage{st}
 }
 
+// firstRow writes "the whole row with the greatest value, for every key" as
+// what it is: the rows by that value, greatest first, and the first row of
+// every key. A row without the value is never the one, so such rows go last.
+func firstRow(x *Aggregate) []Stage {
+	if x.Scope != PerGroup || len(x.Keys) == 0 || len(x.Aggs) != 1 {
+		return nil
+	}
+	a := x.Aggs[0]
+	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) != 2 || a.Cond != nil {
+		return nil
+	}
+	if _, row := a.Args[1].(*Star); !row {
+		return nil
+	}
+	keys := make([]Expr, len(x.Keys))
+	for i, key := range x.Keys {
+		if key.Value != nil {
+			return nil
+		}
+		keys[i] = named(key.Name)
+	}
+	by := SortKey{Value: a.Args[0], Desc: a.Fn == AggArgMax, Nulls: NullsLast}
+	return []Stage{&Sort{Keys: []SortKey{by}}, &Dedup{Keys: sorted(keys), KeepMissing: x.KeepMissing}}
+}
+
+// named reads the field of a name: the time of the event has a node of its own.
+func named(name string) Expr {
+	if name == TimeName {
+		return &EventTime{}
+	}
+	return F(name)
+}
+
+// test writes a field used as a condition as what it says: the field is true.
+func test(e Expr) Expr {
+	if f, ok := e.(*Field); ok {
+		return &Cmp{Op: Eq, L: f, R: Str("true")}
+	}
+	return e
+}
+
+// skipsMissing lists the aggregates that leave out the rows in which their
+// argument has no value.
+var skipsMissing = map[string]bool{
+	AggCount: true, AggDCount: true, AggSum: true, AggAvg: true, AggMin: true, AggMax: true,
+	AggValues: true, AggList: true, AggStdev: true, AggVariance: true, AggMedian: true,
+	AggPercentile: true, AggMode: true, AggRange: true,
+}
+
+// rows writes which rows an aggregate takes as its condition: a value that is
+// missing outside a test (if(test, value, nothing)) takes the rows of the
+// test, and a count of a value takes the rows that have one.
+func (c *canon) rows(a *Agg) {
+	and := func(cond Expr) {
+		cond = c.expr(cond)
+		if value, ok := truth(cond); ok && value {
+			return
+		}
+		if a.Cond == nil {
+			a.Cond = cond
+			return
+		}
+		a.Cond = c.logic(&And{Items: []Expr{a.Cond, cond}})
+	}
+	a.Cond = test(a.Cond)
+	if a.Fn == AggMedian && len(a.Args) == 1 {
+		a.Fn, a.Args = AggPercentile, []Expr{a.Args[0], &Lit{Kind: Int, Text: "50"}}
+	}
+	if len(a.Args) > 0 && skipsMissing[a.Fn] {
+		if call, ok := a.Args[0].(*Call); ok && call.Fn == FnIf && len(call.Args) == 3 && c.nothing(call.Args[2]) {
+			a.Args = append([]Expr{call.Args[1]}, a.Args[1:]...)
+			and(test(call.Args[0]))
+		}
+	}
+	if a.Fn == AggCount && len(a.Args) == 1 {
+		if _, all := a.Args[0].(*Star); !all {
+			and(&Not{X: &IsNull{X: a.Args[0]}})
+		}
+		a.Args = nil
+	}
+}
+
+// nothing reports whether a value is "no value". Empty text is one where the
+// two are not told apart.
+func (c *canon) nothing(e Expr) bool {
+	lit, ok := e.(*Lit)
+	return ok && (lit.Kind == Null || c.loose.Empty && lit.Kind == String && lit.Text == "")
+}
+
 func (c *canon) sortKeys(keys []SortKey) []SortKey {
-	if !c.loose.Order {
+	if !c.loose.Order && !c.loose.Nulls {
 		return keys
 	}
 	out := append([]SortKey(nil), keys...)
@@ -224,6 +447,16 @@ func (c *canon) sortKeys(keys []SortKey) []SortKey {
 // where that changes nothing: no value reads a field the same step sets
 // before it, or every value sees the ones before it anyway.
 func (c *canon) assignments(x *Extend) []Stage {
+	var sets []Assign
+	for _, s := range x.Sets {
+		// A field set to itself is no assignment.
+		if DumpExpr(s.Value) != DumpExpr(named(s.Name)) {
+			sets = append(sets, s)
+		}
+	}
+	if x.Sets = sets; len(sets) == 0 {
+		return nil
+	}
 	dependent, set := false, map[string]bool{}
 	for _, s := range x.Sets {
 		for _, name := range Reads(s.Value) {
@@ -244,28 +477,186 @@ func (c *canon) assignments(x *Extend) []Stage {
 	return out
 }
 
-// add appends a canonical stage: a filter joins the filter before it, and the
-// missing-key mark of an aggregation goes when every key has a value.
+// add appends a canonical stage: every test of a filter goes to its place
+// (place), and the missing-key mark of an aggregation goes when every key has
+// a value.
 func (c *canon) add(stages []Stage, st Stage) []Stage {
 	switch x := st.(type) {
 	case *Filter:
-		if n := len(stages); n > 0 {
-			if before, ok := stages[n-1].(*Filter); ok {
-				both := c.logic(&And{Items: []Expr{before.Cond, x.Cond}})
-				if value, ok := truth(both); ok && value {
-					return stages[:n-1]
-				}
-				return append(stages[:n-1], &Filter{Cond: both})
-			}
+		for _, item := range conjuncts(x.Cond) {
+			stages = c.place(stages, item)
 		}
+		return stages
 	case *Aggregate:
 		return c.aggregate(stages, x)
 	case *Dedup:
+		if rest, keep, ok := c.unfilled(stages, x.Keys, nil, x.KeepMissing); ok {
+			stages, x.KeepMissing = rest, keep
+		}
 		keep, stages := c.guarded(stages, x.Keys, x.KeepMissing)
 		x.KeepMissing = keep
 		return append(stages, x)
+	case *Sort:
+		// A key that every row has leaves no row to place.
+		for i, key := range x.Keys {
+			if key.Nulls != NullsDefault && has(stages, len(stages), key.Value) {
+				x.Keys[i].Nulls = NullsDefault
+			}
+		}
+	case *Project:
+		return c.columns(stages, x)
 	}
 	return append(stages, st)
+}
+
+// columns appends a list of columns in its one form.
+//
+// Every column with some of them first is those columns put in front. After
+// an aggregation, a result that is dropped is not computed, and a list of the
+// columns the aggregation gives keeps what is there: the order of the columns
+// is not compared, as the order of the keys is not.
+func (c *canon) columns(stages []Stage, x *Project) []Stage {
+	plain := true
+	for _, col := range x.Cols {
+		plain = plain && col.From == nil && !col.Glob
+	}
+	if n := len(x.Cols); x.Mode == Keep && n > 1 && x.Cols[n-1].Glob && x.Cols[n-1].Name == "*" {
+		front := &Project{Mode: Reorder, Cols: x.Cols[:n-1]}
+		for _, col := range front.Cols {
+			if col.From != nil || col.Glob {
+				front = nil
+				break
+			}
+		}
+		if front != nil {
+			return append(stages, front)
+		}
+	}
+	// The aggregation whose columns reach this step as they are: only tests
+	// and sorting stand between.
+	at := len(stages) - 1
+	for ; at >= 0; at-- {
+		switch stages[at].(type) {
+		case *Filter, *Sort:
+			continue
+		}
+		break
+	}
+	if at < 0 || !plain || x.Mode != Keep && x.Mode != Drop {
+		return append(stages, x)
+	}
+	agg, ok := stages[at].(*Aggregate)
+	if !ok || agg.Scope != PerGroup {
+		return append(stages, x)
+	}
+	listed := map[string]bool{}
+	for _, col := range x.Cols {
+		listed[col.Name] = true
+	}
+	// used are the results a step between still reads.
+	used := map[string]bool{}
+	for _, st := range stages[at+1:] {
+		MapStage(st, func(e Expr) Expr {
+			for _, name := range Reads(e) {
+				used[name] = true
+			}
+			return e
+		})
+	}
+	var kept []Agg
+	gone := map[string]bool{}
+	for _, a := range agg.Aggs {
+		if listed[a.Name] == (x.Mode == Drop) && !used[a.Name] {
+			gone[a.Name] = true
+			continue
+		}
+		kept = append(kept, a)
+	}
+	rest := &Project{Mode: x.Mode}
+	whole := x.Mode == Keep
+	for _, col := range x.Cols {
+		if x.Mode == Drop && gone[col.Name] {
+			continue
+		}
+		rest.Cols = append(rest.Cols, col)
+	}
+	if x.Mode == Keep {
+		// The list keeps what is there when it names every key and every
+		// result that is left, and nothing else.
+		names := map[string]bool{}
+		for _, key := range agg.Keys {
+			names[key.Name] = true
+			whole = whole && listed[key.Name]
+		}
+		for _, a := range kept {
+			names[a.Name] = true
+			whole = whole && listed[a.Name]
+		}
+		for _, col := range x.Cols {
+			whole = whole && names[col.Name]
+		}
+		if !whole {
+			return append(stages, x)
+		}
+	}
+	if len(gone) > 0 {
+		less := *agg
+		less.Aggs = kept
+		stages[at] = &less
+	}
+	if whole || len(rest.Cols) == 0 {
+		return stages
+	}
+	return append(stages, rest)
+}
+
+// place puts one test where it stands in the canonical form: as early as it
+// keeps the same rows, in the one filter of that place. A test keeps the same
+// rows before a step that works row by row and sets nothing the test reads
+// (Commutes), and before or after another test.
+func (c *canon) place(stages []Stage, item Expr) []Stage {
+	probe := &Filter{Cond: item}
+	i := len(stages)
+	for ; i > 0; i-- {
+		if _, ok := stages[i-1].(*Filter); ok {
+			continue
+		}
+		if !rowByRow(stages[i-1]) || !Commutes(probe, stages[i-1:i]) {
+			break
+		}
+	}
+	if i < len(stages) {
+		if at, ok := stages[i].(*Filter); ok {
+			both := c.logic(&And{Items: []Expr{at.Cond, item}})
+			if value, ok := truth(both); ok && value {
+				return append(stages[:i], stages[i+1:]...)
+			}
+			stages[i] = &Filter{Cond: both}
+			return stages
+		}
+	}
+	if value, ok := truth(item); ok && value {
+		return stages
+	}
+	out := make([]Stage, 0, len(stages)+1)
+	out = append(out, stages[:i]...)
+	out = append(out, probe)
+	return append(out, stages[i:]...)
+}
+
+// rowByRow reports whether a step gives every row the value it would give it
+// alone. A value that depends on the rows around it (a random number, a
+// function of the source language whose meaning the plan does not know) is
+// another value after a test has taken rows away.
+func rowByRow(st Stage) bool {
+	alone := true
+	MapStage(st, func(e Expr) Expr {
+		if call, ok := e.(*Call); ok && (call.Fn == "" || call.Fn == FnRand) {
+			alone = false
+		}
+		return e
+	})
+	return alone
 }
 
 // byTime writes "of the earliest row" and "of the latest row" as what they
@@ -307,76 +698,258 @@ func fields(x *Extract) []Stage {
 	if len(x.Names) == 0 {
 		return []Stage{x}
 	}
+	// A name stands for the group of that name; without such a group the
+	// names go by position.
+	byName, _ := captureGroups(x.Regex)
+	regex := Str(plainEscapes(unnamedGroups(x.Regex)))
 	out := make([]Stage, len(x.Names))
 	for i, name := range x.Names {
-		group := &Lit{Kind: Int, Text: strconv.Itoa(i + 1)}
-		out[i] = &Extend{Sets: []Assign{{Name: name, Value: &Call{Fn: FnExtract, Args: []Expr{x.From, Str(namedGroups(x.Regex)), group}}}}}
+		number, ok := byName[name]
+		if !ok {
+			number = i + 1
+		}
+		group := &Lit{Kind: Int, Text: strconv.Itoa(number)}
+		out[i] = &Extend{Sets: []Assign{{Name: name, Value: &Call{Fn: FnExtract, Args: []Expr{x.From, regex, group}}}}}
 	}
 	return out
 }
 
-// namedGroups writes the named capture groups of a regular expression in one
-// of the two notations for them.
-func namedGroups(regex string) string { return strings.ReplaceAll(regex, "(?P<", "(?<") }
-
-// aggregate appends an aggregation. One that drops the rows without a key
-// needs no test before it that the keys have a value, and one that keeps them
-// drops them all the same after such a test: both become the first form.
+// aggregate appends an aggregation in its one form.
+//
+// A key is computed in the grouping, not in a step before it (the form Finish
+// gives a plan). A key filled with empty text where it has no value, in the
+// grouping or before it, is the mark that the rows without a key are kept,
+// when every key is filled: the group of the rows without a key is then the
+// group of the empty text. The keys are in the order of their names.
+//
+// An aggregation that drops the rows without a key needs no test before it
+// that the keys have a value, and one that keeps them drops them all the same
+// after such a test: both become the first form (guarded).
 func (c *canon) aggregate(stages []Stage, x *Aggregate) []Stage {
 	if len(x.Keys) == 0 {
 		return append(stages, x)
 	}
+	// Every key without its fill, and the keys filled in the grouping itself.
+	plain, inKey := make([]Expr, len(x.Keys)), map[string]bool{}
+	for i, key := range x.Keys {
+		switch {
+		case key.Value == nil:
+			plain[i] = named(key.Name)
+		case isFill(key.Value, key.Name):
+			plain[i], inKey[key.Name] = named(key.Name), true
+		default:
+			plain[i] = key.Value
+		}
+	}
+	if rest, keep, ok := c.unfilled(stages, plain, inKey, x.KeepMissing); ok {
+		for i, key := range x.Keys {
+			if inKey[key.Name] {
+				x.Keys[i].Value = nil
+			}
+		}
+		stages, x.KeepMissing = rest, keep
+	}
+	// A test that a key has a value may stand between the step that computes
+	// the key and the grouping: it goes first, so that the two can join.
+	x.KeepMissing, stages = c.guarded(stages, plain, x.KeepMissing)
+	for n := len(stages); n > 0; n = len(stages) {
+		set, ok := stages[n-1].(*Extend)
+		if !ok || len(set.Sets) != 1 || !fusable(set.Sets[0], x) {
+			break
+		}
+		for i := range x.Keys {
+			if x.Keys[i].Name == set.Sets[0].Name {
+				x.Keys[i].Value = set.Sets[0].Value
+			}
+		}
+		stages = stages[:n-1]
+	}
+	sort.SliceStable(x.Keys, func(i, j int) bool { return x.Keys[i].Name < x.Keys[j].Name })
 	keys := make([]Expr, len(x.Keys))
 	for i, key := range x.Keys {
 		if keys[i] = key.Value; key.Value == nil {
-			keys[i] = F(key.Name)
+			keys[i] = named(key.Name)
 		}
 	}
 	x.KeepMissing, stages = c.guarded(stages, keys, x.KeepMissing)
 	return append(stages, x)
 }
 
+// unfilled settles the steps that give a key empty text where it has no
+// value, before a step that groups by keys. They say what the missing-key
+// mark says when every key is filled or has a value in every row, and they
+// say nothing when the step keeps the rows without a key anyway. In both
+// cases it returns the stages without them and the mark; otherwise ok is
+// false and nothing changes. keys are the keys without a fill of their own,
+// inKey names the ones filled in the grouping itself.
+//
+// A fill stands right before the step, or before tests, sorting and
+// assignments that have nothing to do with the key.
+func (c *canon) unfilled(stages []Stage, keys []Expr, inKey map[string]bool, keepMissing bool) (rest []Stage, keep, ok bool) {
+	open := map[string]bool{}
+	for _, key := range keys {
+		if f, isField := key.(*Field); isField && !inKey[f.Name] {
+			open[f.Name] = true
+		}
+	}
+	fills, filled := map[int]bool{}, map[string]bool{}
+	for j := len(stages) - 1; j >= 0 && len(open) > 0; j-- {
+		if set, isSet := stages[j].(*Extend); isSet && len(set.Sets) == 1 && open[set.Sets[0].Name] && isFill(set.Sets[0].Value, set.Sets[0].Name) {
+			fills[j], filled[set.Sets[0].Name] = true, true
+			delete(open, set.Sets[0].Name)
+			continue
+		}
+		if !apart(stages[j], open) {
+			break
+		}
+	}
+	for j, st := range stages {
+		if !fills[j] {
+			rest = append(rest, st)
+		}
+	}
+	every := true
+	for _, key := range keys {
+		f, isField := key.(*Field)
+		if isField && (inKey[f.Name] || filled[f.Name]) {
+			continue
+		}
+		every = every && has(rest, len(rest), key)
+	}
+	if !every && !keepMissing {
+		return stages, keepMissing, false
+	}
+	return rest, keepMissing || every && !c.loose.Missing, true
+}
+
+// whole lists the functions that give a value, and not empty text, for every
+// row in which their arguments have one.
+var whole = map[string]bool{
+	FnLower: true, FnUpper: true, FnToString: true, FnConcat: true, FnFormatTime: true, FnBin: true,
+	FnStartOfHour: true, FnStartOfDay: true, FnStartOfWeek: true, FnStartOfMon: true, FnStartOfYear: true,
+}
+
+// has reports whether a value is there for every row that reaches stages[i]:
+// one that valuePresent knows, a literal, or a function of such values that
+// cannot fail.
+func has(stages []Stage, i int, value Expr) bool {
+	if valuePresent(stages, i, value) {
+		return true
+	}
+	switch x := value.(type) {
+	case *Lit:
+		return x.Kind != Null && !(x.Kind == String && x.Text == "")
+	case *Call:
+		if !whole[x.Fn] || len(x.Args) == 0 {
+			return false
+		}
+		for _, arg := range x.Args {
+			if !has(stages, i, arg) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// apart reports whether a step neither reads nor sets one of the named
+// fields and takes no row for another: a test, sorting, an assignment.
+func apart(st Stage, names map[string]bool) bool {
+	switch x := st.(type) {
+	case *Filter, *Sort:
+	case *Extend:
+		for _, set := range x.Sets {
+			if names[set.Name] {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	free := true
+	MapStage(st, func(e Expr) Expr {
+		for _, name := range Reads(e) {
+			free = free && !names[name]
+		}
+		return e
+	})
+	return free
+}
+
+// isFill reports whether value gives the named field empty text where it has
+// no value: coalesce(field, "").
+func isFill(value Expr, name string) bool {
+	call, ok := value.(*Call)
+	if !ok || call.Fn != FnCoalesce || len(call.Args) != 2 || DumpExpr(call.Args[0]) != DumpExpr(named(name)) {
+		return false
+	}
+	lit, ok := call.Args[1].(*Lit)
+	return ok && lit.Kind == String && lit.Text == ""
+}
+
 // guarded settles the rows without a key before a step that groups by keys
 // (an aggregation, one row per key). It returns whether the step still keeps
 // such rows, and the stages before it without the tests that only say what
-// the step does anyway: that a key has a value.
+// the step does anyway: that a key has a value. Such a test stands in the
+// filter before the step, or in an earlier one when the steps between leave
+// the key and the rows alone (place).
 func (c *canon) guarded(stages []Stage, keys []Expr, keepMissing bool) (bool, []Stage) {
 	if c.loose.Missing {
 		keepMissing = false
 	}
-	isKey := map[string]bool{}
-	for _, key := range keys {
-		isKey[DumpExpr(key)] = true
-	}
 	n := len(stages)
-	tested := map[string]bool{}
-	var rest []Expr
-	if n > 0 {
-		if before, ok := stages[n-1].(*Filter); ok {
-			for _, item := range conjuncts(before.Cond) {
-				if v := c.guard(item); v != nil && isKey[DumpExpr(v)] {
-					tested[DumpExpr(v)] = true
-					continue
+	// found[j] holds the tests of the filter stages[j] that say a key has a value.
+	found, tested := map[int]map[string]bool{}, map[string]bool{}
+	for _, key := range keys {
+		text := DumpExpr(key)
+		probe := &Filter{Cond: &Not{X: &IsNull{X: key}}}
+		for j := n - 1; j >= 0; j-- {
+			before, ok := stages[j].(*Filter)
+			if !ok {
+				if !rowByRow(stages[j]) || !Commutes(probe, stages[j:j+1]) {
+					break
 				}
-				rest = append(rest, item)
+				continue
+			}
+			for _, item := range conjuncts(before.Cond) {
+				if v := c.guard(item); v != nil && DumpExpr(v) == text {
+					if found[j] == nil {
+						found[j] = map[string]bool{}
+					}
+					found[j][DumpExpr(item)], tested[text] = true, true
+				}
 			}
 		}
 	}
 	if keepMissing {
 		for _, key := range keys {
-			if !tested[DumpExpr(key)] && !valuePresent(stages, n, key) {
+			if !tested[DumpExpr(key)] && !has(stages, n, key) {
 				// The rows without this key are kept.
 				return true, stages
 			}
 		}
 	}
-	if len(tested) > 0 {
-		stages = stages[:n-1]
+	if len(found) == 0 {
+		return false, stages
+	}
+	out := make([]Stage, 0, n)
+	for j, st := range stages {
+		if found[j] == nil {
+			out = append(out, st)
+			continue
+		}
+		var rest []Expr
+		for _, item := range conjuncts(st.(*Filter).Cond) {
+			if !found[j][DumpExpr(item)] {
+				rest = append(rest, item)
+			}
+		}
 		if len(rest) > 0 {
-			stages = append(stages, &Filter{Cond: AndOf(rest...)})
+			out = append(out, &Filter{Cond: AndOf(rest...)})
 		}
 	}
-	return false, stages
+	return false, out
 }
 
 // conjuncts returns the tests a canonical condition joins with "and".
@@ -418,30 +991,91 @@ func (c *canon) node(e Expr) Expr {
 		x.Optional = false
 	case *Lit:
 		if x.Kind == Duration {
-			x.Text = milliseconds(x.Text)
+			return seconds(x.Text)
 		}
 		if x.Kind == Null && c.loose.Empty {
 			return Str("")
 		}
+	case *Arith:
+		// Now minus a span is that long ago.
+		if now, ok := x.L.(*Call); ok && x.Op == "-" && now.Fn == FnNow && len(now.Args) == 0 {
+			if lit, ok := x.R.(*Lit); ok && (lit.Kind == Duration || lit.Kind == Int || lit.Kind == Float) {
+				return &Call{Fn: FnAgo, Args: []Expr{lit}}
+			}
+		}
 	case *Cmp:
+		if lit, ok := x.R.(*Lit); ok && lit.Kind == Bool {
+			// A language without truth values holds them as text.
+			x.R = Str(lit.Text)
+		}
+		if lit, ok := x.R.(*Lit); ok && x.Op == Eq {
+			// One value for a test that holds and another for one that does
+			// not, compared with one of the two, is the test or its negation.
+			if call, ok := x.L.(*Call); ok && call.Fn == FnIf && len(call.Args) == 3 {
+				then, isThen := call.Args[1].(*Lit)
+				other, isOther := call.Args[2].(*Lit)
+				if isThen && isOther && DumpExpr(then) != DumpExpr(other) {
+					switch DumpExpr(lit) {
+					case DumpExpr(then):
+						return call.Args[0]
+					case DumpExpr(other):
+						return c.logic(&Not{X: call.Args[0]})
+					}
+				}
+			}
+		}
+		if lit, ok := x.R.(*Lit); ok && x.Op == Eq && lit.Kind == String {
+			texts := []string{lit.Text}
+			x.L, x.CI = c.letterCase(x.L, x.CI, texts)
+			x.R = Str(texts[0])
+		}
 		if c.loose.Case {
 			x.CI = false
 		}
-		return ordered(x)
+		if lit, ok := x.R.(*Lit); ok && c.loose.Empty && x.Op == Eq && lit.Kind == String && lit.Text == "" {
+			if _, isLit := x.L.(*Lit); !isLit {
+				// Equal to empty text is having no value.
+				return c.empty(x.L)
+			}
+		}
+		return bound(ordered(x))
 	case *Match:
+		if x.Kind == Regex {
+			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
+				form := readRegex(lit.Text, x.Full, c.loose.Dialect)
+				x.Full, x.Flavor, x.CI = false, "", x.CI || form.ci
+				if kind, text, ok := form.term(); ok {
+					x.Kind, x.Pattern = kind, Str(text)
+				} else if tokens, ok := form.glob(); ok {
+					x.Kind, x.Glob, x.Pattern = Glob, tokens, nil
+				} else {
+					x.Pattern = Str(form.text())
+				}
+			}
+		}
+		switch x.Kind {
+		case Glob:
+			var texts []string
+			for _, tok := range x.Glob {
+				texts = append(texts, tok.Lit)
+			}
+			x.X, x.CI = c.letterCase(x.X, x.CI, texts)
+			x.Glob = append([]GlobTok(nil), x.Glob...)
+			for i := range x.Glob {
+				x.Glob[i].Lit = texts[i]
+			}
+		case Contains, Prefix, Suffix, Term, TermPrefix, TermSuffix:
+			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
+				texts := []string{lit.Text}
+				x.X, x.CI = c.letterCase(x.X, x.CI, texts)
+				x.Pattern = Str(texts[0])
+			}
+		}
 		if c.loose.Case {
 			x.CI = false
 		}
 		if c.loose.Terms {
 			x.Kind = anyPlace(x.Kind)
-		}
-		if x.Kind == Regex {
-			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
-				if tokens, ci, ok := wildcards(lit.Text, x.Full); ok {
-					return c.pattern(&Match{Kind: Glob, X: x.X, Glob: tokens, CI: x.CI || ci})
-				}
-				x.Pattern = Str(namedGroups(lit.Text))
-			}
 		}
 		if x.Kind == Glob {
 			return c.pattern(x)
@@ -451,17 +1085,74 @@ func (c *canon) node(e Expr) Expr {
 		case FnExtract:
 			if len(x.Args) > 1 {
 				if lit, ok := x.Args[1].(*Lit); ok && lit.Kind == String {
-					x.Args[1] = Str(namedGroups(lit.Text))
+					x.Args[1] = Str(plainEscapes(unnamedGroups(lit.Text)))
 				}
 			}
 		case FnConcat:
 			return oneFormat(x)
+		case FnFormatTime, FnParseTime:
+			if len(x.Args) > 1 {
+				if lit, ok := x.Args[1].(*Lit); ok && lit.Kind == String {
+					x.Args[1] = Str(timeFormat(lit.Text))
+				}
+			}
+		case FnStartOfHour, FnStartOfDay:
+			// The start of the hour or the day is the time in buckets of one.
+			if len(x.Args) == 1 {
+				size := "1h"
+				if x.Fn == FnStartOfDay {
+					size = "1d"
+				}
+				return &Call{Fn: FnBin, Args: []Expr{x.Args[0], seconds(size)}}
+			}
+		case FnFloor:
+			if len(x.Args) == 1 {
+				return &Call{Fn: FnBin, Args: []Expr{x.Args[0], &Lit{Kind: Int, Text: "1"}}}
+			}
+		case FnParseJSON:
+			// A text that holds JSON and the value it holds are one value.
+			if len(x.Args) == 1 {
+				return x.Args[0]
+			}
+		case FnIf:
+			if len(x.Args) > 0 {
+				x.Args[0] = test(x.Args[0])
+			}
 		}
 	case *In:
+		texts, all := make([]string, len(x.Items)), true
+		for i, item := range x.Items {
+			lit, ok := item.(*Lit)
+			if all = all && ok && lit.Kind == String; all {
+				texts[i] = lit.Text
+			}
+		}
+		if all {
+			x.X, x.CI = c.letterCase(x.X, x.CI, texts)
+			x.Items = make([]Expr, len(texts))
+			for i, text := range texts {
+				x.Items[i] = Str(text)
+			}
+		}
 		if c.loose.Case {
 			x.CI = false
 		}
 		x.Items = sorted(x.Items)
+		if c.loose.Empty {
+			// Empty text in the list is "has no value".
+			var rest []Expr
+			for _, item := range x.Items {
+				if lit, ok := item.(*Lit); !ok || lit.Kind != String || lit.Text != "" {
+					rest = append(rest, item)
+				}
+			}
+			if len(rest) < len(x.Items) {
+				return c.logic(&Or{Items: []Expr{c.empty(x.X), c.node(&In{X: x.X, Items: rest, CI: x.CI})}})
+			}
+		}
+		if len(x.Items) == 0 {
+			return boolean(false)
+		}
 		if len(x.Items) == 1 {
 			return &Cmp{Op: Eq, L: x.X, R: x.Items[0], CI: x.CI}
 		}
@@ -473,9 +1164,21 @@ func (c *canon) node(e Expr) Expr {
 			x.Kind = anyPlace(x.Kind)
 		}
 		x.Sub = c.pipeline(x.Sub)
+		// The list is the values of the column: what the column is called
+		// does not reach the test.
+		for x.Sub != nil && len(x.Sub.Stages) > 0 {
+			last, ok := x.Sub.Stages[len(x.Sub.Stages)-1].(*Project)
+			if !ok || last.Mode != Rename {
+				break
+			}
+			x.Sub.Stages = x.Sub.Stages[:len(x.Sub.Stages)-1]
+		}
 	case *Scalar:
 		x.Sub = c.pipeline(x.Sub)
 	case *IsNull:
+		if lit, ok := x.X.(*Lit); ok {
+			return boolean(lit.Kind == Null)
+		}
 		if c.loose.Missing {
 			return boolean(false)
 		}
@@ -483,12 +1186,17 @@ func (c *canon) node(e Expr) Expr {
 			return &IsEmpty{X: x.X}
 		}
 	case *IsEmpty:
-		if c.loose.Missing {
-			return &Cmp{Op: Eq, L: x.X, R: Str("")}
+		if lit, ok := x.X.(*Lit); ok {
+			return boolean(lit.Kind == Null || lit.Kind == String && lit.Text == "")
 		}
+		return c.empty(x.X)
 	case *Not:
+		x.X = test(x.X)
 		if c.loose.Missing {
 			x.Strict = false
+		}
+		if opposite := complement(x); opposite != nil {
+			return opposite
 		}
 		if x.Strict && c.loose.Empty {
 			// "Every field it reads has a value" is "none of them is empty".
@@ -499,10 +1207,145 @@ func (c *canon) node(e Expr) Expr {
 			return c.logic(&And{Items: items})
 		}
 		return c.logic(x)
-	case *And, *Or:
+	case *And:
+		x.Items = tests(x.Items)
+		return c.logic(x)
+	case *Or:
+		x.Items = tests(x.Items)
 		return c.logic(x)
 	}
 	return e
+}
+
+// complement writes "the field is there and is not below the number" as "is
+// at least the number": an order test of a field against a number or a time
+// holds only for a field that is there, so its strict negation is the test
+// the other way round.
+func complement(not *Not) Expr {
+	x, ok := not.X.(*Cmp)
+	if !ok || !not.Strict || x.Op == Eq {
+		return nil
+	}
+	if _, ok := x.L.(*Field); !ok {
+		return nil
+	}
+	lit, ok := x.R.(*Lit)
+	if !ok || lit.Kind != Int && lit.Kind != Float && lit.Kind != Time && lit.Kind != Duration {
+		return nil
+	}
+	op := map[CmpOp]CmpOp{Lt: Ge, Le: Gt, Gt: Le, Ge: Lt}[x.Op]
+	return &Cmp{Op: op, L: x.L, R: x.R}
+}
+
+// empty writes "has no value or is empty text". Where the rows without a
+// value are not compared it is a test of the text, and where empty text is
+// such a row as well (Loose.Empty) no row is left for it.
+func (c *canon) empty(of Expr) Expr {
+	switch {
+	case c.loose.Missing && c.loose.Empty:
+		return boolean(false)
+	case c.loose.Missing:
+		return &Cmp{Op: Eq, L: of, R: Str("")}
+	}
+	return &IsEmpty{X: of}
+}
+
+func tests(items []Expr) []Expr {
+	out := make([]Expr, len(items))
+	for i, item := range items {
+		out[i] = test(item)
+	}
+	return out
+}
+
+// letterCase gives a text test its one spelling of letter case. A test of the
+// lower-case value against lower-case text is a test of the value that
+// ignores letter case, and text that is compared without letter case is
+// written in lower case. texts is changed in place.
+func (c *canon) letterCase(value Expr, ci bool, texts []string) (Expr, bool) {
+	if call, ok := value.(*Call); ok && !ci && len(call.Args) == 1 && (call.Fn == FnLower || call.Fn == FnUpper) {
+		fold := strings.ToLower
+		if call.Fn == FnUpper {
+			fold = strings.ToUpper
+		}
+		same := true
+		for _, text := range texts {
+			same = same && fold(text) == text
+		}
+		if same {
+			value, ci = call.Args[0], true
+		}
+	}
+	if call, ok := value.(*Call); ok && (ci || c.loose.Case) && len(call.Args) == 1 && (call.Fn == FnLower || call.Fn == FnUpper) {
+		// Without letter case, the case of the value does not matter either.
+		value = call.Args[0]
+	}
+	if ci || c.loose.Case {
+		for i, text := range texts {
+			texts[i] = strings.ToLower(text)
+		}
+	}
+	return value, ci
+}
+
+// relative reports whether a value depends on the moment the query runs and
+// on nothing in the row: now(), ago(1h).
+func relative(e Expr) bool {
+	clock, row := false, false
+	Walk(e, func(n Expr) {
+		switch x := n.(type) {
+		case *Call:
+			clock = clock || x.Fn == FnNow || x.Fn == FnAgo
+		case *Lit, *Arith, *Neg:
+		default:
+			row = true
+		}
+	})
+	return clock && !row
+}
+
+// bound writes a comparison with a moment relative to now in one form: the
+// moment on the right, and the bound itself inside. The query does not say
+// when it runs, so no row can be told to lie on the bound.
+func bound(e Expr) Expr {
+	x, ok := e.(*Cmp)
+	if !ok || x.Op == Eq {
+		return e
+	}
+	if relative(x.L) && !relative(x.R) {
+		x.L, x.R, x.Op = x.R, x.L, flipped(x.Op)
+	}
+	if !relative(x.R) || relative(x.L) {
+		return x
+	}
+	switch x.Op {
+	case Gt:
+		x.Op = Ge
+	case Lt:
+		x.Op = Le
+	}
+	return x
+}
+
+func flipped(op CmpOp) CmpOp {
+	switch op {
+	case Lt:
+		return Gt
+	case Le:
+		return Ge
+	case Gt:
+		return Lt
+	case Ge:
+		return Le
+	}
+	return op
+}
+
+// timeFormat writes a time format in its one spelling: the sub-second part
+// with its number of digits (%Q is %3Q, %N is %9N) and the letters that stand
+// for several (%F is the date, %T and %R the time of day).
+func timeFormat(format string) string {
+	return strings.NewReplacer("%%", "%%", "%Q", "%3Q", "%N", "%9N", "%F", "%Y-%m-%d", "%T", "%H:%M:%S", "%R", "%H:%M").Replace(format)
 }
 
 func anyPlace(kind MatchKind) MatchKind {
@@ -529,17 +1372,7 @@ func ordered(x *Cmp) Expr {
 	if !swap {
 		return x
 	}
-	x.L, x.R = x.R, x.L
-	switch x.Op {
-	case Lt:
-		x.Op = Gt
-	case Le:
-		x.Op = Ge
-	case Gt:
-		x.Op = Lt
-	case Ge:
-		x.Op = Le
-	}
+	x.L, x.R, x.Op = x.R, x.L, flipped(x.Op)
 	return x
 }
 
@@ -589,81 +1422,6 @@ func (c *canon) pattern(x *Match) Expr {
 	return x
 }
 
-// wildcards reads a regular expression that says no more than a wildcard
-// pattern does: anchored at both ends (or whole, a regular expression that
-// must match the whole value), with nothing but literal text, "." and ".*",
-// where the dot also stands for a line break. ci is set when the expression
-// ignores letter case.
-func wildcards(regex string, whole bool) (tokens []GlobTok, ci, ok bool) {
-	dotAll := false
-	if rest, found := strings.CutPrefix(regex, "(?"); found {
-		flags, body, closed := strings.Cut(rest, ")")
-		if !closed || flags == "" {
-			return nil, false, false
-		}
-		for _, flag := range flags {
-			switch flag {
-			case 'i':
-				ci = true
-			case 's':
-				dotAll = true
-			default:
-				return nil, false, false
-			}
-		}
-		regex = body
-	}
-	start, end := strings.HasPrefix(regex, "^"), strings.HasSuffix(regex, "$") && !strings.HasSuffix(regex, `\$`)
-	if !whole && !(start && end) {
-		return nil, false, false
-	}
-	if start {
-		regex = regex[1:]
-	}
-	if end {
-		regex = regex[:len(regex)-1]
-	}
-	runes := []rune(regex)
-	literal := func(r rune) {
-		if n := len(tokens); n > 0 && !tokens[n-1].Any && !tokens[n-1].One {
-			tokens[n-1].Lit += string(r)
-			return
-		}
-		tokens = append(tokens, GlobTok{Lit: string(r)})
-	}
-	for i := 0; i < len(runes); i++ {
-		switch r := runes[i]; {
-		case r == '\\':
-			i++
-			if i == len(runes) || runes[i] < 0x80 && (runes[i] == '_' || runes[i] >= '0' && runes[i] <= '9' || runes[i] >= 'a' && runes[i] <= 'z' || runes[i] >= 'A' && runes[i] <= 'Z') {
-				return nil, false, false // a class or a special escape
-			}
-			literal(runes[i])
-		case r == '.':
-			if !dotAll {
-				return nil, false, false
-			}
-			if i+1 < len(runes) && runes[i+1] == '*' {
-				i++
-				if i+1 < len(runes) && runes[i+1] == '?' {
-					i++ // lazy or greedy, the same rows match
-				}
-				tokens = append(tokens, GlobTok{Any: true})
-				continue
-			}
-			if i+1 < len(runes) && strings.ContainsRune("+?{", runes[i+1]) {
-				return nil, false, false
-			}
-			tokens = append(tokens, GlobTok{One: true})
-		case strings.ContainsRune(`[](){}|+*?^$`, r):
-			return nil, false, false
-		default:
-			literal(r)
-		}
-	}
-	return tokens, ci, true
-}
-
 // oneFormat joins a time written in pieces, concat(format_time(t, a), "T",
 // format_time(t, b)), into one format_time(t, a + "T" + b).
 func oneFormat(x *Call) Expr {
@@ -693,16 +1451,17 @@ func oneFormat(x *Call) Expr {
 	if of == nil {
 		return x
 	}
-	return &Call{Fn: FnFormatTime, Args: []Expr{of, Str(format.String())}}
+	return &Call{Fn: FnFormatTime, Args: []Expr{of, Str(timeFormat(format.String()))}}
 }
 
-// milliseconds writes a span of time in one unit, so that 60m and 1h are the
-// same text. A text that is not a whole number of milliseconds stays.
-func milliseconds(text string) string {
+// seconds writes a time span as its number of seconds: a language without a
+// type for time spans counts them so (5m and 300 are one value). A span it
+// cannot read stays as it is.
+func seconds(text string) *Lit {
 	units := []struct {
 		suffix string
 		factor float64
-	}{{"ms", 1}, {"s", 1000}, {"m", 60_000}, {"h", 3_600_000}, {"d", 86_400_000}, {"w", 604_800_000}}
+	}{{"ms", 0.001}, {"s", 1}, {"m", 60}, {"h", 3600}, {"d", 86400}, {"w", 604800}}
 	for _, unit := range units {
 		number, ok := strings.CutSuffix(text, unit.suffix)
 		if !ok {
@@ -713,12 +1472,15 @@ func milliseconds(text string) string {
 			continue
 		}
 		value *= unit.factor
-		if value != math.Trunc(value) || math.Abs(value) > 1e15 {
-			return text
+		if math.Abs(value) > 1e15 {
+			break
 		}
-		return strconv.FormatInt(int64(value), 10) + "ms"
+		if value == math.Trunc(value) {
+			return &Lit{Kind: Int, Text: strconv.FormatInt(int64(value), 10)}
+		}
+		return &Lit{Kind: Float, Text: strconv.FormatFloat(value, 'f', -1, 64)}
 	}
-	return text
+	return &Lit{Kind: Duration, Text: text}
 }
 
 func boolean(value bool) *Lit { return &Lit{Kind: Bool, Text: strconv.FormatBool(value)} }
@@ -733,7 +1495,350 @@ func truth(e Expr) (value, ok bool) {
 }
 
 // logic brings an And, Or or Not whose parts are canonical to canonical form.
-func (c *canon) logic(e Expr) Expr { return inOrder(Simplify(settled(e))) }
+func (c *canon) logic(e Expr) Expr {
+	e = Simplify(settled(e))
+	for {
+		// Taking a test out can show another one that says the same.
+		after := Simplify(settled(absorbed(e)))
+		if DumpExpr(after) == DumpExpr(e) {
+			return inOrder(after)
+		}
+		e = after
+	}
+}
+
+// absorbed drops from an And and from an Or what another item already says.
+//
+//	(and a (or a b))         is  a
+//	(or a (and a b))         is  a
+//	(and a (or (not a) b))   is  (and a b)
+//	(or a (and (not a) b))   is  (or a b)
+//
+// And a test that holds only for a field with text says that the field is
+// not empty, also for what stands deeper in the items beside it (given):
+//
+//	(and (eq f "x") (not (isempty f)))   is  (eq f "x")
+//	(or (isempty f) (not (eq f "x")))    is  (not (eq f "x"))
+func absorbed(e Expr) Expr {
+	var items []Expr
+	and := false
+	switch x := e.(type) {
+	case *And:
+		items, and = x.Items, true
+	case *Or:
+		items = x.Items
+	default:
+		return e
+	}
+	said := map[string]bool{}
+	for i, item := range items {
+		items[i] = absorbed(item)
+		said[DumpExpr(items[i])] = true
+	}
+	// opposite is the text of the plain negation of a test.
+	opposite := func(e Expr) string {
+		if not, ok := e.(*Not); ok {
+			if not.Strict {
+				return ""
+			}
+			return DumpExpr(not.X)
+		}
+		return DumpExpr(&Not{X: e})
+	}
+	var out []Expr
+	for _, item := range items {
+		var members []Expr
+		switch inner := item.(type) {
+		case *Or:
+			if and {
+				members = inner.Items
+			}
+		case *And:
+			if !and {
+				members = inner.Items
+			}
+		}
+		if members == nil {
+			out = append(out, item)
+			continue
+		}
+		repeats := false
+		var kept []Expr
+		for _, m := range members {
+			switch {
+			case said[DumpExpr(m)]:
+				repeats = true
+			case said[opposite(m)]:
+				// Settled by the item beside: it adds nothing here.
+			default:
+				kept = append(kept, m)
+			}
+		}
+		switch {
+		case repeats:
+		case len(kept) == 0:
+			out = append(out, item)
+		case and:
+			out = append(out, OrOf(kept...))
+		default:
+			out = append(out, AndOf(kept...))
+		}
+	}
+	// What the items say about a field having a value holds inside each of
+	// them. A negation "for the rows that have the field" says so too, but
+	// only a test that stays as it is makes another such negation plain.
+	has, sure := map[string]int{}, map[string]int{}
+	for _, item := range out {
+		if !and {
+			raise(has, lacking(item))
+			continue
+		}
+		raise(has, required(item, true))
+		raise(sure, required(item, false))
+	}
+	if !and {
+		sure = has
+	}
+	if len(has) > 0 {
+		for i, item := range out {
+			out[i] = given(item, has, sure)
+		}
+	}
+	if and {
+		return AndOf(out...)
+	}
+	return OrOf(out...)
+}
+
+// What a condition says about a field: that it has a value, or that it has
+// one that is not empty text.
+const (
+	valued = 1
+	texted = 2
+)
+
+// raise takes the facts of more into facts.
+func raise(facts, more map[string]int) {
+	for name, level := range more {
+		facts[name] = max(facts[name], level)
+	}
+}
+
+// required returns what holds for the fields in every row for which a
+// condition holds: the field of a test has a value, and text when the test
+// can hold only for text, through "and" (any item says it) and "or" (every
+// item must). With strict set, a negation "for the rows that have the field"
+// counts too.
+func required(e Expr, strict bool) map[string]int {
+	switch x := e.(type) {
+	case *And:
+		out := map[string]int{}
+		for _, item := range x.Items {
+			raise(out, required(item, strict))
+		}
+		return out
+	case *Or:
+		return shared(x.Items, func(item Expr) map[string]int { return required(item, strict) })
+	case *Not:
+		if !x.Strict || !strict {
+			return nil
+		}
+		out := map[string]int{}
+		for _, name := range Reads(x.X) {
+			out[name] = valued
+		}
+		return out
+	}
+	return leaf(e)
+}
+
+// leaf returns what a single test says about its field.
+func leaf(e Expr) map[string]int {
+	if name, ok := needsText(e); ok {
+		return map[string]int{name: texted}
+	}
+	if name, ok := needsValue(e); ok {
+		return map[string]int{name: valued}
+	}
+	return nil
+}
+
+// lacking returns the fields without which a condition holds: the field of a
+// plain negation of a test, through "or" (any item) and "and" (every item).
+// The level says which rows the negation takes: those without a value, or
+// those with empty text as well.
+func lacking(e Expr) map[string]int {
+	switch x := e.(type) {
+	case *Or:
+		out := map[string]int{}
+		for _, item := range x.Items {
+			raise(out, lacking(item))
+		}
+		return out
+	case *And:
+		return shared(x.Items, lacking)
+	case *Not:
+		if !x.Strict {
+			return leaf(x.X)
+		}
+	}
+	return nil
+}
+
+// shared returns what of gives for every one of the items.
+func shared(items []Expr, of func(Expr) map[string]int) map[string]int {
+	var out map[string]int
+	for i, item := range items {
+		facts := of(item)
+		if i == 0 {
+			out = facts
+			continue
+		}
+		both := map[string]int{}
+		for name, level := range out {
+			if other := facts[name]; other > 0 {
+				both[name] = min(level, other)
+			}
+		}
+		out = both
+	}
+	return out
+}
+
+// given writes a condition as it reads for the rows in which the fields have
+// a value (has): there a test that one of them has none is false, and a
+// negation "for the rows that have the field" is the plain one when sure
+// says so. In an "and" those are the rows a test beside it leaves; in an
+// "or" they are the rows an alternative beside it does not take already.
+func given(e Expr, has, sure map[string]int) Expr {
+	level := func(of Expr) int {
+		f, ok := of.(*Field)
+		if !ok {
+			return 0
+		}
+		return has[f.Name]
+	}
+	switch x := e.(type) {
+	case *And:
+		items := make([]Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = given(item, has, sure)
+		}
+		return settled(&And{Items: items})
+	case *Or:
+		items := make([]Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = given(item, has, sure)
+		}
+		return settled(&Or{Items: items})
+	case *IsEmpty:
+		if level(x.X) >= texted {
+			return boolean(false)
+		}
+	case *IsNull:
+		if level(x.X) >= valued {
+			return boolean(false)
+		}
+	case *Not:
+		switch inner := x.X.(type) {
+		case *IsEmpty:
+			if level(inner.X) >= texted {
+				return boolean(true)
+			}
+		case *IsNull:
+			if level(inner.X) >= valued {
+				return boolean(true)
+			}
+		}
+		if x.Strict {
+			reads := Reads(x.X)
+			there := len(reads) > 0
+			for _, name := range reads {
+				there = there && sure[name] >= valued
+			}
+			if there {
+				return &Not{X: x.X}
+			}
+		}
+	}
+	return e
+}
+
+// needsValue returns the field a test reads when the test is false for a row
+// without that field: a comparison with a literal, a text test, a list test.
+func needsValue(e Expr) (string, bool) {
+	var of Expr
+	switch x := e.(type) {
+	case *Cmp:
+		if lit, ok := x.R.(*Lit); ok && lit.Kind != Null {
+			of = x.L
+		}
+	case *Match:
+		of = x.X
+	case *In:
+		if len(x.Items) > 0 {
+			of = x.X
+		}
+	}
+	f, ok := of.(*Field)
+	if !ok {
+		return "", false
+	}
+	return f.Name, true
+}
+
+// needsText returns the field a test reads when the test can hold only for a
+// field that has a value other than empty text: a comparison with a literal
+// that is not empty text, a text test for text that is not empty, an address
+// in a network, a list of such literals.
+func needsText(e Expr) (string, bool) {
+	some := func(e Expr) bool {
+		lit, ok := e.(*Lit)
+		return ok && lit.Kind != Null && !(lit.Kind == String && lit.Text == "")
+	}
+	var of Expr
+	switch x := e.(type) {
+	case *Cmp:
+		lit, isLit := x.R.(*Lit)
+		if !some(x.R) || x.Op != Eq && isLit && lit.Kind == String {
+			return "", false
+		}
+		of = x.L
+	case *Match:
+		switch x.Kind {
+		case Contains, Prefix, Suffix, Term, TermPrefix, TermSuffix, CIDR:
+			if !some(x.Pattern) {
+				return "", false
+			}
+		case Glob:
+			text := false
+			for _, tok := range x.Glob {
+				text = text || tok.One || tok.Lit != ""
+			}
+			if !text {
+				return "", false
+			}
+		default:
+			return "", false
+		}
+		of = x.X
+	case *In:
+		for _, item := range x.Items {
+			if !some(item) {
+				return "", false
+			}
+		}
+		if len(x.Items) == 0 {
+			return "", false
+		}
+		of = x.X
+	}
+	f, ok := of.(*Field)
+	if !ok {
+		return "", false
+	}
+	return f.Name, true
+}
 
 // settled removes literal true and false from a condition.
 func settled(e Expr) Expr {

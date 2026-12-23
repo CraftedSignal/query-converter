@@ -1,0 +1,456 @@
+package plan
+
+import (
+	"regexp"
+	"strings"
+)
+
+// regexForm is a regular expression in the parts that have one spelling
+// each: (?i)^(?:a.*)$ and a whole-value "a.*" are one test.
+type regexForm struct {
+	ci      bool   // letter case is ignored
+	dotAll  bool   // the dot also stands for a line break
+	dialect bool   // the line-break question is left out (Loose.Dialect)
+	flags   string // other flags, as written; the body is then left as it is
+	start   bool   // a match begins at the start of the value
+	end     bool   // a match ends at the end of the value
+	core    string
+}
+
+// otherFlags are the inline flags that change how the body reads (lines,
+// white space, greed): an expression with one of them is not taken apart.
+const otherFlags = "mxU"
+
+// readRegex takes a regular expression apart. whole is set for one that must
+// match the whole value: that is Lucene's kind (EQL), which has no flags in
+// its text and whose dot is any character. With dialect set, every dot counts
+// as any character.
+func readRegex(pattern string, whole, dialect bool) regexForm {
+	f := regexForm{core: pattern, dotAll: dialect, dialect: dialect}
+	switch {
+	case whole:
+		f.start, f.end, f.dotAll = true, true, true
+		f.core = plainEscapes(f.core)
+	default:
+		// One flag group or several in a row say the same.
+		for {
+			rest, ok := strings.CutPrefix(f.core, "(?")
+			if !ok {
+				break
+			}
+			flags, body, closed := strings.Cut(rest, ")")
+			if !closed || flags == "" || strings.Trim(flags, "is"+otherFlags) != "" {
+				break
+			}
+			for _, flag := range flags {
+				switch flag {
+				case 'i':
+					f.ci = true
+				case 's':
+					f.dotAll = true
+				default:
+					f.flags += string(flag)
+				}
+			}
+			f.core = body
+		}
+		if f.flags != "" {
+			return f
+		}
+		f.core = plainEscapes(f.core)
+		if !alternates(f.core) {
+			if rest, ok := strings.CutPrefix(f.core, "^"); ok {
+				f.start, f.core = true, rest
+			}
+			if n := len(f.core); n > 0 && f.core[n-1] == '$' && !escapedAt(f.core, n-1) {
+				f.end, f.core = true, f.core[:n-1]
+			}
+		}
+	}
+	for {
+		before := f.core
+		f.core = unwrapped(f.core)
+		if !alternates(f.core) {
+			f.trim()
+		}
+		if f.core == before {
+			return f
+		}
+	}
+}
+
+// trim takes "any text" off the two ends: before an open end it changes
+// nothing, and at a fixed end it opens that end when the dot is any
+// character.
+func (f *regexForm) trim() {
+	for {
+		rest, ok := strings.CutPrefix(f.core, ".*")
+		if !ok || f.start && !f.dotAll || strings.HasPrefix(rest, "+") {
+			break
+		}
+		f.core, f.start = strings.TrimPrefix(rest, "?"), false
+	}
+	for {
+		n, cut := len(f.core), 0
+		switch {
+		case strings.HasSuffix(f.core, ".*?"):
+			cut = 3
+		case strings.HasSuffix(f.core, ".*"):
+			cut = 2
+		}
+		if cut == 0 || f.end && !f.dotAll || escapedAt(f.core, n-cut) {
+			break
+		}
+		f.core, f.end = f.core[:n-cut], false
+	}
+}
+
+// glob returns the wildcard pattern the expression says, when it says no more
+// than one: literal text, "." and ".*", with a dot that is any character.
+func (f regexForm) glob() ([]GlobTok, bool) {
+	if f.flags != "" {
+		return nil, false
+	}
+	tokens, ok := globOf(f.core, f.dotAll)
+	if !ok {
+		return nil, false
+	}
+	if !f.start {
+		tokens = append([]GlobTok{{Any: true}}, tokens...)
+	}
+	if !f.end {
+		tokens = append(tokens, GlobTok{Any: true})
+	}
+	return tokens, true
+}
+
+// termBoundaries are the spellings of "a character that ends a term": one
+// that is no letter and no digit. The pages on term tests say "alphanumeric"
+// and do not say of which script, so the class of ASCII and the class of
+// every script are the same boundary here.
+var termBoundaries = []string{`[^0-9A-Za-z]`, `[^A-Za-z0-9]`, `[^a-zA-Z0-9]`, `[^0-9a-zA-Z]`, `[^\p{L}\p{N}]`, `[^\p{N}\p{L}]`}
+
+// term returns the term test the expression says, when it is the spelling of
+// one: plain text with the end of a term on both sides (a term), before it
+// (the start of a term) or after it (the end of a term). The end of a term is
+// a boundary character or that end of the value:
+//
+//	(^|B)text($|B)          where a match may begin anywhere
+//	^(.*B)?text(B.*)?$      for the whole value, with a dot that is any character
+func (f regexForm) term() (kind MatchKind, text string, ok bool) {
+	if f.flags != "" {
+		return "", "", false
+	}
+	cut := func(s string, spellings []string, prefix bool) (string, bool) {
+		for _, spelling := range spellings {
+			for _, group := range []string{"(", "(?:"} {
+				part := strings.Replace(spelling, "(", group, 1)
+				if prefix && strings.HasPrefix(s, part) {
+					return s[len(part):], true
+				}
+				if !prefix && strings.HasSuffix(s, part) {
+					return s[:len(s)-len(part)], true
+				}
+			}
+		}
+		return s, false
+	}
+	core, before, after := f.core, false, false
+	for _, b := range termBoundaries {
+		if !before {
+			if !f.start {
+				core, before = cut(core, []string{"(^|" + b + ")", "(" + b + "|^)"}, true)
+			} else if f.dotAll {
+				core, before = cut(core, []string{"(.*" + b + ")?"}, true)
+			}
+		}
+		if !after {
+			if !f.end {
+				core, after = cut(core, []string{"($|" + b + ")", "(" + b + "|$)"}, false)
+			} else if f.dotAll {
+				core, after = cut(core, []string{"(" + b + ".*)?"}, false)
+			}
+		}
+	}
+	switch {
+	case before && after:
+		kind = Term
+	case before && !f.end:
+		kind = TermPrefix
+	case after && !f.start:
+		kind = TermSuffix
+	default:
+		return "", "", false
+	}
+	tokens, plain := globOf(core, f.dotAll)
+	if !plain || len(tokens) != 1 || tokens[0].Any || tokens[0].One {
+		return "", "", false
+	}
+	return kind, tokens[0].Lit, true
+}
+
+// text writes the expression in its one spelling. Letter case is not part of
+// it: the test carries that mark.
+func (f regexForm) text() string {
+	core := uncaptured(plainEscapes(namedGroups(f.core)))
+	flags := f.flags
+	if f.dotAll && !f.dialect && hasDot(core) {
+		flags = "s" + flags
+	}
+	var b strings.Builder
+	if flags != "" {
+		b.WriteString("(?" + flags + ")")
+	}
+	if f.start {
+		b.WriteByte('^')
+	}
+	if (f.start || f.end) && alternates(core) {
+		b.WriteString("(?:" + core + ")")
+	} else {
+		b.WriteString(core)
+	}
+	if f.end {
+		b.WriteByte('$')
+	}
+	return b.String()
+}
+
+// refersBack matches a reference to an earlier group: \1, \k<name>, (?P=name).
+var refersBack = regexp.MustCompile(`\\[1-9]|\\k<|\(\?P=`)
+
+// uncaptured writes the groups of an expression that only tests without their
+// numbers and names: nothing reads what they hold. An expression that refers
+// back to a group stays as it is.
+func uncaptured(s string) string {
+	if refersBack.MatchString(s) {
+		return s
+	}
+	var b strings.Builder
+	at := 0
+	scanRegex(s, func(i, depth int) bool {
+		if s[i] != '(' {
+			return false
+		}
+		rest := s[i+1:]
+		switch {
+		case !strings.HasPrefix(rest, "?"):
+			b.WriteString(s[at:i+1] + "?:")
+			at = i + 1
+		case groupName.MatchString(rest):
+			b.WriteString(s[at:i+1] + "?:")
+			at = i + 1 + len(groupName.FindString(rest))
+		}
+		return false
+	})
+	b.WriteString(s[at:])
+	return b.String()
+}
+
+// scanRegex calls visit for every character of a regular expression that is
+// not escaped and not inside a character class, with the number of groups
+// open around it. A bracket and its partner get the same number. It stops
+// when visit returns true.
+func scanRegex(s string, visit func(i, depth int) bool) {
+	depth, class := 0, false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\':
+			i++
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+			// A closing bracket that comes first stands for itself.
+			if i+1 < len(s) && s[i+1] == '^' {
+				i++
+			}
+			if i+1 < len(s) && s[i+1] == ']' {
+				i++
+			}
+		default:
+			if c == ')' {
+				depth--
+			}
+			if visit(i, depth) {
+				return
+			}
+			if c == '(' {
+				depth++
+			}
+		}
+	}
+}
+
+// alternates reports whether the expression is a choice at its top level.
+func alternates(s string) bool {
+	found := false
+	scanRegex(s, func(i, depth int) bool {
+		found = s[i] == '|' && depth == 0
+		return found
+	})
+	return found
+}
+
+// hasDot reports whether the expression has a dot that stands for a character.
+func hasDot(s string) bool {
+	found := false
+	scanRegex(s, func(i, _ int) bool {
+		found = s[i] == '.'
+		return found
+	})
+	return found
+}
+
+// unwrapped returns the inside of an expression that is one group without a
+// name or number around everything.
+func unwrapped(s string) string {
+	if !strings.HasPrefix(s, "(?:") {
+		return s
+	}
+	closes := -1
+	scanRegex(s, func(i, depth int) bool {
+		if s[i] == ')' && depth == 0 {
+			closes = i
+		}
+		return closes >= 0
+	})
+	if closes != len(s)-1 {
+		return s
+	}
+	return s[len("(?:") : len(s)-1]
+}
+
+// escapedAt reports whether the character at i has a backslash that escapes it.
+func escapedAt(s string, i int) bool {
+	n := 0
+	for i > n && s[i-1-n] == '\\' {
+		n++
+	}
+	return n%2 == 1
+}
+
+// needlessEscapes are the characters that stand for themselves in every
+// dialect, with a backslash before them or without one.
+const needlessEscapes = "/:=!%,;'\"_`&@#~"
+
+// plainEscapes drops the backslash before a character that needs none ("\/").
+// A hyphen needs one only inside a character class.
+func plainEscapes(s string) string {
+	var b strings.Builder
+	class := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			next := s[i+1]
+			if strings.IndexByte(needlessEscapes, next) < 0 && (next != '-' || class) {
+				b.WriteByte(c)
+			}
+			b.WriteByte(next)
+			i++
+			continue
+		}
+		switch {
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// groupName matches what follows the bracket of a named capture group, in
+// either notation: ?<name> and ?P<name>.
+var groupName = regexp.MustCompile(`^\?P?<([A-Za-z_][A-Za-z0-9_]*)>`)
+
+// namedGroups writes the named capture groups of a regular expression in one
+// of the two notations for them.
+func namedGroups(regex string) string { return strings.ReplaceAll(regex, "(?P<", "(?<") }
+
+// captureGroups numbers the capture groups of a regular expression as a
+// match returns them: byName holds the number of every named group, at the
+// places where each name starts.
+func captureGroups(s string) (byName map[string]int, names []Span) {
+	byName = map[string]int{}
+	count := 0
+	scanRegex(s, func(i, _ int) bool {
+		if s[i] != '(' {
+			return false
+		}
+		rest := s[i+1:]
+		switch m := groupName.FindStringSubmatch(rest); {
+		case m != nil:
+			count++
+			byName[m[1]] = count
+			names = append(names, Span{Start: i + 1, End: i + 1 + len(m[0])})
+		case !strings.HasPrefix(rest, "?"):
+			count++
+		}
+		return false
+	})
+	return byName, names
+}
+
+// unnamedGroups writes every named capture group without its name. The text a
+// group returns by its number is the same. An expression that refers to a
+// group by name stays as it is.
+func unnamedGroups(regex string) string {
+	if strings.Contains(regex, `\k<`) || strings.Contains(regex, "(?P=") {
+		return namedGroups(regex)
+	}
+	_, names := captureGroups(regex)
+	var b strings.Builder
+	at := 0
+	for _, name := range names {
+		b.WriteString(regex[at:name.Start])
+		at = name.End
+	}
+	b.WriteString(regex[at:])
+	return b.String()
+}
+
+// globOf reads a regular expression body that is nothing but literal text,
+// "." and ".*". A dot is one character of a wildcard pattern only when it
+// also stands for a line break.
+func globOf(regex string, dotAll bool) (tokens []GlobTok, ok bool) {
+	runes := []rune(regex)
+	literal := func(r rune) {
+		if n := len(tokens); n > 0 && !tokens[n-1].Any && !tokens[n-1].One {
+			tokens[n-1].Lit += string(r)
+			return
+		}
+		tokens = append(tokens, GlobTok{Lit: string(r)})
+	}
+	for i := 0; i < len(runes); i++ {
+		switch r := runes[i]; {
+		case r == '\\':
+			i++
+			if i == len(runes) || runes[i] < 0x80 && (runes[i] == '_' || runes[i] >= '0' && runes[i] <= '9' || runes[i] >= 'a' && runes[i] <= 'z' || runes[i] >= 'A' && runes[i] <= 'Z') {
+				return nil, false // a class or a special escape
+			}
+			literal(runes[i])
+		case r == '.':
+			if !dotAll {
+				return nil, false
+			}
+			if i+1 < len(runes) && runes[i+1] == '*' {
+				i++
+				if i+1 < len(runes) && runes[i+1] == '?' {
+					i++ // lazy or greedy, the same rows match
+				}
+				tokens = append(tokens, GlobTok{Any: true})
+				continue
+			}
+			if i+1 < len(runes) && strings.ContainsRune("+?{", runes[i+1]) {
+				return nil, false
+			}
+			tokens = append(tokens, GlobTok{One: true})
+		case strings.ContainsRune(`[](){}|+*?^$`, r):
+			return nil, false
+		default:
+			literal(r)
+		}
+	}
+	return tokens, true
+}

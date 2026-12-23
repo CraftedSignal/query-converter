@@ -51,10 +51,22 @@ import "testing"
 //     step or two, a binding for its value, 60 minutes for one hour, and
 //     each of them inside a join side, a union branch or a sub-query. Or a
 //     data source, a comment or a display-only step counts as a difference.
+//     Between languages: a bound relative to now with or without the bound
+//     itself, a regular expression for the whole value or fixed at both ends
+//     or one that is plain text, a test that another test already says, a
+//     test on the lower-case value, a count by a condition or by a value that
+//     is missing otherwise, a key filled or computed before the grouping or
+//     in it, a column computed in the list or before it, a join that takes
+//     one left row per key, a lookup table or the query that reads it, a
+//     text that holds JSON parsed or not, capture groups by name or number.
 // 14. Canon: two queries give one text: another operator, another kind of
 //     text test, letter case, rows without the field kept or dropped, a test
 //     before or after counting, assignments that read each other, another
-//     row limit, a step nobody translated that is gone.
+//     row limit, a step nobody translated that is gone. Between languages: a
+//     fixed bound with or without the bound itself, the whole value or a
+//     part of it, a dot that stops at a line break or not, a test of another
+//     field beside it, a key filled with another text or one key of two, a
+//     computed key that an aggregate reads, the group after an unnamed one.
 // 15. Canon, loose: leaving out a declared difference hides another one.
 // 16. Canon gives two answers for one plan.
 // 17. Canon changes the plan it is asked about.

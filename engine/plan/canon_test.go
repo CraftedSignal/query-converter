@@ -63,12 +63,7 @@ func TestCanon(t *testing.T) {
 	withLet := one(keep(&Cmp{Op: Gt, L: F("n"), R: F("Limit")}))
 	withLet.Lets = []*Let{{Name: "Limit", Value: &Lit{Kind: Int, Text: "5"}}}
 
-	cases := []struct {
-		name  string
-		x, y  *Query
-		loose Loose
-		same  bool
-	}{
+	runCanon(t, []canonCase{
 		// 13. One query, two spellings.
 		{"and in another order", one(keep(AndOf(a, b))), one(keep(AndOf(b, a))), Loose{}, true},
 		{"two filters in a row are one and", one(keep(a), keep(b)), one(keep(AndOf(a, b))), Loose{}, true},
@@ -219,22 +214,408 @@ func TestCanon(t *testing.T) {
 		{"order: a swap of two fields",
 			one(&Extend{Sets: []Assign{set("x", F("n")), set("n", F("x"))}}),
 			one(&Extend{Sequential: true, Sets: []Assign{set("x", F("n")), set("n", F("x"))}}), Loose{Order: true}, true},
-	}
+	})
+}
+
+// canonCase says whether two plans are the same query when the details in
+// loose are left out.
+type canonCase struct {
+	name  string
+	x, y  *Query
+	loose Loose
+	same  bool
+}
+
+func runCanon(t *testing.T, cases []canonCase) {
+	t.Helper()
 	for _, c := range cases {
+		before := Dump(c.x)
 		x, y := Canon(c.x, c.loose), Canon(c.y, c.loose)
 		if (x == y) != c.same {
 			t.Errorf("%s: same = %v, want %v\n--- first\n%s--- second\n%s", c.name, x == y, c.same, x, y)
 		}
-		// 16. The form is stable: the same plan gives the same text again, and
-		// the input is not changed by asking.
+		// 16. The form is stable: the same plan gives the same text again.
 		if again := Canon(c.x, c.loose); again != x {
 			t.Errorf("%s: asked twice, two answers\n%s\n%s", c.name, x, again)
+		}
+		// 17. The plan is not changed by asking.
+		if after := Dump(c.x); after != before {
+			t.Errorf("%s: Canon changed its input\n--- before\n%s--- after\n%s", c.name, before, after)
 		}
 	}
 }
 
-// 17. A plan in canonical form reads the same when it is brought to that form
-// again: nothing the form produces is something the form rewrites.
+// The spellings below are the ones that two languages give one query: each
+// was found as a difference between a real query and its translation read
+// back, and judged by hand from the meaning rules in plan.go and funcs.go.
+// The cases that must stay different guard each rule against saying more.
+func TestCanonBetweenLanguages(t *testing.T) {
+	a, b := eq("x", "a"), num("n", "gt", "5")
+	bare := func(stages ...Stage) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceNone}, Stages: stages}
+	}
+	call := func(fn string, args ...Expr) Expr { return &Call{Fn: fn, Args: args} }
+	ago := func(text string) Expr { return call(FnAgo, span(text)) }
+	now := call(FnNow)
+	at := &Lit{Kind: Time, Text: "2024-01-01T00:00:00Z"}
+	when := func(op CmpOp, l, r Expr) Stage { return keep(&Cmp{Op: op, L: l, R: r}) }
+	rx := func(pattern string, ci, full bool) Stage {
+		return keep(&Match{Kind: Regex, X: F("p"), Pattern: Str(pattern), CI: ci, Full: full})
+	}
+	lower := func(e Expr) Expr { return call(FnLower, e) }
+	isTrue := func(field, value string) Expr {
+		return &Cmp{Op: Eq, L: F(field), R: &Lit{Kind: Bool, Text: value}}
+	}
+	empty := func(field string) Expr { return &IsEmpty{X: F(field)} }
+	cidr := &Match{Kind: CIDR, X: F("ip"), Pattern: Str("10.0.0.0/8")}
+	differ := &Cmp{Op: Eq, L: F("x"), R: F("y")}
+	where := func(fn string, cond Expr, args ...Expr) Stage {
+		return &Aggregate{Aggs: []Agg{{Name: "v", Fn: fn, Native: fn, Args: args, Cond: cond}}}
+	}
+	orNothing := func(cond, value Expr) Expr { return call(FnIf, cond, value, &Lit{Kind: Null}) }
+	by := func(keepMissing bool, keys ...Key) Stage {
+		return &Aggregate{Keys: keys, Aggs: []Agg{{Name: "n", Fn: AggCount, Native: "count"}}, KeepMissing: keepMissing}
+	}
+	assign := func(name string, value Expr) Stage { return &Extend{Sets: []Assign{set(name, value)}} }
+	fill := func(name, with string) Stage { return assign(name, call(FnCoalesce, F(name), Str(with))) }
+	k, j, computed := Key{Name: "k"}, Key{Name: "j"}, Key{Name: "c", Value: lower(F("x"))}
+	columns := func(cols ...Col) Stage { return &Project{Mode: Keep, Cols: cols} }
+	join := func(kind JoinKind) Stage {
+		return &Join{Kind: kind, Keys: []JoinKey{{Left: "k", Right: "j"}}, Right: bare(keep(a))}
+	}
+	on := []JoinKey{{Left: "ip", Right: "addr"}}
+	distinct := func(keepMissing bool, keys ...Key) Stage { return &Aggregate{Keys: keys, KeepMissing: keepMissing} }
+	drop := func(names ...string) Stage {
+		p := &Project{Mode: Drop}
+		for _, name := range names {
+			p.Cols = append(p.Cols, Col{Name: name})
+		}
+		return p
+	}
+	sortBy := func(value Expr, desc bool, nulls NullOrder) Stage {
+		return &Sort{Keys: []SortKey{{Value: value, Desc: desc, Nulls: nulls}}}
+	}
+	latest := func(keepMissing bool) Stage {
+		return &Aggregate{Keys: []Key{k}, KeepMissing: keepMissing,
+			Aggs: []Agg{{Name: TimeName, Fn: AggArgMax, Native: "arg_max", Args: []Expr{&EventTime{}, &Star{}}}}}
+	}
+	has := keep(text(Contains, "j", "x", false))
+	named := func(name, fn string, args ...Expr) Stage {
+		return &Aggregate{Keys: []Key{k}, Aggs: []Agg{{Name: name, Fn: fn, Native: fn, Args: args}}}
+	}
+	groups := `a(x+)(b)(y+)`
+	one3 := &Lit{Kind: Int, Text: "1"}
+
+	runCanon(t, []canonCase{
+		// 13. One query, two spellings.
+		{"a bound relative to now, with or without the bound itself", one(when(Gt, &EventTime{}, ago("1h"))), one(when(Ge, &EventTime{}, ago("1h"))), Loose{}, true},
+		{"before now, or now at the latest", one(when(Lt, &EventTime{}, now)), one(when(Le, &EventTime{}, now)), Loose{}, true},
+		{"the relative bound on the left", one(when(Lt, ago("1h"), &EventTime{})), one(when(Ge, &EventTime{}, ago("1h"))), Loose{}, true},
+		{"now minus a span is that long ago", one(when(Ge, &EventTime{}, &Arith{Op: "-", L: now, R: span("1h")})), one(when(Ge, &EventTime{}, ago("1h"))), Loose{}, true},
+
+		{"an expression for the whole value with any text around it", one(rx(`.*[ ]{20,}.*`, false, true)), one(rx(`[ ]{20,}`, false, false)), Loose{}, true},
+		{"an expression for the whole value, or one fixed at both ends", one(rx(`ab+c`, false, true)), one(rx(`^ab+c$`, false, false)), Loose{}, true},
+		{"fixed at both ends, with or without a group around it", one(rx(`^(?:ab+c)$`, false, false)), one(rx(`^ab+c$`, false, false)), Loose{}, true},
+		{"alternatives fixed at both ends, for the whole value or as a group", one(rx(`a+|b+`, false, true)), one(rx(`^(?:a+|b+)$`, false, false)), Loose{}, true},
+		{"letter case as a flag in the expression", one(rx(`(?i)ab+c`, false, false)), one(rx(`ab+c`, true, false)), Loose{}, true},
+		{"an expression that is plain text is contains", one(rx(`result`, false, false)), one(keep(text(Contains, "p", "result", false))), Loose{}, true},
+		{"plain text with any text around it, letter case ignored", one(rx(`(?i).*ssh.*`, false, false)), one(keep(text(Contains, "p", "ssh", true))), Loose{}, true},
+		{"plain text fixed at the start is starts-with", one(rx(`^C:\\Windows`, false, false)), one(keep(text(Prefix, "p", `C:\Windows`, false))), Loose{}, true},
+		{"plain text fixed at the end is ends-with", one(rx(`\.exe$`, false, false)), one(keep(text(Suffix, "p", ".exe", false))), Loose{}, true},
+		{"a term, or the text between two characters that are no letter or digit or an end",
+			one(keep(text(Term, "p", "admin", false))), one(rx(`(^|[^0-9A-Za-z])admin($|[^0-9A-Za-z])`, false, false)), Loose{}, true},
+		{"a term without letter case, as a flag in the expression",
+			one(keep(text(Term, "p", "admin", true))), one(rx(`(?i)(^|[^0-9A-Za-z])admin($|[^0-9A-Za-z])`, false, false)), Loose{}, true},
+		{"a term, as an expression for the whole value",
+			one(keep(text(Term, "p", "admin", false))), one(rx(`(.*[^0-9A-Za-z])?admin([^0-9A-Za-z].*)?`, false, true)), Loose{}, true},
+		{"a term, with the letters and digits of every script",
+			one(keep(text(Term, "p", "admin", false))), one(rx(`(?:^|[^\p{L}\p{N}])admin(?:[^\p{L}\p{N}]|$)`, false, false)), Loose{}, true},
+		{"a term with a character that the expression escapes",
+			one(keep(text(Term, "p", "cmd.exe", false))), one(rx(`(^|[^0-9A-Za-z])cmd\.exe($|[^0-9A-Za-z])`, false, false)), Loose{}, true},
+		{"the start of a term", one(keep(text(TermPrefix, "p", "adm", false))), one(rx(`(^|[^0-9A-Za-z])adm`, false, false)), Loose{}, true},
+		{"the start of a term, as an expression for the whole value",
+			one(keep(text(TermPrefix, "p", "adm", false))), one(rx(`(.*[^0-9A-Za-z])?adm.*`, false, true)), Loose{}, true},
+		{"the end of a term", one(keep(text(TermSuffix, "p", "min", false))), one(rx(`min($|[^0-9A-Za-z])`, false, false)), Loose{}, true},
+		{"the end of a term, as an expression for the whole value",
+			one(keep(text(TermSuffix, "p", "min", false))), one(rx(`.*min([^0-9A-Za-z].*)?`, false, true)), Loose{}, true},
+		{"a slash with or without a backslash before it", one(rx(`(\.\./|etc/passwd)x+`, false, false)), one(rx(`(\.\.\/|etc\/passwd)x+`, false, false)), Loose{}, true},
+		{"the whole value, with a dot that is any character", one(rx(`a.+b`, false, true)), one(rx(`(?s)^a.+b$`, false, false)), Loose{}, true},
+
+		{"a test, and the same test or another", one(keep(AndOf(a, OrOf(a, b)))), one(keep(a)), Loose{}, true},
+		{"a test, or the same test and another", one(keep(OrOf(a, AndOf(a, b)))), one(keep(a)), Loose{}, true},
+		{"a test, or not that test and another", one(keep(OrOf(a, AndOf(&Not{X: a}, b)))), one(keep(OrOf(a, b))), Loose{}, true},
+		{"a test that holds says the field is not empty", one(keep(AndOf(a, &Not{X: empty("x")}))), one(keep(a)), Loose{}, true},
+		{"empty, or a test that does not hold", one(keep(OrOf(empty("x"), &Not{X: a}))), one(keep(&Not{X: a})), Loose{}, true},
+		{"a field as a test is the field being true", one(keep(F("flag"))), one(keep(isTrue("flag", "true"))), Loose{}, true},
+		{"a field as a test beside another test", one(keep(AndOf(F("flag"), a))), one(keep(AndOf(a, isTrue("flag", "true")))), Loose{}, true},
+
+		{"letter case ignored: the text in capitals or not", one(keep(text(Contains, "x", "PowerShell", true))), one(keep(text(Contains, "x", "powershell", true))), Loose{}, true},
+		{"letter case ignored, or the lower-case value tested", one(keep(text(Contains, "x", "adm", true))),
+			one(keep(&Match{Kind: Contains, X: lower(F("x")), Pattern: Str("adm")})), Loose{}, true},
+		{"equal without letter case, or the lower-case value equal", one(keep(&Cmp{Op: Eq, L: F("x"), R: Str("Adm"), CI: true})),
+			one(keep(&Cmp{Op: Eq, L: lower(F("x")), R: Str("adm")})), Loose{}, true},
+		{"in a list without letter case, or the lower-case value in it", one(keep(&In{X: F("x"), Items: []Expr{Str("A"), Str("b")}, CI: true})),
+			one(keep(&In{X: lower(F("x")), Items: []Expr{Str("a"), Str("b")}})), Loose{}, true},
+
+		{"rows counted where a field has a value", one(agg(AggCount, F("x"))), one(where(AggCount, &Not{X: &IsNull{X: F("x")}})), Loose{}, true},
+		{"count of everything, with or without the star", one(agg(AggCount, &Star{})), one(agg(AggCount)), Loose{}, true},
+		{"a sum of some rows: by a condition, or by a value that is missing in the others", one(where(AggSum, a, F("n"))), one(agg(AggSum, orNothing(a, F("n")))), Loose{}, true},
+		{"rows counted by a condition, or by a value that is missing in the others", one(where(AggCount, a)), one(agg(AggCount, orNothing(a, one3))), Loose{}, true},
+
+		{"rows without a key kept, or the key filled with empty text first", one(by(true, k)), one(fill("k", ""), by(false, k)), Loose{}, true},
+		{"rows without a key kept, or the key filled in the grouping", one(by(true, k)), one(by(false, Key{Name: "k", Value: call(FnCoalesce, F("k"), Str(""))})), Loose{}, true},
+		{"a computed key, or its value assigned first", one(by(false, computed)), one(assign("c", lower(F("x"))), by(false, Key{Name: "c"})), Loose{}, true},
+		{"a computed key with the rows without it kept: assigned and filled first",
+			one(by(true, computed)), one(assign("c", lower(F("x"))), fill("c", ""), by(false, Key{Name: "c"})), Loose{}, true},
+		{"group keys in another order", one(by(false, k, j)), one(by(false, j, k)), Loose{}, true},
+
+		{"a column computed in the list, or assigned before it", one(columns(Col{Name: "T", From: F("Type")}, Col{Name: "x"})),
+			one(assign("T", F("Type")), columns(Col{Name: "T"}, Col{Name: "x"})), Loose{}, true},
+		{"one left row per key: in the join, or before it", one(join(JoinInnerUnique)), one(&Dedup{Keys: []Expr{F("k")}}, join(JoinInner)), Loose{}, true},
+		{"a lookup table and its columns, or a query that keeps them", one(&Lookup{Table: "T", Keys: on, Out: []Col{{Name: "host"}}}),
+			one(&Lookup{Right: bare(columns(Col{Name: "addr"}, Col{Name: "host"})), Keys: on}), Loose{}, true},
+		{"a member of a text that holds JSON, parsed first or not", one(assign("p", &Index{X: call(FnParseJSON, F("x")), Key: Str("a")})),
+			one(assign("p", &Index{X: F("x"), Key: Str("a")})), Loose{}, true},
+		{"a field parsed into itself is no step", one(assign("x", call(FnParseJSON, F("x"))), keep(b)), one(keep(b)), Loose{}, true},
+		{"capture groups by name, with a group without one between them",
+			one(&Extract{From: F("raw"), Regex: `a(?<u>x+)(b)(?<h>y+)`, Names: []string{"u", "h"}}),
+			one(assign("u", extractOf(groups, "1")), assign("h", extractOf(groups, "3"))), Loose{}, true},
+		{"milliseconds, with or without their number of digits", one(assign("t", formatOf("t0", "%H:%M:%S.%Q"))),
+			one(assign("t", formatOf("t0", "%H:%M:%S.%3Q"))), Loose{}, true},
+
+		{"a test before or after a step that does not set what it reads", one(keep(a), assign("p", F("n")), keep(b)),
+			one(keep(AndOf(a, b)), assign("p", F("n"))), Loose{}, true},
+		{"a test before or after a list of columns that keeps what it reads", one(columns(Col{Name: "x"}, Col{Name: "n"}), keep(a)),
+			one(keep(a), columns(Col{Name: "x"}, Col{Name: "n"})), Loose{}, true},
+		{"a test before or after sorting", one(&Sort{Keys: []SortKey{{Value: F("n")}}}, keep(a)), one(keep(a), &Sort{Keys: []SortKey{{Value: F("n")}}}), Loose{}, true},
+		{"two tests in one step, one of which can stand earlier", one(assign("y", lower(F("x"))), keep(AndOf(eq("y", "a"), b))),
+			one(keep(b), assign("y", lower(F("x"))), keep(eq("y", "a"))), Loose{}, true},
+		{"not at least 12 with the field there, or less than 12", one(keep(&Not{X: num("n", "ge", "12"), Strict: true})), one(keep(num("n", "lt", "12"))), Loose{}, true},
+		{"one row per key on the other side of a join, with or without its rows that have no key",
+			one(&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "j"}}, Right: bare(keep(a), &Dedup{Keys: []Expr{F("j")}, KeepMissing: true})}),
+			one(&Join{Kind: JoinInner, FirstMatch: true, Keys: []JoinKey{{Left: "k", Right: "j"}}, Right: bare(keep(a))}), Loose{}, true},
+
+		{"a key that has a value in every row needs no fill", one(has, distinct(true, k, j)), one(has, fill("k", ""), distinct(false, k, j)), Loose{}, true},
+		{"a count that is computed and then dropped", one(by(false, k), drop("n")), one(distinct(false, k)), Loose{}, true},
+		{"a count that is computed, dropped after a test of something else", one(by(false, k), keep(eq("k", "a")), drop("n")),
+			one(distinct(false, k), keep(eq("k", "a"))), Loose{}, true},
+		{"a list of all the columns an aggregation gives", one(by(false, k, j), columns(Col{Name: "n"}, Col{Name: "j"}, Col{Name: "k"})), one(by(false, k, j)), Loose{}, true},
+		{"a list of the keys of an aggregation only", one(by(false, k), columns(Col{Name: "k"})), one(distinct(false, k)), Loose{}, true},
+		{"every column with some of them first", one(columns(Col{Name: "x"}, Col{Name: "n"}, Col{Name: "*", Glob: true})),
+			one(&Project{Mode: Reorder, Cols: []Col{{Name: "x"}, {Name: "n"}}}), Loose{}, true},
+		{"the latest row of every key, as an aggregation or as the first row in time order",
+			one(latest(false)), one(sortBy(&EventTime{}, true, NullsDefault), &Dedup{Keys: []Expr{F("k")}}), Loose{}, true},
+		{"the latest row of every key and of the rows without one",
+			one(latest(true)), one(fill("k", ""), sortBy(&EventTime{}, true, NullsLast), &Dedup{Keys: []Expr{F("k")}}), Loose{}, true},
+		{"a place for the rows without a sort key that every row has", one(keep(b), sortBy(F("n"), false, NullsFirst)), one(keep(b), sortBy(F("n"), false, NullsLast)), Loose{}, true},
+
+		{"a computed key with a test that it has a value, in a language that drops the rows without one",
+			one(assign("c", lower(F("x"))), keep(&Not{X: empty("c")}), by(false, Key{Name: "c"})), one(by(false, computed)), Loose{}, true},
+		{"a key that is a time written as text always has a value",
+			one(keep(&Not{X: empty("k")}), by(true, k, Key{Name: "d", Value: call(FnFormatTime, &EventTime{}, Str("%Y"))})),
+			one(by(false, k, Key{Name: "d", Value: call(FnFormatTime, &EventTime{}, Str("%Y"))})), Loose{}, true},
+		{"a date and a time of day, in one letter or spelled out", one(assign("d", call(FnFormatTime, &EventTime{}, Str("%F %T")))),
+			one(assign("d", call(FnFormatTime, &EventTime{}, Str("%Y-%m-%d %H:%M:%S")))), Loose{}, true},
+		{"the start of the hour is the time in buckets of an hour", one(assign("h", call(FnStartOfHour, F("t")))), one(assign("h", call(FnBin, F("t"), span("1h")))), Loose{}, true},
+		{"the start of the day is the time in buckets of a day", one(assign("h", call(FnStartOfDay, F("t")))), one(assign("h", call(FnBin, F("t"), span("1d")))), Loose{}, true},
+		{"rounded down is in buckets of one", one(assign("h", call(FnFloor, F("n")))), one(assign("h", call(FnBin, F("n"), &Lit{Kind: Int, Text: "1"}))), Loose{}, true},
+		{"the median is the 50th percentile", one(&Aggregate{Aggs: []Agg{{Name: "v", Fn: AggMedian, Native: "median", Args: []Expr{F("n")}}}}),
+			one(&Aggregate{Aggs: []Agg{{Name: "v", Fn: AggPercentile, Native: "percentile", Args: []Expr{F("n"), &Lit{Kind: Int, Text: "50"}}}}}), Loose{}, true},
+
+		{"a negation for rows that have the field, beside a test that holds only for such rows",
+			one(keep(AndOf(a, &Not{X: text(Contains, "x", "b", false), Strict: true}))), one(keep(AndOf(a, &Not{X: text(Contains, "x", "b", false)}))), Loose{}, true},
+		{"a negation for rows that have the field, after a step that tests it",
+			one(keep(a), assign("p", F("n")), keep(&Not{X: text(Contains, "x", "b", false), Strict: true})),
+			one(keep(a), assign("p", F("n")), keep(&Not{X: text(Contains, "x", "b", false)})), Loose{}, true},
+
+		{"a test that the field is not empty, inside an alternative, under a test that holds only for a field with text",
+			one(keep(AndOf(a, OrOf(AndOf(&Not{X: text(Contains, "x", "b", false)}, &Not{X: empty("x")}), eq("p", "c"))))),
+			one(keep(AndOf(a, OrOf(&Not{X: text(Contains, "x", "b", false)}, eq("p", "c"))))), Loose{}, true},
+		{"a negation for rows that have the field, beside alternatives that all need the field",
+			one(keep(AndOf(OrOf(text(Contains, "x", "a", false), text(Prefix, "x", "b", false)), &Not{X: text(Suffix, "x", "c", false), Strict: true}))),
+			one(keep(AndOf(OrOf(text(Contains, "x", "a", false), text(Prefix, "x", "b", false)), &Not{X: text(Suffix, "x", "c", false)}))), Loose{}, true},
+		{"a negation for rows that have the field, as an alternative to a plain negation of the same field",
+			one(keep(OrOf(&Not{X: text(Contains, "x", "a", false)}, &Not{X: text(Suffix, "x", "c", false), Strict: true}))),
+			one(keep(OrOf(&Not{X: text(Contains, "x", "a", false)}, &Not{X: text(Suffix, "x", "c", false)}))), Loose{}, true},
+
+		{"two flag groups or one", one(rx(`(?i)(?s)^.:\\Users\\.*$`, false, false)), one(rx(`(?is)^.:\\Users\\.*$`, false, false)), Loose{}, true},
+		{"a wildcard pattern with one-character marks, as an expression", one(rx(`(?i)(?s)^.:\\Users\\.*\\AppData\\.*$`, false, false)),
+			one(keep(&Match{Kind: Glob, X: F("p"), CI: true, Glob: []GlobTok{{One: true}, {Lit: `:\Users\`}, {Any: true}, {Lit: `\AppData\`}, {Any: true}}})), Loose{}, true},
+		{"a term with an underscore that the expression escapes",
+			one(keep(text(Term, "p", "asus_", false))), one(rx("(.*[^0-9A-Za-z])?asus\\_([^0-9A-Za-z].*)?", false, true)), Loose{}, true},
+		{"a negation for rows that have the field, or a plain one beside a test that the field has a value",
+			one(keep(&Not{X: a, Strict: true})), one(keep(AndOf(&Not{X: a}, &Not{X: &IsNull{X: F("x")}}))), Loose{}, true},
+		{"a test that the field has a value, beside a test that holds only for a field with one",
+			one(keep(AndOf(text(Regex, "x", "a+", false), &Not{X: &IsNull{X: F("x")}}))), one(keep(text(Regex, "x", "a+", false))), Loose{}, true},
+		{"a test that the field has a value, beside a negation for rows that have the field",
+			one(keep(AndOf(&Not{X: &IsNull{X: F("x")}}, &Not{X: a, Strict: true}))), one(keep(&Not{X: a, Strict: true})), Loose{}, true},
+		{"true as a value or as the text of one", one(keep(isTrue("flag", "true"))), one(keep(eq("flag", "true"))), Loose{}, true},
+		{"a join on two names, or on one after the other side is given that name",
+			one(&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "j"}}, Right: bare(keep(a))}),
+			one(&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(keep(a), assign("k", F("j")))}), Loose{}, true},
+		{"one or zero for a test, compared with zero, is the test negated",
+			one(keep(&Cmp{Op: Eq, L: call(FnIf, a, &Lit{Kind: Int, Text: "1"}, &Lit{Kind: Int, Text: "0"}), R: &Lit{Kind: Int, Text: "0"}})), one(keep(&Not{X: a})), Loose{}, true},
+		{"one or zero for a test, compared with one, is the test",
+			one(keep(&Cmp{Op: Eq, L: call(FnIf, a, &Lit{Kind: Int, Text: "1"}, &Lit{Kind: Int, Text: "0"}), R: &Lit{Kind: Int, Text: "1"}})), one(keep(a)), Loose{}, true},
+		{"a test without letter case of the value in lower case", one(keep(&Match{Kind: Suffix, X: lower(F("x")), Pattern: Str(".vbs"), CI: true})),
+			one(keep(text(Suffix, "x", ".VBS", true))), Loose{}, true},
+		{"a time span or its number of seconds", one(keep(&Cmp{Op: Le, L: &Arith{Op: "-", L: F("end"), R: F("start")}, R: span("5m")})),
+			one(keep(&Cmp{Op: Le, L: &Arith{Op: "-", L: F("end"), R: F("start")}, R: &Lit{Kind: Int, Text: "300"}})), Loose{}, true},
+		{"the one column of a list from another query, under its own name or another",
+			one(keep(&InQuery{X: F("p"), Sub: bare(keep(a), distinct(false, Key{Name: "x"}))})),
+			one(keep(&InQuery{X: F("p"), Sub: bare(keep(a), distinct(false, Key{Name: "x"}), &Project{Mode: Rename, Cols: []Col{{Name: "p", From: F("x")}}})})), Loose{}, true},
+		{"a group in an expression that only tests, with or without a number", one(rx(`cmd (/c|/r) x+`, false, false)), one(rx(`cmd (?:/c|/r) x+`, false, false)), Loose{}, true},
+		{"an ampersand with or without a backslash before it", one(rx(`a+\&\&b`, false, false)), one(rx(`a+&&b`, false, false)), Loose{}, true},
+
+		// 14. Two queries.
+		{"a negation for rows that have the field, or a plain one beside a test of another field's value",
+			one(keep(&Not{X: a, Strict: true})), one(keep(AndOf(&Not{X: a}, &Not{X: &IsNull{X: F("p")}}))), Loose{}, false},
+		{"two negations for rows that have the field, or two plain ones",
+			one(keep(AndOf(&Not{X: a, Strict: true}, &Not{X: text(Contains, "x", "b", false), Strict: true}))),
+			one(keep(AndOf(&Not{X: a}, &Not{X: text(Contains, "x", "b", false)}))), Loose{}, false},
+		{"a test that the field has text, beside a test that holds for empty text too",
+			one(keep(AndOf(text(Regex, "x", "a*", false), &Not{X: empty("x")}))), one(keep(text(Regex, "x", "a*", false))), Loose{}, false},
+		{"a test that another field has a value, beside a negation for rows that have the field",
+			one(keep(AndOf(&Not{X: &IsNull{X: F("p")}}, &Not{X: a, Strict: true}))), one(keep(&Not{X: a, Strict: true})), Loose{}, false},
+		{"true or false", one(keep(isTrue("flag", "true"))), one(keep(eq("flag", "false"))), Loose{}, false},
+		{"a join on two names, or on one name on both sides",
+			one(&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "j"}}, Right: bare(keep(a))}),
+			one(&Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(keep(a))}), Loose{}, false},
+		{"one or zero for a test, compared with two",
+			one(keep(&Cmp{Op: Eq, L: call(FnIf, a, &Lit{Kind: Int, Text: "1"}, &Lit{Kind: Int, Text: "0"}), R: &Lit{Kind: Int, Text: "2"}})), one(keep(&Not{X: a})), Loose{}, false},
+		{"a test with letter case of the value in lower case", one(keep(&Match{Kind: Suffix, X: lower(F("x")), Pattern: Str(".VBS")})),
+			one(keep(text(Suffix, "x", ".VBS", true))), Loose{}, false},
+		{"five minutes or five seconds", one(keep(&Cmp{Op: Le, L: F("d"), R: span("5m")})), one(keep(&Cmp{Op: Le, L: F("d"), R: &Lit{Kind: Int, Text: "5"}})), Loose{}, false},
+		{"a list from another query, with or without a test in it",
+			one(keep(&InQuery{X: F("p"), Sub: bare(keep(a), distinct(false, Key{Name: "x"}))})),
+			one(keep(&InQuery{X: F("p"), Sub: bare(distinct(false, Key{Name: "x"}))})), Loose{}, false},
+		{"a group that is referred to later, with or without a number", one(rx(`(a|b)x\1`, false, false)), one(rx(`(?:a|b)x\1`, false, false)), Loose{}, false},
+		{"a negation for rows that have the field, beside alternatives of which one needs the field",
+			one(keep(AndOf(OrOf(text(Contains, "x", "a", false), eq("p", "b")), &Not{X: text(Suffix, "x", "c", false), Strict: true}))),
+			one(keep(AndOf(OrOf(text(Contains, "x", "a", false), eq("p", "b")), &Not{X: text(Suffix, "x", "c", false)}))), Loose{}, false},
+		{"a test that another field is empty, as an alternative to a negation",
+			one(keep(OrOf(&Not{X: text(Contains, "x", "a", false)}, empty("p")))), one(keep(&Not{X: text(Contains, "x", "a", false)})), Loose{}, false},
+		{"a negation with or without the rows that lack the field, beside a test of another field",
+			one(keep(AndOf(a, &Not{X: text(Contains, "p", "b", false), Strict: true}))), one(keep(AndOf(a, &Not{X: text(Contains, "p", "b", false)}))), Loose{}, false},
+		{"a negation with or without the rows that lack the field, as an alternative to a test of it",
+			one(keep(OrOf(a, &Not{X: text(Contains, "x", "b", false), Strict: true}))), one(keep(OrOf(a, &Not{X: text(Contains, "x", "b", false)}))), Loose{}, false},
+		{"a computed key that a test reads before the grouping", one(assign("c", lower(F("x"))), keep(eq("c", "a")), by(false, Key{Name: "c"})), one(by(false, computed)), Loose{}, false},
+		{"a key that is a text taken out of a field may have no value",
+			one(keep(&Not{X: empty("k")}), by(true, k, Key{Name: "d", Value: call(FnExtract, F("x"), Str("a(b+)"), &Lit{Kind: Int, Text: "1"})})),
+			one(by(false, k, Key{Name: "d", Value: call(FnExtract, F("x"), Str("a(b+)"), &Lit{Kind: Int, Text: "1"})})), Loose{}, false},
+		{"the start of the hour or of the day", one(assign("h", call(FnStartOfHour, F("t")))), one(assign("h", call(FnBin, F("t"), span("1d")))), Loose{}, false},
+		{"the median or the 95th percentile", one(&Aggregate{Aggs: []Agg{{Name: "v", Fn: AggMedian, Native: "median", Args: []Expr{F("n")}}}}),
+			one(&Aggregate{Aggs: []Agg{{Name: "v", Fn: AggPercentile, Native: "percentile", Args: []Expr{F("n"), &Lit{Kind: Int, Text: "95"}}}}}), Loose{}, false},
+		{"a count under one name or another, where no note says so", one(named("Hits", AggCount)), one(named("count", AggCount)), Loose{}, false},
+		{"equal to empty text, or no value, where a language keeps the two apart", one(keep(eq("x", ""))), one(keep(&IsNull{X: F("x")})), Loose{}, false},
+		{"a key that may be missing is not filled", one(distinct(true, k, j)), one(fill("k", ""), distinct(false, k, j)), Loose{}, false},
+		{"a count that a test reads before it is dropped", one(by(false, k), keep(num("n", "gt", "5")), drop("n")), one(distinct(false, k)), Loose{}, false},
+		{"a key that is dropped after the aggregation", one(distinct(false, k, j), drop("j")), one(distinct(false, k)), Loose{}, false},
+		{"a list that leaves a key out", one(by(false, k, j), columns(Col{Name: "k"}, Col{Name: "n"})), one(by(false, k, j)), Loose{}, false},
+		{"some columns, or every column with those first", one(columns(Col{Name: "x"}, Col{Name: "n"})),
+			one(&Project{Mode: Reorder, Cols: []Col{{Name: "x"}, {Name: "n"}}}), Loose{}, false},
+		{"the latest row of every key, or the earliest", one(latest(false)), one(sortBy(&EventTime{}, false, NullsDefault), &Dedup{Keys: []Expr{F("k")}}), Loose{}, false},
+		{"the latest row of every key, or any row of it", one(latest(false)), one(&Dedup{Keys: []Expr{F("k")}}), Loose{}, false},
+		{"the latest row of every key, with or without the rows that have no key",
+			one(latest(true)), one(sortBy(&EventTime{}, true, NullsDefault), &Dedup{Keys: []Expr{F("k")}}), Loose{}, false},
+		{"a place for the rows without a sort key that may be missing", one(sortBy(F("n"), false, NullsFirst)), one(sortBy(F("n"), false, NullsLast)), Loose{}, false},
+		{"a test before or after the step that sets what it reads", one(assign("x", F("n")), keep(a)), one(keep(a), assign("x", F("n"))), Loose{}, false},
+		{"a test before or after a row limit", one(&Limit{N: "10"}, keep(a)), one(keep(a), &Limit{N: "10"}), Loose{}, false},
+		{"a test before or after a list of columns without the field it reads", one(columns(Col{Name: "n"}), keep(a)), one(keep(a), columns(Col{Name: "n"})), Loose{}, false},
+		{"not at least 12, or less than 12, for a row without the field", one(keep(&Not{X: num("n", "ge", "12")})), one(keep(num("n", "lt", "12"))), Loose{}, false},
+		{"a term, or its start only", one(keep(text(Term, "p", "admin", false))), one(rx(`(^|[^0-9A-Za-z])admin`, false, false)), Loose{}, false},
+		{"a term, or the text between two characters that are no letter, digit or underscore",
+			one(keep(text(Term, "p", "admin", false))), one(rx(`(^|\W)admin($|\W)`, false, false)), Loose{}, false},
+		{"a term, or the text between two characters and never at an end",
+			one(keep(text(Term, "p", "admin", false))), one(rx(`[^0-9A-Za-z]admin[^0-9A-Za-z]`, false, false)), Loose{}, false},
+		{"a term, or one in the first line only",
+			one(keep(text(Term, "p", "admin", false))), one(rx(`^(.*[^0-9A-Za-z])?admin([^0-9A-Za-z].*)?$`, false, false)), Loose{}, false},
+		{"a term, or an expression between the two characters",
+			one(keep(text(Term, "p", "adm.n", false))), one(rx(`(^|[^0-9A-Za-z])adm.n($|[^0-9A-Za-z])`, false, false)), Loose{}, false},
+		{"a fixed bound, with or without the bound itself", one(when(Gt, &EventTime{}, at)), one(when(Ge, &EventTime{}, at)), Loose{}, false},
+		{"after or before a relative bound", one(when(Gt, &EventTime{}, ago("1h"))), one(when(Lt, &EventTime{}, ago("1h"))), Loose{}, false},
+		{"a relative bound compared with a field or with now", one(when(Gt, F("n"), ago("1h"))), one(when(Gt, &EventTime{}, ago("1h"))), Loose{}, false},
+		{"the whole value or a part of it", one(rx(`ab+c`, false, true)), one(rx(`ab+c`, false, false)), Loose{}, false},
+		{"a start that holds for one alternative or for both", one(rx(`^a+|b+$`, false, false)), one(rx(`^(?:a+|b+)$`, false, false)), Loose{}, false},
+		{"a dot that stops at a line break or does not", one(rx(`a.+b`, false, true)), one(rx(`^a.+b$`, false, false)), Loose{}, false},
+		{"any text before it on the first line, or anywhere", one(rx(`^.*ab+c`, false, false)), one(rx(`ab+c`, false, false)), Loose{}, false},
+		{"a dot or any character", one(rx(`a\.b+`, false, false)), one(rx(`a.b+`, false, false)), Loose{}, false},
+		{"a digit or the letter d", one(rx(`\d+`, false, false)), one(rx(`d+`, false, false)), Loose{}, false},
+		{"plain text anywhere or at the start", one(rx(`result`, false, false)), one(keep(text(Prefix, "p", "result", false))), Loose{}, false},
+		{"equal to empty text does not say the field is not empty", one(keep(AndOf(eq("x", ""), &Not{X: empty("x")}))), one(keep(eq("x", ""))), Loose{}, false},
+		{"empty, or a test of another field", one(keep(OrOf(empty("x"), &Not{X: eq("y", "a")}))), one(keep(&Not{X: eq("y", "a")})), Loose{}, false},
+		{"a test and another one, or the first alone", one(keep(AndOf(a, OrOf(b, eq("y", "a"))))), one(keep(a)), Loose{}, false},
+		{"a field that is not true, or false", one(keep(&Not{X: F("flag")})), one(keep(isTrue("flag", "false"))), Loose{}, false},
+		{"letter case minded: the text in capitals or not", one(keep(text(Contains, "x", "ADM", false))), one(keep(text(Contains, "x", "adm", false))), Loose{}, false},
+		{"the lower-case value against capitals never holds", one(keep(&Cmp{Op: Eq, L: lower(F("x")), R: Str("Adm")})),
+			one(keep(&Cmp{Op: Eq, L: F("x"), R: Str("adm"), CI: true})), Loose{}, false},
+		{"the lower-case value tested, or the value", one(keep(&Match{Kind: Contains, X: lower(F("x")), Pattern: Str("adm")})),
+			one(keep(text(Contains, "x", "adm", false))), Loose{}, false},
+		{"a sum of some rows or of all", one(where(AggSum, a, F("n"))), one(agg(AggSum, F("n"))), Loose{}, false},
+		{"a sum of the rows of one condition or of another", one(where(AggSum, a, F("n"))), one(agg(AggSum, orNothing(b, F("n")))), Loose{}, false},
+		{"rows counted, or rows in which a field has a value", one(agg(AggCount)), one(agg(AggCount, F("x"))), Loose{}, false},
+		{"a key filled with another text", one(by(true, k)), one(fill("k", "none"), by(false, k)), Loose{}, false},
+		{"one of two keys filled", one(by(true, k, j)), one(fill("k", ""), by(false, k, j)), Loose{}, false},
+		{"a field filled that is not a key", one(by(false, k)), one(fill("x", ""), by(false, k)), Loose{}, false},
+		{"a computed key that an aggregate reads before or after it is computed",
+			one(&Aggregate{Keys: []Key{computed}, Aggs: []Agg{{Name: "v", Fn: AggValues, Native: "values", Args: []Expr{F("c")}}}}),
+			one(assign("c", lower(F("x"))), &Aggregate{Keys: []Key{{Name: "c"}}, Aggs: []Agg{{Name: "v", Fn: AggValues, Native: "values", Args: []Expr{F("c")}}}}), Loose{}, false},
+		{"a column computed in the list, or the column of that name", one(columns(Col{Name: "T", From: F("Type")}, Col{Name: "x"})),
+			one(columns(Col{Name: "T"}, Col{Name: "x"})), Loose{}, false},
+		{"one left row per key, or every left row", one(join(JoinInnerUnique)), one(join(JoinInner)), Loose{}, false},
+		{"a lookup that takes one column or two", one(&Lookup{Table: "T", Keys: on, Out: []Col{{Name: "host"}}}),
+			one(&Lookup{Table: "T", Keys: on, Out: []Col{{Name: "host"}, {Name: "os"}}}), Loose{}, false},
+		{"a member of one field or of another", one(assign("p", &Index{X: call(FnParseJSON, F("x")), Key: Str("a")})),
+			one(assign("p", &Index{X: F("y"), Key: Str("a")})), Loose{}, false},
+		{"the group after the one without a name",
+			one(&Extract{From: F("raw"), Regex: `a(?<u>x+)(b)(?<h>y+)`, Names: []string{"u", "h"}}),
+			one(assign("u", extractOf(groups, "1")), assign("h", extractOf(groups, "2"))), Loose{}, false},
+		{"milliseconds or microseconds", one(assign("t", formatOf("t0", "%H:%M:%S.%3Q"))), one(assign("t", formatOf("t0", "%H:%M:%S.%6Q"))), Loose{}, false},
+
+		// 15. A declared difference is left out, and nothing else.
+		{"empty: an address outside a network, with the empty case said or not", one(keep(&Not{X: cidr})),
+			one(keep(OrOf(empty("ip"), AndOf(&Not{X: cidr}, &Not{X: empty("ip")})))), Loose{Empty: true}, true},
+		{"empty: two fields differ and both are there, with a test more that says the same",
+			one(keep(&Not{X: differ, Strict: true})),
+			one(keep(AndOf(&Not{X: differ}, OrOf(&Not{X: empty("x")}, &Not{X: empty("y")}), &Not{X: empty("x")}, &Not{X: empty("y")}))), Loose{Empty: true}, true},
+		{"empty: a sum of some rows, the others empty text", one(where(AggSum, a, F("n"))),
+			one(agg(AggSum, call(FnIf, a, F("n"), Str("")))), Loose{Empty: true}, true},
+		{"empty and missing: a negation for rows that have the field is one for rows in which it is not empty",
+			one(keep(&Not{X: a, Strict: true})), one(keep(AndOf(&Not{X: a}, &Not{X: empty("x")}))), Loose{Empty: true, Missing: true}, true},
+		{"empty and missing: no value and empty text are the rows that are not compared",
+			one(keep(AndOf(b, &Not{X: &IsNull{X: F("x")}}))), one(keep(AndOf(b, &Not{X: eq("x", "")}))), Loose{Empty: true, Missing: true}, true},
+		{"empty and missing: the test that is negated still counts",
+			one(keep(&Not{X: a, Strict: true})), one(keep(a)), Loose{Empty: true, Missing: true}, false},
+		{"empty: equal to empty text is having no value", one(keep(eq("x", ""))), one(keep(&IsNull{X: F("x")})), Loose{Empty: true}, true},
+		{"empty: one of a list with empty text in it", one(keep(&In{X: F("x"), Items: []Expr{Str(""), Str("a")}})),
+			one(keep(OrOf(empty("x"), eq("x", "a")))), Loose{Empty: true}, true},
+		{"empty: equal to empty text or to another text still counts", one(keep(eq("x", ""))), one(keep(eq("x", "a"))), Loose{Empty: true}, false},
+		{"empty: an address outside a network or inside it still counts", one(keep(&Not{X: cidr})), one(keep(cidr)), Loose{Empty: true}, false},
+		{"names: a count under the name the query gives it or the one the language gives it",
+			one(named("Hits", AggCount), sortBy(F("Hits"), true, NullsDefault)), one(named("count", AggCount), sortBy(F("count"), true, NullsDefault)), Loose{Names: true}, true},
+		{"names: an average under two names", one(named("AvgDur", AggAvg, F("d"))), one(named("average:d", AggAvg, F("d"))), Loose{Names: true}, true},
+		{"names: a test of the result after the aggregation", one(named("Hits", AggCount), keep(num("Hits", "gt", "5"))),
+			one(named("count", AggCount), keep(num("count", "gt", "5"))), Loose{Names: true}, true},
+		{"names: what is computed still counts", one(named("Hits", AggCount)), one(named("Hits", AggDCount, F("u"))), Loose{Names: true}, false},
+		{"names: which result a later step reads still counts",
+			one(&Aggregate{Keys: []Key{k}, Aggs: []Agg{{Name: "Hits", Fn: AggCount}, {Name: "Users", Fn: AggDCount, Args: []Expr{F("u")}}}}, sortBy(F("Hits"), true, NullsDefault)),
+			one(&Aggregate{Keys: []Key{k}, Aggs: []Agg{{Name: "count", Fn: AggCount}, {Name: "unique", Fn: AggDCount, Args: []Expr{F("u")}}}}, sortBy(F("unique"), true, NullsDefault)),
+			Loose{Names: true}, false},
+		{"names: the name of a key still counts", one(&Aggregate{Keys: []Key{k}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}),
+			one(&Aggregate{Keys: []Key{j}, Aggs: []Agg{{Name: "n", Fn: AggCount}}}), Loose{Names: true}, false},
+		{"dialect: a term in any line or in the first one", one(keep(text(Term, "p", "admin", false))),
+			one(rx(`^(.*[^0-9A-Za-z])?admin([^0-9A-Za-z].*)?$`, false, false)), Loose{Dialect: true}, true},
+		{"dialect: a dot that stops at a line break or does not", one(rx(`a.+b`, false, true)), one(rx(`^a.+b$`, false, false)), Loose{Dialect: true}, true},
+		{"dialect: any text around it, for the whole value or line by line", one(rx(`a.+b`, false, false)), one(rx(`.*a.+b.*`, false, true)), Loose{Dialect: true}, true},
+		{"dialect: the whole value or a part of it still counts", one(rx(`ab+c`, false, true)), one(rx(`ab+c`, false, false)), Loose{Dialect: true}, false},
+		{"nulls: rows without the sort key", one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true}}}),
+			one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true, Nulls: NullsLast}}}), Loose{Nulls: true}, true},
+		{"nulls: up or down still counts", one(&Sort{Keys: []SortKey{{Value: F("x")}}}),
+			one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true, Nulls: NullsLast}}}), Loose{Nulls: true}, false},
+	})
+}
+
+// 17. A plan with every kind of step is not changed by asking.
 func TestCanonKeepsItsInput(t *testing.T) {
 	q := one(keep(AndOf(num("n", "gt", "5"), eq("x", "a"))), keep(eq("y", "b")),
 		&Extend{Sequential: true, Sets: []Assign{set("p", F("x")), set("q", F("n"))}},

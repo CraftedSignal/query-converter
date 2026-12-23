@@ -22,10 +22,23 @@ const differenceRunes = 400
 // of which only some conditions are written is in the text and carried.
 // Otherwise it returns Same, or Differs with the first line in which the two
 // differ.
+//
+// Three things are the same on both sides without a note. A text field of
+// KQL is never missing, it is empty: a query from or to KQL cannot keep the
+// two apart. A source that does not say where the rows without a sort key go
+// leaves every place right. And the field one side reads as the time of the
+// event is that field on the other side too: a language without a field of
+// its own for it is written with the source's name (Query.TimeField), which
+// its reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
-	// A text field of KQL is never missing, it is empty: a query from or to
-	// KQL cannot keep the two apart.
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL}
+	source, result := without(q, carried), native(back)
+	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source)}
+	if back.TimeField != "" {
+		plan.Finish(source, back.TimeField)
+	}
+	if q.TimeField != "" {
+		plan.Finish(result, q.TimeField)
+	}
 	for _, note := range notes {
 		switch note.Code {
 		case plan.NoteMissingCondition:
@@ -38,14 +51,39 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.Missing = true
 		case plan.NoteRowOrder, plan.NoteAssignmentOrder:
 			loose.Order = true
+		case plan.NoteRegexDialect:
+			loose.Dialect = true
+		case plan.NoteColumnName:
+			loose.Names = true
 		}
 	}
-	want := plan.Canon(without(q, carried), loose)
-	got := plan.Canon(native(back), loose)
+	want, got := plan.Canon(source, loose), plan.Canon(result, loose)
 	if want == got {
 		return Same, ""
 	}
 	return Differs, firstDifference(want, got)
+}
+
+// placesNulls reports whether a query says, for one of its sort keys, where
+// the rows without that key go.
+func placesNulls(q *plan.Query) bool {
+	for _, p := range plan.Pipelines(q) {
+		for _, st := range p.Stages {
+			var keys []plan.SortKey
+			switch x := st.(type) {
+			case *plan.Sort:
+				keys = x.Keys
+			case *plan.Top:
+				keys = x.Keys
+			}
+			for _, key := range keys {
+				if key.Nulls != plan.NullsDefault {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // firstDifference shows the first line in which two texts differ.

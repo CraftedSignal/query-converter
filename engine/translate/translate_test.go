@@ -34,6 +34,12 @@ import (
 //     a note hides a difference it does not declare.
 // 10. A result that cannot be compared (no text, a filter of which only some
 //     conditions are written) counts as agreeing or as different.
+// 11. What a language cannot say otherwise counts as a difference: the time
+//     of the event under the source's name in a language without a field for
+//     it, a place for the rows without a sort key where the source names
+//     none, a result column the language names itself (declared in a note).
+//     Or it hides one: another field under that name, a place the source
+//     does name, another name without the note.
 
 func TestNoTextIsNotExact(t *testing.T) {
 	cases := []struct{ source, target, query string }{
@@ -133,6 +139,27 @@ func TestCompare(t *testing.T) {
 	inStep.Root.Source = &plan.Source{Span: at(0, 40), Kind: plan.SourceNamed, Names: []string{"datamodel=x"},
 		Origin: &plan.Opaque{Span: at(0, 40), Lang: plan.KQL, Text: "datamodel=x", Reason: plan.DataSource}}
 
+	// A KQL query that names the time of the event, and its translation into
+	// a language that has no field for it and so uses the source's name.
+	columns := func(first string) plan.Stage {
+		return &plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: first}, {Name: "a"}}}
+	}
+	timed := query(columns(plan.TimeName))
+	timed.TimeField = "Timestamp"
+	renamed := func(name string) *plan.Query {
+		q := read(columns(name))
+		q.Lang = plan.LEQL
+		return q
+	}
+	sortBy := func(nulls plan.NullOrder) plan.Stage {
+		return &plan.Sort{Keys: []plan.SortKey{{Value: plan.F("a"), Desc: true, Nulls: nulls}}}
+	}
+	counted := func(name string) plan.Stage {
+		return &plan.Aggregate{Keys: []plan.Key{{Name: "a"}}, Aggs: []plan.Agg{{Name: name, Fn: plan.AggCount, Native: "count"}}}
+	}
+	whole := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("a.+b"), Full: true}
+	part := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("^a.+b$")}
+
 	cases := []struct {
 		name    string
 		q, back *plan.Query
@@ -163,6 +190,15 @@ func TestCompare(t *testing.T) {
 			read(keep(plan.Span{}, a), carrier(unreadCarried)), []plan.Carried{unreadCarried}, nil, Same},
 		{"data source and comment", named, placeholder, []plan.Carried{plan.CarriedOf(origin), plan.CarriedOf(named.Blocks[0])}, nil, Same},
 		{"a data source named inside the step that also tests", inStep, placeholder, []plan.Carried{plan.CarriedOf(inStep.Root.Source.Origin)}, nil, Same},
+		// 11.
+		{"the time of the event under the source's name", timed, renamed("Timestamp"), nil, nil, Same},
+		{"another field in the place of the time of the event", timed, renamed("Created"), nil, nil, Differs},
+		{"a place for the rows without a sort key, where the source names none", query(sortBy(plan.NullsDefault)), read(sortBy(plan.NullsLast)), nil, nil, Same},
+		{"another place than the source names", query(sortBy(plan.NullsFirst)), read(sortBy(plan.NullsLast)), nil, nil, Differs},
+		{"a dot that may stand for a line break, declared", query(keep(at(0, 14), whole)), read(keep(plan.Span{}, part)), nil, note(plan.NoteRegexDialect), Same},
+		{"a result under the name the language gives it, declared", query(counted("Hits")), read(counted("count")), nil, note(plan.NoteColumnName), Same},
+		{"a result under another name, not declared", query(counted("Hits")), read(counted("count")), nil, nil, Differs},
+		{"a dot that may stand for a line break, not declared", query(keep(at(0, 14), whole)), read(keep(plan.Span{}, part)), nil, nil, Differs},
 		// 9.
 		{"whole term written as any place, declared", query(keep(at(0, 14), text(plan.Term, true))),
 			read(keep(plan.Span{}, text(plan.Contains, true))), nil, note(plan.NoteTermMatch), Same},

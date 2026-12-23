@@ -71,6 +71,8 @@ const (
 	NoteRowOrder         = "row-order"
 	NoteAssignmentOrder  = "assignment-order"
 	NoteMissingCondition = "missing-condition"
+	NoteRegexDialect     = "regex-dialect"
+	NoteColumnName       = "column-name"
 	NoteTimeRange        = "time-range"
 	NoteNotChecked       = "not-checked"
 )
