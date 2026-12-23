@@ -126,9 +126,15 @@ type example struct {
 }
 
 type runInfo struct {
-	Corpora      string         `json:"corpora"`
-	Source       string         `json:"source,omitempty"`
-	Target       string         `json:"target,omitempty"`
+	Corpora string `json:"corpora,omitempty"`
+	// Corpus lists the files of a run that did not read the directory.
+	Corpus []string `json:"corpus,omitempty"`
+	Source string   `json:"source,omitempty"`
+	Target string   `json:"target,omitempty"`
+	// Engine is set when not both engines ran, OneTarget when each query went
+	// into one other language only.
+	Engine       string         `json:"engine,omitempty"`
+	OneTarget    bool           `json:"oneTarget,omitempty"`
 	Sample       int            `json:"sample"`
 	Workers      int            `json:"workers"`
 	Queries      map[string]int `json:"queries"`
@@ -163,21 +169,45 @@ type report struct {
 
 type carriedKey struct{ reason, what, source string }
 
-func summarize(jobs []job, results []result) *report {
-	r := &report{
-		Total: newTally(totalName), Carried: map[string][]carriedRow{}, Notes: map[string][]countRow{},
-		SelfChecks: map[string]int{}, SelfCheckExamples: []example{}, FailureExamples: []example{},
-	}
-	pairs := map[string]*tally{}
-	carried := map[string]map[carriedKey]*carriedRow{}
-	blockers := map[string]map[carriedKey]*blockerRow{}
-	checkNames := map[string]int{}
-	notes := map[string]map[string]int{}
-	errorCodes := map[string]int{}
-	differences := map[string]map[string]*differenceRow{}
+// summary counts conversions as they come. They are added in the order of
+// the jobs: an example in the report is the first of its kind.
+type summary struct {
+	r           *report
+	pairs       map[string]*tally
+	carried     map[string]map[carriedKey]*carriedRow
+	blockers    map[string]map[carriedKey]*blockerRow
+	checkNames  map[string]int
+	notes       map[string]map[string]int
+	errorCodes  map[string]int
+	differences map[string]map[string]*differenceRow
+	// kinds are the differences of each pair by the place where the two
+	// queries part; nil when the run writes no differences file.
+	kinds map[string]*kindTable
+}
 
-	for i, j := range jobs {
-		got := results[i]
+func newSummary(kinds bool) *summary {
+	s := &summary{
+		r: &report{
+			Total: newTally(totalName), Carried: map[string][]carriedRow{}, Notes: map[string][]countRow{},
+			SelfChecks: map[string]int{}, SelfCheckExamples: []example{}, FailureExamples: []example{},
+		},
+		pairs:       map[string]*tally{},
+		carried:     map[string]map[carriedKey]*carriedRow{},
+		blockers:    map[string]map[carriedKey]*blockerRow{},
+		checkNames:  map[string]int{},
+		notes:       map[string]map[string]int{},
+		errorCodes:  map[string]int{},
+		differences: map[string]map[string]*differenceRow{},
+	}
+	if kinds {
+		s.kinds = map[string]*kindTable{}
+	}
+	return s
+}
+
+func (s *summary) add(j job, got result) {
+	r, pairs, carried, blockers, checkNames, notes, errorCodes, differences := s.r, s.pairs, s.carried, s.blockers, s.checkNames, s.notes, s.errorCodes, s.differences
+	{
 		response := got.response
 		name := j.query.Lang + arrow + j.target
 		pair := pairs[name]
@@ -297,6 +327,7 @@ func summarize(jobs []job, results []result) *report {
 				differences[name][kind] = row
 			}
 			row.Count++
+			s.kind(name, fidelity, j.query.Query, got)
 		}
 
 		for _, t := range []*tally{pair, r.Total} {
@@ -326,7 +357,11 @@ func summarize(jobs []job, results []result) *report {
 			}
 		}
 	}
+}
 
+// report closes the count.
+func (s *summary) report() *report {
+	r, pairs, carried, blockers, checkNames, notes, errorCodes, differences := s.r, s.pairs, s.carried, s.blockers, s.checkNames, s.notes, s.errorCodes, s.differences
 	for _, source := range languages {
 		for _, target := range languages {
 			if t := pairs[source+arrow+target]; t != nil {
@@ -386,6 +421,117 @@ func differenceKind(difference string) string {
 	}
 	source, result, _ := strings.Cut(difference, "\n")
 	return step(source) + " / " + step(result)
+}
+
+const (
+	// maxKinds is how many kinds of difference one pair keeps apart; what
+	// comes after is counted together.
+	maxKinds = 5000
+	// topKinds is how many of them the differences file shows for a pair.
+	topKinds = 200
+	// kindToken, kindBefore and kindAfter cut what the file shows of a line.
+	kindToken, kindBefore, kindAfter = 40, 60, 160
+	kindRunes                        = 300
+)
+
+// kindRow is one kind of difference with its shortest query.
+type kindRow struct {
+	count                       int
+	source, result, query, text string
+}
+
+type kindTable struct {
+	rows  map[string]*kindRow
+	total int
+	// more counts the differences beyond maxKinds kinds.
+	more int
+}
+
+// kind counts a read-back difference by the place where the line of the
+// source and the line of the result part: the grade, the two steps and the
+// two tokens there.
+func (s *summary) kind(pair, grade, query string, got result) {
+	if s.kinds == nil {
+		return
+	}
+	table := s.kinds[pair]
+	if table == nil {
+		table = &kindTable{rows: map[string]*kindRow{}}
+		s.kinds[pair] = table
+	}
+	table.total++
+	a, b, _ := strings.Cut(got.difference, "\n")
+	_, a, _ = strings.Cut(a, ": ")
+	_, b, _ = strings.Cut(b, ": ")
+	at := 0
+	for at < len(a) && at < len(b) && a[at] == b[at] {
+		at++
+	}
+	token := func(line string) string {
+		start := min(at, len(line))
+		for start > 0 && !strings.ContainsRune(" ([{", rune(line[start-1])) {
+			start--
+		}
+		if start > 0 && line[start-1] == '(' {
+			start--
+		}
+		end := min(at, len(line))
+		for end < len(line) && !strings.ContainsRune(" )]},", rune(line[end])) {
+			end++
+		}
+		return line[start:min(end, start+kindToken)]
+	}
+	stepA, _, _ := strings.Cut(a, " ")
+	stepB, _, _ := strings.Cut(b, " ")
+	name := fmt.Sprintf("[%s] %s / %s | %s <> %s", grade, stepA, stepB, token(a), token(b))
+	row := table.rows[name]
+	if row == nil {
+		if len(table.rows) >= maxKinds {
+			table.more++
+			return
+		}
+		row = &kindRow{}
+		table.rows[name] = row
+	}
+	row.count++
+	if row.query == "" || len(query) < len(row.query) {
+		from := max(0, at-kindBefore)
+		row.source, row.result = a[min(from, len(a)):min(len(a), at+kindAfter)], b[min(from, len(b)):min(len(b), at+kindAfter)]
+		row.query, row.text = query, got.response.Output
+	}
+}
+
+// kindsText is the differences file: for every pair its kinds of difference,
+// the most frequent first.
+func (s *summary) kindsText(pairs []*tally) string {
+	var b strings.Builder
+	line := func(text string) string {
+		text = strings.ReplaceAll(text, "\n", " ⏎ ")
+		if runes := []rune(text); len(runes) > kindRunes {
+			return string(runes[:kindRunes]) + "…"
+		}
+		return text
+	}
+	for _, pair := range pairs {
+		table := s.kinds[pair.Pair]
+		if table == nil {
+			continue
+		}
+		names := slices.Sorted(maps.Keys(table.rows))
+		slices.SortStableFunc(names, func(x, y string) int { return cmp.Compare(table.rows[y].count, table.rows[x].count) })
+		fmt.Fprintf(&b, "=== %s: %d differences, %d kinds\n", pair.Pair, table.total, len(names))
+		for _, name := range names[:min(len(names), topKinds)] {
+			row := table.rows[name]
+			fmt.Fprintf(&b, "%5d  %s\n       source: …%s\n       result: …%s\n       query:  %s\n       text:   %s\n", row.count, name, row.source, row.result, line(row.query), line(row.text))
+		}
+		if more := len(names) - topKinds; more > 0 {
+			fmt.Fprintf(&b, "       and %d more kinds\n", more)
+		}
+		if table.more > 0 {
+			fmt.Fprintf(&b, "       and %d differences of kinds beyond the first %d\n", table.more, maxKinds)
+		}
+	}
+	return b.String()
 }
 
 func ranked(counts map[string]int) []countRow {
@@ -467,6 +613,15 @@ func (r *report) print(w io.Writer) {
 		queries += n
 	}
 	fmt.Fprintf(w, "coverage: %d queries, %d conversions, %d workers, %.1fs, %d corpus lines skipped\n", queries, r.Total.Conversions, r.Run.Workers, r.Run.Seconds, r.Run.SkippedLines)
+	if r.Run.Engine != "" {
+		fmt.Fprintf(w, "  engine: %s\n", r.Run.Engine)
+	}
+	if r.Run.OneTarget {
+		fmt.Fprintf(w, "  each query into one other language, taken in turn\n")
+	}
+	for _, name := range r.Run.Corpus {
+		fmt.Fprintf(w, "  corpus: %s\n", name)
+	}
 	for _, lang := range languages {
 		if n := r.Run.Queries[lang]; n > 0 {
 			fmt.Fprintf(w, "  %-6s %d queries\n", lang, n)
