@@ -173,6 +173,16 @@ func TestCompare(t *testing.T) {
 		return q
 	}
 	binding := plan.Carried{Lang: plan.KQL, Text: "let Base = T | where b == 'y'", Reason: plan.NotMapped, What: "let", Span: at(0, 30)}
+	// The same binding with its step in the query that reads it: a language
+	// without bindings gets them written into the place that reads them, and
+	// the binding stays as text only for another kept part that names it. A
+	// step of the query is then written or carried by itself.
+	inPlace := func() *plan.Query {
+		q := query(keep(at(15, 29), eq(at(15, 29), "b", "y")), keep(at(40, 48), eq(at(40, 48), "a", "x")))
+		q.Lets = bound().Lets
+		return q
+	}
+	b := eq(plan.Span{}, "b", "y")
 
 	cases := []struct {
 		name    string
@@ -185,6 +195,10 @@ func TestCompare(t *testing.T) {
 		{"the same test", query(keep(at(0, 14), a)), read(keep(plan.Span{}, a)), nil, nil, Same},
 		{"a binding kept as text is the data the query starts from", bound(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
 		{"a binding that is in no text", bound(), read(keep(plan.Span{}, a)), nil, nil, Differs},
+		{"a binding kept as text, its step written where the query reads it",
+			inPlace(), read(keep(plan.Span{}, b), keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
+		{"a binding kept as text, its step in the query gone",
+			inPlace(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Differs},
 		{"a negation that is gone", query(keep(at(0, 14), &plan.Not{X: a})), read(keep(plan.Span{}, a)), nil, nil, Differs},
 		{"another operator", query(keep(at(0, 14), &plan.Cmp{Op: plan.Lt, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})),
 			read(keep(plan.Span{}, &plan.Cmp{Op: plan.Le, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})), nil, nil, Differs},

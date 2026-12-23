@@ -127,9 +127,16 @@ func copied(q *plan.Query) *plan.Query {
 // binding (and with it the data of a query that starts from it), a step, one
 // condition of a filter, a data source the model does not describe.
 func without(q *plan.Query, carried []plan.Carried) *plan.Query {
+	// A binding kept as text is not the steps of a query that has them in
+	// place: a language without bindings gets them written where they are
+	// read, and each step there is written or carried by itself.
+	bound := map[plan.Span]bool{}
+	for _, let := range q.Lets {
+		bound[let.Span] = true
+	}
 	// A carried data source, comment or metadata block takes no step with it:
 	// the source of an SPL tstats has the place of the whole step.
-	at := func(span plan.Span, source bool) bool {
+	at := func(span plan.Span, source, binding bool) bool {
 		if span.Empty() {
 			return false
 		}
@@ -142,18 +149,21 @@ func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 					continue
 				}
 			}
+			if bound[c.Span] && !binding {
+				continue
+			}
 			if c.Span == span || c.Holds(span) {
 				return true
 			}
 		}
 		return false
 	}
-	held := func(span plan.Span) bool { return at(span, false) }
+	held := func(span plan.Span) bool { return at(span, false, false) }
 	out := copied(q)
 	var lets []*plan.Let
 	gone := map[string]bool{}
 	for _, let := range out.Lets {
-		if held(let.Span) {
+		if at(let.Span, false, true) {
 			gone[let.Name] = true
 		} else {
 			lets = append(lets, let)
@@ -161,7 +171,7 @@ func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 	}
 	out.Lets = lets
 	for _, p := range plan.Pipelines(out) {
-		if s := p.Source; s != nil && s.Origin != nil && (at(s.Origin.Span, true) || at(s.Span, true)) {
+		if s := p.Source; s != nil && s.Origin != nil && (at(s.Origin.Span, true, false) || at(s.Span, true, false)) {
 			p.Source = &plan.Source{Kind: plan.SourceNone}
 		}
 		// A binding that is carried is data the result does not describe:
