@@ -19,15 +19,14 @@ const (
 // kept as text in the plan.
 func Read(text string) *plan.Query {
 	r := &reader{
-		q:        &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
-		lets:     map[string]*plan.Let{},
-		assigned: map[string]bool{},
-		rest:     -1,
+		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
+		lets: map[string]*plan.Let{},
+		rest: -1,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
 	r.scan()
 	r.finish()
-	return r.q
+	return plan.Finish(r.q, r.timeNames()...)
 }
 
 type reader struct {
@@ -41,8 +40,8 @@ type reader struct {
 	queryStart int
 	// headless is set when the query starts with a pipe.
 	headless bool
-	// assigned holds the column names the query gives itself.
-	assigned map[string]bool
+	// repaired is set once the note about typographic quotes is there.
+	repaired bool
 	// rest is where a further query starts, -1 when there is none.
 	rest int
 }
@@ -125,6 +124,10 @@ func (r *reader) chunk(from int) int {
 	c := lexChunk(r.q.Text, from)
 	if len(c.toks) == 0 {
 		return lineEnd(r.q.Text, from) + 1
+	}
+	if len(c.repaired) > 0 && !r.repaired {
+		r.repaired = true
+		r.q.Notes = append(r.q.Notes, plan.Notef(c.repaired[0], "repaired-input", "Typographic quotes were read as plain quotes."))
 	}
 	p := newParser(r, c.toks)
 	var kept []plan.Span // statements kept as a whole
@@ -220,7 +223,6 @@ func (r *reader) finish() {
 	r.textAround()
 	r.placeComments()
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
-	r.eventTime()
 }
 
 // textAround keeps the text that stands around the query as comments.

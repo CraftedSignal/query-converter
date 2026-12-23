@@ -270,7 +270,7 @@ T | extend a = dynamic({"k": [1, 'x'], "n": null}), b = toscalar(U | count)
 @@ plan
 kql
 source named [T] origin source kql "T"
-extend a=bag("k" array(1 "x") "n" null), b=(scalar {source named [U] origin source kql "U" | aggregate keep-missing by [] [Count=count()]})
+extend a=bag("k" array(1 "x") "n" null), b=(scalar {source named [U] origin source kql "U" | aggregate by [] [Count=count()]})
 
 @@ case: extend with unnamed values
 T | extend tostring(a.b), strlen(c)
@@ -312,14 +312,14 @@ T | summarize n=count(), c=dcountif(a, b contains "x"), s=sumif(v, v > 0) by bin
 @@ plan
 kql
 source named [T] origin source kql "T"
-aggregate keep-missing by [TimeGenerated=bin($@time span(1h)), u=lower($User), p_q=$p.q] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
+aggregate keep-missing by [@time=bin($@time span(1h)), u=lower($User), p_q=$p.q] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
 
 @@ case: arg_max percentile any
 T | summarize arg_max(t, *), m=arg_min(t, a, b), percentile(x, 95), percentiles(y, 50, 90), take_any(z), any(w), stdev(x), variance(x), count_distinct(k)
 @@ plan
 kql
 source named [T] origin source kql "T"
-aggregate keep-missing by [] [t=argmax($t *), m=argmin($t $a $b), percentile_x_95=percentile($x 95), percentile_y_50=percentile($y 50), percentile_y_90=percentile($y 90), z=any($z), any_w=any($w), stdev_x=stdev($x), variance_x=variance($x), count_distinct_k=dcount($k)]
+aggregate by [] [t=argmax($t *), m=argmin($t $a $b), percentile_x_95=percentile($x 95), percentile_y_50=percentile($y 50), percentile_y_90=percentile($y 90), z=any($z), any_w=any($w), stdev_x=stdev($x), variance_x=variance($x), count_distinct_k=dcount($k)]
 
 @@ case: an aggregate without a mapping
 T | summarize h=hll(a), make_set(b, 10) by c
@@ -350,7 +350,7 @@ T | distinct a, b
 kql
 source named [T] origin source kql "T"
 aggregate keep-missing by [a, b] []
-aggregate keep-missing by [] [Count=count()]
+aggregate by [] [Count=count()]
 
 @@ case: summarize hint is noted not planned
 T | summarize hint.shufflekey=a count() by a
@@ -562,7 +562,7 @@ s | where b == n
 kql
 let n = 5
 let s = {source named [U] origin source kql "U" | filter (gt $a $n)}
-let c = (scalar {source named [U] origin source kql "U" | aggregate keep-missing by [] [Count=count()]})
+let c = (scalar {source named [U] origin source kql "U" | aggregate by [] [Count=count()]})
 source let s origin source kql "s"
 filter (eq $b $n)
 
@@ -829,16 +829,16 @@ T | where Timestamp > ago(1d) | project TimeGenerated, x = Timestamp | sort by T
 kql
 source named [T] origin source kql "T"
 filter (gt $@time ago(span(1d)))
-project keep [TimeGenerated, x=$@time]
+project keep [@time, x=$@time]
 sort [$@time asc nulls-first]
 
-@@ case: an event time column the query assigns itself
+@@ case: an event time column the query assigns is still the event time
 T | extend TimeGenerated = todatetime(t) | where TimeGenerated > ago(1d)
 @@ plan
 kql
 source named [T] origin source kql "T"
-extend TimeGenerated=totime($t)
-filter (gt $TimeGenerated ago(span(1d)))
+extend @time=totime($t)
+filter (gt $@time ago(span(1d)))
 
 @@ case: a numbered placeholder source
 Source_2 | take 1
@@ -903,3 +903,91 @@ kql
 block not-mapped kql statement "U | take 2\n// more\n\nV\n| take 3"
 source named [T] origin source kql "T"
 limit 1
+
+@@ case: a let named like an event time column is not the event time
+let Timestamp = 5; T | where a > Timestamp and TimeGenerated > ago(1d)
+@@ plan
+kql
+let Timestamp = 5
+source named [T] origin source kql "T"
+filter (and (gt $a $Timestamp) (gt $@time ago(span(1d))))
+
+@@ case: a time bucket computed before the aggregation is its key
+T | extend Day = bin(Timestamp, 1d) | summarize count() by Day
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate by [Day=bin($@time span(1d))] [count_=count()]
+
+@@ case: the event time is the source of a rename
+T | project-rename seen = Timestamp
+@@ plan
+kql
+source named [T] origin source kql "T"
+project rename [seen=$@time]
+
+@@ case: has_any over a tabular let takes its first column
+let Bad = U | project x, y; T | where u has_any (Bad)
+@@ plan
+kql
+let Bad = {source named [U] origin source kql "U" | project keep [x, y]}
+source named [T] origin source kql "T"
+filter (inquery-term~ $u {source let Bad origin source kql "Bad" | project keep [x]})
+
+@@ case: has_any over a one column let
+let Bad = U | distinct x; T | where not(u has_any (Bad))
+@@ plan
+kql
+let Bad = {source named [U] origin source kql "U" | aggregate keep-missing by [x] []}
+source named [T] origin source kql "T"
+filter (not (inquery-term~ $u {source let Bad origin source kql "Bad"}))
+
+@@ case: has_any over a tabular expression
+T | where u has_any ((U | summarize count() by k))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (inquery-term~ $u {source named [U] origin source kql "U" | aggregate keep-missing by [k] []})
+
+@@ case: membership in the first column of a wide let
+let Bad = U | project x, y; T | where u !in~ (Bad)
+@@ plan
+kql
+let Bad = {source named [U] origin source kql "U" | project keep [x, y]}
+source named [T] origin source kql "T"
+filter (not (inquery~ $u {source let Bad origin source kql "Bad" | project keep [x]}))
+
+@@ case: typographic quotes are read as quotes
+T | where a == “x y” and b has ‘z’
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a "x y") (term~ $b "z"))
+
+@@ case: typographic quotes inside a plain string stay
+T | where a == "“x”"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $a "“x”")
+
+@@ case: a regular expression over the whole row
+T | where * matches regex "a+"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (regex $* "a+")
+
+@@ case: aggregates of a group looked up again for each row
+T | as N | lookup kind=leftouter (N | where isnotempty(h) | summarize c = count() by h) on h
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate per-row by [h] [c=count()]
+
+@@ case: aggregates of all rows looked up again for each row
+T | as N | extend _key = 1 | lookup kind=leftouter (N | summarize m = avg(x) | extend _key = 1) on _key | project-away _key
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate per-row by [] [m=avg($x)]

@@ -264,7 +264,7 @@ func isConcat(e plan.Expr) bool {
 // json says once per place that SPL reads JSON from text.
 func (p *printer) json(span plan.Span) {
 	if p.foreign() {
-		p.note(span, "function-nuance", "SPL keeps JSON as text; spath reads its members.")
+		p.note(span, "function-nuance", "SPL keeps JSON as text; json_extract reads its members.")
 	}
 }
 

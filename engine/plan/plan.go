@@ -101,7 +101,13 @@ type Query struct {
 	// query does not settle (a well-known macro read by its usual
 	// definition). They reach the result beside the writer's notes.
 	Notes []Note
-	Lets  []*Let
+	// TimeField is the name this query uses for the field that holds the time
+	// of the event, "" when it names none. Finish sets it. The plan itself
+	// holds EventTime and TimeName instead; a writer whose language has no
+	// such field of its own spells them with this name, as it writes every
+	// other field name unchanged.
+	TimeField string
+	Lets      []*Let
 	// Root is never nil. An input in which nothing can be read is a Root with
 	// a single Opaque stage that holds the whole text with reason Unreadable.
 	Root *Pipeline

@@ -276,22 +276,38 @@ func (p *printer) searchIn(x *plan.In) (term, bool) {
 }
 
 // subquery writes a subsearch whose one column carries the name of the
-// tested field.
+// tested field. A test other than equality makes the column the pattern.
 func (p *printer) subquery(x *plan.InQuery) (term, bool) {
-	f, ok := x.X.(*plan.Field)
+	name, ok := fieldName(x.X)
 	if !ok || x.Sub == nil {
 		return term{}, false
 	}
-	name, ok := outputColumn(x.Sub.Stages)
+	found, ok := outputColumn(x.Sub.Stages)
 	if !ok {
 		return term{}, false
 	}
-	text, no := p.pipeline(x.Sub)
+	inner := x.Sub
+	if x.Kind != "" {
+		inner = without(inner, found)
+	}
+	text, no := p.pipeline(inner)
 	if no != nil {
 		return term{}, false
 	}
-	if name != f.Name {
-		text += " | rename " + column(name) + " AS " + column(f.Name)
+	switch x.Kind {
+	case "":
+		if found != name {
+			text += " | rename " + column(found) + " AS " + column(name)
+		}
+	default:
+		pattern, ok := wildcarded(x.Kind, reference(found))
+		if !ok {
+			return term{}, false
+		}
+		text += " | eval " + reference(name) + "=" + pattern + " | table " + column(name)
+		if x.Kind == plan.Term {
+			p.note(x.Span, "term-match", "A wildcard also matches inside a longer word.")
+		}
 	}
 	if !x.CI {
 		p.note(x.Span, "case-sensitivity", "A subsearch compares ignoring case.")
@@ -300,6 +316,35 @@ func (p *printer) subquery(x *plan.InQuery) (term, bool) {
 		p.note(x.Span, "result-limit", "A subsearch returns at most 10,000 results.")
 	}
 	return atom("[" + text + "]"), true
+}
+
+// wildcarded writes the value as a search pattern for the kind of match.
+func wildcarded(kind plan.MatchKind, value string) (string, bool) {
+	switch kind {
+	case plan.Term, plan.Contains:
+		return `"*".` + value + `."*"`, true
+	case plan.Prefix:
+		return value + `."*"`, true
+	case plan.Suffix:
+		return `"*".` + value, true
+	}
+	return "", false
+}
+
+// without drops a last step that only keeps the column, which the steps that
+// make the pattern do themselves.
+func without(p *plan.Pipeline, column string) *plan.Pipeline {
+	n := len(p.Stages)
+	if n == 0 {
+		return p
+	}
+	keep, ok := p.Stages[n-1].(*plan.Project)
+	if !ok || keep.Mode != plan.Keep || len(keep.Cols) != 1 || keep.Cols[0].From != nil || keep.Cols[0].Name != column {
+		return p
+	}
+	out := *p
+	out.Stages = p.Stages[:n-1]
+	return &out
 }
 
 var relativeUnit = regexp.MustCompile(`^[0-9]+(s|m|h|d|w)$`)

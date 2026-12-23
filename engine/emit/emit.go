@@ -40,11 +40,13 @@ type Writer struct {
 	step   func([]plan.Stage, *Writer) (string, *Cannot)
 	// placeholder spells a data-source placeholder; see Dialect.Placeholder.
 	placeholder func(n, total int) string
-	lang        string
-	notes       []plan.Note
-	extra       []plan.Carried
-	slots       map[string]int
-	order       []string
+	// declare is the language's Declare; see Dialect.Declare.
+	declare func(lang, what string) plan.Reason
+	lang    string
+	notes   []plan.Note
+	extra   []plan.Carried
+	slots   map[string]int
+	order   []string
 }
 
 // Note records an assumption. See plan.Note for the codes.
@@ -113,10 +115,11 @@ func (w *Writer) Placeholders(s *plan.Source) []string {
 	return out
 }
 
-// sourceCarried is the carried entry for a foreign data source. When the
-// query has several placeholders, the entry names its own.
+// sourceCarried is the carried entry for a foreign data source, at any depth.
+// When the query has several placeholders, the entry names its own.
 func (w *Writer) sourceCarried(s *plan.Source) plan.Carried {
 	c := plan.CarriedOf(s.Origin)
+	c.Reason = declare(w.declare, c.Lang, c.Reason, c.What)
 	if names := w.Placeholders(s); len(w.order) > 1 && len(names) == 1 && c.What == "" && c.Reason == plan.DataSource {
 		c.What = names[0]
 	}
@@ -385,7 +388,7 @@ func prepare(q *plan.Query, hasLets bool) (*plan.Query, []plan.Carried, map[stri
 // WritePipe writes q in a pipeline language.
 func WritePipe(d Dialect, q *plan.Query) plan.Result {
 	work, carried, kept := prepare(whole(q), d.Let != nil)
-	w := &Writer{q: work, source: d.Source, step: d.Step, placeholder: d.Placeholder, lang: d.Lang, slots: map[string]int{}}
+	w := &Writer{q: work, source: d.Source, step: d.Step, placeholder: d.Placeholder, declare: d.Declare, lang: d.Lang, slots: map[string]int{}}
 	w.reserve(work.Root)
 	if d.Let != nil {
 		for _, let := range work.Lets {
@@ -459,9 +462,7 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 			text, usedLead, _ = d.Source(&plan.Source{Kind: plan.SourceNone}, nil, w)
 		}
 	} else if o := root.Source.Origin; o != nil && o.Lang != d.Lang {
-		c := w.sourceCarried(root.Source)
-		c.Reason = declare(d.Declare, o.Lang, o.Reason, o.What)
-		top = append(top, piece{text: carry1(c), at: o.Span.Start})
+		top = append(top, piece{text: carry1(w.sourceCarried(root.Source)), at: o.Span.Start})
 	}
 	sourceAt := root.Source.Span.Start
 	for _, c := range w.extra {
@@ -564,10 +565,13 @@ func partialFilter(d Dialect, w *Writer, group []plan.Stage) (text string, ok bo
 	return text, true
 }
 
-// heldBy reports whether a carried part other than a comment includes span.
-func heldBy(carried []plan.Carried, span plan.Span) bool {
+// heldBy reports whether a carried part other than a comment includes the
+// text at span: it covers the place and its text has the words. A part may
+// cover more of the source than its text says (a data-source selector picked
+// out of a longer command).
+func heldBy(carried []plan.Carried, span plan.Span, text string) bool {
 	for _, c := range carried {
-		if c.Reason != plan.Comment && c.Holds(span) {
+		if c.Reason != plan.Comment && c.Holds(span) && strings.Contains(c.Text, text) {
 			return true
 		}
 	}
@@ -586,7 +590,7 @@ func place(d Dialect, blocks []*plan.Opaque, top, body []piece, sourceAt int, ca
 	steps := append([]plan.Carried(nil), *carried...)
 	var head, rest []*plan.Opaque
 	for _, block := range blocks {
-		if block.Reason == plan.Comment && heldBy(steps, block.Span) {
+		if block.Reason == plan.Comment && heldBy(steps, block.Span, block.Text) {
 			continue
 		}
 		if block.Span.Start <= sourceAt {

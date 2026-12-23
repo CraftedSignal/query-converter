@@ -150,39 +150,51 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 	if command == "" || len(a.Aggs) == 0 && (len(a.Keys) == 0 || a.Scope != plan.PerGroup) {
 		return "", emit.No(plan.NotMapped, "aggregate")
 	}
+	a, copies, no := p.keptValues(a)
+	if no != nil {
+		return "", no
+	}
 	aggs, after, no := p.aggregates(a)
 	if no != nil {
 		return "", no
 	}
-	var before, keys, fill []string
+	var cut, keys, fill []string
+	before := copies
 	for _, k := range a.Keys {
 		if strings.Contains(k.Name, "*") {
 			return "", emit.No(plan.NotMapped, "stats-wildcard")
 		}
 		item := column(k.Name)
 		bucket, inline := bucketOf(k)
-		// The pinned SPL parser does not take span in a BY clause, so a
-		// translation cuts _time in a step of its own.
-		inline = inline && !p.foreign()
+		// A span in the BY clause, which the pinned SPL parser rejects, is
+		// only needed when an aggregate reads the time before it is cut.
+		inline = inline && !p.foreign() && reads(a, k.Name)
 		if inline {
 			item += " span=" + bucket
 		}
 		keys = append(keys, item)
-		present := k.Name == timeField || k.Value == nil && p.present(k.Name)
+		present := k.Name == plan.TimeName || k.Value == nil && p.present(k.Name)
 		if !inline && k.Value != nil && !sameField(k.Value, k.Name) {
 			step, no := p.key(a, k)
 			if no != nil {
 				return "", no
 			}
-			before = append(before, step)
+			// Cutting the event time comes last: a reading folds it into the
+			// grouping, after the fillnull below.
+			if k.Name == plan.TimeName {
+				cut = append(cut, step)
+			} else {
+				before = append(before, step)
+			}
 		}
-		if a.KeepMissing && !present {
+		if a.KeepMissing && !present && !p.keysPresent() {
 			fill = append(fill, column(k.Name))
 		}
 	}
 	if len(fill) > 0 {
 		before = append(before, `fillnull value="" `+strings.Join(fill, " "))
 	}
+	before = append(before, cut...)
 	if aggs == "" {
 		// Only the distinct keys remain.
 		aggs, after = "count", append(after, "fields - count")
@@ -194,11 +206,63 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 	return strings.Join(append(append(before, text), after...), p.br()), nil
 }
 
+// keptValues gives the aggregation reading a copy of a field its grouping
+// overwrites, and the steps that make the copies. SPL computes a grouping
+// field into the field itself, so an aggregate that reads it would otherwise
+// see the group's value.
+func (p *printer) keptValues(a *plan.Aggregate) (*plan.Aggregate, []string, *emit.Cannot) {
+	if a.Scope != plan.PerGroup {
+		return a, nil, nil
+	}
+	var steps []string
+	out := a
+	for _, k := range a.Keys {
+		if k.Value == nil || sameField(k.Value, k.Name) || !reads(out, k.Name) {
+			continue
+		}
+		if _, inline := bucketOf(k); inline && !p.foreign() {
+			continue
+		}
+		spelled := spelledName(k.Name)
+		kept := p.unused("source_" + strings.TrimLeft(spelled, "_"))
+		isKey := func(e plan.Expr) bool { return sameField(e, k.Name) }
+		copied := *out
+		copied.Aggs = append([]plan.Agg(nil), out.Aggs...)
+		for i, agg := range copied.Aggs {
+			replace := func(e plan.Expr) plan.Expr {
+				if isKey(e) {
+					return &plan.Field{Span: k.Span, Name: kept}
+				}
+				return e
+			}
+			args := make([]plan.Expr, len(agg.Args))
+			for j, arg := range agg.Args {
+				args[j] = plan.Map(arg, replace)
+			}
+			copied.Aggs[i].Args = args
+			copied.Aggs[i].Cond = plan.Map(agg.Cond, replace)
+		}
+		out = &copied
+		steps = append(steps, "eval "+reference(kept)+"="+reference(k.Name))
+	}
+	return out, steps, nil
+}
+
+// unused gives a field name the query does not mention.
+func (p *printer) unused(name string) string {
+	text := p.w.Query().Text
+	free := name
+	for n := 2; strings.Contains(text, free); n++ {
+		free = name + "_" + strconv.Itoa(n)
+	}
+	return free
+}
+
 // bucketOf reports a grouping field that is _time cut into spans, which the
 // BY clause says itself.
 func bucketOf(k plan.Key) (string, bool) {
 	c, ok := k.Value.(*plan.Call)
-	if !ok || k.Name != timeField || c.Fn != plan.FnBin || len(c.Args) != 2 || !sameField(c.Args[0], k.Name) {
+	if !ok || k.Name != plan.TimeName || c.Fn != plan.FnBin || len(c.Args) != 2 || !sameField(c.Args[0], k.Name) {
 		return "", false
 	}
 	return spanOf(c.Args[1])
@@ -212,19 +276,7 @@ func (p *printer) key(a *plan.Aggregate, k plan.Key) (string, *emit.Cannot) {
 	if bucket != nil && bucket.Fn == plan.FnBin && len(bucket.Args) == 2 {
 		from = bucket.Args[0]
 	}
-	overwritten := false
-	read := func(e plan.Expr) {
-		plan.Walk(e, func(n plan.Expr) {
-			overwritten = overwritten || sameField(n, k.Name)
-		})
-	}
-	for _, agg := range a.Aggs {
-		for _, arg := range agg.Args {
-			read(arg)
-		}
-		read(agg.Cond)
-	}
-	if overwritten || a.Scope != plan.PerGroup && sameField(from, k.Name) {
+	if reads(a, k.Name) || a.Scope != plan.PerGroup && sameField(from, k.Name) {
 		return "", emit.No(plan.NotMapped, "group-key")
 	}
 	return p.extend(&plan.Extend{Span: k.Span, Sets: []plan.Assign{{Span: k.Span, Name: k.Name, Value: k.Value}}})
@@ -251,7 +303,7 @@ func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
 			return "", no
 		}
 		keys = append(keys, column(k.Name))
-		if a.KeepMissing && !p.present(k.Name) {
+		if a.KeepMissing && !p.present(k.Name) && !p.keysPresent() {
 			fill = append(fill, column(k.Name))
 		}
 	}
@@ -281,7 +333,7 @@ func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
 		lines = append(lines, "head 1")
 	}
 	if agg.Name != by {
-		lines = append(lines, "eval "+reference(agg.Name)+"="+by)
+		lines = append(lines, "eval "+reference(agg.Name)+"="+reference(by))
 		if columns != nil {
 			columns[len(keys)] = column(agg.Name)
 		}
@@ -290,4 +342,25 @@ func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
 		lines = append(lines, "table "+strings.Join(columns, " "))
 	}
 	return strings.Join(lines, p.br()), nil
+}
+
+// reads reports whether an aggregation reads the field before its grouping.
+func reads(a *plan.Aggregate, name string) bool {
+	found := false
+	look := func(e plan.Expr) {
+		plan.Walk(e, func(n plan.Expr) {
+			found = found || sameField(n, name)
+		})
+	}
+	for _, agg := range a.Aggs {
+		for _, arg := range agg.Args {
+			look(arg)
+		}
+		look(agg.Cond)
+	}
+	return found
+}
+
+func (p *printer) keysPresent() bool {
+	return p.stages != nil && plan.KeysPresent(p.stages, p.at)
 }

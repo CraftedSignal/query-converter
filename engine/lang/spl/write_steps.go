@@ -92,7 +92,7 @@ func fieldArgument(c *plan.Call) (string, bool) {
 	case *plan.Field:
 		return x.Name, true
 	case *plan.EventTime:
-		return timeField, true
+		return plan.TimeName, true
 	}
 	return "", false
 }
@@ -103,7 +103,7 @@ func fieldName(e plan.Expr) (string, bool) {
 	case *plan.Field:
 		return x.Name, true
 	case *plan.EventTime:
-		return timeField, true
+		return plan.TimeName, true
 	}
 	return "", false
 }
@@ -356,14 +356,21 @@ func (p *printer) project(x *plan.Project) (string, *emit.Cannot) {
 			if !ok {
 				return "", emit.No(plan.NotMapped, "rename")
 			}
+			// A field renamed to its own name stays as it is.
+			if from == c.Name {
+				continue
+			}
 			sources[from] = true
 			parts = append(parts, column(from)+" AS "+column(c.Name))
 		}
 		// SPL renames one pair after the other.
 		for i, c := range x.Cols {
-			if sources[c.Name] && i < len(x.Cols)-1 {
+			if from, _ := fieldName(c.From); from != c.Name && sources[c.Name] && i < len(x.Cols)-1 {
 				return "", emit.No(plan.NotMapped, "rename")
 			}
+		}
+		if len(parts) == 0 {
+			return "", nil
 		}
 		return "rename " + strings.Join(parts, ", "), nil
 	}

@@ -11,21 +11,42 @@ import (
 const sentinelTime = "TimeGenerated"
 
 // eventTime writes the time of the event: a KQL query keeps its own name.
-func (c *speller) eventTime(x *plan.EventTime) string {
-	if c.own {
-		if name := c.w.Text(x.Span); name != "" {
-			return name
-		}
-		// A node the reader made up: take the name the query uses.
-		for _, name := range eventTimeNames {
-			if strings.Contains(c.w.Query().Text, name) {
-				return name
-			}
-		}
+func (c *speller) eventTime(x *plan.EventTime) string { return c.timeName(x.Span) }
+
+// timeName is the name of the event-time column where the plan reads or names
+// it. span is the part of a KQL query that the node comes from.
+func (c *speller) timeName(span plan.Span) string {
+	if !c.own {
+		c.w.Note(span, "assumed-definition", "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.")
 		return sentinelTime
 	}
-	c.w.Note(x.Span, "assumed-definition", "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.")
+	q := c.w.Query()
+	bound := map[string]bool{}
+	for _, let := range q.Lets {
+		bound[let.Name] = true
+	}
+	// The name the step uses first (an assignment names its target first), else
+	// the one the query uses.
+	for _, text := range []string{c.w.Text(span), q.Text} {
+		found, at := "", len(text)
+		for _, name := range eventTimeNames {
+			if i := strings.Index(text, name); !bound[name] && i >= 0 && i < at {
+				found, at = name, i
+			}
+		}
+		if found != "" {
+			return found
+		}
+	}
 	return sentinelTime
+}
+
+// column writes the name of a column; span is the step that names it.
+func (c *speller) column(name string, span plan.Span) string {
+	if name == plan.TimeName {
+		return c.timeName(span)
+	}
+	return columnName(name)
 }
 
 func (c *speller) lit(x *plan.Lit) frag {

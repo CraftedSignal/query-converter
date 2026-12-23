@@ -541,7 +541,20 @@ func (p *parser) regex(x plan.Expr, t token, ci bool, span plan.Span) plan.Truth
 		Pattern: &plan.Lit{Span: plan.Span{Start: t.start, End: t.end}, Kind: plan.String, Text: pattern},
 	}
 	if _, whole := x.(*plan.AnyField); whole {
+		// /text/i of the whole entry only asks whether the text is in it.
+		if text, ok := literalText(pattern); ok && m.CI {
+			m.Kind, m.Flavor, m.Pattern.(*plan.Lit).Text = plan.Contains, "", text
+		}
 		return plan.Known(m)
 	}
 	return plan.Strict(m)
+}
+
+var escaped = regexp.MustCompile(`\\([^\p{L}\p{N}])`)
+
+// literalText returns the text a pattern matches, when it matches that text
+// and nothing else in the spelling the writer gives it.
+func literalText(pattern string) (string, bool) {
+	text := escaped.ReplaceAllString(pattern, "$1")
+	return text, text != "" && slashed(literalRegex(text)) == "/"+pattern+"/"
 }

@@ -45,7 +45,7 @@ func Read(text string) *plan.Query {
 			o.Span, o.Text = plan.Span{End: len(text)}, text
 		}
 	}
-	return q
+	return plan.Finish(q)
 }
 
 // draft reports text that cannot be finished as it stands.
@@ -189,10 +189,15 @@ func (r *reader) filter(s segment) filterStep {
 	toks := s.inner
 	// where(..., loose) changes how every test matches.
 	if n := len(toks); s.name == clWhere && n > 2 && toks[n-1].word(wrapLoose) && toks[n-2].is(",") {
-		if _, err := expression(r.q.Text, toks[:n-2]); err == nil {
-			return filterStep{opaque: r.opaque(span, plan.NotMapped, wrapLoose)}
+		cond, err := expression(r.q.Text, toks[:n-2])
+		if err != nil {
+			return filterStep{opaque: r.unreadable(s)}
 		}
-		return filterStep{opaque: r.unreadable(s)}
+		if cond, ok := loosen(cond); ok {
+			r.reads(cond)
+			return filterStep{span: span, cond: cond}
+		}
+		return filterStep{opaque: r.opaque(span, plan.NotMapped, wrapLoose)}
 	}
 	cond, err := expression(r.q.Text, toks)
 	if err != nil {
@@ -200,6 +205,47 @@ func (r *reader) filter(s segment) filterStep {
 	}
 	r.reads(cond)
 	return filterStep{span: span, cond: cond}
+}
+
+// loosen gives a condition its meaning under loose: a string matches any part
+// of a value, in any letter case. Rapid7 does not say what loose does to
+// numbers, lists, patterns, explicit string operators or key comparisons:
+// ok is false for those.
+func loosen(e plan.Expr) (plan.Expr, bool) {
+	all := func(items []plan.Expr) ([]plan.Expr, bool) {
+		out := make([]plan.Expr, len(items))
+		for i, item := range items {
+			var ok bool
+			if out[i], ok = loosen(item); !ok {
+				return nil, false
+			}
+		}
+		return out, true
+	}
+	switch x := e.(type) {
+	case *plan.And:
+		items, ok := all(x.Items)
+		return &plan.And{Span: x.Span, Items: items}, ok
+	case *plan.Or:
+		items, ok := all(x.Items)
+		return &plan.Or{Span: x.Span, Items: items}, ok
+	case *plan.Not:
+		inner, ok := loosen(x.X)
+		return &plan.Not{Span: x.Span, X: inner, Strict: x.Strict}, ok
+	case *plan.Cmp:
+		lit, ok := x.R.(*plan.Lit)
+		if !ok || x.Op != plan.Eq || lit.Kind != plan.String || lit.Text == "" {
+			return nil, false
+		}
+		return &plan.Match{Span: x.Span, Kind: plan.Contains, X: x.L, Pattern: lit, CI: true}, true
+	case *plan.Match:
+		lit, ok := x.Pattern.(*plan.Lit)
+		if _, whole := x.X.(*plan.AnyField); !ok || !whole || x.Kind != plan.Term || numberRe.MatchString(lit.Text) {
+			return nil, false
+		}
+		return &plan.Match{Span: x.Span, Kind: plan.Contains, X: x.X, Pattern: lit, CI: true}, true
+	}
+	return nil, false
 }
 
 // tail is one clause that works on the result of the filters.
@@ -231,7 +277,7 @@ func (r *reader) assemble(segs []segment) {
 			filters = append(filters, r.filter(s))
 		case s.name == clFrom && r.q.Root.Source.Kind == plan.SourceNone && s.closed && !s.broken:
 			span := plan.Span{Start: s.start, End: s.end}
-			r.q.Root.Source = &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: r.opaque(span, plan.NotMapped, clFrom)}
+			r.q.Root.Source = &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: r.opaque(span, plan.DataSource, "")}
 		case s.name == clSelect:
 			selects = append(selects, s)
 		case isTail && !tailSeen[s.name]:
@@ -434,10 +480,31 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 		}
 		out = append(out, c.stages...)
 	}
+	r.assumptions(out, bin)
 	if first < len(clauses) {
 		out = append(out, r.opaque(span, reason, what))
 	}
 	return out
+}
+
+// assumptions notes the readings that rest on an assumption.
+func (r *reader) assumptions(stages []plan.Stage, bin *plan.Key) {
+	groupKeys := 0
+	for _, st := range stages {
+		switch x := st.(type) {
+		case *plan.Aggregate:
+			groupKeys = len(x.Keys)
+			if bin != nil {
+				r.q.Notes = append(r.q.Notes, plan.Notef(bin.Span, "assumed-definition",
+					"timeslice(d) is read as buckets of the event time; LEQL cuts its slices from the start of the searched range."))
+			}
+		case *plan.Sort:
+			if len(x.Keys) > 1 || groupKeys > 1 {
+				r.q.Notes = append(r.q.Notes, plan.Notef(x.Span, "assumed-definition",
+					"sort() is read as one order of all rows: by the calculated value, then by the key."))
+			}
+		}
+	}
 }
 
 func (r *reader) aggregatePart(a *plan.Aggregate, s segment) error {
@@ -467,9 +534,6 @@ func (r *reader) aggregatePart(a *plan.Aggregate, s segment) error {
 	return p.done()
 }
 
-// timeBinName is the name of the time bin key; LEQL does not name it.
-const timeBinName = "timeslice"
-
 // timeBin reads a timeslice of a fixed duration as a grouping key of the
 // aggregation. A number of slices depends on the searched time range, and
 // having, sort and limit act on the slices in a way the model does not say:
@@ -495,7 +559,7 @@ func (r *reader) timeBin(segs []segment) *plan.Key {
 	}
 	t := s.inner[0]
 	at := plan.Span{Start: t.start, End: t.end}
-	return &plan.Key{Span: plan.Span{Start: s.start, End: s.end}, Name: timeBinName, Value: &plan.Call{
+	return &plan.Key{Span: plan.Span{Start: s.start, End: s.end}, Name: plan.TimeName, Value: &plan.Call{
 		Span: at, Fn: plan.FnBin, Native: clTimeslice, Lang: plan.LEQL,
 		Args: []plan.Expr{&plan.EventTime{Span: at}, &plan.Lit{Span: at, Kind: plan.Duration, Text: strings.ToLower(t.text)}},
 	}}

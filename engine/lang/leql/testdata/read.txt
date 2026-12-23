@@ -187,7 +187,7 @@ where(/4625 EVENT/ OR NOT /ok/i)
 @@ plan
 leql
 source none
-filter (or (regex $* "4625 EVENT") (not (regex~ $* "ok")))
+filter (or (regex $* "4625 EVENT") (not (contains~ $* "ok")))
 
 @@ case: other regex flags stay with the pattern
 where(a=/x.y/si)
@@ -313,8 +313,8 @@ where(user=admin, loose) groupby(user)
 @@ plan
 leql
 source none
-opaque not-mapped leql loose "where(user=admin, loose)"
-aggregate keep-missing by [user] [count=count()]
+filter (contains~ $user "admin")
+aggregate by [user] [count=count()]
 
 @@ case: bare search expression is a filter
 dessert="banana pudding"
@@ -429,7 +429,7 @@ calculate(sd:x)
 @@ plan
 leql
 source none
-aggregate by [] [`standarddeviation:x`=?sd($x)]
+aggregate by [] [`standarddeviation:x`=stdev($x)]
 
 @@ case: having sort limit
 groupby(user) calculate(count) having(count>=5) sort(desc) limit(10)
@@ -458,13 +458,50 @@ source none
 aggregate keep-missing by [a] [count=count()]
 sort [$a asc]
 
-@@ case: sort with a second level is kept, with what follows
+@@ case: two sort specifications order by the calculated value, then by the key
 groupby(a) calculate(count) sort(desc, asc#key) limit(5)
 @@ plan
 leql
 source none
 aggregate keep-missing by [a] [count=count()]
-opaque not-mapped leql sort "sort(desc, asc#key) limit(5)"
+sort [$count desc, $a asc]
+limit 5
+
+@@ case: sort over two grouping keys orders by the calculated value
+groupby(a, b) sort(desc)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a, b] [count=count()]
+sort [$count desc]
+
+@@ case: loose matches part of a value in any letter case
+where(user=admin AND process!="cmd", loose)
+@@ plan
+leql
+source none
+filter (and (contains~ $user "admin") (not! (contains~ $process "cmd")))
+
+@@ case: loose keyword matches any part of the entry
+where("mimikatz", loose)
+@@ plan
+leql
+source none
+filter (contains~ $* "mimikatz")
+
+@@ case: a case-insensitive text pattern of the entry is a containment
+where(/mimi\.katz/i)
+@@ plan
+leql
+source none
+filter (contains~ $* "mimi.katz")
+
+@@ case: loose on a number has no documented meaning and is kept
+where(status=500, loose)
+@@ plan
+leql
+source none
+opaque not-mapped leql loose "where(status=500, loose)"
 
 @@ case: two level limit is kept
 groupby(a, b) limit(100, 20)
@@ -496,7 +533,7 @@ where(a=1) calculate(count) timeslice(30m)
 leql
 source none
 filter (eq $a 1)
-aggregate keep-missing by [timeslice=bin($@time span(30m))] [count=count()]
+aggregate by [@time=bin($@time span(30m))] [count=count()]
 
 @@ case: select with aliases applies after where
 select(user as account, host) where(a=1)
@@ -534,7 +571,7 @@ aggregate keep-missing by [b] [count=count()]
 from(event_type="vpn") where(a=1)
 @@ plan
 leql
-source opaque origin not-mapped leql from "from(event_type=\"vpn\")"
+source opaque origin source leql "from(event_type=\"vpn\")"
 filter (eq $a 1)
 
 @@ case: named capture used later is an extraction
@@ -660,7 +697,7 @@ groupby(user) calculate(unique:ip) timeslice(1h)
 @@ plan
 leql
 source none
-aggregate keep-missing by [user, timeslice=bin($@time span(1h))] [`unique:ip`=dcount($ip)]
+aggregate keep-missing by [user, @time=bin($@time span(1h))] [`unique:ip`=dcount($ip)]
 
 @@ case: a number of slices depends on the searched time range
 where(a=1) calculate(count) timeslice(60)

@@ -128,10 +128,15 @@ the same plan. The forms every reader uses:
 | A free-text term (no field) | `Match` on `AnyField`: `Term` where the language matches whole terms (SPL bare terms, KQL `search`/`has`), `Contains` where it matches substrings (Sigma keywords). |
 | An escaped character in a value | The decoded character. Writers quote again for their language. |
 | `ago(1d)`, `now()` | `Call{FnAgo, Lit{Duration, "1d"}}`, `Call{FnNow}`. A relative-time string (SPL `earliest=-24h`) reads the same way. |
-| The event's time: used without naming a field (SPL `earliest=`, `timechart`; LEQL `timeslice`; FQL `timerange`; Sigma `timeframe`) or by the language's own name for it (SPL `_time`, EQL `@timestamp`, KQL `TimeGenerated` and `Timestamp`), unless the query assigns that name itself | `EventTime`. A time window is `Cmp{Ge, EventTime, Call{FnAgo, …}}`; a time bucket is `Call{FnBin, EventTime, Lit{Duration}}` as an aggregation key. |
+| The event's time: used without naming a field (SPL `earliest=`, `timechart`; LEQL `timeslice`; FQL `timerange`; Sigma `timeframe`) or by the language's own name for it (SPL `_time`, EQL `@timestamp`, KQL `TimeGenerated` and `Timestamp`) | `EventTime` where it is read and the name `plan.TimeName` where it is named (an assigned field, a column, a group key, an aggregate's output, a join key), before and after an assignment alike. `plan.Finish`, the last call of every `Read`, does this from the language's names and keeps the name the query used in `Query.TimeField`. A time window is `Cmp{Ge, EventTime, Call{FnAgo, …}}`; a time bucket is `Call{FnBin, EventTime, Lit{Duration}}` as an aggregation key. |
 | Sort | Every key carries its direction explicitly, also when the language's default applies, and the place of rows without the key: as written, else the language's default when it defines one (KQL: first when ascending, last when descending; SPL and EQL: last). |
 | Sort and keep the first N in one step (KQL `top`, SPL `sort N`) | `Top`. SPL `sort` without a count keeps 10000 rows: `Top` with `N` 10000. `sort 0` is a `Sort`. |
 | Any other step with an implicit row limit | The step and a `Limit` with the same span. |
+
+**R10a. One last step.** `Read` ends with `return plan.Finish(q, <event-time names>)`. Besides the
+event time it puts a computed field that the next aggregation groups by into that aggregation's
+key (`extend d = bin(t, 1h) | summarize by d` and `summarize by d = bin(t, 1h)` are one plan) and
+clears marks that change nothing.
 
 **R11. Speed.** Reading is linear in practice. The corpus check fails on a read over one second.
 
@@ -178,6 +183,13 @@ same value back; when the language cannot spell a value, return `emit.No`.
 **W6. Own text comes back.** An `Opaque` step, a source `Origin`, a `Call{Native}` or an
 `OpaqueExpr` whose `Lang` is this language is written back as its text (the skeleton does this
 for steps and sources). Rule metadata of this language goes back to its place.
+
+**W6a. The event's time.** `EventTime` and the name `plan.TimeName` are spelled alike: as the
+language's own field for the time of the event (SPL `_time`, EQL `@timestamp`). Where the schema
+decides the name (KQL), the name the query's own text uses, else the usual one with the note
+`assumed-definition`. A language without such a field (LEQL, Sigma, FQL) writes the source's name
+for it, `Query.TimeField`, as it writes every other field name unchanged; when that is empty it
+refuses (or uses a documented default with the note `assumed-definition`).
 
 **W7. Data sources.** A source from another language becomes the placeholder of this language
 and the skeleton carries the original: KQL `Source` (`Source_1`, `Source_2` … when the query has

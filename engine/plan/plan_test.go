@@ -11,7 +11,10 @@ import "testing"
 //     that field and nothing else.
 //  3. NNF: strictness survives De Morgan; not(not! X) is "missing or X".
 //  4. InlineLets: scalar, literal list, tabular source and function call are
-//     replaced; a shadowed name stays; an unused binding is reported.
+//     replaced; a shadowed name stays; an unused binding is reported. A
+//     binding whose value went only into an unused binding is unused too: its
+//     text is in no output, so a writer has to carry it. A chain the query
+//     does use is replaced through, and none of it is reported.
 //  5. Coverage: a byte no node owns is an error unless it is white space or a
 //     step separator.
 //  6. Commutes: a filter moves across a step only when the step is row by row
@@ -21,8 +24,14 @@ import "testing"
 //     become EventTime where it is read and TimeName where it is named, at
 //     every depth (join side, union branch, union source, sub-query in a
 //     test, binding). Another name is left alone.
+//     A language without a field for the time of the event has to spell it
+//     with the source's own name (Query.TimeField): it must be the name the
+//     query uses, also when the name occurs only as a column, and it must
+//     stay empty when the query never names the event time.
 //  9. Finish, grouping key: a step that computes one field and the
-//     aggregation that groups by it become one aggregation. Not when an
+//     aggregation that groups by it become one aggregation, also for several
+//     such steps in a row and inside a sub-query of a binding's value, and
+//     finishing a finished plan changes nothing. Not when an
 //     aggregate reads the field (it would see the old value), when another
 //     key reads it, when the step sets more fields or depends on order, when
 //     a step stands between them, or when the key already has a value.
@@ -358,6 +367,23 @@ func TestFinish(t *testing.T) {
 			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
 			&Aggregate{Scope: PerRow, Keys: []Key{{Name: "day"}}, Aggs: count},
 		)}, "source none\nextend day=bin($@time span(1h))\naggregate per-row by [day] [n=count()]\n"},
+		{"two computed keys in a row", &Query{Root: with(
+			&Extend{Span: at(10, 20), Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Extend{Span: at(23, 33), Sets: []Assign{{Name: "low", Value: &Call{Fn: FnLower, Args: []Expr{F("user")}}}}},
+			&Aggregate{Span: at(36, 50), Keys: []Key{{Name: "day"}, {Name: "low"}}, Aggs: count},
+		)}, "source none\naggregate by [day=bin($@time span(1h)), low=lower($user)] [n=count()]\n"},
+		{"the second computed key reads the first", &Query{Root: with(
+			&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+			&Extend{Sets: []Assign{{Name: "low", Value: &Call{Fn: FnLower, Args: []Expr{F("day")}}}}},
+			&Aggregate{Keys: []Key{{Name: "day"}, {Name: "low"}}, Aggs: count},
+		)}, "source none\nextend day=bin($@time span(1h))\naggregate by [day, low=lower($day)] [n=count()]\n"},
+		{"inside a sub-query of a binding's value", &Query{
+			Lets: []*Let{{Name: "N", Value: &Scalar{Sub: with(
+				&Extend{Sets: []Assign{{Name: "day", Value: hour(F("_time"))}}},
+				&Aggregate{KeepMissing: true, Keys: []Key{{Name: "day"}}, Aggs: count},
+			)}}},
+			Root: with(),
+		}, "let N = (scalar {source none | aggregate by [day=bin($@time span(1h))] [n=count()]})\nsource none\n"},
 		{"keep-missing stays when a key may be missing", &Query{Root: with(
 			&Aggregate{KeepMissing: true, Keys: []Key{{Name: "user"}, {Name: TimeName, Value: hour(&EventTime{})}}, Aggs: count},
 		)}, "source none\naggregate keep-missing by [user, @time=bin($@time span(1h))] [n=count()]\n"},
@@ -378,6 +404,11 @@ func TestFinish(t *testing.T) {
 		got := Dump(Finish(c.q, "_time"))
 		if got != "spl\n"+c.want {
 			t.Errorf("%s:\n got\n%s want\n%s", c.name, got, "spl\n"+c.want)
+		}
+		// A plan that is written and read again is finished again: the second
+		// time must change nothing.
+		if again := Dump(Finish(c.q, "_time")); again != got {
+			t.Errorf("%s: finishing twice changes the plan:\n first\n%s second\n%s", c.name, got, again)
 		}
 	}
 	// The step that became a key gives its text to the aggregation.
@@ -434,6 +465,79 @@ opaque not-mapped spl transaction "transaction host"
 	} {
 		if got := DumpExpr(expr); got != want {
 			t.Errorf("dump: got %s, want %s", got, want)
+		}
+	}
+}
+
+func TestFinishTimeField(t *testing.T) {
+	with := func(stages ...Stage) *Pipeline { return &Pipeline{Source: &Source{}, Stages: stages} }
+	cases := []struct {
+		name  string
+		q     *Query
+		names []string
+		want  string
+	}{
+		{"read in a filter", &Query{Root: with(&Filter{Cond: num("Timestamp", "gt", "5")})}, []string{"TimeGenerated", "Timestamp"}, "Timestamp"},
+		{"only named as a column", &Query{Root: with(&Project{Mode: Keep, Cols: []Col{{Name: "user"}, {Name: "TimeGenerated"}}})}, []string{"TimeGenerated", "Timestamp"}, "TimeGenerated"},
+		{"only named as a key", &Query{Root: with(&Aggregate{Keys: []Key{{Name: "_time"}}, Aggs: []Agg{{Name: "n", Fn: AggCount}}})}, []string{"_time"}, "_time"},
+		{"only inside a binding", &Query{Lets: []*Let{{Name: "T", Table: with(&Sort{Keys: []SortKey{{Value: F("_time")}}})}}, Root: with()}, []string{"_time"}, "_time"},
+		{"only inside a sub-query", &Query{Root: with(&Filter{Cond: &InQuery{X: F("user"), Sub: with(&Filter{Cond: num("_time", "gt", "5")})}})}, []string{"_time"}, "_time"},
+		{"the first of two names", &Query{Root: with(&Filter{Cond: num("Timestamp", "gt", "5")}, &Sort{Keys: []SortKey{{Value: F("TimeGenerated")}}})}, []string{"TimeGenerated", "Timestamp"}, "Timestamp"},
+		{"never named", &Query{Root: with(&Filter{Cond: eq("user", "a")})}, []string{"_time"}, ""},
+		{"a construct that reads the time without a name", &Query{Root: with(&Filter{Cond: &Cmp{Op: Gt, L: &EventTime{}, R: &Lit{Kind: Int, Text: "5"}}})}, []string{"_time"}, ""},
+		{"a language without a name", &Query{Root: with(&Filter{Cond: num("timestamp", "gt", "5")})}, nil, ""},
+	}
+	for _, c := range cases {
+		if got := Finish(c.q, c.names...).TimeField; got != c.want {
+			t.Errorf("%s: TimeField = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestInlineLetsUnusedChains(t *testing.T) {
+	table := func(name string) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{name}}}
+	}
+	from := func(let string, stages ...Stage) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{let}}, Stages: stages}
+	}
+	names := func(lets []*Let) string {
+		out := ""
+		for _, let := range lets {
+			out += let.Name + " "
+		}
+		return out
+	}
+	cases := []struct {
+		name         string
+		q            *Query
+		unused, kept string
+	}{
+		{"a binding used only by an unused binding", &Query{
+			Lets: []*Let{{Name: "a", Table: table("T")}, {Name: "b", Table: from("a")}},
+			Root: table("U"),
+		}, "a b ", ""},
+		{"a scalar used only by an unused table", &Query{
+			Lets: []*Let{{Name: "n", Value: &Lit{Kind: Int, Text: "5"}}, {Name: "b", Table: &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{"T"}}, Stages: []Stage{&Filter{Cond: &Cmp{Op: Gt, L: F("x"), R: F("n")}}}}}},
+			Root: table("U"),
+		}, "n b ", ""},
+		{"three deep, none used", &Query{
+			Lets: []*Let{{Name: "a", Table: table("T")}, {Name: "b", Table: from("a")}, {Name: "c", Table: from("b")}},
+			Root: table("U"),
+		}, "a b c ", ""},
+		{"a chain the query uses", &Query{
+			Lets: []*Let{{Name: "a", Table: table("T")}, {Name: "b", Table: from("a")}},
+			Root: from("b", &Filter{Cond: eq("x", "1")}),
+		}, "", ""},
+		{"one branch used, one not", &Query{
+			Lets: []*Let{{Name: "a", Table: table("T")}, {Name: "b", Table: from("a")}, {Name: "c", Table: from("a")}},
+			Root: from("b"),
+		}, "c ", ""},
+	}
+	for _, c := range cases {
+		got := InlineLets(c.q)
+		if names(got.Unused) != c.unused || names(got.Query.Lets) != c.kept {
+			t.Errorf("%s: unused [%s] kept [%s], want unused [%s] kept [%s]", c.name, names(got.Unused), names(got.Query.Lets), c.unused, c.kept)
 		}
 	}
 }

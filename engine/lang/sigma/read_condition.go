@@ -1,6 +1,7 @@
 package sigma
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,6 +19,8 @@ const (
 
 const (
 	whatNOf = "n-of"
+	// whatUndefined: the condition names a selection the rule does not have.
+	whatUndefined = "undefined-selection"
 	// maxDepth bounds the nesting of a condition.
 	maxDepth = 200
 )
@@ -146,8 +149,19 @@ func (p *conditionParser) atom(depth int) plan.Truth {
 	if s := p.d.byName[word]; s != nil {
 		return p.d.selected(s)
 	}
-	return p.keep(word, plan.Unreadable, keyCondition)
+	return p.keep(word, plan.Unreadable, undefined(word))
 }
+
+// undefined names what is wrong with a word of a condition that is not the
+// name of a selection.
+func undefined(word string) string {
+	if selectionName.MatchString(word) {
+		return whatUndefined
+	}
+	return keyCondition
+}
+
+var selectionName = regexp.MustCompile(`^[\pL\pN_.\-]+$`)
 
 // quantified reads "<count> of <pattern>"; the count is the word before "of".
 func (p *conditionParser) quantified(count string) plan.Truth {

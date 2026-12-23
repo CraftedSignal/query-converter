@@ -566,3 +566,16 @@ source none
 filter (eq $a 1)
 opaque unreadable fql syntax "|"
 limit 1
+@@ case: line break inside a value
+CommandLine:['a
+b']
+@@ plan
+fql
+source none
+filter (eq $CommandLine "a\nb")
+@@ case: no property is the event time by name
+timestamp:>'now-1d'
+@@ plan
+fql
+source none
+filter (gt $timestamp ago(span(1d)))

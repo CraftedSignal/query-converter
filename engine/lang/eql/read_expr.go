@@ -518,9 +518,6 @@ func (r *reader) value(n *node) plan.Expr {
 	case *eqlparser.Literal:
 		return literal(n.at, x)
 	case *eqlparser.Field:
-		if x.Name() == eventTimeField {
-			return &plan.EventTime{Span: n.at}
-		}
 		return &plan.Field{Span: n.at, Name: x.Name(), Optional: x.Optional}
 	case *eqlparser.Unary:
 		inner := r.value(n.kids[0])

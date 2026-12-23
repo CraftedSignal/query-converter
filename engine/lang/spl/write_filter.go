@@ -115,25 +115,41 @@ func selects(e plan.Expr) bool {
 // prepared simplifies a condition and spells tests of private addresses as
 // the network tests they are, so that each is placed like any other test.
 func prepared(cond plan.Expr) plan.Expr {
+	if !has(cond, func(e plan.Expr) bool { _, ok := networksOf(e); return ok }) {
+		return plan.Simplify(cond)
+	}
 	return plan.Simplify(plan.Map(cond, func(e plan.Expr) plan.Expr {
-		c, ok := e.(*plan.Call)
-		if !ok || len(c.Args) != 1 {
+		networks, ok := networksOf(e)
+		if !ok {
 			return e
 		}
-		networks := privateNetworks
-		switch {
-		case c.Fn == plan.FnIsPrivateIP:
-		case c.Fn == "" && c.Lang == plan.KQL && strings.EqualFold(c.Native, "ipv4_is_private"):
-			networks = kqlPrivateNetworks
-		default:
-			return e
-		}
+		c := e.(*plan.Call)
 		tests := make([]plan.Expr, len(networks))
 		for i, network := range networks {
 			tests[i] = &plan.Match{Span: c.Span, X: c.Args[0], Kind: plan.CIDR, Pattern: plan.Str(network)}
 		}
 		return plan.OrOf(tests...)
 	}))
+}
+
+// networksOf reports a test for a private address and the networks it means.
+func networksOf(e plan.Expr) ([]string, bool) {
+	c, ok := e.(*plan.Call)
+	switch {
+	case !ok || len(c.Args) != 1:
+	case c.Fn == plan.FnIsPrivateIP:
+		return privateNetworks, true
+	case c.Fn == "" && c.Lang == plan.KQL && strings.EqualFold(c.Native, "ipv4_is_private"):
+		return kqlPrivateNetworks, true
+	}
+	return nil, false
+}
+
+// has reports whether is holds for any part of e.
+func has(e plan.Expr, is func(plan.Expr) bool) bool {
+	found := false
+	plan.Walk(e, func(n plan.Expr) { found = found || is(n) })
+	return found
 }
 
 // searchLine joins search terms as the items of an AND.
@@ -176,6 +192,10 @@ func (p *printer) whereStep(items, before []placed) (string, *emit.Cannot) {
 // the step that has to follow it.
 func (p *printer) leadFilter(cond plan.Expr) (terms, rest string, no *emit.Cannot) {
 	var search, deferred, where []placed
+	if _, steps, no := p.computed(cond); no != nil || len(steps) > 0 {
+		// The first search line cannot compute a value.
+		return "", "", emit.No(plan.NotMapped, "subsearch")
+	}
 	for _, item := range p.place(cond) {
 		switch {
 		case isTrue(item.expr):
@@ -201,8 +221,62 @@ func (p *printer) leadFilter(cond plan.Expr) (terms, rest string, no *emit.Canno
 	return searchLine(search), strings.Join(lines, p.br()), nil
 }
 
+// computed replaces a value tested against a subsearch by a field, which the
+// returned steps compute: a subsearch can only name fields.
+func (p *printer) computed(cond plan.Expr) (plan.Expr, []string, *emit.Cannot) {
+	// Mapping copies the sub-queries, which are then no longer found in the
+	// query, so it is done only when there is something to change.
+	if !has(cond, func(e plan.Expr) bool {
+		x, ok := e.(*plan.InQuery)
+		if !ok {
+			return false
+		}
+		_, named := fieldName(x.X)
+		return !named
+	}) {
+		return cond, nil, nil
+	}
+	var steps []string
+	var failed *emit.Cannot
+	out := plan.Map(cond, func(e plan.Expr) plan.Expr {
+		x, ok := e.(*plan.InQuery)
+		if !ok || failed != nil {
+			return e
+		}
+		if _, named := fieldName(x.X); named {
+			return e
+		}
+		v, no := p.value(x.X)
+		if no != nil {
+			failed = no
+			return e
+		}
+		name := "match_value"
+		if len(steps) > 0 {
+			name += itoa(len(steps) + 1)
+		}
+		steps = append(steps, "eval "+name+"="+v.text)
+		copied := *x
+		copied.X = &plan.Field{Name: name}
+		return &copied
+	})
+	return out, steps, failed
+}
+
 // filter writes a filter that does not stand on the first search line.
 func (p *printer) filter(cond plan.Expr) (string, *emit.Cannot) {
+	cond, steps, no := p.computed(cond)
+	if no != nil {
+		return "", no
+	}
+	text, no := p.tests(cond)
+	if no != nil {
+		return "", no
+	}
+	return strings.Join(append(steps, text), p.br()), nil
+}
+
+func (p *printer) tests(cond plan.Expr) (string, *emit.Cannot) {
 	var search, where []placed
 	searchOnly := false
 	items := p.place(cond)

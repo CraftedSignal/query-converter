@@ -1,6 +1,8 @@
 package fql
 
 import (
+	"math/big"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -10,12 +12,11 @@ import (
 )
 
 const (
-	droppedNote = "Records without the property are dropped in FQL."
-	termNote    = "FQL text match ignores punctuation between words, which a whole-term test does not."
-	substrNote  = "A whole-term test is written as a substring test, which also matches inside a longer word."
-	timeNote    = "The event time is read from the property \"timestamp\"; the FQL data set decides its name."
-	eventTime   = "timestamp"
-	nullWord    = "null"
+	termNote   = "FQL text match ignores punctuation between words, which a whole-term test does not."
+	substrNote = "A whole-term test is written as a substring test, which also matches inside a longer word."
+	timeNote   = "The event time is read from the property \"timestamp\"; the FQL data set decides its name."
+	eventTime  = "timestamp"
+	nullWord   = "null"
 )
 
 // node is an FQL condition before brackets are placed: one test, or several
@@ -96,7 +97,10 @@ func (n *node) isList() bool {
 type condWriter struct {
 	own     bool
 	present func(name string) bool
-	notes   []plan.Note
+	// timed holds the name the event time was written with: it always has a
+	// value.
+	timed string
+	notes []plan.Note
 }
 
 func (c *condWriter) note(span plan.Span, code, message string) {
@@ -113,10 +117,41 @@ func writeCondition(cond plan.Expr, span plan.Span, own bool, w *emit.Writer) (s
 	for _, note := range c.notes {
 		w.Note(note.Span, note.Code, "%s", note.Message)
 	}
+	return settle(n.top(), whole), nil
+}
+
+// top spells a whole condition; a list keeps its brackets.
+func (n *node) top() string {
 	if n.isList() {
-		return "(" + n.print() + ")", nil
+		return "(" + n.print() + ")"
 	}
-	return n.print(), nil
+	return n.print()
+}
+
+// settlePasses bounds the rewriting of a text into its own reading.
+const settlePasses = 3
+
+// settle writes a text the way its own reading writes it: the reader folds
+// tests that say the same thing ("has a value" beside a test that needs one,
+// the null alternative of a negation), which can change their order.
+func settle(text string, whole []plan.Stage) string {
+	for range settlePasses {
+		filter, ok := readFilter(&plan.Query{Lang: plan.FQL, Text: text}, lex(text)).(*plan.Filter)
+		if !ok {
+			break
+		}
+		c := &condWriter{own: true, present: func(name string) bool { return plan.Present(whole, 1, name) }}
+		n, no := c.node(filter.Cond)
+		if no != nil {
+			break
+		}
+		next := n.top()
+		if next == text {
+			break
+		}
+		text = next
+	}
+	return text
 }
 
 func (c *condWriter) node(e plan.Expr) (*node, *emit.Cannot) {
@@ -186,8 +221,17 @@ func unsupported(e plan.Expr) *emit.Cannot {
 		return emit.No(plan.NoEquivalent, "fn:"+name)
 	case *plan.Arith, *plan.Neg:
 		return emit.No(plan.NoEquivalent, "arithmetic")
-	case *plan.InQuery:
+	case *plan.InQuery, *plan.Scalar:
 		return emit.No(plan.NoEquivalent, "sub-query")
+	case *plan.Field:
+		return emit.No(plan.NoEquivalent, "field-comparison")
+	case *plan.Lit:
+		return emit.No(plan.NoEquivalent, "constant")
+	case *plan.Index:
+		return emit.No(plan.NoEquivalent, "index")
+	case *plan.And, *plan.Or, *plan.Not, *plan.Cmp, *plan.Match, *plan.In, *plan.IsNull, *plan.IsEmpty:
+		// A test used as a value.
+		return emit.No(plan.NoEquivalent, "test-as-value")
 	case *plan.OpaqueExpr:
 		return emit.No(x.Reason, x.What)
 	}
@@ -197,12 +241,14 @@ func unsupported(e plan.Expr) *emit.Cannot {
 // property returns the name of a field that FQL can spell.
 func (c *condWriter) property(e plan.Expr) (string, *emit.Cannot) {
 	if t, ok := e.(*plan.EventTime); ok {
-		c.note(t.Span, "assumed-definition", timeNote)
-		return eventTime, nil
+		return c.eventTime(t.Span), nil
 	}
 	f, ok := e.(*plan.Field)
 	if !ok {
 		return "", unsupported(e)
+	}
+	if f.Name == plan.TimeName {
+		return c.eventTime(f.Span), nil
 	}
 	if !propertyPath.MatchString(f.Name) || !utf8.ValidString(f.Name) ||
 		strings.IndexFunc(f.Name, func(r rune) bool {
@@ -213,6 +259,12 @@ func (c *condWriter) property(e plan.Expr) (string, *emit.Cannot) {
 	return f.Name, nil
 }
 
+func (c *condWriter) eventTime(span plan.Span) string {
+	c.note(span, "assumed-definition", timeNote)
+	c.timed = eventTime
+	return eventTime
+}
+
 func (c *condWriter) presence(x plan.Expr, op string) (*node, *emit.Cannot) {
 	name, no := c.property(x)
 	if no != nil {
@@ -221,11 +273,14 @@ func (c *condWriter) presence(x plan.Expr, op string) (*node, *emit.Cannot) {
 	return test(name + op + nullWord), nil
 }
 
-// dropped records that a plain negation loses the records without the field.
-func (c *condWriter) dropped(span plan.Span, name string, negated, strict bool) {
-	if negated && !strict && (c.present == nil || !c.present(name)) {
-		c.note(span, "missing-values", droppedNote)
+// keepMissing completes a plain negation: FQL drops records without the
+// property under a negated operator, so they are named as an alternative.
+// present is true where the rest of the condition already requires it.
+func (c *condWriter) keepMissing(n *node, name string, negated, strict bool) *node {
+	if !negated || strict || name == c.timed || c.present != nil && c.present(name) {
+		return n
 	}
+	return group(true, test(name+":"+nullWord), n)
 }
 
 func (c *condWriter) not(x *plan.Not) (*node, *emit.Cannot) {
@@ -271,9 +326,8 @@ func (c *condWriter) truth(f *plan.Field, negated, strict bool) (*node, *emit.Ca
 	if no != nil {
 		return nil, no
 	}
-	c.dropped(f.Span, name, negated, strict)
 	if negated {
-		return test(name + ":!true"), nil
+		return c.keepMissing(test(name+":!true"), name, negated, strict), nil
 	}
 	return test(name + ":true"), nil
 }
@@ -289,19 +343,16 @@ func (c *condWriter) cmp(x *plan.Cmp, negated, strict bool) (*node, *emit.Cannot
 		return nil, no
 	}
 	switch x.R.(type) {
-	case *plan.Field:
-		return nil, emit.No(plan.NoEquivalent, "field-comparison")
 	case *plan.Lit, *plan.Call:
 	default:
 		return nil, unsupported(x.R)
 	}
-	c.dropped(x.Span, name, negated, strict)
 	if x.Op == plan.Eq {
 		n, no := equals(name, x.R, x.CI, negated)
 		if no != nil {
 			return nil, no
 		}
-		return n, nil
+		return c.keepMissing(n, name, negated, strict), nil
 	}
 	if x.CI {
 		return nil, emit.No(plan.NoEquivalent, "case-insensitive-order")
@@ -323,7 +374,7 @@ func (c *condWriter) cmp(x *plan.Cmp, negated, strict bool) (*node, *emit.Cannot
 	if no != nil {
 		return nil, no
 	}
-	return test(prefix + name + orderOps[op] + right), nil
+	return c.keepMissing(test(prefix+name+orderOps[op]+right), name, negated, strict), nil
 }
 
 // equals writes "property equals literal", or its negation.
@@ -359,9 +410,10 @@ func equals(name string, value plan.Expr, ci, negated bool) (*node, *emit.Cannot
 		}
 		n.text = name + ":" + not + bare
 	case plan.Time:
-		return nil, emit.No(plan.NotMapped, "time-equality")
+		return timeEquals(name, lit, negated)
 	default:
-		return nil, emit.No(plan.NotMapped, "comparison")
+		// FQL has no duration values, and "null" is its test for no value.
+		return nil, emit.No(plan.NoEquivalent, "comparison")
 	}
 	if negated {
 		n.eqField = ""
@@ -369,13 +421,36 @@ func equals(name string, value plan.Expr, ci, negated bool) (*node, *emit.Cannot
 	return n, nil
 }
 
-// bare spells a number or a boolean without quotes.
-func bare(lit *plan.Lit) (string, *emit.Cannot) {
-	read := literal(value{body: lit.Text})
-	if read.Kind != lit.Kind && !(lit.Kind == plan.Float && read.Kind == plan.Int) {
-		return "", emit.No(plan.NotMapped, "number")
+// timeEquals writes "the instant t" as both bounds: FQL equality on a quoted
+// value is a text test, the ordering operators compare timestamps.
+func timeEquals(name string, lit *plan.Lit, negated bool) (*node, *emit.Cannot) {
+	at, no := orderValue(lit)
+	if no != nil {
+		return nil, no
 	}
-	return lit.Text, nil
+	if negated {
+		return group(true, test(name+":<"+at), test(name+":>"+at)), nil
+	}
+	return group(false, test(name+":>="+at), test(name+":<="+at)), nil
+}
+
+// bare spells a number or a boolean without quotes. FQL numbers are decimal,
+// so a hexadecimal one is converted and ".5" gets its zero.
+func bare(lit *plan.Lit) (string, *emit.Cannot) {
+	text := lit.Text
+	if lit.Kind == plan.Int && len(text) > 2 && strings.EqualFold(text[:2], "0x") {
+		if n, ok := new(big.Int).SetString(text[2:], 16); ok {
+			text = n.String()
+		}
+	}
+	if lit.Kind == plan.Float && strings.HasPrefix(text, ".") {
+		text = "0" + text
+	}
+	read := literal(value{body: text})
+	if read.Kind != lit.Kind && !(lit.Kind == plan.Float && read.Kind == plan.Int) {
+		return "", emit.No(plan.NoEquivalent, "number")
+	}
+	return text, nil
 }
 
 // orderValue spells the right side of >, >=, < and <=.
@@ -389,7 +464,8 @@ func orderValue(e plan.Expr) (string, *emit.Cannot) {
 			return quote("now-" + d), nil
 		}
 		if x.Fn == plan.FnAgo {
-			return "", emit.No(plan.NotMapped, "relative-time")
+			// Only a literal whole duration can stand in 'now-…'.
+			return "", emit.No(plan.NoEquivalent, "relative-time")
 		}
 		return "", unsupported(x)
 	case *plan.Lit:
@@ -397,10 +473,14 @@ func orderValue(e plan.Expr) (string, *emit.Cannot) {
 		case plan.Int, plan.Float:
 			return bare(x)
 		case plan.Time:
-			if timePattern.MatchString(x.Text) {
-				return quote(x.Text), nil
+			// A month or day of one digit gets its zero; the zone stays as
+			// written.
+			if at := shortDate.ReplaceAllString(x.Text, "${1}-0${2}"); timePattern.MatchString(padded(at)) {
+				return quote(padded(at)), nil
 			}
 			return "", emit.No(plan.NotMapped, "time-format")
+		case plan.Bool, plan.Null, plan.Duration:
+			return "", emit.No(plan.NoEquivalent, "comparison")
 		case plan.String:
 			// A value that would read as something else has no spelling.
 			if utf8.ValidString(x.Text) && !relativeTime.MatchString(x.Text) && !nowExpr.MatchString(x.Text) && !strings.Contains(x.Text, "*") {
@@ -410,6 +490,14 @@ func orderValue(e plan.Expr) (string, *emit.Cannot) {
 	}
 	return "", emit.No(plan.NotMapped, "comparison")
 }
+
+// shortDate and padded give a date such as 2024-5-1 two digits everywhere.
+var (
+	shortDate = regexp.MustCompile(`^([0-9]{4})-([0-9])\b`)
+	shortDay  = regexp.MustCompile(`^([0-9]{4}-[0-9]{2})-([0-9])\b`)
+)
+
+func padded(date string) string { return shortDay.ReplaceAllString(date, "${1}-0${2}") }
 
 var escaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
 var patternEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, `*`, `\*`, `?`, `\?`)
@@ -502,8 +590,11 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 		return nil, emit.No(plan.NoEquivalent, "value")
 	}
 	if !wild {
-		c.dropped(x.Span, name, negated, strict)
-		return equals(name, plan.Str(plain.String()), x.CI, negated)
+		n, no := equals(name, plan.Str(plain.String()), x.CI, negated)
+		if no != nil {
+			return nil, no
+		}
+		return c.keepMissing(n, name, negated, strict), nil
 	}
 	if anyRun && pattern.String() == "*" {
 		// Any text at all: the property has a value.
@@ -513,17 +604,17 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 		case !strict:
 			return test(name + ":" + nullWord), nil
 		}
-		return nil, emit.No(plan.NotMapped, "match")
+		// "Has a value and matches none" holds for no record.
+		return nil, emit.No(plan.NoEquivalent, "constant")
 	}
-	c.dropped(x.Span, name, negated, strict)
 	if x.CI {
-		return test(name + ":~*" + not + quote(pattern.String())), nil
+		return c.keepMissing(test(name+":~*"+not+quote(pattern.String())), name, negated, strict), nil
 	}
 	// ":*!" is not FQL. A plan read from FQL wrote "!" before the property.
 	if negated && !c.own {
 		return nil, emit.No(plan.NoEquivalent, "case-sensitive-negated-wildcard")
 	}
-	return test(not + name + ":*" + quote(pattern.String())), nil
+	return c.keepMissing(test(not+name+":*"+quote(pattern.String())), name, negated, strict), nil
 }
 
 // textMatches reports whether ":~" can say a whole-term test: the reader
@@ -543,7 +634,6 @@ func alnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 // term writes a whole-term test as a text match.
 func (c *condWriter) term(name string, x *plan.Match, negated, strict bool) (*node, *emit.Cannot) {
 	lit := x.Pattern.(*plan.Lit)
-	c.dropped(x.Span, name, negated, strict)
 	if !c.own && strings.IndexFunc(lit.Text, func(r rune) bool { return !alnum(r) }) >= 0 {
 		c.note(x.Span, "term-match", termNote)
 	}
@@ -551,7 +641,7 @@ func (c *condWriter) term(name string, x *plan.Match, negated, strict bool) (*no
 	if negated {
 		not = "!"
 	}
-	return test(name + ":" + not + "~" + quoteText(lit.Text)), nil
+	return c.keepMissing(test(name+":"+not+"~"+quoteText(lit.Text)), name, negated, strict), nil
 }
 
 func (c *condWriter) in(x *plan.In, negated, strict bool) (*node, *emit.Cannot) {
@@ -562,7 +652,6 @@ func (c *condWriter) in(x *plan.In, negated, strict bool) (*node, *emit.Cannot) 
 	if len(x.Items) == 0 {
 		return nil, emit.No(plan.NoEquivalent, "empty-list")
 	}
-	c.dropped(x.Span, name, negated, strict)
 	// A list ignoring case is one test per value; any other is "[a,b]".
 	var kids []*node
 	var values []string
@@ -588,15 +677,18 @@ func (c *condWriter) in(x *plan.In, negated, strict bool) (*node, *emit.Cannot) 
 			values = append(values, text)
 		}
 	}
-	if ciStrings {
-		return group(!negated, kids...), nil
+	// Times are ranges and have no list form either.
+	first, ok := x.Items[0].(*plan.Lit)
+	isTime := ok && first.Kind == plan.Time
+	if ciStrings || isTime {
+		return c.keepMissing(group(!negated, kids...), name, negated, strict), nil
 	}
 	if len(values) == 1 {
-		return kids[0], nil
+		return c.keepMissing(kids[0], name, negated, strict), nil
 	}
 	not := ""
 	if negated {
 		not = "!"
 	}
-	return test(name + ":" + not + "[" + strings.Join(values, ",") + "]"), nil
+	return c.keepMissing(test(name+":"+not+"["+strings.Join(values, ",")+"]"), name, negated, strict), nil
 }

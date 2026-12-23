@@ -33,7 +33,8 @@ func Read(text string) *plan.Query {
 	r.comments()
 	r.punctuation()
 	sort.SliceStable(r.q.Blocks, func(i, j int) bool { return r.q.Blocks[i].Start < r.q.Blocks[j].Start })
-	return r.q
+	// Sigma has no field name of its own for the time of the event.
+	return plan.Finish(r.q)
 }
 
 // reader is the state of one reading.

@@ -202,12 +202,9 @@ func (d *detector) window(span plan.Span, timeframe *entry, stages []plan.Stage,
 	return stages
 }
 
-// timeKey is the name of the time bucket of an aggregation.
-const timeKey = "_time"
-
 // bucket makes the key that splits an aggregation into fixed time windows.
 func (r *reader) bucket(span plan.Span, size string) plan.Key {
 	r.assume(span, "The timeframe is read as fixed windows of that length.")
-	return plan.Key{Span: span, Name: timeKey, Value: &plan.Call{Span: span, Fn: plan.FnBin, Native: keyTimeframe, Lang: plan.Sigma,
+	return plan.Key{Span: span, Name: plan.TimeName, Value: &plan.Call{Span: span, Fn: plan.FnBin, Native: keyTimeframe, Lang: plan.Sigma,
 		Args: []plan.Expr{&plan.EventTime{Span: span}, &plan.Lit{Span: span, Kind: plan.Duration, Text: size}}}}
 }

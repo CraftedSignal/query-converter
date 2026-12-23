@@ -28,8 +28,7 @@ func Write(q *plan.Query) plan.Result {
 			}
 			return placeholder + "_" + itoa(n)
 		},
-		Step:    out.step,
-		Declare: declare,
+		Step: out.step,
 	}, q)
 }
 
@@ -67,19 +66,6 @@ func (p *printer) note(span plan.Span, code, message string) {
 	p.w.Note(span, code, "%s", message)
 }
 
-// declare names the constructs of other languages SPL cannot say.
-func declare(lang, what string) plan.Reason {
-	if noEquivalent[lang+" "+what] {
-		return plan.NoEquivalent
-	}
-	return plan.NotMapped
-}
-
-var noEquivalent = map[string]bool{
-	// SPL reads indexed data and lookups, not a file at a URL.
-	"kql externaldata": true,
-}
-
 // present reports whether every row at the stage being written has the field.
 func (p *printer) present(name string) bool {
 	return p.stages != nil && plan.Present(p.stages, p.at, name)
@@ -103,12 +89,24 @@ func (p *printer) locate(st plan.Stage) {
 	find(p.w.Query().Root, func(pipe *plan.Pipeline) bool {
 		for i, s := range pipe.Stages {
 			if s == st {
-				p.stages, p.at = pipe.Stages, i
+				p.stages, p.at = asWritten(pipe.Stages), i
 				return true
 			}
 		}
 		return false
 	})
+}
+
+// asWritten gives the stages as they are spelled, which tells what a later
+// step knows about its fields.
+func asWritten(stages []plan.Stage) []plan.Stage {
+	out := append([]plan.Stage(nil), stages...)
+	for i, st := range out {
+		if f, ok := st.(*plan.Filter); ok && has(f.Cond, func(e plan.Expr) bool { _, network := networksOf(e); return network }) {
+			out[i] = &plan.Filter{Span: f.Span, Cond: prepared(f.Cond)}
+		}
+	}
+	return out
 }
 
 // source writes the start of a pipeline, with the first filter when it can
@@ -121,6 +119,11 @@ func (p *printer) source(s *plan.Source, lead *plan.Filter, w *emit.Writer) (str
 		if groups := plan.Groups(pipe.Stages); len(groups) > 0 {
 			group = groups[0]
 		}
+	}
+	// The skeleton may hand over a copy of the pipeline, which the query
+	// does not hold; its leading filter is all there is to know then.
+	if pipe == nil && lead != nil {
+		group = []plan.Stage{lead}
 	}
 	head := ""
 	switch o := s.Origin; {
@@ -216,7 +219,9 @@ func (p *printer) step(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot
 		if no != nil {
 			return "", no
 		}
-		lines = append(lines, text)
+		if text != "" {
+			lines = append(lines, text)
+		}
 	}
 	return strings.Join(lines, p.br()), nil
 }
@@ -254,22 +259,17 @@ func (p *printer) tstats(origin string, group []plan.Stage) (string, bool, *emit
 	if c != nil || len(after) > 0 {
 		return "", false, no
 	}
-	head := "| tstats" + fill
-	if aggs != "" {
-		head += " " + aggs
-	}
-	head += " from " + origin
-	if cond != nil {
-		text, ok := p.search(plan.Regroup(cond))
-		if !ok {
-			return "", false, no
-		}
-		head += " where " + text.text
-	}
 	var keys []string
 	for _, k := range agg.Keys {
 		name := column(k.Name)
-		if k.Value != nil {
+		if value, ok := filled(k); ok {
+			// fillnull_value fills every grouping field alike.
+			option := " fillnull_value=" + word(value)
+			if fill != "" && fill != option {
+				return "", false, no
+			}
+			fill = option
+		} else if k.Value != nil {
 			if call, ok := k.Value.(*plan.Call); ok && call.Fn == plan.FnBin && len(call.Args) == 2 && sameField(call.Args[0], k.Name) {
 				size, ok := spanOf(call.Args[1])
 				if !ok {
@@ -281,6 +281,18 @@ func (p *printer) tstats(origin string, group []plan.Stage) (string, bool, *emit
 			}
 		}
 		keys = append(keys, name)
+	}
+	head := "| tstats" + fill
+	if aggs != "" {
+		head += " " + aggs
+	}
+	head += " from " + origin
+	if cond != nil {
+		text, ok := p.search(plan.Regroup(cond))
+		if !ok {
+			return "", false, no
+		}
+		head += " where " + text.text
 	}
 	if len(keys) > 0 {
 		head += " BY " + strings.Join(keys, " ")
@@ -294,7 +306,21 @@ func sameField(e plan.Expr, name string) bool {
 	case *plan.Field:
 		return x.Name == name
 	case *plan.EventTime:
-		return name == timeField
+		return name == plan.TimeName
 	}
 	return false
+}
+
+// filled reports a grouping field whose missing values are filled with one
+// text.
+func filled(k plan.Key) (string, bool) {
+	c, ok := k.Value.(*plan.Call)
+	if !ok || c.Fn != plan.FnCoalesce || len(c.Args) != 2 || !sameField(c.Args[0], k.Name) {
+		return "", false
+	}
+	l, ok := c.Args[1].(*plan.Lit)
+	if !ok || l.Kind != plan.String {
+		return "", false
+	}
+	return l.Text, true
 }

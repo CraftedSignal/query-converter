@@ -31,14 +31,14 @@ var clauseNames = map[string]string{
 // Function spellings that mean another one.
 var calcAlias = map[string]string{"pctl": fnPercentile, "sd": "standarddeviation"}
 
-// Calculations over a key that have a canonical aggregate. The standard
-// deviation has none: LEQL does not say whether it is the sample one.
+// Calculations over a key that have a canonical aggregate.
 var calcAggs = map[string]string{
 	fnCount: plan.AggCount, "sum": plan.AggSum, "average": plan.AggAvg, "unique": plan.AggDCount,
 	"min": plan.AggMin, "max": plan.AggMax, fnPercentile: plan.AggPercentile,
+	"standarddeviation": plan.AggStdev,
 }
 
-var keyedCalcs = map[string]bool{"standarddeviation": true, fnBytes: true}
+var keyedCalcs = map[string]bool{fnBytes: true}
 
 // names reads a comma-separated list of keys. glob reports a wildcard key.
 func (p *parser) names() (out []token, glob bool, err error) {
@@ -155,41 +155,58 @@ func (p *parser) having(aggs []plan.Agg) (plan.Expr, error) {
 
 var sortDirections = map[string]bool{"asc": false, "ascending": false, "desc": true, "descending": true}
 
-// sorting reads one sort specification: a direction, with #key to order by
-// the grouping key instead of the calculated value. A second specification
-// orders a second grouping level, which a flat sort does not say.
+// sorting reads sort(): a direction orders by the calculated value, with #key
+// by the grouping key. Of two specifications over one key, the value orders
+// first and the key second.
 func (p *parser) sorting(agg *plan.Aggregate) (*plan.Sort, error) {
-	dir := p.next()
-	desc, ok := sortDirections[strings.ToLower(dir.text)]
-	if dir.kind != tWord || !ok {
-		return nil, errSyntax
+	type spec struct {
+		desc, byKey bool
+		span        plan.Span
 	}
-	byKey := false
-	if n := p.peek(0); n.kind == tWord {
-		if n.text != "#key" {
-			return nil, errUnmapped
+	var specs []spec
+	for {
+		dir := p.next()
+		desc, ok := sortDirections[strings.ToLower(dir.text)]
+		if dir.kind != tWord || !ok {
+			return nil, errSyntax
 		}
-		byKey = true
+		s := spec{desc: desc}
+		if n := p.peek(0); n.kind == tWord {
+			if n.text != "#key" {
+				return nil, errUnmapped
+			}
+			s.byKey = true
+			p.pos++
+		}
+		s.span = plan.Span{Start: dir.start, End: p.lastEnd()}
+		specs = append(specs, s)
+		if !p.peek(0).is(",") {
+			break
+		}
 		p.pos++
-	}
-	if p.peek(0).is(",") {
-		return nil, errUnmapped
 	}
 	if err := p.done(); err != nil {
 		return nil, err
 	}
-	// Without a grouping the entries have no named sort value, and with two
-	// keys the order is nested.
-	if agg == nil || len(agg.Keys) > 1 || byKey && len(agg.Keys) == 0 || !byKey && len(agg.Aggs) == 0 {
+	// Without a grouping the entries have no named sort value. With two keys
+	// only an order by the calculated value is read.
+	if agg == nil || len(specs) > 2 || len(specs) == 2 && (len(agg.Keys) != 1 || specs[0].byKey || !specs[1].byKey) {
 		return nil, errUnmapped
 	}
-	name := ""
-	if byKey {
-		name = agg.Keys[0].Name
-	} else {
-		name = agg.Aggs[0].Name
+	out := &plan.Sort{}
+	for _, s := range specs {
+		name := ""
+		switch {
+		case s.byKey && len(agg.Keys) == 1:
+			name = agg.Keys[0].Name
+		case !s.byKey && len(agg.Aggs) > 0:
+			name = agg.Aggs[0].Name
+		default:
+			return nil, errUnmapped
+		}
+		out.Keys = append(out.Keys, plan.SortKey{Value: &plan.Field{Span: s.span, Name: name}, Desc: s.desc})
 	}
-	return &plan.Sort{Keys: []plan.SortKey{{Value: &plan.Field{Span: plan.Span{Start: dir.start, End: p.lastEnd()}, Name: name}, Desc: desc}}}, nil
+	return out, nil
 }
 
 // limit reads a row limit. With several numbers, or over two grouping keys,

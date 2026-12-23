@@ -15,6 +15,7 @@ const maxGroupKeys = 5
 var aggNames = map[string]string{
 	plan.AggCount: fnCount, plan.AggSum: "sum", plan.AggAvg: "average", plan.AggDCount: "unique",
 	plan.AggMin: "min", plan.AggMax: "max", plan.AggPercentile: fnPercentile,
+	plan.AggStdev: "standarddeviation",
 }
 
 // timeKey returns the time bin among the keys, or nil.
@@ -76,9 +77,6 @@ func (out *writer) calculation(a plan.Agg) (string, *emit.Cannot) {
 	switch {
 	case own:
 		name = a.Native
-	case a.Fn == plan.AggStdev:
-		// LEQL does not say whether its standard deviation is the sample one.
-		return "", emit.No(plan.NotMapped, "fn:"+a.Fn)
 	case name == "":
 		what := a.Fn
 		if what == "" {
@@ -110,11 +108,11 @@ func (out *writer) calculation(a plan.Agg) (string, *emit.Cannot) {
 	case len(args) != 1:
 		return "", emit.No(plan.NotMapped, "fn:"+a.Fn)
 	}
-	f, ok := args[0].(*plan.Field)
+	field, ok := fieldName(args[0])
 	if !ok {
 		return "", noValue(args[0])
 	}
-	text, no := key(f.Name)
+	text, no := out.key(field)
 	return name + ":" + text, no
 }
 
@@ -146,20 +144,20 @@ func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
 		}
 		name := k.Name
 		if k.Value != nil {
-			f, ok := k.Value.(*plan.Field)
+			field, ok := fieldName(k.Value)
 			if !ok {
 				return refuse("computed-key")
 			}
-			if f.Name != k.Name {
+			if field != k.Name {
 				return refuse(whatRename)
 			}
 		}
-		text, no := key(name)
+		text, no := out.key(name)
 		if no != nil {
 			return no
 		}
 		keys = append(keys, text)
-		if !a.KeepMissing && !plan.Present(out.q.Root.Stages, at, name) {
+		if !a.KeepMissing && !plan.KeysPresent(out.q.Root.Stages, at) {
 			out.w.Note(a.Span, "missing-values", "LEQL keeps a group for entries without the key.")
 		}
 	}
@@ -177,6 +175,10 @@ func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
 	c.calculate = append(c.calculate, "calculate("+calc+")")
 	if slice != "" {
 		c.timeslice = append(c.timeslice, "timeslice("+slice+")")
+		// The reader of LEQL text has noted this already.
+		if out.q.Lang != plan.LEQL {
+			out.w.Note(a.Span, "assumed-definition", "timeslice(d) cuts its slices from the start of the searched range, not at clock boundaries.")
+		}
 	}
 	return nil
 }
@@ -210,31 +212,36 @@ func (out *writer) having(f *plan.Filter) (string, *emit.Cannot) {
 }
 
 // sorting writes sort(): by the calculated value, or with #key by the one
-// grouping key. LEQL sorts each grouping level and each slice by itself.
+// grouping key. LEQL sorts each grouping level and each slice by itself, so
+// only its own text keeps an order over two keys or two specifications.
 func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.Cannot) {
-	a := out.agg
-	if a == nil || len(keys) != 1 || timeKey(a) != nil || len(a.Keys) > 1 {
+	a, own := out.agg, out.q.Lang == plan.LEQL
+	if a == nil || timeKey(a) != nil || len(keys) == 0 || len(keys) > 2 ||
+		len(keys) == 2 && (!own || len(a.Keys) != 1) || len(a.Keys) > 1 && !own {
 		return "", refuse("sort")
 	}
-	f, ok := keys[0].Value.(*plan.Field)
-	if !ok {
-		return "", refuse("sort")
-	}
-	dir := "asc"
-	if keys[0].Desc {
-		dir = "desc"
-	}
-	switch {
-	case f.Name == a.Aggs[0].Name:
-	case len(a.Keys) == 1 && f.Name == a.Keys[0].Name:
-		dir += "#key"
-		if keys[0].Nulls != plan.NullsDefault && a.KeepMissing && !plan.Present(out.q.Root.Stages, out.stage(a), f.Name) {
-			out.w.Note(span, "missing-values", "LEQL does not say where the group of entries without the key sorts.")
+	specs := make([]string, len(keys))
+	for i, k := range keys {
+		field, ok := fieldName(k.Value)
+		if !ok {
+			return "", refuse("sort")
 		}
-	default:
-		return "", refuse("sort")
+		specs[i] = "asc"
+		if k.Desc {
+			specs[i] = "desc"
+		}
+		switch {
+		case field == a.Aggs[0].Name && i == 0:
+		case len(a.Keys) == 1 && field == a.Keys[0].Name && i == len(keys)-1:
+			specs[i] += "#key"
+			if k.Nulls != plan.NullsDefault && a.KeepMissing && !plan.Present(out.q.Root.Stages, out.stage(a), field) {
+				out.w.Note(span, "missing-values", "LEQL does not say where the group of entries without the key sorts.")
+			}
+		default:
+			return "", refuse("sort")
+		}
 	}
-	return "sort(" + dir + ")", nil
+	return "sort(" + strings.Join(specs, ", ") + ")", nil
 }
 
 // limit writes limit(n): of entries, or of the groups of one key.

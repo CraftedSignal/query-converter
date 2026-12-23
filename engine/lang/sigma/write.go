@@ -21,6 +21,10 @@ const (
 	whatProject   = "project"
 	whatSequence  = "sequence"
 	whatAggregate = "aggregate"
+	// whatEventTime: Sigma has no field name for the time of the event.
+	whatEventTime = "event-time-field"
+	// whatTimeWindow: a rule does not bound the time of its events.
+	whatTimeWindow = "time-window"
 )
 
 const indent = "    "
@@ -41,7 +45,7 @@ func Write(q *plan.Query) plan.Result {
 		}
 		work = &c
 	}
-	rule := &ruleWriter{own: q.Lang == plan.Sigma, comments: comments}
+	rule := &ruleWriter{own: q.Lang == plan.Sigma, time: timeField(q.TimeField), comments: comments}
 	res := emit.WriteShape(emit.Shape{
 		Lang:    plan.Sigma,
 		Accept:  rule.accept,
@@ -82,6 +86,7 @@ func no(what string) *emit.Cannot      { return emit.No(plan.NoEquivalent, what)
 func unruled(what string) *emit.Cannot { return emit.No(plan.NotMapped, what) }
 
 type ruleWriter struct {
+	time     timeField
 	own      bool // the plan was read from Sigma
 	comments []*plan.Opaque
 	placed   []plan.Carried
@@ -122,14 +127,15 @@ func (r *ruleWriter) accept(group []plan.Stage, taken [][]plan.Stage) *emit.Cann
 			case aggregated:
 				// Only the threshold of the count may follow it.
 				agg := lastAggregate(earlier)
-				if _, ok := thresholdText(agg, x); !ok || filtersAfterAggregate(earlier) > 0 {
+				bounds, ok := thresholdsOf(agg, x)
+				if !ok || filtersAfterAggregate(earlier) > 0 || len(bounds) > 1 && !countsInWindows(agg, bounds, r.time) {
 					return no(whatFilter)
 				}
 				continue
 			case keep != nil && !readsOnly(x.Cond, keep):
 				return no(whatFilter)
 			}
-			if _, c := buildCondition(x.Cond, x.Span, nil); c != nil {
+			if _, c := buildCondition(x.Cond, x.Span, r.time, nil); c != nil {
 				return c
 			}
 			filters = true
@@ -137,7 +143,7 @@ func (r *ruleWriter) accept(group []plan.Stage, taken [][]plan.Stage) *emit.Cann
 			if aggregated || sequence || keep != nil || !filters {
 				return no(whatAggregate)
 			}
-			if _, c := aggregationText(x, nil); c != nil {
+			if _, c := aggregationText(x, r.time, nil); c != nil {
 				return c
 			}
 			aggregated = true
@@ -150,13 +156,16 @@ func (r *ruleWriter) accept(group []plan.Stage, taken [][]plan.Stage) *emit.Cann
 				if col.From != nil || col.Glob || col.Name == "" {
 					return no(whatProject)
 				}
+				if _, c := r.time.spell(col.Name); c != nil {
+					return c
+				}
 			}
 			keep = x
 		case *plan.Sequence:
 			if filters || aggregated || sequence || keep != nil {
 				return no(whatSequence)
 			}
-			if c := checkSequence(x); c != nil {
+			if c := checkSequence(x, r.time); c != nil {
 				return c
 			}
 			sequence = true

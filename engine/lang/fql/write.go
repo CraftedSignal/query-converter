@@ -69,13 +69,7 @@ func stageName(st plan.Stage) string {
 func accept(group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
 	for _, st := range group {
 		switch x := st.(type) {
-		case *plan.Filter, *plan.Sort, *plan.Top:
-		case *plan.Opaque:
-			// Only kept text of FQL itself goes back into the query. It can
-			// share its step with a filter that another reader did read.
-			if x.Lang != plan.FQL || x.Reason == plan.Unreadable {
-				return emit.No(x.Reason, x.What)
-			}
+		case *plan.Filter, *plan.Sort, *plan.Top, *plan.Opaque:
 		case *plan.Limit:
 			if x.Tail {
 				return emit.No(plan.NoEquivalent, "limit-tail")

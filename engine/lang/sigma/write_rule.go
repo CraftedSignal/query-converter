@@ -71,13 +71,14 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 	var project *plan.Project
 	var sequence *plan.Sequence
 	var head aggregation
-	threshold, aggregateAt := "", -1
+	var bounds []bound
+	aggregateAt := -1
 	for i, group := range taken {
 		for _, st := range group {
 			switch x := st.(type) {
 			case *plan.Filter:
 				if agg != nil {
-					threshold, _ = thresholdText(agg, x)
+					bounds, _ = thresholdsOf(agg, x)
 					continue
 				}
 				if x.Cond != nil {
@@ -88,7 +89,7 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 				}
 			case *plan.Aggregate:
 				agg, aggregateAt, aggregateSpan = x, i, x.Span
-				text, c := aggregationText(x, w)
+				text, c := aggregationText(x, r.time, w)
 				if c != nil {
 					return "", i, c
 				}
@@ -100,7 +101,7 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 			}
 		}
 	}
-	if agg != nil && threshold == "" {
+	if agg != nil && len(bounds) == 0 {
 		return "", aggregateAt, no(whatAggregate)
 	}
 	meta := sortMeta(q)
@@ -139,15 +140,15 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 	}
 
 	own := q.Lang == plan.Sigma
-	if sequence != nil {
-		text, c := writeSequence(q, sequence, meta, list, w)
+	correlation := func(rules []correlationRule, body func([]string) string) (string, int, *emit.Cannot) {
+		text, c := writeCorrelation(q, rules, body, meta, comments, list, w)
 		if c != nil {
 			return "", 0, c
 		}
-		for i := len(comments) - 1; i >= 0; i-- {
-			text = comments[i].text + "\n" + text
-		}
 		return text, 0, nil
+	}
+	if sequence != nil {
+		return correlation(sequenceRules(sequence), sequenceSection(sequence, r.time))
 	}
 	if len(filters) == 0 {
 		if len(taken) > 0 {
@@ -157,21 +158,24 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 	}
 
 	cond := plan.Simplify(plan.AndOf(filters...))
-	tree, c := buildCondition(cond, filterSpan, w)
+	tree, c := buildCondition(cond, filterSpan, r.time, w)
 	if c != nil {
 		return "", 0, c
 	}
 	if agg != nil {
-		if agg.KeepMissing && head.by != "" {
-			for _, key := range agg.Keys {
-				if key.Value == nil && !plan.Present(q.Root.Stages, slices.Index(q.Root.Stages, plan.Stage(agg)), key.Name) {
-					w.Note(aggregateSpan, noteMissing, "Sigma does not say whether rows without the group field form a group of their own.")
-					break
-				}
-			}
+		if agg.KeepMissing && !plan.KeysPresent(q.Root.Stages, slices.Index(q.Root.Stages, plan.Stage(agg))) {
+			w.Note(aggregateSpan, noteMissing, "Sigma does not say whether rows without the group field form a group of their own.")
 		}
 		if head.window != "" {
 			w.Note(aggregateSpan, noteAssumed, "The timeframe is written for fixed windows of that length; a Sigma engine may use a sliding one.")
+		}
+	}
+
+	// A count in time windows that was a correlation, or that has several
+	// bounds, is written as one.
+	if agg != nil && countsInWindows(agg, bounds, r.time) {
+		if native := agg.Aggs[0].Native; len(bounds) > 1 || q.Lang == plan.Sigma && (native == eventCount || native == valueCount) {
+			return correlation(countRules(q, cond, filterSpan), countSection(agg, head.window, bounds, r.time))
 		}
 	}
 
@@ -216,6 +220,10 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		if block.What == whatUnused {
 			d.WriteString("\n" + pad + block.Text)
 		}
+	}
+	threshold := ""
+	if len(bounds) > 0 {
+		threshold = " " + compareSigns[bounds[0].op] + " " + bounds[0].number
 	}
 	d.WriteString("\n" + pad + keyCondition + ": " + conditionScalar(conditionText(tree, "")+aggregationSuffix(head, threshold)))
 	if head.window != "" {
@@ -280,7 +288,8 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		var b strings.Builder
 		b.WriteString(keyFields + ":")
 		for _, col := range project.Cols {
-			b.WriteString("\n" + indent + "- " + item(col.Name))
+			name, _ := r.time.spell(col.Name)
+			b.WriteString("\n" + indent + "- " + item(name))
 		}
 		units = append(units, unit{at(project.Span, 1), b.String()})
 	}

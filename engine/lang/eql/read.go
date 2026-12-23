@@ -47,7 +47,7 @@ func Read(text string) *plan.Query {
 		span := plan.Span{End: len(text)}
 		q.Root.Stages = []plan.Stage{r.opaque(span, plan.Unreadable, "")}
 	}
-	return q
+	return plan.Finish(q, eventTimeField)
 }
 
 func (r *reader) add(st ...plan.Stage) { r.q.Root.Stages = append(r.q.Root.Stages, st...) }

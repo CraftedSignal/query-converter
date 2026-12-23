@@ -603,7 +603,7 @@ detection:
 @@ plan
 sigma
 source none
-filter (and (eq $a 1) (opaque unreadable sigma condition "missing"))
+filter (and (eq $a 1) (opaque unreadable sigma undefined-selection "missing"))
 
 @@ case: a selection the condition does not use is kept as text
 detection:
@@ -654,7 +654,7 @@ detection:
 sigma
 source none
 filter (eq $a 1)
-aggregate by [Ip, _time=bin($@time span(10m))] [count=dcount($Host)]
+aggregate by [Ip, @time=bin($@time span(10m))] [count=dcount($Host)]
 filter (ge $count 20)
 
 @@ case: a sum without groups
@@ -764,7 +764,7 @@ block metadata sigma name "name: base"
 block metadata sigma title "title: many"
 source none
 filter (eq $a 1)
-aggregate by [ip, _time=bin($@time span(5m))] [count=count()]
+aggregate by [ip, @time=bin($@time span(5m))] [count=count()]
 filter (ge $count 5)
 
 @@ case: a further rule in the file is a further query
@@ -1084,7 +1084,7 @@ sigma
 block metadata sigma name "name: base"
 source none
 filter (eq $a 1)
-aggregate by [_time=bin($@time span(1h))] [count=dcount($User)]
+aggregate by [@time=bin($@time span(1h))] [count=dcount($User)]
 filter (and (gt $count 3) (lt $count 100))
 
 @@ case: the title the writer adds says nothing
@@ -1124,3 +1124,88 @@ sigma
 block not-mapped sigma document "title: notes\ntext: hello"
 source none
 filter (eq $a 1)
+
+@@ case: the fields of a correlated rule are kept beside the correlation
+name: base
+detection:
+    s:
+        a: 1
+    condition: s
+fields:
+    - a
+---
+title: many
+correlation:
+    type: event_count
+    rules: [base]
+    group-by: [ip]
+    timespan: 5m
+    condition:
+        gte: 5
+@@ plan
+sigma
+block metadata sigma name "name: base"
+block metadata sigma fields "fields:\n    - a"
+block metadata sigma title "title: many"
+source none
+filter (eq $a 1)
+aggregate by [ip, @time=bin($@time span(5m))] [count=count()]
+filter (ge $count 5)
+
+@@ case: field aliases give each step its own join field
+name: rule_1
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: rule_2
+detection:
+    s:
+        b: 2
+    condition: s
+---
+title: T
+correlation:
+    type: temporal
+    rules: [rule_1, rule_2]
+    aliases:
+        join_1:
+            rule_1: destination.ip
+            rule_2: source.ip
+    group-by: [user, join_1]
+    timespan: 10s
+@@ plan
+sigma
+block metadata sigma title "title: T"
+source none
+sequence unordered by [user] within span(10s) [(eq $a 1) by [destination.ip]] [(eq $b 2) by [source.ip]]
+
+@@ case: an alias that misses a rule keeps the correlation as text
+name: rule_1
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: rule_2
+detection:
+    s:
+        b: 2
+    condition: s
+---
+correlation:
+    type: temporal
+    rules: [rule_1, rule_2]
+    aliases:
+        join_1:
+            rule_1: ip
+    group-by: [join_1]
+    timespan: 10s
+@@ plan
+sigma
+block metadata sigma name "name: rule_1"
+block not-mapped sigma document "name: rule_2\ndetection:\n    s:\n        b: 2\n    condition: s"
+source none
+filter (eq $a 1)
+opaque not-mapped sigma correlation "correlation:\n    type: temporal\n    rules: [rule_1, rule_2]\n    aliases:\n        join_1:\n            rule_1: ip\n    group-by: [join_1]\n    timespan: 10s"

@@ -180,7 +180,7 @@ func (p *parser) operator(start int, left node) node {
 		}
 		p.pos += 2
 		pattern := p.additive().value()
-		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: left.value(), Pattern: pattern, Flavor: plan.KQL}))
+		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: subject(left.value()), Pattern: pattern, Flavor: plan.KQL}))
 	}
 	if s, ok := stringOps[op]; ok {
 		p.pos++
@@ -318,6 +318,12 @@ func (p *parser) membership(start int, x plan.Expr, ci bool) plan.Truth {
 	inner := p.group()
 	if inner.subquery() {
 		sub := inner.nested()
+		inner.firstColumn(sub)
+		return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: ci})
+	}
+	// A bare table of several columns: only its first one counts. A table of
+	// one column is left as a name, which the plan resolves itself.
+	if sub, narrowed := inner.letTable(); narrowed {
 		return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: ci})
 	}
 	items := values(inner.list(), nil)
@@ -330,6 +336,11 @@ func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
 		fn = plan.FnHasAll
 	}
 	inner := p.group()
+	if op == "has_any" {
+		if sub := inner.termTable(); sub != nil {
+			return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: true, Kind: plan.Term})
+		}
+	}
 	var items []plan.Expr
 	if inner.subquery() {
 		sub := inner.nested()

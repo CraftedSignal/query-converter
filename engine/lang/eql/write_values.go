@@ -38,8 +38,12 @@ func isIdentifier(s string) bool {
 }
 
 // fieldName spells a field: each part of the dotted path bare or in
-// backticks, with its array indexes.
+// backticks, with its array indexes. It spells every name of a plan, also the
+// name of the event time.
 func fieldName(name string) string {
+	if name == plan.TimeName {
+		return eventTimeField
+	}
 	parts := strings.Split(name, ".")
 	for i, part := range parts {
 		base, index := part, ""

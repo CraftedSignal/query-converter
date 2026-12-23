@@ -69,6 +69,10 @@ func writeSort(span plan.Span, keys []plan.SortKey, own bool, w *emit.Writer) (s
 		if !ok {
 			return "", emit.No(plan.NoEquivalent, "sort-expression")
 		}
+		if field.Name == plan.TimeName {
+			w.Note(field.Span, "assumed-definition", "%s", timeNote)
+			field = &plan.Field{Name: eventTime}
+		}
 		part := field.Name + ".asc"
 		if key.Desc {
 			part = field.Name + ".desc"

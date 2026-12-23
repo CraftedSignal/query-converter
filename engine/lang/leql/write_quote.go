@@ -25,8 +25,15 @@ func bareKey(name string) bool {
 	return bareKeyRe.MatchString(name) && !reservedKeys[strings.ToLower(name)]
 }
 
-// key spells a field name.
-func key(name string) (string, *emit.Cannot) {
+// key spells a field name. LEQL has no field of its own for the time of the
+// entry: it is written with the source's name for it (W6a).
+func (out *writer) key(name string) (string, *emit.Cannot) {
+	if name == plan.TimeName {
+		if out.q.TimeField == "" {
+			return "", emit.No(plan.NotMapped, "event-time")
+		}
+		name = out.q.TimeField
+	}
 	if bareKey(name) {
 		return name, nil
 	}

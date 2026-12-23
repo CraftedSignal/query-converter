@@ -197,6 +197,7 @@ func (p *parser) pipeline() *plan.Pipeline {
 		}
 		out.Stages = append(out.Stages, seg.step()...)
 	}
+	out.Stages = perRow(out.Stages)
 	p.pos = p.end
 	return out
 }

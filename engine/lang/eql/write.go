@@ -30,7 +30,6 @@ const (
 // pipes. Elasticsearch EQL has head and tail only; a plan that was read from
 // EQL also gets back the other pipes it came with.
 func Write(q *plan.Query) plan.Result {
-	q = unionSource(q)
 	own := q != nil && q.Lang == plan.EQL
 	return emit.WriteShape(emit.Shape{
 		Lang: plan.EQL,
@@ -40,36 +39,6 @@ func Write(q *plan.Query) plan.Result {
 		Render:  render,
 		Declare: declare,
 	}, q)
-}
-
-// unionSource gives a union of sources, which has no origin of its own, one
-// that the skeleton can carry, so that no branch vanishes.
-func unionSource(q *plan.Query) *plan.Query {
-	if q == nil || q.Root == nil || q.Root.Source == nil {
-		return q
-	}
-	s := q.Root.Source
-	if s.Kind != plan.SourceUnion || s.Origin != nil {
-		return q
-	}
-	reason, what := plan.DataSource, ""
-	var parts []string
-	for _, sub := range s.Sub {
-		if len(sub.Stages) > 0 || sub.Source == nil || sub.Source.Origin == nil {
-			reason, what = plan.NoEquivalent, whatUnion
-		}
-		parts = append(parts, plan.DumpPipeline(sub))
-	}
-	text := strings.Join(parts, " ")
-	if !s.Span.Empty() && s.Span.End <= len(q.Text) {
-		text = q.Text[s.Span.Start:s.Span.End]
-	}
-	root := *q.Root
-	root.Source = &plan.Source{Span: s.Span, Kind: plan.SourceNone,
-		Origin: &plan.Opaque{Span: s.Span, Lang: q.Lang, Text: text, Reason: reason, What: what}}
-	out := *q
-	out.Root = &root
-	return &out
 }
 
 // stepName names a step that EQL has no form for.
@@ -157,7 +126,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		return "any where true", -1, nil
 	}
 	own := q.Lang == plan.EQL
-	out := &writer{lang: q.Lang}
+	out := &writer{lang: q.Lang, stages: q.Root.Stages}
 	var lines []string
 	next := 0
 	var conds []plan.Expr
@@ -216,8 +185,9 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 
 // writer spells one query.
 type writer struct {
-	lang  string // of the plan
-	notes []plan.Note
+	lang   string       // of the plan
+	stages []plan.Stage // of the plan's root pipeline
+	notes  []plan.Note
 }
 
 func (w *writer) note(span plan.Span, code, format string, args ...any) {
@@ -226,7 +196,7 @@ func (w *writer) note(span plan.Span, code, format string, args ...any) {
 
 // eventQuery writes "<category> where ..." or "any where ...".
 func (w *writer) eventQuery(cond plan.Expr) (string, *emit.Cannot) {
-	cond = plan.Simplify(cond)
+	cond = plan.Simplify(plan.Map(cond, caseless))
 	items := []plan.Expr{cond}
 	if and, ok := cond.(*plan.And); ok {
 		items = and.Items
@@ -429,14 +399,14 @@ func (w *writer) sortPipe(s *plan.Sort) (string, *emit.Cannot) {
 func (w *writer) countPipe(a *plan.Aggregate, rest []plan.Stage) (string, int, *emit.Cannot) {
 	no := func() (string, int, *emit.Cannot) { return "", 1, emit.No(plan.NoEquivalent, stepName(a)) }
 	if len(a.Aggs) != 1 || a.Aggs[0].Fn != plan.AggCount || a.Aggs[0].Name != countName ||
-		len(a.Aggs[0].Args) > 0 || a.Aggs[0].Cond != nil || a.Aggs[0].Max != "" || a.KeepMissing != (len(a.Keys) > 0) {
+		len(a.Aggs[0].Args) > 0 || a.Aggs[0].Cond != nil || a.Aggs[0].Max != "" || !w.countsMissing(a) {
 		return no()
 	}
 	keys := make([]plan.Expr, len(a.Keys))
 	for i, key := range a.Keys {
 		switch {
 		case key.Value != nil:
-			if _, ok := key.Value.(*plan.EventTime); !ok || key.Name != eventTimeField {
+			if _, ok := key.Value.(*plan.EventTime); !ok || key.Name != plan.TimeName {
 				return no()
 			}
 			keys[i] = key.Value
@@ -461,4 +431,21 @@ func (w *writer) countPipe(a *plan.Aggregate, rest []plan.Stage) (string, int, *
 		return "unique_count " + list, 2, nil
 	}
 	return no()
+}
+
+// countsMissing reports whether "count" treats rows without a key as a does:
+// it keeps them, which shows only when a key can be missing.
+func (w *writer) countsMissing(a *plan.Aggregate) bool {
+	if len(a.Keys) == 0 {
+		return !a.KeepMissing
+	}
+	if a.KeepMissing {
+		return true
+	}
+	for i, st := range w.stages {
+		if st == plan.Stage(a) {
+			return plan.KeysPresent(w.stages, i)
+		}
+	}
+	return false
 }

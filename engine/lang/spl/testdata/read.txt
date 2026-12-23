@@ -515,7 +515,7 @@ index=a | table _time, user "Account Name" dest*
 @@ plan
 spl
 source named [] origin source spl "index=a"
-project keep [_time, user, `Account Name`, `dest*`*glob]
+project keep [@time, user, `Account Name`, `dest*`*glob]
 
 @@ case: fields keep and drop
 index=a | fields a, b | fields - c d
@@ -602,14 +602,14 @@ index=a | stats count by _time span=1h
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [_time=bin($@time span(1h))] [count=count()]
+aggregate by [@time=bin($@time span(1h))] [count=count()]
 
 @@ case: timechart without split
 index=a | timechart span=5m count
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [_time=bin($@time span(5m))] [count=count()]
+aggregate by [@time=bin($@time span(5m))] [count=count()]
 
 @@ case: timechart with split is kept
 index=a | timechart span=1m avg(CPU) by host
@@ -795,7 +795,7 @@ index=a | bin span=1h _time | bucket span=10 n AS b
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extend _time=bin($@time span(1h))
+extend @time=bin($@time span(1h))
 extend b=bin($n 10)
 
 @@ case: bin without span is kept
@@ -875,7 +875,7 @@ opaque unreadable spl "ParentBaseFileName=/node/i"
 spl
 source named [Endpoint.Processes] origin source spl "datamodel=Endpoint.Processes"
 filter (contains~ $Processes.process "x")
-aggregate by [Processes.dest, _time=bin($@time span(1h))] [count=count(), firstTime=min($@time)]
+aggregate by [Processes.dest, @time=bin($@time span(1h))] [count=count(), firstTime=min($@time)]
 
 @@ case: tstats with summaries macro
 | tstats `security_content_summariesonly` count from datamodel="Network_Traffic"."All_Traffic" by All_Traffic.src
@@ -889,8 +889,7 @@ aggregate by [All_Traffic.src] [count=count()]
 @@ plan
 spl
 source named [Web] origin source spl "datamodel=Web"
-extend Web.src=coalesce($Web.src "NA")
-aggregate by [Web.src] [count=count()]
+aggregate by [Web.src=coalesce($Web.src "NA")] [count=count()]
 
 @@ case: tstats over indexes
 | tstats count where index=a EventCode=1 by host
@@ -1172,14 +1171,50 @@ index=a | sort 0 _time | eval _time=strptime(t,"%Y") | where _time>0
 spl
 source named [] origin source spl "index=a"
 sort [$@time asc nulls-last]
-extend _time=parse_time($t "%Y")
-filter (gt $_time 0)
+extend @time=parse_time($t "%Y")
+filter (gt $@time 0)
 
 @@ case: stats by _time without a span
 index=a | stats count by _time | sort 0 -_time
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [_time=$@time] [count=count()]
-sort [$_time desc nulls-last]
+aggregate by [@time] [count=count()]
+sort [$@time desc nulls-last]
+
+@@ case: bin then stats is one aggregation
+index=a | bin _time span=1h | stats count by _time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time=bin($@time span(1h))] [count=count()]
+
+@@ case: eval of the group key is the key
+index=a | eval u=lower(user) | stats count by u
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [u=lower($user)] [count=count()]
+
+@@ case: event time named by an aggregate and a rename
+index=a | stats min(_time) as _time by user | rename _time AS first
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [@time=min($@time)]
+project rename [first=$@time]
+
+@@ case: a subsearch of wildcard patterns
+index=a [search index=b | eval user="*".name."*" | table user]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery-contains~ $user {source named [] origin source spl "index=b" | project keep [name]})
+
+@@ case: a subsearch of prefixes
+index=a [search index=b | eval user=name."*" | fields user]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery-prefix~ $user {source named [] origin source spl "index=b" | project keep [name]})
 

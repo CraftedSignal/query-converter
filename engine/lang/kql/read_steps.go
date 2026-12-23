@@ -193,7 +193,6 @@ func (p *parser) alias() (string, bool) {
 	if t := p.peek(); t.kind == tIdent || t.text == "[" {
 		var name string
 		if try(func() { name = p.name() }) == "" && p.accept("=") {
-			p.r.assigned[name] = true
 			return name, true
 		}
 		p.pos = i

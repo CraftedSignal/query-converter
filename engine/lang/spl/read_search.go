@@ -554,11 +554,74 @@ func (r *reader) subsearch(t token) plan.Expr {
 	if !ok {
 		return kept
 	}
+	if m, ok := patterns(sub); ok {
+		m.Span = span
+		return m
+	}
 	column, ok := outputColumn(sub.Stages)
 	if !ok {
 		return kept
 	}
 	return &plan.InQuery{Span: span, X: &plan.Field{Span: span, Name: column}, Sub: sub, CI: true}
+}
+
+// patterns reads a subsearch whose one column is a value of its rows between
+// wildcards: the tested field matches one of them.
+func patterns(sub *plan.Pipeline) (*plan.InQuery, bool) {
+	n := len(sub.Stages)
+	if n < 2 {
+		return nil, false
+	}
+	keep, ok := sub.Stages[n-1].(*plan.Project)
+	if !ok || keep.Mode != plan.Keep || len(keep.Cols) != 1 || keep.Cols[0].From != nil || keep.Cols[0].Glob {
+		return nil, false
+	}
+	set, ok := sub.Stages[n-2].(*plan.Extend)
+	if !ok || len(set.Sets) != 1 || set.Sets[0].Name != keep.Cols[0].Name {
+		return nil, false
+	}
+	parts := joined(set.Sets[0].Value, nil)
+	star := func(e plan.Expr) bool {
+		l, ok := e.(*plan.Lit)
+		return ok && l.Kind == plan.String && l.Text == "*"
+	}
+	before := len(parts) > 0 && star(parts[0])
+	if before {
+		parts = parts[1:]
+	}
+	after := len(parts) > 0 && star(parts[len(parts)-1])
+	if after {
+		parts = parts[:len(parts)-1]
+	}
+	if len(parts) != 1 || !before && !after {
+		return nil, false
+	}
+	value, ok := parts[0].(*plan.Field)
+	if !ok {
+		return nil, false
+	}
+	kind := plan.Contains
+	switch {
+	case !before:
+		kind = plan.Prefix
+	case !after:
+		kind = plan.Suffix
+	}
+	out := *sub
+	out.Stages = append(append([]plan.Stage(nil), sub.Stages[:n-2]...), &plan.Project{Span: keep.Span, Mode: plan.Keep, Cols: []plan.Col{{Span: value.Span, Name: value.Name}}})
+	name := set.Sets[0].Name
+	return &plan.InQuery{X: &plan.Field{Name: name}, Sub: &out, CI: true, Kind: kind}, true
+}
+
+// joined lists the operands of a chain of concatenations.
+func joined(e plan.Expr, into []plan.Expr) []plan.Expr {
+	if c, ok := e.(*plan.Call); ok && c.Fn == plan.FnConcat {
+		for _, a := range c.Args {
+			into = joined(a, into)
+		}
+		return into
+	}
+	return append(into, e)
 }
 
 // sub reads the pipeline inside a subsearch token.

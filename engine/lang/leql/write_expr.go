@@ -66,10 +66,7 @@ func (out *writer) filter(f *plan.Filter) ([]condition, *emit.Cannot) {
 	var written []condition
 	for _, item := range items {
 		or := false
-		switch item.(type) {
-		case *plan.Or, *plan.IsEmpty: // IsEmpty is written as two tests joined by OR
-			or = true
-		}
+		or = out.disjunction(item)
 		text, no := out.expr(item)
 		if no != nil {
 			return nil, no
@@ -136,8 +133,7 @@ func (out *writer) join(items []plan.Expr, operator string) (string, *emit.Canno
 		if no != nil {
 			return "", no
 		}
-		switch item.(type) {
-		case *plan.And, *plan.Or, *plan.IsEmpty:
+		if _, and := item.(*plan.And); and || out.disjunction(item) {
 			text = "(" + text + ")"
 		}
 		texts[i] = text
@@ -163,7 +159,7 @@ func (out *writer) expr(e plan.Expr) (string, *emit.Cannot) {
 		text, no := out.presence(x.X)
 		return "NOT " + text, no
 	case *plan.IsEmpty:
-		// Own text only: a missing key or an empty value.
+		// A missing key or an empty value.
 		text, no := out.presence(x.X)
 		if no != nil {
 			return "", no
@@ -181,18 +177,49 @@ func (out *writer) expr(e plan.Expr) (string, *emit.Cannot) {
 	return "", noValue(e)
 }
 
-// presence writes key/. LEQL-read plans only: other languages' tests for a
-// value are not written (no-equivalent by the lane ruling).
+// presence writes key/, the test that the entry has the key. A quoted or
+// escaped key has no such form.
 func (out *writer) presence(e plan.Expr) (string, *emit.Cannot) {
 	f, ok := e.(*plan.Field)
-	if !ok || out.q.Lang != plan.LEQL || !bareKey(f.Name) {
+	if !ok || !bareKey(f.Name) {
 		return "", refuse("missing-value-test")
 	}
 	return f.Name + "/", nil
 }
 
-// not writes a negation. LEQL drops entries without the key, which is the
-// strict form; a plain one is written the same way with a note.
+// missing lists the keys whose absence makes a plain negation true: LEQL's own
+// negated tests drop such entries.
+func (out *writer) missing(n *plan.Not) []string {
+	if n.Strict {
+		return nil
+	}
+	switch n.X.(type) {
+	case *plan.Cmp, *plan.In, *plan.Match:
+	default:
+		return nil
+	}
+	var names []string
+	for _, name := range plan.Reads(n.X) {
+		if !plan.Present(out.q.Root.Stages, out.at, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// disjunction reports whether e is written as tests joined by OR.
+func (out *writer) disjunction(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Or, *plan.IsEmpty:
+		return true
+	case *plan.Not:
+		return len(out.missing(x)) > 0
+	}
+	return false
+}
+
+// not writes a negation. A plain one also lets through the entries without
+// the key.
 func (out *writer) not(n *plan.Not) (string, *emit.Cannot) {
 	var text string
 	var no *emit.Cannot
@@ -205,7 +232,7 @@ func (out *writer) not(n *plan.Not) (string, *emit.Cannot) {
 		if !ok {
 			return "", noValue(x.X)
 		}
-		name, no := key(f.Name)
+		name, no := out.key(f.Name)
 		return name + ` != ""`, no
 	case *plan.Cmp:
 		text, no = out.compare(x, true)
@@ -219,15 +246,15 @@ func (out *writer) not(n *plan.Not) (string, *emit.Cannot) {
 	if no != nil {
 		return "", no
 	}
-	if !n.Strict {
-		for _, name := range plan.Reads(n.X) {
-			if !plan.Present(out.q.Root.Stages, out.at, name) {
-				out.w.Note(n.Pos(), "missing-values", "Entries without the key are dropped in LEQL.")
-				break
-			}
+	var tests []string
+	for _, name := range out.missing(n) {
+		test, no := out.presence(&plan.Field{Name: name})
+		if no != nil {
+			return "", no
 		}
+		tests = append(tests, "NOT "+test)
 	}
-	return text, nil
+	return strings.Join(append(tests, text), " OR "), nil
 }
 
 // operand spells a literal value.
@@ -266,7 +293,7 @@ func (out *writer) compare(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
 	if !ok {
 		return "", noValue(c.L)
 	}
-	name, no := key(left.Name)
+	name, no := out.key(left.Name)
 	if no != nil {
 		return "", no
 	}
@@ -279,7 +306,7 @@ func (out *writer) compare(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
 		}
 		if c.Op == plan.Eq {
 			op = "=="
-			right, no = key(r.Name)
+			right, no = out.key(r.Name)
 		} else if bareKey(r.Name) {
 			right = r.Name
 		} else {
@@ -312,7 +339,7 @@ func (out *writer) in(x *plan.In, negated bool) (string, *emit.Cannot) {
 	if !ok {
 		return "", noValue(x.X)
 	}
-	name, no := key(f.Name)
+	name, no := out.key(f.Name)
 	if no != nil {
 		return "", no
 	}
@@ -342,7 +369,7 @@ func (out *writer) match(m *plan.Match, negated bool) (string, *emit.Cannot) {
 		whole = true
 	case *plan.Field:
 		var no *emit.Cannot
-		if name, no = key(x.Name); no != nil {
+		if name, no = out.key(x.Name); no != nil {
 			return "", no
 		}
 	default:
@@ -461,4 +488,17 @@ func regexValue(pattern string, ci bool) string {
 		return slashed(pattern) + "i"
 	}
 	return slashed(pattern)
+}
+
+// fieldName is the field a value reads, where it is written as a key: a column,
+// a grouping key, the key of a calculation or of a sort. Tests of the time of
+// the entry do not come here.
+func fieldName(e plan.Expr) (string, bool) {
+	switch x := e.(type) {
+	case *plan.Field:
+		return x.Name, true
+	case *plan.EventTime:
+		return plan.TimeName, true
+	}
+	return "", false
 }

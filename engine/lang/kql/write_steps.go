@@ -21,6 +21,11 @@ func writeStep(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
 			no = c.no
 		}
 		if no != nil {
+			// A sub-query keeps its step for the command inside it, which
+			// reads back as that command: declare it the same way now.
+			if no.Reason == plan.NotMapped && declare(w.Query().Lang, no.What) == plan.NoEquivalent {
+				no = emit.No(plan.NoEquivalent, no.What)
+			}
 			return "", no
 		}
 		lines = append(lines, out...)
@@ -72,15 +77,15 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 	case *plan.Extract:
 		return c.extract(x)
 	case *plan.Expand:
-		return line("mv-expand " + columnName(x.Field))
+		return line("mv-expand " + c.column(x.Field, x.Span))
 	case *plan.Sequence:
 		return nil, emit.No(plan.NotMapped, "sequence")
 	}
 	return nil, emit.No(plan.NotMapped, "step")
 }
 
-func (c *speller) assign(name string, value plan.Expr) string {
-	return columnName(name) + " = " + c.value(value)
+func (c *speller) assign(name string, value plan.Expr, span plan.Span) string {
+	return c.column(name, span) + " = " + c.value(value)
 }
 
 // extend writes assignments; where a later value of a sequential step reads an
@@ -106,7 +111,7 @@ func (c *speller) extend(x *plan.Extend) ([]string, *emit.Cannot) {
 				flush()
 			}
 		}
-		items = append(items, c.assign(a.Name, a.Value))
+		items = append(items, c.assign(a.Name, a.Value, x.Span))
 		set[a.Name] = true
 	}
 	flush()
@@ -116,14 +121,9 @@ func (c *speller) extend(x *plan.Extend) ([]string, *emit.Cannot) {
 	return lines, nil
 }
 
-// assignsTime reports whether the KQL step names one of its own columns like
-// the event time: the name then stays an ordinary column, so the assignment is
-// written again.
-func (c *speller) assignsTime(span plan.Span, name string) bool {
-	if !c.own || name != eventTimeNames[0] && name != eventTimeNames[1] {
-		return false
-	}
-	return regexp.MustCompile(`(^|[^\w.])` + name + `\s*=[^=~]`).MatchString(c.w.Text(span))
+func isEventTime(e plan.Expr) bool {
+	_, ok := e.(*plan.EventTime)
+	return ok
 }
 
 // globPattern matches the name patterns that can be written without brackets.
@@ -159,22 +159,27 @@ func (c *speller) project(x *plan.Project) ([]string, *emit.Cannot) {
 			if !ok {
 				return nil, emit.No(plan.NotMapped, command)
 			}
-			items = append(items, columnName(col.Name)+" = "+c.field(from.Name))
+			items = append(items, c.column(col.Name, x.Span)+" = "+c.field(from.Name))
 		case col.From == nil:
-			item := columnName(col.Name)
-			if c.assignsTime(x.Span, col.Name) {
-				item += " = " + item
-			}
-			items = append(items, item)
+			items = append(items, c.column(col.Name, x.Span))
 		case x.Mode != plan.Keep:
 			return nil, emit.No(plan.NotMapped, command)
+		case c.own && col.Name == plan.TimeName && isEventTime(col.From):
+			// One time column under the name of the other: two names, or
+			// the assignment reads as the column alone.
+			value := c.value(col.From)
+			name := eventTimeNames[0]
+			if value == name {
+				name = eventTimeNames[1]
+			}
+			items = append(items, name+" = "+value)
 		default:
 			// A member path alone names its column with underscores.
 			if f, ok := col.From.(*plan.Field); ok && f.Name != col.Name && strings.ReplaceAll(f.Name, ".", "_") == col.Name && c.field(f.Name) == f.Name {
 				items = append(items, f.Name)
 				continue
 			}
-			items = append(items, c.assign(col.Name, col.From))
+			items = append(items, c.assign(col.Name, col.From, x.Span))
 		}
 	}
 	if command == "" || len(items) == 0 {
@@ -218,7 +223,18 @@ func (c *speller) presentAt(st plan.Stage, name string) bool {
 // keyGuards drops the rows without a key, for a step of another language that
 // does so: KQL keeps them as a group of their own.
 func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
+	// KQL keeps those rows itself: a plan of KQL drops the mark only where
+	// every key has a value.
+	if c.own {
+		return nil
+	}
 	var lines []string
+	stages := c.w.Query().Root.Stages
+	for i, have := range stages {
+		if have == st && plan.KeysPresent(stages, i) {
+			return nil
+		}
+	}
 	for _, key := range keys {
 		value := key.Value
 		if value == nil {
@@ -236,9 +252,9 @@ func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
 	return lines
 }
 
-func (c *speller) key(key plan.Key) string {
+func (c *speller) key(key plan.Key, span plan.Span) string {
 	if key.Value == nil {
-		return columnName(key.Name)
+		return c.column(key.Name, span)
 	}
 	value := c.value(key.Value)
 	// KQL names a column read, converted or binned after that column.
@@ -254,16 +270,20 @@ func (c *speller) key(key plan.Key) string {
 	case *plan.Field:
 		own = strings.ReplaceAll(f.Name, ".", "_")
 	case *plan.EventTime:
-		own = c.eventTime(f)
+		own = plan.TimeName
 	}
 	if own == key.Name && own != "" {
 		return value
 	}
-	return columnName(key.Name) + " = " + value
+	return c.column(key.Name, span) + " = " + value
 }
 
 func (c *speller) aggregate(x *plan.Aggregate) ([]string, *emit.Cannot) {
-	if x.Scope != plan.PerGroup {
+	switch x.Scope {
+	case plan.PerGroup:
+	case plan.PerRow:
+		return c.perRow(x)
+	default:
 		return nil, emit.No(plan.NotMapped, "aggregate")
 	}
 	var lines []string
@@ -275,21 +295,20 @@ func (c *speller) aggregate(x *plan.Aggregate) ([]string, *emit.Cannot) {
 			return append(lines, "count"), nil
 		}
 	}
-	aggs := make([]string, len(x.Aggs))
-	for i, a := range x.Aggs {
-		call, no := c.agg(a)
-		if no != nil {
-			return nil, no
-		}
-		if a.Name != defaultName(call) || c.assignsTime(x.Span, a.Name) {
-			call = columnName(a.Name) + " = " + call
-		}
-		aggs[i] = call
+	aggs, no := c.aggs(x)
+	if no != nil {
+		return nil, no
 	}
 	keys := make([]string, len(x.Keys))
 	plain := true
+	unfold := len(lines) == 0 && c.wouldTakeKey(x)
 	for i, key := range x.Keys {
-		keys[i] = c.key(key)
+		if unfold && key.Value != nil {
+			unfold = false
+			lines = append(lines, "extend "+c.assign(key.Name, key.Value, x.Span))
+			key.Value = nil
+		}
+		keys[i] = c.key(key, x.Span)
 		plain = plain && key.Value == nil
 	}
 	switch {
@@ -306,6 +325,125 @@ func (c *speller) aggregate(x *plan.Aggregate) ([]string, *emit.Cannot) {
 		text += " by " + strings.Join(keys, ", ")
 	}
 	return append(lines, text), nil
+}
+
+// aggs writes the aggregates of a summarize step.
+func (c *speller) aggs(x *plan.Aggregate) ([]string, *emit.Cannot) {
+	out := make([]string, len(x.Aggs))
+	for i, a := range x.Aggs {
+		call, no := c.agg(a)
+		if no != nil {
+			return nil, no
+		}
+		if a.Name != defaultName(call) {
+			call = c.column(a.Name, x.Span) + " = " + call
+		}
+		out[i] = call
+	}
+	return out, nil
+}
+
+// perRow adds each group's aggregates to its rows: the input gets a name, and
+// its summary is looked up by the keys, or by a constant when there are none.
+func (c *speller) perRow(x *plan.Aggregate) ([]string, *emit.Cannot) {
+	if len(x.Aggs) == 0 {
+		return nil, emit.No(plan.NotMapped, "aggregate")
+	}
+	keys := make([]string, len(x.Keys))
+	for i, key := range x.Keys {
+		if key.Value != nil {
+			return nil, emit.No(plan.NotMapped, "aggregate")
+		}
+		keys[i] = c.column(key.Name, x.Span)
+	}
+	aggs, no := c.aggs(x)
+	if no != nil {
+		return nil, no
+	}
+	name := "_stats" + strconv.Itoa(c.perRowNumber(x))
+	inner, on := name, strings.Join(keys, ", ")
+	if !x.KeepMissing {
+		for _, key := range x.Keys {
+			inner += " | where isnotempty(" + c.column(key.Name, x.Span) + ")"
+		}
+	}
+	inner += " | summarize " + strings.Join(aggs, ", ")
+	lines := []string{"as " + name}
+	if len(keys) > 0 {
+		inner += " by " + on
+	} else {
+		on = perRowKey
+		lines = append(lines, "extend "+perRowKey+" = 1")
+		inner += " | extend " + perRowKey + " = 1"
+	}
+	lines = append(lines, "lookup kind=leftouter ("+inner+") on "+on)
+	if len(keys) == 0 {
+		lines = append(lines, "project-away "+perRowKey)
+	}
+	if !c.own {
+		c.columnNote(x.Span)
+	}
+	return lines, nil
+}
+
+// perRowNumber counts the aggregations per row up to and including x.
+func (c *speller) perRowNumber(x *plan.Aggregate) int {
+	n, found := 0, 0
+	c.walkStages(func(_ []plan.Stage, _ int, st plan.Stage) {
+		if agg, ok := st.(*plan.Aggregate); ok && agg.Scope == plan.PerRow {
+			if n++; agg == x {
+				found = n
+			}
+		}
+	})
+	return found
+}
+
+// walkStages calls visit for every stage of the query, in order.
+func (c *speller) walkStages(visit func(stages []plan.Stage, i int, st plan.Stage)) {
+	q := c.w.Query()
+	var walk func(p *plan.Pipeline)
+	walk = func(p *plan.Pipeline) {
+		if p == nil {
+			return
+		}
+		if p.Source != nil {
+			for _, sub := range p.Source.Sub {
+				walk(sub)
+			}
+		}
+		for i, st := range p.Stages {
+			for _, sub := range plan.SubPipelines(st) {
+				walk(sub)
+			}
+			visit(p.Stages, i, st)
+		}
+	}
+	for _, let := range q.Lets {
+		walk(let.Table)
+	}
+	walk(q.Root)
+}
+
+// wouldTakeKey reports whether the step before the aggregation computes one of
+// its plain keys. Reading folds that step into the key, so the computed keys
+// are then written as steps of their own, which keeps the assignment before
+// them apart.
+func (c *speller) wouldTakeKey(x *plan.Aggregate) bool {
+	taken := false
+	c.walkStages(func(stages []plan.Stage, i int, st plan.Stage) {
+		if st != plan.Stage(x) || i == 0 {
+			return
+		}
+		set, ok := stages[i-1].(*plan.Extend)
+		if !ok || len(set.Sets) != 1 {
+			return
+		}
+		for _, key := range x.Keys {
+			taken = taken || key.Value == nil && key.Name == set.Sets[0].Name
+		}
+	})
+	return taken
 }
 
 // defaultName is the column KQL gives an aggregate written without one: the
@@ -432,7 +570,7 @@ func (c *speller) dedup(x *plan.Dedup) ([]string, *emit.Cannot) {
 			return nil, emit.No(plan.NotMapped, "dedup")
 		}
 		keys[i] = plan.Key{Name: f.Name}
-		names[i] = columnName(f.Name)
+		names[i] = c.column(f.Name, x.Span)
 	}
 	var lines []string
 	if !x.KeepMissing {
@@ -483,7 +621,7 @@ func (c *speller) join(x *plan.Join) ([]string, *emit.Cannot) {
 	if x.FirstMatch {
 		names := make([]string, len(x.Keys))
 		for i, key := range x.Keys {
-			names[i] = columnName(key.Right)
+			names[i] = c.column(key.Right, x.Span)
 		}
 		right += " | summarize take_any(*) by " + strings.Join(names, ", ")
 		c.w.Note(x.Span, "row-order", "KQL takes any one matching row of the right side, not the first one.")
@@ -521,17 +659,17 @@ func (c *speller) lookup(x *plan.Lookup) ([]string, *emit.Cannot) {
 		for _, key := range x.Keys {
 			if !seen[key.Right] {
 				seen[key.Right] = true
-				cols = append(cols, columnName(key.Right))
+				cols = append(cols, c.column(key.Right, x.Span))
 			}
 		}
 		for _, col := range x.Out {
 			switch from := col.From.(type) {
 			case nil:
 				if !seen[col.Name] {
-					cols = append(cols, columnName(col.Name))
+					cols = append(cols, c.column(col.Name, x.Span))
 				}
 			case *plan.Field:
-				cols = append(cols, columnName(col.Name)+" = "+c.field(from.Name))
+				cols = append(cols, c.column(col.Name, x.Span)+" = "+c.field(from.Name))
 			default:
 				return nil, emit.No(plan.NotMapped, "lookup")
 			}
@@ -581,7 +719,7 @@ func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
 	from := c.value(x.From)
 	items := make([]string, len(x.Names))
 	for i, name := range x.Names {
-		items[i] = columnName(name) + " = extract(" + quote(pattern) + ", " + strconv.Itoa(groups[i]) + ", " + from + ")"
+		items[i] = c.column(name, x.Span) + " = extract(" + quote(pattern) + ", " + strconv.Itoa(groups[i]) + ", " + from + ")"
 	}
 	if len(items) == 0 {
 		return nil, emit.No(plan.NotMapped, "extract")

@@ -41,6 +41,7 @@ type chunk struct {
 	comments []comment
 	blocks   []plan.Span // "/* */" text, which KQL does not have
 	end      int         // end of the last token or "/* */" block
+	repaired []plan.Span // strings in typographic quotes
 	// open is set when the chunk ends inside a string, a comment or a bracket.
 	open bool
 }
@@ -313,10 +314,64 @@ func (l *lexer) emit(kind tokKind, start int, text string) {
 
 var operators = []string{"==", "=~", "!=", "!~", "<>", "<=", ">=", "..", "=>", "||", "&&"}
 
+// unescape writes the character that a backslash before c stands for.
+func unescape(b *strings.Builder, c byte) {
+	switch c {
+	case 'n':
+		b.WriteByte('\n')
+	case 'r':
+		b.WriteByte('\r')
+	case 't':
+		b.WriteByte('\t')
+	case '\\', '"', '\'':
+		b.WriteByte(c)
+	default:
+		// Not a KQL escape: keep both characters.
+		b.WriteByte('\\')
+		b.WriteByte(c)
+	}
+}
+
+// typographic are the quotation marks that text copied from a web page holds
+// where KQL has " and '.
+var typographic = map[rune]string{'“': "“”", '”': "“”", '‘': "‘’", '’': "‘’"}
+
+// pasted reads a string in typographic quotes. It reports false when there is
+// none: no such quote here, or no closing one on the line.
+func (l *lexer) pasted() bool {
+	start := l.i
+	open, size := utf8.DecodeRuneInString(l.text[start:])
+	closing, ok := typographic[open]
+	if !ok {
+		return false
+	}
+	rest := l.text[start+size : lineEnd(l.text, start)]
+	end := strings.IndexAny(rest, closing)
+	if end < 0 {
+		return false
+	}
+	_, after := utf8.DecodeRuneInString(rest[end:])
+	l.i = start + size + end + after
+	l.out.repaired = append(l.out.repaired, plan.Span{Start: start, End: l.i})
+	var b strings.Builder
+	for i := 0; i < end; i++ {
+		if rest[i] == '\\' && i+1 < end {
+			i++
+			unescape(&b, rest[i])
+			continue
+		}
+		b.WriteByte(rest[i])
+	}
+	l.emit(tString, start, b.String())
+	return true
+}
+
 func (l *lexer) next() {
 	text, start := l.text, l.i
 	c := text[start]
 	switch {
+	case c >= utf8.RuneSelf && l.pasted():
+		return
 	case c == '"' || c == '\'':
 		l.quoted(start, start, false)
 		return
@@ -460,20 +515,7 @@ func (l *lexer) quoted(start, quote int, verbatim bool) {
 			return
 		case c == '\\' && !verbatim && i+1 < len(text) && text[i+1] != '\n':
 			i++
-			switch text[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 'r':
-				b.WriteByte('\r')
-			case 't':
-				b.WriteByte('\t')
-			case '\\', '"', '\'':
-				b.WriteByte(text[i])
-			default:
-				// Not a KQL escape: keep both characters.
-				b.WriteByte('\\')
-				b.WriteByte(text[i])
-			}
+			unescape(&b, text[i])
 		default:
 			b.WriteByte(c)
 		}

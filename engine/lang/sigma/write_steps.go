@@ -15,7 +15,7 @@ type aggregation struct {
 }
 
 // aggregationText writes what an aggregation of a rule can say.
-func aggregationText(x *plan.Aggregate, w *emit.Writer) (aggregation, *emit.Cannot) {
+func aggregationText(x *plan.Aggregate, t timeField, w *emit.Writer) (aggregation, *emit.Cannot) {
 	var out aggregation
 	fail := func(c *emit.Cannot) (aggregation, *emit.Cannot) { return aggregation{}, c }
 	if x.Scope != plan.PerGroup || len(x.Aggs) != 1 {
@@ -26,11 +26,23 @@ func aggregationText(x *plan.Aggregate, w *emit.Writer) (aggregation, *emit.Cann
 		return fail(no(whatAggregate))
 	}
 	name := func(e plan.Expr) (string, *emit.Cannot) {
-		field, ok := e.(*plan.Field)
-		if !ok || !aggregationName.MatchString(field.Name) || aggregationWords.FindString(field.Name) != field.Name {
+		var written string
+		switch x := e.(type) {
+		case *plan.Field:
+			written = x.Name
+		case *plan.EventTime:
+			written = plan.TimeName
+		default:
 			return "", no("aggregate-field")
 		}
-		return field.Name, nil
+		written, c := t.spell(written)
+		if c != nil {
+			return "", c
+		}
+		if !aggregationName.MatchString(written) || aggregationWords.FindString(written) != written {
+			return "", no("aggregate-field")
+		}
+		return written, nil
 	}
 	fn := agg.Fn
 	switch {
@@ -91,33 +103,80 @@ func bucketSize(e plan.Expr) (string, bool) {
 
 var compareSigns = map[plan.CmpOp]string{plan.Eq: "=", plan.Lt: "<", plan.Le: "<=", plan.Gt: ">", plan.Ge: ">="}
 
-// thresholdText writes the comparison of the aggregate with a number.
-func thresholdText(agg *plan.Aggregate, f *plan.Filter) (string, bool) {
-	cmp, ok := f.Cond.(*plan.Cmp)
-	if !ok || agg == nil || len(agg.Aggs) != 1 {
-		return "", false
-	}
-	field, isField := cmp.L.(*plan.Field)
-	number, isNumber := cmp.R.(*plan.Lit)
-	if !isField || !isNumber || field.Name != agg.Aggs[0].Name || compareSigns[cmp.Op] == "" {
-		return "", false
-	}
-	if number.Kind != plan.Int && number.Kind != plan.Float || !decimalInt.MatchString(number.Text) && !decimalFloat.MatchString(number.Text) {
-		return "", false
-	}
-	return " " + compareSigns[cmp.Op] + " " + number.Text, true
+// bound is one comparison of the aggregate with a number.
+type bound struct {
+	op     plan.CmpOp
+	number string
 }
 
-// checkSequence says whether a temporal correlation says the same.
-func checkSequence(x *plan.Sequence) *emit.Cannot {
-	if x.Until != nil || x.MaxSpan == nil || !timespan.MatchString(x.MaxSpan.Text) || len(x.Steps) < 2 || slices.Contains(x.By, "") {
+// thresholdsOf reads a filter on the result of the aggregation: comparisons of
+// the aggregate with numbers, all of which must hold.
+func thresholdsOf(agg *plan.Aggregate, f *plan.Filter) ([]bound, bool) {
+	if agg == nil || len(agg.Aggs) != 1 {
+		return nil, false
+	}
+	items := []plan.Expr{f.Cond}
+	if and, ok := f.Cond.(*plan.And); ok {
+		items = and.Items
+	}
+	var out []bound
+	seen := map[plan.CmpOp]bool{}
+	for _, item := range items {
+		cmp, ok := item.(*plan.Cmp)
+		if !ok {
+			return nil, false
+		}
+		field, isField := cmp.L.(*plan.Field)
+		number, isNumber := cmp.R.(*plan.Lit)
+		if !isField || !isNumber || field.Name != agg.Aggs[0].Name || compareSigns[cmp.Op] == "" || seen[cmp.Op] {
+			return nil, false
+		}
+		if number.Kind != plan.Int && number.Kind != plan.Float || !decimalInt.MatchString(number.Text) && !decimalFloat.MatchString(number.Text) {
+			return nil, false
+		}
+		seen[cmp.Op] = true
+		out = append(out, bound{cmp.Op, number.Text})
+	}
+	return out, len(out) > 0
+}
+
+// countsInWindows says whether a correlation can hold the count: it counts
+// events or distinct values in time windows, against whole numbers.
+func countsInWindows(agg *plan.Aggregate, bounds []bound, t timeField) bool {
+	head, c := aggregationText(agg, t, nil)
+	if c != nil || head.window == "" {
+		return false
+	}
+	if fn := agg.Aggs[0].Fn; fn != plan.AggCount && fn != plan.AggDCount {
+		return false
+	}
+	for _, b := range bounds {
+		if !decimalInt.MatchString(b.number) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkSequence says whether a temporal correlation says the same: a time
+// span, and steps that each match once. Join fields that differ between the
+// steps are field aliases, so every step needs the same number of them.
+func checkSequence(x *plan.Sequence, t timeField) *emit.Cannot {
+	if x.Until != nil || x.MaxSpan == nil || !timespan.MatchString(x.MaxSpan.Text) || len(x.Steps) < 2 {
 		return no(whatSequence)
 	}
+	names := slices.Clone(x.By)
 	for _, step := range x.Steps {
-		if len(step.By) > 0 || step.Missing || step.Runs != "" {
+		if len(step.By) != len(x.Steps[0].By) || step.Missing || step.Runs != "" {
 			return no(whatSequence)
 		}
-		if _, c := buildCondition(step.Cond, step.Span, nil); c != nil {
+		names = append(names, step.By...)
+		if _, c := buildCondition(step.Cond, step.Span, t, nil); c != nil {
+			return c
+		}
+	}
+	for _, name := range names {
+		if _, c := t.spell(name); c != nil {
 			return c
 		}
 	}

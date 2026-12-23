@@ -30,8 +30,17 @@ func quote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
+// spelledName is how SPL calls a field the plan names.
+func spelledName(name string) string {
+	if name == plan.TimeName {
+		return timeField
+	}
+	return name
+}
+
 // column writes a field name as a command argument.
 func column(name string) string {
+	name = spelledName(name)
 	if bareColumn.MatchString(name) && !keywords[name] {
 		return name
 	}
@@ -48,6 +57,7 @@ func word(s string) string {
 
 // reference writes a field name inside an expression.
 func reference(name string) string {
+	name = spelledName(name)
 	if identifier.MatchString(name) && !keywords[strings.ToUpper(name)] {
 		return name
 	}

@@ -13,6 +13,7 @@ const TimeName = "@time"
 //
 //   - The fields the language uses for the time of the event (timeNames)
 //     become EventTime where they are read and TimeName where they are named.
+//     The first of them that the query uses is kept in Query.TimeField.
 //   - A step that computes one field, directly followed by the aggregation
 //     that groups by it, becomes that aggregation's key (KQL "summarize by
 //     bin(t, 1h)" and SPL "bin _time span=1h | stats by _time" are one plan).
@@ -23,7 +24,7 @@ func Finish(q *Query, timeNames ...string) *Query {
 		return nil
 	}
 	if len(timeNames) > 0 {
-		t := timeNamer{names: map[string]bool{}}
+		t := &timeNamer{names: map[string]bool{}}
 		for _, name := range timeNames {
 			t.names[name] = true
 		}
@@ -32,23 +33,42 @@ func Finish(q *Query, timeNames ...string) *Query {
 			let.Table = t.pipeline(MapPipeline(let.Table, t.read))
 		}
 		q.Root = t.pipeline(MapPipeline(q.Root, t.read))
+		q.TimeField = t.used
 	}
 	for _, let := range q.Lets {
 		normalize(let.Table)
+		for _, sub := range exprPipelines(let.Value) {
+			normalize(sub)
+		}
 	}
 	normalize(q.Root)
 	return q
 }
 
-type timeNamer struct{ names map[string]bool }
+type timeNamer struct {
+	names map[string]bool
+	// used is the first of the names that the query uses.
+	used string
+}
+
+// is reports whether name is one of the event-time names, and notes its use.
+func (t *timeNamer) is(name string) bool {
+	if !t.names[name] {
+		return false
+	}
+	if t.used == "" {
+		t.used = name
+	}
+	return true
+}
 
 // read turns a read of the event-time field into EventTime. Sub-queries
 // inside an expression get their names done here, because only Map reaches
 // them.
-func (t timeNamer) read(e Expr) Expr {
+func (t *timeNamer) read(e Expr) Expr {
 	switch x := e.(type) {
 	case *Field:
-		if t.names[x.Name] {
+		if t.is(x.Name) {
 			return &EventTime{Span: x.Span}
 		}
 	case *InQuery:
@@ -59,20 +79,20 @@ func (t timeNamer) read(e Expr) Expr {
 	return e
 }
 
-func (t timeNamer) name(name string) string {
-	if t.names[name] {
+func (t *timeNamer) name(name string) string {
+	if t.is(name) {
 		return TimeName
 	}
 	return name
 }
 
-func (t timeNamer) list(names []string) {
+func (t *timeNamer) list(names []string) {
 	for i, name := range names {
 		names[i] = t.name(name)
 	}
 }
 
-func (t timeNamer) cols(cols []Col) {
+func (t *timeNamer) cols(cols []Col) {
 	for i := range cols {
 		if !cols[i].Glob {
 			cols[i].Name = t.name(cols[i].Name)
@@ -80,7 +100,7 @@ func (t timeNamer) cols(cols []Col) {
 	}
 }
 
-func (t timeNamer) keys(keys []JoinKey) {
+func (t *timeNamer) keys(keys []JoinKey) {
 	for i := range keys {
 		keys[i].Left, keys[i].Right = t.name(keys[i].Left), t.name(keys[i].Right)
 	}
@@ -89,7 +109,7 @@ func (t timeNamer) keys(keys []JoinKey) {
 // pipeline renames in place: p is a fresh copy from MapPipeline. It enters
 // the pipelines that are part of the structure; those inside expressions are
 // done by read.
-func (t timeNamer) pipeline(p *Pipeline) *Pipeline {
+func (t *timeNamer) pipeline(p *Pipeline) *Pipeline {
 	if p == nil {
 		return nil
 	}
@@ -187,6 +207,18 @@ func normalize(p *Pipeline) {
 // value. Nothing else may read the field in that aggregation, because there
 // it would mean the value before the step.
 func fuseKeys(stages []Stage) []Stage {
+	// One pass joins the step next to the aggregation; the step before it is
+	// then the next one. The result must not change when it is finished again.
+	for {
+		out := fuseOnce(stages)
+		if len(out) == len(stages) {
+			return out
+		}
+		stages = out
+	}
+}
+
+func fuseOnce(stages []Stage) []Stage {
 	sameStep := func(a, b Stage) bool { return !a.Pos().Empty() && a.Pos() == b.Pos() }
 	var out []Stage
 	for i := 0; i < len(stages); i++ {

@@ -140,8 +140,6 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 		switch x := v.(type) {
 		case *plan.Field:
 			agg.Keys = append(agg.Keys, plan.Key{Span: x.Span, Name: x.Name})
-		case *plan.EventTime:
-			agg.Keys = append(agg.Keys, plan.Key{Span: x.Span, Name: eventTimeField, Value: x})
 		default:
 			return nil, false
 		}

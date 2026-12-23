@@ -323,6 +323,14 @@ source none
 filter (eq $a 1)
 aggregate keep-missing by [user, host.name] [count=count()]
 
+@@ case: count by the event time
+any where a == 1 | count @timestamp
+@@ plan
+eql
+source none
+filter (eq $a 1)
+aggregate by [@time] [count=count()]
+
 @@ case: unique
 any where a == 1 | unique pid parent.pid
 @@ plan
@@ -484,12 +492,14 @@ eql
 source none
 opaque unreadable eql "   "
 
-@@ case: @timestamp is the event time
-any where @timestamp > "2024-01-01" and `@timestamp` != null
+@@ case: @timestamp is the event time, read or named
+any where @timestamp > "2024-01-01" or `@timestamp` == null | unique @timestamp | sort @timestamp
 @@ plan
 eql
 source none
-filter (and (gt $@time "2024-01-01") (not (isnull $@time)))
+filter (or (gt $@time "2024-01-01") (isnull $@time))
+dedup keep-missing [$@time]
+sort [$@time asc nulls-last]
 
 @@ case: the optional marker says nothing in a null test
 any where ?a != null and ?b == null

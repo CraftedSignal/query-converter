@@ -184,7 +184,7 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 	// carried text.
 	outside := carried[:0:0]
 	for _, c := range carried {
-		if c.Reason != plan.Comment || !heldBy(refused, c.Span) {
+		if c.Reason != plan.Comment || !heldBy(refused, c.Span, c.Text) {
 			outside = append(outside, c)
 		}
 	}

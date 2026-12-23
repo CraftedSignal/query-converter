@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -294,11 +295,17 @@ func (p *printer) compare(c *plan.Cmp, negated bool) (piece, *emit.Cannot) {
 	if c.CI && c.Op == plan.Eq {
 		write = p.folded
 	}
-	l, no := write(c.L)
+	left, right := c.L, c.R
+	if n, ok := p.elapsed(left, right); ok {
+		right = n
+	} else if n, ok := p.elapsed(right, left); ok {
+		left = n
+	}
+	l, no := write(left)
 	if no != nil {
 		return l, no
 	}
-	r, no := write(c.R)
+	r, no := write(right)
 	if no != nil {
 		return r, no
 	}
@@ -310,6 +317,55 @@ func (p *printer) compare(c *plan.Cmp, negated bool) (piece, *emit.Cannot) {
 		sign = "!="
 	}
 	return piece{text: l.at(bindSum) + " " + sign + " " + r.at(bindSum), bind: bindCompare}, nil
+}
+
+// elapsed gives a timespan compared with the difference of two times as the
+// number of seconds eval gets from subtracting them.
+func (p *printer) elapsed(difference, span plan.Expr) (plan.Expr, bool) {
+	n, ok := seconds(span)
+	if l, lit := span.(*plan.Lit); lit && l.Kind == plan.Duration && zeroSpan.MatchString(l.Text) {
+		n, ok = 0, true
+	}
+	if !ok || !p.subtracted(difference) {
+		return nil, false
+	}
+	if p.foreign() {
+		p.note(span.Pos(), "time-format", "The times are subtracted as epoch seconds, which a time held as text is not.")
+	}
+	return &plan.Lit{Span: span.Pos(), Kind: plan.Int, Text: strconv.Itoa(n)}, true
+}
+
+var zeroSpan = regexp.MustCompile(`^0+[smhdw]$`)
+
+// subtraction reports the difference of two values, or its size.
+func subtraction(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Arith:
+		_, span := x.R.(*plan.Lit)
+		return x.Op == "-" && !span
+	case *plan.Call:
+		return x.Fn == plan.FnAbs && len(x.Args) == 1 && subtraction(x.Args[0])
+	}
+	return false
+}
+
+// subtracted reports the difference of two times, or a field an earlier step
+// set to one.
+func (p *printer) subtracted(e plan.Expr) bool {
+	f, field := e.(*plan.Field)
+	if !field {
+		return subtraction(e)
+	}
+	for i := p.at - 1; i >= 0 && i < len(p.stages); i-- {
+		if x, ok := p.stages[i].(*plan.Extend); ok {
+			for _, set := range x.Sets {
+				if set.Name == f.Name {
+					return subtraction(set.Value)
+				}
+			}
+		}
+	}
+	return false
 }
 
 // likeText writes wildcard tokens as a LIKE pattern. ok is false when the
@@ -599,7 +655,7 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 	if input, path, ok := jsonPath(x); ok {
 		p.json(x.Span)
 		v, no := p.value(input)
-		return atomic("spath(" + v.text + ", " + quote(path) + ")"), no
+		return atomic("json_extract(" + v.text + ", " + quote(path) + ")"), no
 	}
 	// A member of one element of an array: take the element, then read it.
 	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.String && plainKey(key.Text) {
@@ -607,7 +663,7 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 			if n, ok := at.Key.(*plan.Lit); ok && n.Kind == plan.Int && jsonText(at.X) {
 				p.json(x.Span)
 				v, no := p.value(at.X)
-				return atomic("spath(mvindex(spath(" + v.text + `, "{}"), ` + n.Text + "), " + quote(key.Text) + ")"), no
+				return atomic("json_extract(" + v.text + ", " + quote("{"+n.Text+"}."+key.Text) + ")"), no
 			}
 		}
 	}

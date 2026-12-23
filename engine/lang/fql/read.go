@@ -26,10 +26,12 @@ func Read(text string) *plan.Query {
 	q.Draft = unfinished(tokens)
 	if q.Draft || len(tokens) == 0 {
 		q.Root.Stages = []plan.Stage{unreadable(plan.Span{End: len(text)}, text)}
-		return q
+		return plan.Finish(q)
 	}
 	readSteps(q, tokens)
-	return q
+	// No name is passed: the property that holds the event time differs per
+	// Falcon data set.
+	return plan.Finish(q)
 }
 
 // unfinished reports whether the user is still typing: the text ends inside a

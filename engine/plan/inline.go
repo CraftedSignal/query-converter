@@ -7,7 +7,8 @@ type Inlined struct {
 	// because a use could not be replaced; a writer carries those together
 	// with every step for which UsesLet is true.
 	Query *Query
-	// Unused are the bindings nothing refers to. They change no result.
+	// Unused are the bindings the query does not refer to, directly or through
+	// another binding. They change no result.
 	Unused []*Let
 }
 
@@ -66,13 +67,27 @@ func InlineLets(q *Query) Inlined {
 			markUses(let.Table, used)
 		}
 	}
+	// A value that was put in place is in the output only when the query
+	// reaches the binding: directly, or through a binding it reaches.
+	reached := map[string]bool{}
+	markUses(q.Root, reached)
+	for i := len(q.Lets) - 1; i >= 0; i-- {
+		let := q.Lets[i]
+		if !reached[let.Name] {
+			continue
+		}
+		Walk(let.Value, func(n Expr) { markExpr(n, reached) })
+		if let.Table != nil {
+			markUses(let.Table, reached)
+		}
+	}
 	result := Inlined{Query: &out}
 	for _, let := range all {
 		_, inlinable := in.lets[let.Name]
 		switch {
 		case used[let.Name]:
 			out.Lets = append(out.Lets, let)
-		case !inlinable || !in.replaced[let.Name]:
+		case !inlinable || !in.replaced[let.Name] || !reached[let.Name]:
 			result.Unused = append(result.Unused, let)
 		}
 	}

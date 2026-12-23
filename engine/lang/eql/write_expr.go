@@ -268,7 +268,8 @@ func (w *writer) negation(n *plan.Not) (guards []string, rest string, no *emit.C
 				continue // never unknown
 			}
 			for _, name := range plan.Reads(item) {
-				if !seen[name] {
+				// The event time is never missing.
+				if !seen[name] && name != plan.TimeName {
 					seen[name] = true
 					guards = append(guards, "?"+fieldName(name)+" == null")
 				}
@@ -295,6 +296,68 @@ func (w *writer) negation(n *plan.Not) (guards []string, rest string, no *emit.C
 }
 
 var cmpText = map[plan.CmpOp]string{plan.Eq: "==", plan.Lt: "<", plan.Le: "<=", plan.Gt: ">", plan.Ge: ">="}
+
+// caseless turns a test of a lower- or upper-cased value against text of that
+// case into the test of the value itself that ignores case, which EQL can say,
+// while it has no case functions. Other expressions stay.
+func caseless(e plan.Expr) plan.Expr {
+	// folded returns the value inside a case function whose result can equal
+	// each of the texts.
+	folded := func(x plan.Expr, texts ...string) (plan.Expr, bool) {
+		c, ok := x.(*plan.Call)
+		if !ok || len(c.Args) != 1 || (c.Fn != plan.FnLower && c.Fn != plan.FnUpper) {
+			return nil, false
+		}
+		fold := strings.ToLower
+		if c.Fn == plan.FnUpper {
+			fold = strings.ToUpper
+		}
+		for _, text := range texts {
+			if text == "" || fold(text) != text {
+				return nil, false
+			}
+		}
+		return c.Args[0], true
+	}
+	text := func(x plan.Expr) string {
+		if lit, ok := x.(*plan.Lit); ok && lit.Kind == plan.String {
+			return lit.Text
+		}
+		return "" // never accepted
+	}
+	switch x := e.(type) {
+	case *plan.Cmp:
+		if inner, ok := folded(x.L, text(x.R)); ok && x.Op == plan.Eq && !x.CI {
+			return &plan.Cmp{Span: x.Span, Op: x.Op, L: inner, R: x.R, CI: true}
+		}
+	case *plan.In:
+		texts := make([]string, len(x.Items))
+		for i, item := range x.Items {
+			texts[i] = text(item)
+		}
+		if inner, ok := folded(x.X, texts...); ok && !x.CI && len(texts) > 0 {
+			return &plan.In{Span: x.Span, X: inner, Items: x.Items, CI: true}
+		}
+	case *plan.Match:
+		var texts []string
+		switch x.Kind {
+		case plan.Contains, plan.Prefix, plan.Suffix, plan.Term, plan.TermPrefix, plan.TermSuffix:
+			texts = []string{text(x.Pattern)}
+		case plan.Glob:
+			for _, t := range x.Glob {
+				if t.Lit != "" {
+					texts = append(texts, t.Lit)
+				}
+			}
+		}
+		if inner, ok := folded(x.X, texts...); ok && !x.CI && len(texts) > 0 {
+			out := *x
+			out.X, out.CI = inner, true
+			return &out
+		}
+	}
+	return e
+}
 
 // timeBound reports whether c bounds the event time by a moment: the search
 // request carries such a window, not the query text.

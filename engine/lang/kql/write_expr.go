@@ -86,6 +86,9 @@ func newSpeller(w *emit.Writer) *speller {
 // field writes a reference to a field. A KQL query keeps its dotted paths; in
 // a plan of another language a dot belongs to the column name.
 func (c *speller) field(name string) string {
+	if name == plan.TimeName {
+		return c.timeName(plan.Span{})
+	}
 	if identifier(name) || c.own && dottedPath(name) && !c.bracketed(name) {
 		return name
 	}
@@ -482,9 +485,23 @@ func (c *speller) match(x *plan.Match, negated bool) frag {
 	if negated {
 		not = "!"
 	}
-	// A where step can search the whole row for a term or a text only.
-	if _, row := x.X.(*plan.AnyField); row && !c.own && x.Kind != plan.Term && x.Kind != plan.Contains {
-		return c.cannot(plan.NotMapped, "any-field")
+	if _, row := x.X.(*plan.AnyField); row {
+		if !c.own && x.Kind != plan.Term {
+			c.w.Note(x.Span, "term-match", "The source searches the event text; KQL looks at each column.")
+		}
+		// "*" takes has, hasprefix, hassuffix, contains and matches regex, so
+		// a test of the start or end of a value is a regular expression.
+		if lit, ok := x.Pattern.(*plan.Lit); ok && (x.Kind == plan.Prefix || x.Kind == plan.Suffix) {
+			pattern := regexp.QuoteMeta(lit.Text)
+			if x.Kind == plan.Prefix {
+				pattern = "^" + pattern
+			} else {
+				pattern += "$"
+			}
+			anchored := *x
+			anchored.Kind, anchored.Flavor, anchored.Pattern = plan.Regex, plan.KQL, &plan.Lit{Kind: plan.String, Text: pattern}
+			x = &anchored
+		}
 	}
 	if op, ok := matchOperators[x.Kind]; ok {
 		if !x.CI {
@@ -617,11 +634,23 @@ func (c *speller) in(x *plan.In, negated bool) frag {
 }
 
 func (c *speller) inQuery(x *plan.InQuery, negated bool) frag {
+	// Of the other ways to match the values of a table, KQL has has_any only.
+	if x.Kind != "" && (x.Kind != plan.Term || !x.CI) {
+		return c.cannot(plan.NoEquivalent, "sub-query-match")
+	}
 	sub, no := subquery(x.Sub, c.w)
 	if no != nil {
 		return c.cannot(no.Reason, no.What)
 	}
-	if x.Sub == nil || len(x.Sub.Stages) == 0 && x.Sub.Source.Kind != plan.SourceUnion {
+	bare := x.Sub != nil && len(x.Sub.Stages) == 0 && x.Sub.Source.Kind != plan.SourceUnion
+	if x.Kind == plan.Term {
+		test := atom(c.operand(x.X, lvlAdd) + " has_any (" + sub + ")")
+		if negated {
+			return atom("not(" + test.String() + ")")
+		}
+		return leveled(test.String(), lvlTest)
+	}
+	if x.Sub == nil || bare {
 		// A table name alone in the brackets reads as a value.
 		return c.cannot(plan.NotMapped, "sub-query")
 	}

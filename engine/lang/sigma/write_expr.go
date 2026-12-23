@@ -48,14 +48,33 @@ const (
 	opNot = "not"
 )
 
+// timeField is what the source query calls the time of the event. Sigma has no
+// name of its own for it, so that name is written like any field name; without
+// one a name that means the event time cannot be said.
+type timeField string
+
+// spell returns the key for a field name of the plan.
+func (t timeField) spell(name string) (string, *emit.Cannot) {
+	if name == plan.TimeName {
+		if name = string(t); name == "" {
+			return "", no(whatEventTime)
+		}
+	}
+	if name == "" || strings.Contains(name, "|") || !utf8.ValidString(name) {
+		return "", no("field-name")
+	}
+	return name, nil
+}
+
 // builder turns a condition of the plan into selections.
 type builder struct {
+	time timeField
 	w    *emit.Writer // nil while only checking
 	span plan.Span
 }
 
-func buildCondition(cond plan.Expr, span plan.Span, w *emit.Writer) (*node, *emit.Cannot) {
-	b := &builder{w: w, span: span}
+func buildCondition(cond plan.Expr, span plan.Span, t timeField, w *emit.Writer) (*node, *emit.Cannot) {
+	b := &builder{time: t, w: w, span: span}
 	return b.build(plan.Regroup(tidy(cond)))
 }
 
@@ -352,17 +371,14 @@ func (b *builder) or(items []plan.Expr) (*node, *emit.Cannot) {
 }
 
 // fieldName returns the key part of a field.
-func fieldName(e plan.Expr) (string, *emit.Cannot) {
+func (b *builder) fieldName(e plan.Expr) (string, *emit.Cannot) {
 	switch x := e.(type) {
 	case *plan.Field:
-		if x.Name == "" || strings.Contains(x.Name, "|") || !utf8.ValidString(x.Name) {
-			return "", no("field-name")
-		}
-		return x.Name, nil
+		return b.time.spell(x.Name)
 	case *plan.Call:
 		return "", no("fn:" + x.Native)
 	case *plan.EventTime:
-		return "", no("time-window")
+		return b.time.spell(plan.TimeName)
 	case *plan.OpaqueExpr:
 		return "", emit.No(x.Reason, x.What)
 	}
@@ -413,19 +429,22 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 	fail := func(c *emit.Cannot) (atom, *emit.Cannot) { return atom{}, c }
 	switch x := e.(type) {
 	case *plan.IsNull:
-		field, c := fieldName(x.X)
+		field, c := b.fieldName(x.X)
 		if c != nil {
 			return fail(c)
 		}
 		return one(field, "", nullValue)
 	case *plan.Cmp:
-		field, c := fieldName(x.L)
+		if isEventTime(x.L) || isEventTime(x.R) {
+			return fail(no(whatTimeWindow))
+		}
+		field, c := b.fieldName(x.L)
 		if c != nil {
 			return fail(c)
 		}
 		mods := compareWords[x.Op]
 		if other, ok := x.R.(*plan.Field); ok {
-			name, c := fieldName(other)
+			name, c := b.fieldName(other)
 			if c != nil {
 				return fail(c)
 			}
@@ -437,7 +456,7 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 		}
 		lit, ok := x.R.(*plan.Lit)
 		if !ok {
-			if _, c := fieldName(x.R); c != nil {
+			if _, c := b.fieldName(x.R); c != nil {
 				return fail(c)
 			}
 			return fail(no("computed-value"))
@@ -459,7 +478,10 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 		}
 		return one(field, mods, value)
 	case *plan.In:
-		field, c := fieldName(x.X)
+		if isEventTime(x.X) {
+			return fail(no(whatTimeWindow))
+		}
+		field, c := b.fieldName(x.X)
 		if c != nil {
 			return fail(c)
 		}
@@ -497,7 +519,7 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 		return fail(no("fn:" + x.Native))
 	case *plan.Field:
 		// A field used as a test holds where it is true.
-		name, c := fieldName(x)
+		name, c := b.fieldName(x)
 		if c != nil {
 			return fail(c)
 		}
@@ -517,7 +539,7 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 	if _, ok := x.X.(*plan.AnyField); ok {
 		keyword = true
 	} else {
-		name, c := fieldName(x.X)
+		name, c := b.fieldName(x.X)
 		if c != nil {
 			return fail(c)
 		}
@@ -557,7 +579,7 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 		if !isField || word == "" || keyword {
 			return fail(no("computed-value"))
 		}
-		name, c := fieldName(other)
+		name, c := b.fieldName(other)
 		if c != nil {
 			return fail(c)
 		}
@@ -669,4 +691,9 @@ func tidy(e plan.Expr) plan.Expr {
 		return plan.OrOf(items...)
 	}
 	return e
+}
+
+func isEventTime(e plan.Expr) bool {
+	_, ok := e.(*plan.EventTime)
+	return ok
 }

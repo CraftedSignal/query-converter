@@ -13,7 +13,12 @@ var carriedLanguages = map[string]bool{plan.KQL: true, plan.SPL: true, plan.Sigm
 var carriedReasons = map[plan.Reason]bool{
 	plan.NoEquivalent: true, plan.NotMapped: true, plan.Unreadable: true, plan.External: true,
 	plan.Metadata: true, plan.Comment: true, plan.DataSource: true, plan.Display: true, plan.NoEffect: true,
+	timeRange: true,
 }
+
+// timeRange marks a time window that a language sets beside the query. It does
+// not make a translation partial.
+const timeRange plan.Reason = "time-range"
 
 // carried decodes the list of parts an earlier translation kept. It returns
 // the steps; the other entries become blocks. An entry that is not of the

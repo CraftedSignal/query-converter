@@ -37,7 +37,8 @@ type correlationRules struct {
 	kind     string
 	by       []string
 	timespan string
-	field    string // the counted field of value_count
+	field    string     // the counted field of value_count
+	aliases  [][]string // for each aliased group field, the field of each rule
 	bounds   []plan.Expr
 }
 
@@ -69,7 +70,7 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 			}
 		}
 	}
-	if correlation == nil || rules == 0 || correlation.find(keyLogsource) != nil || correlation.find(keyFields) != nil {
+	if correlation == nil || rules == 0 || correlation.find(keyLogsource) != nil {
 		return nil, false
 	}
 	var section map[string]any
@@ -79,6 +80,7 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 	out := &correlationRules{}
 	var names []string
 	var condition map[string]any
+	var aliases map[string]any
 	for key, value := range section {
 		ok := false
 		switch key {
@@ -93,6 +95,8 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 			ok = ok && timespan.MatchString(out.timespan)
 		case "generate":
 			ok = value == false
+		case "aliases":
+			aliases, ok = value.(map[string]any)
 		case keyCondition:
 			condition, ok = value.(map[string]any)
 		}
@@ -115,6 +119,9 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 	if out.timespan == "" || len(names) != rules {
 		return nil, false
 	}
+	if aliases != nil && (out.kind != temporal && out.kind != temporalOrdered || !out.readAliases(aliases, names)) {
+		return nil, false
+	}
 	used := map[*document]bool{}
 	for _, name := range names {
 		d := named[name]
@@ -128,6 +135,35 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 		}
 	}
 	return out, true
+}
+
+// readAliases takes the aliased group fields out of the shared ones: each
+// rule joins them under a field of its own. An alias must name a field for
+// every rule and be grouped by.
+func (c *correlationRules) readAliases(aliases map[string]any, rules []string) bool {
+	var shared []string
+	used := 0
+	for _, name := range c.by {
+		value, aliased := aliases[name]
+		if !aliased {
+			shared = append(shared, name)
+			continue
+		}
+		fields, ok := value.(map[string]any)
+		if !ok || len(fields) != len(rules) {
+			return false
+		}
+		column := make([]string, len(rules))
+		for i, rule := range rules {
+			if column[i], ok = fields[rule].(string); !ok || column[i] == "" {
+				return false
+			}
+		}
+		c.aliases = append(c.aliases, column)
+		used++
+	}
+	c.by = shared
+	return used == len(aliases)
 }
 
 // readCondition reads the bounds of a count, and the field of a value count.
@@ -161,7 +197,7 @@ const keyTimespan = "timespan"
 // plainRule says whether a rule is one event filter and nothing else.
 func plainRule(d *document) bool {
 	detection := d.find(keyDetection)
-	if detection == nil || d.find(keyFields) != nil || d.find(carriedKey) != nil || d.find(keyCorrelation) != nil || d.find("action") != nil {
+	if detection == nil || d.find(carriedKey) != nil || d.find(keyCorrelation) != nil || d.find("action") != nil {
 		return false
 	}
 	m := resolve(detection.value)
@@ -219,7 +255,7 @@ func (r *reader) correlation(docs []*document) bool {
 	cover := func(span plan.Span) { start, end = min(start, span.Start), max(end, span.End) }
 	var filters []plan.Expr
 	var steps []plan.SeqStep
-	for _, d := range rules.docs {
+	for i, d := range rules.docs {
 		detection := d.find(keyDetection)
 		stages, ok := r.detection(detection)
 		filter, plain := (*plan.Filter)(nil), false
@@ -232,7 +268,11 @@ func (r *reader) correlation(docs []*document) bool {
 		}
 		cover(detection.span)
 		filters = append(filters, filter.Cond)
-		steps = append(steps, plan.SeqStep{Span: detection.span, Cond: filter.Cond})
+		step := plan.SeqStep{Span: detection.span, Cond: filter.Cond}
+		for _, column := range rules.aliases {
+			step.By = append(step.By, column[i])
+		}
+		steps = append(steps, step)
 	}
 	sequence := rules.kind == temporal || rules.kind == temporalOrdered
 	sourced := false
@@ -246,6 +286,9 @@ func (r *reader) correlation(docs []*document) bool {
 			case e.name == keyCorrelation:
 				cover(e.span)
 				window = e.span
+			case e.name == keyFields:
+				// The fields a rule lists do not change what is correlated.
+				r.block(e.span, plan.Metadata, e.name)
 			case e.name == carriedKey:
 				carried = append(carried, e)
 			case e.name == keyLogsource:
@@ -254,7 +297,7 @@ func (r *reader) correlation(docs []*document) bool {
 					r.logsource(e)
 					sourced = true
 				}
-			case sequence && e.name == keyName && placeholderName.MatchString(e.value.Value):
+			case e.name == keyName && placeholderName.MatchString(e.value.Value):
 				r.q.Skipped = append(r.q.Skipped, e.span)
 			default:
 				r.metadata(e)

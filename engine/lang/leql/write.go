@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	leqlparser "github.com/craftedsignal/leql-parser"
-
 	"github.com/craftedsignal/query-converter/engine/emit"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -46,43 +44,7 @@ func declare(_, what string) plan.Reason {
 
 // Write renders a plan as one line of LEQL.
 func Write(q *plan.Query) plan.Result {
-	result := emit.WriteShape(emit.Shape{Lang: plan.LEQL, Accept: accept, Render: render, Declare: declare}, q)
-	return withUnion(q, withSource(q, result))
-}
-
-// withSource reports the data source as written when the skeleton no longer
-// sees it: a source that names a binding is replaced by the binding's steps.
-func withSource(q *plan.Query, result plan.Result) plan.Result {
-	if q.Root == nil || q.Root.Source == nil {
-		return result
-	}
-	o := q.Root.Source.Origin
-	if o == nil || o.Lang == plan.LEQL || slices.ContainsFunc(result.Carried, func(c plan.Carried) bool { return c.Text == o.Text || c.Holds(o.Span) }) {
-		return result
-	}
-	result.Carried = append([]plan.Carried{plan.CarriedOf(o)}, result.Carried...)
-	return result
-}
-
-// withUnion reports a union of sources. LEQL has no union and the skeleton
-// does not look into the branches: branches that only name data are carried
-// like any data source, branches with steps make the whole query a kept one.
-func withUnion(q *plan.Query, result plan.Result) plan.Result {
-	if q.Root == nil || q.Root.Source == nil || q.Root.Source.Kind != plan.SourceUnion {
-		return result
-	}
-	var sources []plan.Carried
-	for _, sub := range q.Root.Source.Sub {
-		if len(sub.Stages) > 0 || sub.Source == nil || sub.Source.Origin == nil {
-			return plan.Result{Carried: []plan.Carried{{
-				Lang: q.Lang, Text: q.Text, Reason: plan.NoEquivalent, What: whatUnion,
-				Span: plan.Span{End: len(q.Text)},
-			}}}
-		}
-		sources = append(sources, plan.CarriedOf(sub.Source.Origin))
-	}
-	result.Carried = append(sources, result.Carried...)
-	return result
+	return emit.WriteShape(emit.Shape{Lang: plan.LEQL, Accept: accept, Render: render, Declare: declare}, q)
 }
 
 // shape is what the taken steps have used up.
@@ -151,10 +113,6 @@ func (s shape) fits(st plan.Stage, extracted, more bool) *emit.Cannot {
 		}
 		return nil
 	case *plan.Opaque:
-		// The skeleton looks at the first stage of a step only.
-		if st.Lang != plan.LEQL || st.Reason == plan.Unreadable {
-			return emit.No(st.Reason, st.What)
-		}
 		return nil
 	case *plan.Filter:
 		switch {
@@ -278,7 +236,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 					// The pinned parser and the first tier take select() only
 					// beside where().
 					no = refuse("select-without-where")
-				} else if text, no = selection(st); no == nil {
+				} else if text, no = out.selection(st); no == nil {
 					c.selects = append(c.selects, text)
 				}
 			case *plan.Aggregate:
@@ -318,11 +276,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 	for _, list := range [][]string{c.selects, c.where, c.group, c.calculate, c.having, c.sort, c.limit, c.rest, c.timeslice} {
 		parts = append(parts, list...)
 	}
-	text := strings.Join(parts, " ")
-	if q.Lang != plan.LEQL && tooLarge(text) {
-		return "", -1, emit.No(plan.NotMapped, "query-size")
-	}
-	return text, -1, nil
+	return strings.Join(parts, " "), -1, nil
 }
 
 // filtered reports whether the taken steps give a where clause: a filter that
@@ -345,16 +299,7 @@ func filtered(taken [][]plan.Stage) bool {
 	return false
 }
 
-// parserCheckTokens is far below the size budgets of the pinned LEQL parser;
-// only longer texts are tried against it.
-const parserCheckTokens = 500
-
-// tooLarge reports a long query that the pinned parser does not take.
-func tooLarge(text string) bool {
-	return len(lex(text)) > parserCheckTokens && len(leqlparser.AnalyzeQuery(text).Errors) > 0
-}
-
-func selection(p *plan.Project) (string, *emit.Cannot) {
+func (out *writer) selection(p *plan.Project) (string, *emit.Cannot) {
 	if len(p.Cols) == 0 {
 		return "", emit.No(plan.NotMapped, whatProject)
 	}
@@ -365,19 +310,23 @@ func selection(p *plan.Project) (string, *emit.Cannot) {
 		}
 		source, alias := col.Name, ""
 		if col.From != nil {
-			f, ok := col.From.(*plan.Field)
+			field, ok := fieldName(col.From)
 			if !ok {
 				return "", refuse("computed-column")
 			}
-			source = f.Name
+			source = field
 			if col.Name != source {
-				if !bareKey(col.Name) {
+				name := col.Name
+				if name == plan.TimeName {
+					name = out.q.TimeField
+				}
+				if !bareKey(name) {
 					return "", emit.No(plan.NotMapped, "alias")
 				}
-				alias = " as " + col.Name
+				alias = " as " + name
 			}
 		}
-		text, no := key(source)
+		text, no := out.key(source)
 		if no != nil {
 			return "", no
 		}

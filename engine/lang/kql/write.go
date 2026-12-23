@@ -44,7 +44,7 @@ func placeholderName(n, total int) string {
 // say: they write data, send messages, call a product API or run a search per
 // row, and SPL transaction groups events by start and end conditions.
 var noEquivalent = map[string]map[string]bool{
-	plan.SPL: words("transaction outputlookup outputcsv collect sendemail sendalert delete map"),
+	plan.SPL: words("transaction outputlookup outputcsv collect sendemail sendalert delete map rest"),
 }
 
 func declare(lang, what string) plan.Reason {

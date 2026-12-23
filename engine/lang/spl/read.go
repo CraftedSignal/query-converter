@@ -37,7 +37,7 @@ func Read(text string) *plan.Query {
 	r.placeProse(rest)
 	r.dropHeld()
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
-	return q
+	return plan.Finish(q, timeField)
 }
 
 type scanResult struct {
@@ -134,6 +134,15 @@ func (r *reader) block(item carry.Item, from, to int) {
 	node.Span = span
 	if node.Lang == "" {
 		node.Lang = plan.SPL
+	}
+	// A space keeps a backtick of a comment from its closing marker.
+	if node.Reason == plan.Comment && node.Lang == plan.SPL {
+		if strings.HasPrefix(node.Text, " `") {
+			node.Text = node.Text[1:]
+		}
+		if strings.HasSuffix(node.Text, "` ") {
+			node.Text = node.Text[:len(node.Text)-1]
+		}
 	}
 	// Prose kept by an earlier translation is written as a comment; it reads
 	// back as what it was.
@@ -486,6 +495,5 @@ func (r *reader) pipeline(from, to int, top bool) *plan.Pipeline {
 		}
 		first = false
 	}
-	p.Stages = eventTime(p.Stages)
 	return p
 }
