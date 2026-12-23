@@ -126,8 +126,9 @@ func Canon(q *Query, loose Loose) string {
 type canon struct {
 	loose Loose
 	// filled holds the keys of the pipeline at hand that an earlier step
-	// gave empty text where they have no value (see unfilled and stays).
-	filled map[string]bool
+	// gave empty text where they have no value (see unfilled and stays);
+	// fresh, the ones the step at hand does.
+	filled, fresh map[string]bool
 }
 
 func (c *canon) pipeline(p *Pipeline) *Pipeline {
@@ -135,12 +136,18 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 		return nil
 	}
 	out := &Pipeline{Source: c.source(p.Source)}
-	defer func(outer map[string]bool) { c.filled = outer }(c.filled)
+	defer func(filled, fresh map[string]bool) { c.filled, c.fresh = filled, fresh }(c.filled, c.fresh)
 	c.filled = map[string]bool{}
 	for _, st := range p.Stages {
 		for _, part := range c.stage(st) {
+			c.fresh = map[string]bool{}
 			out.Stages = c.add(out.Stages, part)
+			// What was filled before the step may end with it; what the
+			// step itself needed filled is filled after it.
 			c.stays(part)
+			for name := range c.fresh {
+				c.filled[name] = true
+			}
 		}
 	}
 	if c.loose.Names {
@@ -151,7 +158,9 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 
 // other is the form for the steps of another pipeline: the keys filled in
 // this one say nothing there.
-func (c *canon) other() *canon { return &canon{loose: c.loose, filled: map[string]bool{}} }
+func (c *canon) other() *canon {
+	return &canon{loose: c.loose, filled: map[string]bool{}, fresh: map[string]bool{}}
+}
 
 // stays keeps the filled keys (c.filled) across a step that follows the
 // fill: a key stays filled until a step gives the field another value, drops
@@ -684,6 +693,27 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 		}
 	case *Project:
 		return c.columns(stages, x)
+	case *Join:
+		// A row without a key finds no match: where the join needs one, a
+		// step right before it that leaves one row for every key says the
+		// same whether it keeps the rows without the key or not.
+		n := len(stages)
+		if n == 0 || x.Kind != JoinInner && x.Kind != JoinLeftSemi {
+			break
+		}
+		once, ok := stages[n-1].(*Dedup)
+		if !ok || !once.KeepMissing || once.N != "" && once.N != "1" || len(once.Keys) != len(x.Keys) {
+			break
+		}
+		left := make([]Expr, len(x.Keys))
+		for i, key := range x.Keys {
+			left[i] = named(key.Left)
+		}
+		if DumpStage(&Dedup{Keys: sorted(left)}) == DumpStage(&Dedup{Keys: sorted(append([]Expr(nil), once.Keys...))}) {
+			strict := *once
+			strict.KeepMissing = false
+			stages = append(stages[:n-1:n-1], &strict)
+		}
 	}
 	return append(stages, st)
 }
@@ -1021,14 +1051,14 @@ func (c *canon) unfilled(stages []Stage, keys []Expr, inKey map[string]bool, kee
 	}
 	// The fills are gone from the steps: what they did holds for the steps
 	// after this one too.
-	if c.filled == nil {
-		c.filled = map[string]bool{}
+	if c.fresh == nil {
+		c.fresh = map[string]bool{}
 	}
 	for name := range filled {
-		c.filled[name] = true
+		c.fresh[name] = true
 	}
 	for name := range inKey {
-		c.filled[name] = true
+		c.fresh[name] = true
 	}
 	return rest, keepMissing || every && !c.loose.Missing, true
 }
