@@ -187,6 +187,29 @@ func TestSimplifyAndNNF(t *testing.T) {
 		{"missing or empty already covers missing", Simplify(OrOf(&IsNull{X: F("x")}, &IsEmpty{X: F("x")})), `(isempty $x)`},
 		{"missing or the empty test of another field keeps both", Simplify(OrOf(&IsNull{X: F("y")}, &IsEmpty{X: F("x")})), `(or (isnull $y) (isempty $x))`},
 
+		// One alternative that holds without the field makes the strictness of
+		// another moot: there is one form for it, the plain one. Without the
+		// field: (not! lt) is false and (not eq) true, as (not lt) or (not eq).
+		{"a strict negation beside a plain negation of the same field is plain", Simplify(OrOf(&Not{Strict: true, X: &Cmp{Op: Lt, L: F("x"), R: &Lit{Kind: Int, Text: "5"}}}, NotOf(eq("x", "a")))), `(or (not (lt $x 5)) (not (eq $x "a")))`},
+		// The pair is Kusto's spelling of a negation that holds for empty text
+		// (isempty(x) or not(test)): it reads back as it was written.
+		{"a strict negation beside the emptiness test of its field stays strict", Simplify(OrOf(&Not{Strict: true, X: eq("x", "a")}, &IsEmpty{X: F("x")})), `(or (not! (eq $x "a")) (isempty $x))`},
+		// y missing and x = "a": the strict test is false and so is the other.
+		{"a strict negation of two fields beside a plain negation of one stays strict", Simplify(OrOf(&Not{Strict: true, X: &Cmp{Op: Eq, L: F("x"), R: F("y")}}, NotOf(eq("x", "a")))), `(or (not! (eq $x $y)) (not (eq $x "a")))`},
+		{"a strict negation of two fields beside plain negations of both is plain", Simplify(OrOf(&Not{Strict: true, X: &Cmp{Op: Eq, L: F("x"), R: F("y")}}, NotOf(eq("x", "a")), NotOf(eq("y", "b")))), `(or (not (eq $x $y)) (not (eq $x "a")) (not (eq $y "b")))`},
+		{"a strict negation beside a plain negation of another field stays strict", Simplify(OrOf(&Not{Strict: true, X: eq("x", "a")}, NotOf(eq("y", "b")))), `(or (not! (eq $x "a")) (not (eq $y "b")))`},
+		// x missing: both are false.
+		{"a strict negation beside a positive test of its field stays strict", Simplify(OrOf(&Not{Strict: true, X: eq("x", "a")}, eq("x", "b"))), `(or (not! (eq $x "a")) (eq $x "b"))`},
+		{"two strict negations of one field stay strict", Simplify(OrOf(&Not{Strict: true, X: eq("x", "a")}, &Not{Strict: true, X: eq("x", "b")})), `(or (not! (eq $x "a")) (not! (eq $x "b")))`},
+		{"a strict negation with a call operand is not made plain", Simplify(OrOf(&Not{Strict: true, X: &Cmp{Op: Eq, L: &Call{Fn: FnLower, Args: []Expr{F("x")}}, R: Str("a")}}, NotOf(eq("x", "b")))), `(or (not! (eq lower($x) "a")) (not (eq $x "b")))`},
+
+		// The strict negation of a test holds only where the plain one holds.
+		{"the strict and the plain negation of one test, both: the strict one", Simplify(AndOf(&Not{Strict: true, X: eq("x", "a")}, NotOf(eq("x", "a")))), `(not! (eq $x "a"))`},
+		{"the strict or the plain negation of one test: the plain one", Simplify(OrOf(&Not{Strict: true, X: eq("x", "a")}, NotOf(eq("x", "a")))), `(not (eq $x "a"))`},
+		{"the strict and the plain negation of two tests stay", Simplify(AndOf(&Not{Strict: true, X: eq("x", "a")}, NotOf(eq("x", "b")))), `(and (not! (eq $x "a")) (not (eq $x "b")))`},
+		// No text spells the presence out here, so nothing has to read back.
+		{"a plain negation beside a positive test of its field stays plain", Simplify(AndOf(&Cmp{Op: Lt, L: F("x"), R: &Lit{Kind: Int, Text: "5"}}, NotOf(eq("x", "b")))), `(and (lt $x 5) (not (eq $x "b")))`},
+
 		{"simplify pushes a negation down", Simplify(&Not{X: AndOf(eq("x", "a"), eq("y", "b"))}), `(or (not (eq $x "a")) (not (eq $y "b")))`},
 
 		{"regroup gathers an or of negations", Regroup(OrOf(NotOf(eq("x", "a")), NotOf(eq("y", "b")))), `(not (and (eq $x "a") (eq $y "b")))`},

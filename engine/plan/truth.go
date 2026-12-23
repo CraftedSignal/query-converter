@@ -194,7 +194,7 @@ func simplify(e Expr) Expr {
 		if !ok {
 			return AndOf(items...)
 		}
-		items = distinct(flat.Items)
+		items = strictAlone(distinct(flat.Items))
 		// Which fields have an explicit "is present" item?
 		presentAt := map[string]int{}
 		for i, item := range items {
@@ -325,16 +325,34 @@ func tidyNot(n *Not) Expr {
 // foldMissing is the Or side of the presence fold: "f is missing, or a test
 // of f does not hold" is the plain negation of the test, and "f is missing
 // or empty text" is IsEmpty.
+//
+// An alternative that holds without the field makes the strictness of
+// another alternative moot: the Or holds without the field either way. Such
+// a strict negation has one form, the plain one, so that a text which spells
+// the missing field out reads back as the condition it was written from.
 func foldMissing(items []Expr) Expr {
 	missingAt := map[string]int{}
+	// without holds the fields whose absence makes an item true.
+	without := map[string]bool{}
 	for i, item := range items {
-		if null, ok := item.(*IsNull); ok {
-			if f, ok := null.X.(*Field); ok {
+		switch x := item.(type) {
+		case *IsNull:
+			if f, ok := x.X.(*Field); ok {
 				missingAt[f.Name] = i
+				without[f.Name] = true
+			}
+		case *Not:
+			// An emptiness test holds without the field too, but it stays
+			// beside a strict negation: that pair is how Kusto spells a
+			// negation that holds for empty text, and it must read back.
+			if fields, ok := plainOperands(x.X); ok && !x.Strict {
+				for _, name := range fields {
+					without[name] = true
+				}
 			}
 		}
 	}
-	if len(missingAt) == 0 {
+	if len(without) == 0 {
 		return OrOf(items...)
 	}
 	drop := map[int]bool{}
@@ -364,12 +382,10 @@ func foldMissing(items []Expr) Expr {
 			continue
 		}
 		if n.Strict {
-			// Every field the test reads needs its own "is missing" item.
+			// Every field the test reads needs an item that holds without it.
 			covered := true
 			for _, name := range fields {
-				if _, ok := missingAt[name]; !ok {
-					covered = false
-				}
+				covered = covered && without[name]
 			}
 			if !covered {
 				continue
@@ -389,7 +405,31 @@ func foldMissing(items []Expr) Expr {
 			kept = append(kept, item)
 		}
 	}
-	return OrOf(kept...)
+	// A negation that lost its strictness may now be there twice.
+	return OrOf(distinct(kept)...)
+}
+
+// strictAlone drops, from the items of an And, the plain negation of a test
+// whose strict negation is an item too: the strict one holds only where the
+// plain one does.
+func strictAlone(items []Expr) []Expr {
+	strict := map[string]bool{}
+	for _, item := range items {
+		if n, ok := item.(*Not); ok && n.Strict {
+			strict[DumpExpr(n.X)] = true
+		}
+	}
+	if len(strict) == 0 {
+		return items
+	}
+	var out []Expr
+	for _, item := range items {
+		if n, ok := item.(*Not); ok && !n.Strict && strict[DumpExpr(n.X)] {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func distinct(items []Expr) []Expr {
