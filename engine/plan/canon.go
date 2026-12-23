@@ -1394,8 +1394,14 @@ func (c *canon) guarded(stages []Stage, keys []Expr, keepMissing bool) (bool, []
 		keepMissing = false
 	}
 	n := len(stages)
-	// found[j] holds the tests of the filter stages[j] that say a key has a value.
+	// found[j] holds the tests of the filter stages[j] that say a key has a
+	// value, and reach[j] the keys that are the same field there as at the step.
 	found, tested := map[int]map[string]bool{}, map[string]bool{}
+	reach := map[int]map[string]int{}
+	level := valued
+	if c.loose.Empty {
+		level = texted
+	}
 	for _, key := range keys {
 		text := DumpExpr(key)
 		probe := &Filter{Cond: &Not{X: &IsNull{X: key}}}
@@ -1406,6 +1412,12 @@ func (c *canon) guarded(stages []Stage, keys []Expr, keepMissing bool) (bool, []
 					break
 				}
 				continue
+			}
+			if name, plain := fieldName(key); plain {
+				if reach[j] == nil {
+					reach[j] = map[string]int{}
+				}
+				reach[j][name] = level
 			}
 			for _, item := range conjuncts(before.Cond) {
 				if v := c.guard(item); v != nil && DumpExpr(v) == text {
@@ -1425,12 +1437,15 @@ func (c *canon) guarded(stages []Stage, keys []Expr, keepMissing bool) (bool, []
 			}
 		}
 	}
-	if len(found) == 0 {
+	if len(found) == 0 && len(reach) == 0 {
 		return false, stages
 	}
+	// The step takes the rows without a key away. A test before it reads, for
+	// the rows that are left, as it does where the key has a value (given):
+	// what it says about a row without the key changes no result.
 	out := make([]Stage, 0, n)
 	for j, st := range stages {
-		if found[j] == nil {
+		if found[j] == nil && reach[j] == nil {
 			out = append(out, st)
 			continue
 		}
@@ -1440,9 +1455,17 @@ func (c *canon) guarded(stages []Stage, keys []Expr, keepMissing bool) (bool, []
 				rest = append(rest, item)
 			}
 		}
-		if len(rest) > 0 {
-			out = append(out, &Filter{Cond: AndOf(rest...)})
+		if len(rest) == 0 {
+			continue
 		}
+		cond := AndOf(rest...)
+		if reach[j] != nil {
+			cond = c.logic(given(cond, reach[j], reach[j]))
+			if value, ok := truth(cond); ok && value {
+				continue
+			}
+		}
+		out = append(out, &Filter{Cond: cond})
 	}
 	return false, out
 }
