@@ -1,0 +1,392 @@
+package spl
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+func (c *command) table() ([]plan.Stage, error) {
+	list, err := names(c.toks)
+	if err != nil {
+		return nil, err
+	}
+	return []plan.Stage{&plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(list)}}, nil
+}
+
+func (c *command) fields() ([]plan.Stage, error) {
+	toks, mode := c.toks, plan.Keep
+	if len(toks) > 0 && toks[0].kind == tWord && (strings.HasPrefix(toks[0].text, "-") || strings.HasPrefix(toks[0].text, "+")) {
+		if toks[0].text[0] == '-' {
+			mode = plan.Drop
+		}
+		first := toks[0]
+		if len(first.text) == 1 {
+			toks = toks[1:]
+		} else {
+			first.text, first.start = first.text[1:], first.start+1
+			toks = append([]token{first}, toks[1:]...)
+		}
+	}
+	list, err := names(toks)
+	if err != nil {
+		return nil, err
+	}
+	return []plan.Stage{&plan.Project{Span: c.span, Mode: mode, Cols: cols(list)}}, nil
+}
+
+// rename applies its pairs one after the other. Pairs that do not depend on
+// each other share a stage.
+func (c *command) rename() ([]plan.Stage, error) {
+	var toks []token
+	for _, t := range c.toks {
+		if !t.op(",") {
+			toks = append(toks, t)
+		}
+	}
+	if len(toks) == 0 || len(toks)%3 != 0 {
+		return nil, errSyntax
+	}
+	var stages []plan.Stage
+	var current *plan.Project
+	used := map[string]bool{}
+	for i := 0; i < len(toks); i += 3 {
+		from, as, to := toks[i], toks[i+1], toks[i+2]
+		if !isName(from) || !as.word("as") || !isName(to) {
+			return nil, errSyntax
+		}
+		col := plan.Col{Span: plan.Span{Start: from.start, End: to.end}, Name: to.name(), From: field(from)}
+		before, after := strings.Count(from.name(), "*"), strings.Count(to.name(), "*")
+		if before != after || before > 1 {
+			return nil, errNotMapped
+		}
+		col.Glob = before == 1
+		if current == nil || used[from.name()] || used[to.name()] {
+			current = &plan.Project{Span: c.span, Mode: plan.Rename}
+			stages = append(stages, current)
+			used = map[string]bool{}
+		}
+		used[from.name()], used[to.name()] = true, true
+		current.Cols = append(current.Cols, col)
+	}
+	return stages, nil
+}
+
+// sortLimit is the number of rows sort keeps when no count is written.
+const sortLimit = "10000"
+
+func (c *command) sort() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "limit")
+	limit := sortLimit
+	if o, ok := opts["limit"]; ok {
+		limit = o.value
+	} else if len(toks) > 0 && toks[0].kind == tWord && intText.MatchString(toks[0].text) && !strings.HasPrefix(toks[0].text, "-") {
+		limit, toks = toks[0].text, toks[1:]
+	}
+	if !intText.MatchString(limit) {
+		return nil, errSyntax
+	}
+	reverse := false
+	if n := len(toks); n > 1 && (toks[n-1].word("d") || toks[n-1].word("desc")) && !toks[n-2].op(",") {
+		reverse, toks = true, toks[:n-1]
+	}
+	var keys []plan.SortKey
+	desc, signed := false, false
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if t.op(",") {
+			continue
+		}
+		if t.kind == tWord && (t.text[0] == '-' || t.text[0] == '+') && !signed {
+			desc, signed = t.text[0] == '-', true
+			if len(t.text) == 1 {
+				continue
+			}
+			t.text, t.start = t.text[1:], t.start+1
+		}
+		if !isName(t) || t.word("by") {
+			return nil, errSyntax
+		}
+		var value plan.Expr = field(t)
+		if i+1 < len(toks) && toks[i+1].op("(") {
+			end := closing(toks, i+1)
+			if end != i+3 || !isName(toks[i+2]) {
+				return nil, errSyntax
+			}
+			inner := field(toks[i+2])
+			switch wrapper := strings.ToLower(t.text); wrapper {
+			case "auto":
+				value = inner
+			case "num", "str", "ip":
+				value = call("", t.text, plan.Span{Start: t.start, End: toks[end].end}, inner)
+			default:
+				return nil, errSyntax
+			}
+			i = end
+		}
+		keys = append(keys, plan.SortKey{Value: value, Desc: desc != reverse})
+		desc, signed = false, false
+	}
+	if len(keys) == 0 || signed {
+		return nil, errSyntax
+	}
+	stages := []plan.Stage{&plan.Sort{Span: c.span, Keys: keys}}
+	if strings.Trim(limit, "0") != "" {
+		stages = append(stages, &plan.Limit{Span: c.span, N: limit})
+	}
+	return stages, nil
+}
+
+// head reads head and tail.
+func (c *command) head() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "limit")
+	n := "10"
+	switch o, ok := opts["limit"]; {
+	case ok && len(toks) == 0:
+		n = o.value
+	case !ok && len(toks) == 1 && toks[0].kind == tWord:
+		n = toks[0].text
+	case !ok && len(toks) == 0:
+	default:
+		return nil, errNotMapped
+	}
+	if !intText.MatchString(n) || strings.HasPrefix(n, "-") {
+		return nil, errNotMapped
+	}
+	return []plan.Stage{&plan.Limit{Span: c.span, N: n, Tail: c.name == "tail"}}, nil
+}
+
+func (c *command) dedup() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "keepempty", "keepevents", "consecutive")
+	if truthy(opts["keepevents"].value) || truthy(opts["consecutive"].value) {
+		return nil, errNotMapped
+	}
+	out := &plan.Dedup{Span: c.span, KeepMissing: truthy(opts["keepempty"].value)}
+	if len(toks) > 0 && toks[0].kind == tWord && intText.MatchString(toks[0].text) {
+		out.N, toks = toks[0].text, toks[1:]
+	}
+	for _, t := range toks {
+		if t.word("sortby") {
+			return nil, errNotMapped
+		}
+	}
+	list, err := names(toks)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range list {
+		if strings.Contains(t.name(), "*") {
+			return nil, errNotMapped
+		}
+		out.Keys = append(out.Keys, field(t))
+	}
+	return []plan.Stage{out}, nil
+}
+
+var namedGroup = regexp.MustCompile(`\(\?P?<([A-Za-z_][A-Za-z0-9_]*)>`)
+
+func (c *command) rex() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "field", "max_match", "mode", "offset_field")
+	if _, ok := opts["mode"]; ok {
+		return nil, errNotMapped
+	}
+	if _, ok := opts["offset_field"]; ok {
+		return nil, errNotMapped
+	}
+	if m, ok := opts["max_match"]; ok && m.value != "1" {
+		return nil, errNotMapped
+	}
+	if len(toks) != 1 || toks[0].kind != tString {
+		return nil, errSyntax
+	}
+	from := "_raw"
+	if f, ok := opts["field"]; ok {
+		from = f.value
+	}
+	out := &plan.Extract{Span: c.span, From: &plan.Field{Span: c.span, Name: from}, Regex: evalString(toks[0].inner())}
+	for _, m := range namedGroup.FindAllStringSubmatch(out.Regex, -1) {
+		out.Names = append(out.Names, m[1])
+	}
+	if out.Names == nil {
+		return nil, errNotMapped
+	}
+	return []plan.Stage{out}, nil
+}
+
+func (c *command) regex() ([]plan.Stage, error) {
+	subject, op, value := "_raw", "=", token{}
+	switch {
+	case len(c.toks) == 1:
+		value = c.toks[0]
+	case len(c.toks) == 3 && isName(c.toks[0]) && (c.toks[1].op("=") || c.toks[1].op("!=")):
+		subject, op, value = c.toks[0].name(), c.toks[1].text, c.toks[2]
+	default:
+		return nil, errSyntax
+	}
+	if value.kind != tString {
+		return nil, errSyntax
+	}
+	var cond plan.Expr = &plan.Match{Span: c.span, Kind: plan.Regex, X: &plan.Field{Span: c.span, Name: subject},
+		Pattern: &plan.Lit{Span: span(value), Kind: plan.String, Text: evalString(value.inner())}, Flavor: plan.SPL}
+	if op == "!=" {
+		// Events that lack the field do not match and are retained.
+		cond = &plan.Not{Span: c.span, X: cond}
+	}
+	return []plan.Stage{&plan.Filter{Span: c.span, Cond: cond}}, nil
+}
+
+func (c *command) bin() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "span", "bins", "minspan", "aligntime", "start", "end")
+	o, ok := opts["span"]
+	if !ok || len(opts) != 1 {
+		return nil, errNotMapped
+	}
+	size, ok := binSize(o.value, span(c.toks[0]))
+	if !ok {
+		return nil, errNotMapped
+	}
+	var subject, name token
+	switch {
+	case len(toks) == 1 && isName(toks[0]):
+		subject, name = toks[0], toks[0]
+	case len(toks) == 3 && isName(toks[0]) && toks[1].word("as") && isName(toks[2]):
+		subject, name = toks[0], toks[2]
+	default:
+		return nil, errSyntax
+	}
+	value := call(plan.FnBin, c.name, c.span, field(subject), size)
+	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: name.name(), Value: value}}}}, nil
+}
+
+var spanText = regexp.MustCompile(`^([0-9]+)([a-z]*)$`)
+
+// binSize reads a span: a number, or a number with a time unit.
+func binSize(s string, at plan.Span) (*plan.Lit, bool) {
+	m := spanText.FindStringSubmatch(s)
+	switch {
+	case m == nil:
+		return nil, false
+	case m[2] == "":
+		return &plan.Lit{Span: at, Kind: plan.Int, Text: s}, true
+	case m[2] == "ms":
+		return duration(s, at), true
+	case timeUnits[m[2]] != "":
+		return duration(m[1]+timeUnits[m[2]], at), true
+	}
+	return nil, false
+}
+
+func (c *command) mvexpand() ([]plan.Stage, error) {
+	if len(c.toks) != 1 || !isName(c.toks[0]) {
+		return nil, errNotMapped
+	}
+	return []plan.Stage{&plan.Expand{Span: c.span, Field: c.toks[0].name()}}, nil
+}
+
+func (c *command) fillnull() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "value")
+	fill := &plan.Lit{Span: c.span, Kind: plan.Int, Text: "0"}
+	if o, ok := opts["value"]; ok {
+		fill = literal(o.value, o.quoted, c.span)
+	}
+	if len(toks) == 0 {
+		return nil, errNotMapped
+	}
+	list, err := names(toks)
+	if err != nil {
+		return nil, err
+	}
+	out := &plan.Extend{Span: c.span}
+	for _, t := range list {
+		if strings.Contains(t.name(), "*") {
+			return nil, errNotMapped
+		}
+		out.Sets = append(out.Sets, coalesce(t.name(), fill, span(t)))
+	}
+	return []plan.Stage{out}, nil
+}
+
+// coalesce is the assignment that fills a missing field.
+func coalesce(name string, fill plan.Expr, at plan.Span) plan.Assign {
+	return plan.Assign{Span: at, Name: name, Value: call(plan.FnCoalesce, "fillnull", at, &plan.Field{Span: at, Name: name}, fill)}
+}
+
+// convertTime is the format of convert when none is written.
+const convertTime = "%m/%d/%Y %H:%M:%S"
+
+func (c *command) convert() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "timeformat")
+	format := convertTime
+	if o, ok := opts["timeformat"]; ok {
+		format = o.value
+	}
+	out := &plan.Extend{Span: c.span}
+	written := map[string]bool{}
+	for i := 0; i < len(toks); i++ {
+		if toks[i].op(",") {
+			continue
+		}
+		if toks[i].kind != tWord || i+3 >= len(toks) || !toks[i+1].op("(") || !isName(toks[i+2]) || !toks[i+3].op(")") {
+			return nil, errNotMapped
+		}
+		fn, subject := toks[i].text, toks[i+2]
+		at := plan.Span{Start: toks[i].start, End: toks[i+3].end}
+		name := subject.name()
+		i += 3
+		if i+2 < len(toks) && toks[i+1].word("as") && isName(toks[i+2]) {
+			name, at.End = toks[i+2].name(), toks[i+2].end
+			i += 2
+		}
+		if strings.Contains(subject.name(), "*") {
+			return nil, errNotMapped
+		}
+		var value plan.Expr
+		form := &plan.Lit{Span: at, Kind: plan.String, Text: format}
+		switch strings.ToLower(fn) {
+		case "ctime":
+			value = call(plan.FnFormatTime, fn, at, field(subject), form)
+		case "mktime":
+			value = call(plan.FnParseTime, fn, at, field(subject), form)
+		case "num", "auto", "memk", "rmunit", "rmcomma", "dur2sec", "mstime", "none":
+			value = call("", fn, at, field(subject))
+		default:
+			return nil, errNotMapped
+		}
+		// A later conversion that reads an earlier result sees the new value.
+		out.Sequential = out.Sequential || written[subject.name()]
+		written[name] = true
+		out.Sets = append(out.Sets, plan.Assign{Span: at, Name: name, Value: value})
+	}
+	if out.Sets == nil {
+		return nil, errSyntax
+	}
+	return []plan.Stage{out}, nil
+}
+
+func (c *command) spath() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "input", "output", "path")
+	path := opts["path"].value
+	if len(toks) == 1 && isName(toks[0]) && path == "" {
+		path, toks = toks[0].name(), nil
+	}
+	if path == "" || len(toks) != 0 || strings.ContainsAny(path, "{}@/*") {
+		return nil, errNotMapped
+	}
+	input, output := "_raw", path
+	if o, ok := opts["input"]; ok {
+		input = o.value
+	}
+	if o, ok := opts["output"]; ok {
+		output = o.value
+	}
+	var value plan.Expr = call(plan.FnParseJSON, "spath", c.span, &plan.Field{Span: c.span, Name: input})
+	for _, part := range strings.Split(path, ".") {
+		if part == "" {
+			return nil, errSyntax
+		}
+		value = &plan.Index{Span: c.span, X: value, Key: &plan.Lit{Span: c.span, Kind: plan.String, Text: part}}
+	}
+	c.r.assume(c.span, "spath reads JSON or XML; it is read as JSON.")
+	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: output, Value: value}}}}, nil
+}

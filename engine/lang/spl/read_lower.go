@@ -1,0 +1,261 @@
+package spl
+
+import (
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// total reports whether e has a value exactly when every field it reads has
+// one, so that "the fields are present" says when a test of it is known.
+func total(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Field, *plan.Lit, nil:
+		return true
+	case *plan.Call:
+		switch x.Fn {
+		case plan.FnLower, plan.FnUpper, plan.FnLen, plan.FnConcat, plan.FnToString, plan.FnTrim, plan.FnLTrim, plan.FnRTrim:
+			for _, a := range x.Args {
+				if !total(a) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// known is the truth of a test whose result is unknown when an operand has no
+// value.
+func known(test plan.Expr, span plan.Span, operands ...plan.Expr) plan.Truth {
+	var guards []plan.Expr
+	all := true
+	for _, o := range operands {
+		all = all && total(o)
+	}
+	if all {
+		return plan.Truth{T: test, F: &plan.Not{Span: span, X: test, Strict: true}}
+	}
+	for _, o := range operands {
+		if _, lit := o.(*plan.Lit); !lit {
+			guards = append(guards, &plan.Not{Span: span, X: &plan.IsNull{Span: span, X: o}})
+		}
+	}
+	return plan.Truth{T: test, F: plan.AndOf(append(guards, plan.NotOf(test))...)}
+}
+
+var mirrored = map[plan.CmpOp]plan.CmpOp{plan.Eq: plan.Eq, plan.Lt: plan.Gt, plan.Gt: plan.Lt, plan.Le: plan.Ge, plan.Ge: plan.Le}
+
+// truth lowers a node used as a condition. SPL compares case-sensitively here
+// and a comparison with a missing value is unknown.
+func (r *reader) truth(n *node) plan.Truth {
+	span := n.span()
+	switch n.op {
+	case "and":
+		return plan.TAnd(r.truth(n.kids[0]), r.truth(n.kids[1]))
+	case "or":
+		return plan.TOr(r.truth(n.kids[0]), r.truth(n.kids[1]))
+	case "xor":
+		a, b := r.truth(n.kids[0]), r.truth(n.kids[1])
+		return plan.TOr(plan.TAnd(a, plan.TNot(b)), plan.TAnd(plan.TNot(a), b))
+	case "not":
+		return plan.TNot(r.truth(n.kids[0]))
+	case "cmp":
+		left, right := r.value(n.kids[0]), r.value(n.kids[1])
+		op, negated := plan.Eq, false
+		switch n.name {
+		case "!=":
+			negated = true
+		case "<":
+			op = plan.Lt
+		case "<=":
+			op = plan.Le
+		case ">":
+			op = plan.Gt
+		case ">=":
+			op = plan.Ge
+		}
+		if _, lit := left.(*plan.Lit); lit {
+			if _, both := right.(*plan.Lit); !both {
+				left, right, op = right, left, mirrored[op]
+			}
+		}
+		t := known(&plan.Cmp{Span: span, Op: op, L: left, R: right}, span, left, right)
+		if negated {
+			return plan.TNot(t)
+		}
+		return t
+	case "like":
+		return r.like(n, n.kids[0], n.kids[1])
+	case "in":
+		return r.in(n, n.kids[0], n.kids[1:])
+	case "macro", "sub":
+		return plan.Known(r.value(n))
+	case "call":
+		name := strings.ToLower(n.name)
+		if (name == "true" || name == "false") && len(n.kids) == 0 {
+			return plan.Known(r.value(n))
+		}
+		if !testArity(name, len(n.kids)) {
+			break
+		}
+		switch name {
+		case "isnull":
+			return plan.Known(&plan.IsNull{Span: span, X: r.value(n.kids[0])})
+		case "isnotnull":
+			return plan.TNot(plan.Known(&plan.IsNull{Span: span, X: r.value(n.kids[0])}))
+		case "like":
+			return r.like(n, n.kids[0], n.kids[1])
+		case "match":
+			x, re := r.value(n.kids[0]), r.value(n.kids[1])
+			return known(&plan.Match{Span: span, Kind: plan.Regex, X: x, Pattern: re, Flavor: plan.SPL}, span, x, re)
+		case "cidrmatch":
+			network, x := r.value(n.kids[0]), r.value(n.kids[1])
+			return known(&plan.Match{Span: span, Kind: plan.CIDR, X: x, Pattern: network}, span, x, network)
+		case "in":
+			return r.in(n, n.kids[0], n.kids[1:])
+		}
+	case "num", "str":
+		return plan.Known(r.value(n))
+	}
+	x := r.value(n)
+	if _, ok := x.(*plan.OpaqueExpr); ok {
+		return plan.Known(x)
+	}
+	return known(x, span, x)
+}
+
+func (r *reader) in(n, subject *node, items []*node) plan.Truth {
+	x := r.value(subject)
+	values := make([]plan.Expr, len(items))
+	for i, item := range items {
+		values[i] = r.value(item)
+	}
+	return known(&plan.In{Span: n.span(), X: x, Items: values}, n.span(), append([]plan.Expr{x}, values...)...)
+}
+
+// like reads a LIKE pattern: % any characters, _ one character.
+func (r *reader) like(n, subject, operand *node) plan.Truth {
+	span := n.span()
+	x := r.value(subject)
+	kept := plan.Known(&plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: r.text[span.Start:span.End], Reason: plan.NotMapped, What: "like"})
+	if operand.op != "str" {
+		return kept
+	}
+	toks, ok := likePattern(operand.name)
+	if !ok {
+		return kept
+	}
+	at := operand.span()
+	var test plan.Expr
+	kind, text := shape(toks)
+	for _, t := range toks {
+		if t.One {
+			kind = plan.Glob
+		}
+	}
+	switch {
+	case len(toks) == 1 && toks[0].Any:
+		return known(&plan.Not{Span: span, X: &plan.IsNull{Span: span, X: x}}, span, x)
+	case kind == "":
+		test = &plan.Cmp{Span: span, Op: plan.Eq, L: x, R: &plan.Lit{Span: at, Kind: plan.String, Text: text}}
+	case kind == plan.Glob:
+		test = &plan.Match{Span: span, Kind: plan.Glob, X: x, Glob: toks}
+	default:
+		test = &plan.Match{Span: span, Kind: kind, X: x, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: text}}
+	}
+	return known(test, span, x)
+}
+
+// likePattern decodes a LIKE pattern. A backslash before % or _ makes it
+// literal; before another character it is a character of the value. A double
+// backslash has two readings, so it is refused.
+func likePattern(s string) ([]plan.GlobTok, bool) {
+	var out []plan.GlobTok
+	var lit strings.Builder
+	flush := func() {
+		if lit.Len() > 0 {
+			out = append(out, plan.GlobTok{Lit: lit.String()})
+			lit.Reset()
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\' && i+1 < len(s) && (s[i+1] == '%' || s[i+1] == '_'):
+			i++
+			lit.WriteByte(s[i])
+		case c == '\\' && i+1 < len(s) && s[i+1] == '\\':
+			return nil, false
+		case c == '%':
+			flush()
+			if n := len(out); n == 0 || !out[n-1].Any {
+				out = append(out, plan.GlobTok{Any: true})
+			}
+		case c == '_':
+			flush()
+			out = append(out, plan.GlobTok{One: true})
+		default:
+			lit.WriteByte(c)
+		}
+	}
+	flush()
+	return out, true
+}
+
+// value lowers a node used as a value.
+func (r *reader) value(n *node) plan.Expr {
+	span := n.span()
+	switch n.op {
+	case "field":
+		return &plan.Field{Span: span, Name: n.name}
+	case "str":
+		return &plan.Lit{Span: span, Kind: plan.String, Text: n.name}
+	case "num":
+		kind := plan.Int
+		if strings.Contains(n.name, ".") {
+			kind = plan.Float
+		}
+		return &plan.Lit{Span: span, Kind: kind, Text: n.name}
+	case "neg":
+		x := r.value(n.kids[0])
+		if l, ok := x.(*plan.Lit); ok && (l.Kind == plan.Int || l.Kind == plan.Float) && !strings.HasPrefix(l.Text, "-") {
+			return &plan.Lit{Span: span, Kind: l.Kind, Text: "-" + l.Text}
+		}
+		return &plan.Neg{Span: span, X: x}
+	case "macro":
+		return &plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: n.name, Reason: plan.External, What: "macro:" + macroName(strings.Trim(n.name, "`"))}
+	case "sub":
+		return &plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: n.name, Reason: plan.NotMapped, What: "subsearch"}
+	case ".", "+":
+		left, right := r.value(n.kids[0]), r.value(n.kids[1])
+		// + joins only two strings, so a string literal on a side decides it.
+		if n.op == "+" && !textual(left) && !textual(right) {
+			return &plan.Arith{Span: span, Op: "+", L: left, R: right}
+		}
+		var args []plan.Expr
+		for _, x := range []plan.Expr{left, right} {
+			if c, ok := x.(*plan.Call); ok && c.Fn == plan.FnConcat {
+				args = append(args, c.Args...)
+				continue
+			}
+			args = append(args, x)
+		}
+		return call(plan.FnConcat, ".", span, args...)
+	case "-", "*", "/", "%":
+		return &plan.Arith{Span: span, Op: n.op, L: r.value(n.kids[0]), R: r.value(n.kids[1])}
+	case "call":
+		return r.function(n)
+	}
+	return plan.Simplify(r.truth(n).T)
+}
+
+func textual(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Lit:
+		return x.Kind == plan.String
+	case *plan.Call:
+		return x.Fn == plan.FnConcat
+	}
+	return false
+}

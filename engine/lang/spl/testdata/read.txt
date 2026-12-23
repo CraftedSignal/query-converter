@@ -1,0 +1,1124 @@
+Expected readings of SPL. Written from Splunk's search reference and the plan model.
+
+@@ case: selectors are the source
+index=windows sourcetype=WinEventLog:Security EventCode=4625
+@@ plan
+spl
+source named [] origin source spl "index=windows sourcetype=WinEventLog:Security"
+filter (eq $EventCode 4625)
+
+@@ case: search keyword and selectors only
+search index=a
+@@ plan
+spl
+source named [] origin source spl "index=a"
+
+@@ case: selector group and IN list
+(index=os OR index=sdwan) source IN ("*.log","*.txt") host=web01 "Accepted publickey"
+@@ plan
+spl
+source named [] origin source spl "(index=os OR index=sdwan) source IN (\"*.log\",\"*.txt\") host=web01"
+filter (term~ $* "Accepted publickey")
+
+@@ case: selectors between other terms
+EventCode=1 index=a User=bob
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq $EventCode 1) (eq~ $User "bob"))
+
+@@ case: negated selector is a test
+index=a sourcetype!=syslog
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq~ $sourcetype "syslog"))
+
+@@ case: selector mixed into an or stays a test
+index=a OR EventCode=1
+@@ plan
+spl
+source none
+filter (or (eq~ $index "a") (eq $EventCode 1))
+
+@@ case: placeholder index is no source
+search index=YOUR_INDEX EventCode=1
+@@ plan
+spl
+source none
+filter (eq $EventCode 1)
+
+@@ case: numbered placeholder alone
+search index=YOUR_INDEX_2
+@@ plan
+spl
+source none
+
+@@ case: no selectors
+EventCode=1
+@@ plan
+spl
+source none
+filter (eq $EventCode 1)
+
+@@ case: source macro
+`sysmon` EventCode=1
+@@ plan
+spl
+source opaque origin source spl macro:sysmon "`sysmon`"
+filter (eq $EventCode 1)
+
+@@ case: comparisons
+index=a bytes>100 bytes<=200 status>=500 n<2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (gt $bytes 100) (le $bytes 200) (ge $status 500) (lt $n 2))
+
+@@ case: equals ignores case, quoted and bare
+index=a User="Admin" action=Failed
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq~ $User "Admin") (eq~ $action "Failed"))
+
+@@ case: not equal needs the field
+index=a User!=admin
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq~ $User "admin"))
+
+@@ case: NOT keeps rows without the field
+index=a NOT User=admin
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (eq~ $User "admin"))
+
+@@ case: not equal number
+index=a EventCode!=4624
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq $EventCode 4624))
+
+@@ case: wildcards
+index=a Image="*\\powershell.exe" CommandLine=*mimi* path=C:\\Temp* f="a*b"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (suffix~ $Image "\\powershell.exe") (contains~ $CommandLine "mimi") (prefix~ $path "C:\\Temp") (glob~ $f "a*b"))
+
+@@ case: lone wildcard is a value test
+index=a user=*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (isnull $user))
+
+@@ case: NOT lone wildcard
+index=a NOT user=*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (isnull $user)
+
+@@ case: escapes
+index=a CommandLine="say \"hi\" \\ there" g="100\*"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq~ $CommandLine "say \"hi\" \\ there") (eq~ $g "100*"))
+
+@@ case: pipes and brackets inside quotes
+index=a c="x | y [z] `m` ```n```"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq~ $c "x | y [z] `m` ```n```")
+
+@@ case: negated wildcard
+index=a process!=*.exe
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (suffix~ $process ".exe"))
+
+@@ case: IN list of numbers
+index=a EventCode IN (4624, 4625)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (in $EventCode [4624 4625])
+
+@@ case: IN list of strings
+index=a action IN ("Created","Modified")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (in~ $action ["Created" "Modified"])
+
+@@ case: IN with wildcards is an or
+index=a f IN ("*/etc/*", "x")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (contains~ $f "/etc/") (eq~ $f "x"))
+
+@@ case: NOT IN
+index=a NOT f IN (a,b)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (in~ $f ["a" "b"]))
+
+@@ case: bare and quoted terms
+index=a error "failed login"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (term~ $* "error") (term~ $* "failed login"))
+
+@@ case: term wildcards
+index=a *mimikatz* mimi* *katz
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (contains~ $* "mimikatz") (termprefix~ $* "mimi") (termsuffix~ $* "katz"))
+
+@@ case: term with inner wildcard is kept
+index=a a*b
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (opaque not-mapped spl term-wildcard "a*b")
+
+@@ case: TERM and CASE
+index=a TERM(10.0.0.1) user=CASE(Bob)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (term~ $* "10.0.0.1") (eq $user "Bob"))
+
+@@ case: OR binds tighter than AND
+index=a a=1 OR b=2 c=3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (or (eq $a 1) (eq $b 2)) (eq $c 3))
+
+@@ case: parentheses and NOT
+index=a NOT (a=1 AND (b=2 OR c=3))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (and (eq $a 1) (or (eq $b 2) (eq $c 3))))
+
+@@ case: lowercase boolean words are terms
+index=a x or y
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (term~ $* "x") (term~ $* "or") (term~ $* "y"))
+
+@@ case: cidr in search
+index=a src_ip="10.0.0.0/8" dest!=192.168.0.0/16
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (cidr $src_ip "10.0.0.0/8") (not! (cidr $dest "192.168.0.0/16")))
+
+@@ case: quoted field name
+index=a "Account Name"=bob
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq~ $`Account Name` "bob")
+
+@@ case: relative time modifiers
+index=a earliest=-24h latest=now
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (ge $_time ago(span(24h))) (lt $_time now()))
+
+@@ case: snapped time
+index=a earliest=-7d@d latest=@h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (ge $_time start_of_day(ago(span(7d)))) (lt $_time start_of_hour(now())))
+
+@@ case: absolute and epoch time
+index=a earliest=10/23/2024:00:00:00 latest=1700000000
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (ge $_time time(2024-10-23T00:00:00)) (lt $_time from_unix(1700000000)))
+
+@@ case: unsupported time unit is kept
+index=a earliest=-1mon
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (opaque not-mapped spl time-modifier "earliest=-1mon")
+
+@@ case: macro inside a search
+index=a `suspicious_extensions` x=1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (opaque external spl macro:suspicious_extensions "`suspicious_extensions`") (eq $x 1))
+
+@@ case: subsearch with one field
+index=a [search index=b | fields src]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery~ $src {source named [] origin source spl "index=b" | project keep [src]})
+
+@@ case: negated subsearch after stats
+index=a NOT [search index=b | stats count by user | fields user]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (inquery~ $user {source named [] origin source spl "index=b" | aggregate by [user] [count=count()] | project keep [user]}))
+
+@@ case: subsearch with two fields is kept
+index=a [search index=b | fields src, dest]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (opaque not-mapped spl subsearch "[search index=b | fields src, dest]")
+
+@@ case: foreign comment lines are not terms
+## Author: someone
+index=a x=1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl foreign-comment "## Author: someone"
+filter (eq $x 1)
+
+@@ case: foreign comment before a pipe
+index=a
+// only admins
+| head 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl foreign-comment "// only admins"
+limit 1
+
+@@ case: a second query behind a heading is not part of the pipeline
+index=a | head 1
+### 2) next hunt
+index=b x=1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+limit 1
+opaque unreadable spl foreign-comment "### 2) next hunt\nindex=b x=1"
+
+@@ case: foreign mark inside a line
+index=a x=1 // known accounts
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "index=a x=1 // known accounts"
+
+@@ case: latest is now()
+index=a latest=now()
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (lt $_time now())
+
+@@ case: where compares with case
+index=a | where User="Admin" AND count>5
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq $User "Admin") (gt $count 5))
+
+@@ case: where not equal
+index=a | where User!="x"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq $User "x"))
+
+@@ case: where NOT is three valued
+index=a | where NOT (a=1 OR b=2)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (not! (eq $a 1)) (not! (eq $b 2)))
+
+@@ case: where precedence is AND before OR
+index=a | where a=1 OR b=2 AND c=3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (eq $a 1) (and (eq $b 2) (eq $c 3)))
+
+@@ case: literal on the left
+index=a | where 5<x
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (gt $x 5)
+
+@@ case: field to field
+index=a | where bytes_in==bytes_out
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq $bytes_in $bytes_out)
+
+@@ case: isnull and isnotnull
+index=a | where isnull(a) AND isnotnull(b) AND NOT isnull(c)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (isnull $a) (not (isnull $b)) (not (isnull $c)))
+
+@@ case: like
+index=a | where like(c, "%x%") AND NOT like(d, "y%") AND e LIKE "a_c"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (contains $c "x") (not! (prefix $d "y")) (glob $e "a?c"))
+
+@@ case: like of lower
+index=a | where NOT like(lower(c), "%x")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (suffix lower($c) "x"))
+
+@@ case: match
+index=a | where match(CommandLine, "(?i)com\\.apple\d+")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (regex $CommandLine "(?i)com\\.apple\\d+")
+
+@@ case: cidrmatch
+index=a | where NOT cidrmatch("10.0.0.0/8", dest)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (cidr $dest "10.0.0.0/8"))
+
+@@ case: in function and operator
+index=a | where in(x, "a", "b") AND NOT y IN (1,2)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (in $x ["a" "b"]) (not! (in $y [1 2])))
+
+@@ case: negated coalesce test says when it has a value
+index=a | where coalesce(a,b)!="x"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (not (isnull coalesce($a $b))) (not (eq coalesce($a $b) "x")))
+
+@@ case: XOR
+index=a | where a=1 XOR b=2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (and (eq $a 1) (not! (eq $b 2))) (and (not! (eq $a 1)) (eq $b 2)))
+
+@@ case: quoted field and arithmetic
+index=a | where 'Processes.count' * 2 - 1 > len(name)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (gt (- (* $Processes.count 2) 1) len($name))
+
+@@ case: lowercase operator in where is unreadable
+index=a | where a=1 and b=2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl where "where a=1 and b=2"
+
+@@ case: eval arithmetic and concat
+index=a | eval mb=b/1048576, k=st.": ".idx, m=-5, n=-x%3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential mb=(/ $b 1048576), k=concat($st ": " $idx), m=-5, n=(% (neg $x) 3)
+
+@@ case: dotted name is one field
+index=a | eval r=Processes.process
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential r=$Processes.process
+
+@@ case: if and case
+index=a | eval s=if(n>1,"a","b"), t=case(x=1,"one",x=2,"two"), u=case(x=1,"one",true(),"other")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential s=if((gt $n 1) "a" "b"), t=case((eq $x 1) "one" (eq $x 2) "two" null), u=case((eq $x 1) "one" "other")
+
+@@ case: string functions
+index=a | eval a=lower(x), b=upper(x), c=len(x), d=substr(x,1,3), e=substr(x,-3), f=replace(x,"a","b"), g=split(x,"$"), h=trim(x), i=urldecode(x), j=md5(x)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=lower($x), b=upper($x), c=len($x), d=substr($x 0 3), e=?spl:substr($x -3), f=replace_re($x "a" "b"), g=split($x "$"), h=trim($x), i=url_decode($x), j=md5($x)
+
+@@ case: multivalue functions
+index=a | eval a=mvcount(x), b=mvindex(x,0), c=mvindex(x,0,2), d=mvjoin(x,","), e=mvfind(x,"a")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=array_len($x), b=(index $x 0), c=array_slice($x 0 2), d=array_join($x ","), e=?spl:mvfind($x "a")
+
+@@ case: conversion and numbers
+index=a | eval a=tonumber(x), b=tostring(x), c=round(x,2), d=abs(x), e=tostring(x,"hex"), f=log(x), g=coalesce(x,y,"")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=tonumber($x), b=tostring($x), c=round($x 2), d=abs($x), e=?spl:tostring($x "hex"), f=log10($x), g=coalesce($x $y "")
+
+@@ case: time functions
+index=a | eval a=strftime(_time,"%F"), b=strptime(s,"%Y"), c=now(), d=relative_time(now(),"-15m@s"), e=null()
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=format_time($_time "%F"), b=parse_time($s "%Y"), c=now(), d=bin(ago(span(15m)) span(1s)), e=null
+
+@@ case: plus with a string joins
+index=a | eval a="x"+y, b=y+1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=concat("x" $y), b=(+ $y 1)
+
+@@ case: quoted target name
+index=a | eval "Process Name"=x, 'a b'=y
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential `Process Name`=$x, `a b`=$y
+
+@@ case: table
+index=a | table _time, user "Account Name" dest*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project keep [_time, user, `Account Name`, `dest*`*glob]
+
+@@ case: fields keep and drop
+index=a | fields a, b | fields - c d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project keep [a, b]
+project drop [c, d]
+
+@@ case: rename
+index=a | rename user AS u, "Account Name" as account
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [u=$user, account=$`Account Name`]
+
+@@ case: rename chain is two steps
+index=a | rename a as b, b as c
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [b=$a]
+project rename [c=$b]
+
+@@ case: rename prefix away
+index=a | rename Processes.* AS *
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [`*`*glob=$`Processes.*`]
+
+@@ case: stats names
+index=a | stats count, dc(dest), count(x) AS n by user, host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user, host] [count=count(), `dc(dest)`=dcount($dest), n=count($x)]
+
+@@ case: stats without commas
+index=a | stats count min(_time) as first max(_time) as last by user
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [count=count(), first=min($_time), last=max($_time)]
+
+@@ case: stats functions
+index=a | stats sum(b) avg(b) values(c) list(c) first(c) last(c) latest(c) earliest(c) median(b) perc95(b) stdev(b) range(b) sumsq(b)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [`sum(b)`=sum($b), `avg(b)`=avg($b), `values(c)`=values($c), `list(c)`=list($c), `first(c)`=first($c), `last(c)`=last($c), `latest(c)`=latest($c), `earliest(c)`=earliest($c), `median(b)`=median($b), `perc95(b)`=percentile($b 95), `stdev(b)`=stdev($b), `range(b)`=range($b), `sumsq(b)`=?sumsq($b)]
+
+@@ case: count of a condition
+index=a | stats count(eval(action="failure")) AS fails
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [fails=count() if (eq $action "failure")]
+
+@@ case: aggregate of an expression
+index=a | stats earliest(eval(if(x=1,_time,null()))) AS t
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [t=earliest(if((eq $x 1) $_time null))]
+
+@@ case: eventstats and streamstats
+index=a | eventstats avg(b) AS m by h | streamstats count by h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate per-row by [h] [m=avg($b)]
+aggregate running by [h] [count=count()]
+
+@@ case: streamstats window is kept
+index=a | streamstats window=5 count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl streamstats "streamstats window=5 count"
+
+@@ case: time bin in stats
+index=a | stats count by _time span=1h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [_time=bin($_time span(1h))] [count=count()]
+
+@@ case: timechart without split
+index=a | timechart span=5m count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [_time=bin($_time span(5m))] [count=count()]
+
+@@ case: timechart with split is kept
+index=a | timechart span=1m avg(CPU) by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl timechart "timechart span=1m avg(CPU) by host"
+
+@@ case: chart over
+index=a | chart count over x
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [x] [count=count()]
+
+@@ case: chart pivot is kept
+index=a | chart count over x by y
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl chart "chart count over x by y"
+
+@@ case: stats wildcard is kept
+index=a | stats latest(*) as * by d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl stats "stats latest(*) as * by d"
+
+@@ case: top
+index=a | top limit=5 user
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [count=count()]
+aggregate per-row by [] [_total=sum($count)]
+extend percent=(/ (* 100 $count) $_total)
+project drop [_total]
+top 5 [$count desc]
+
+@@ case: rare without percent
+index=a | rare user showperc=f
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [count=count()]
+top 10 [$count asc]
+
+@@ case: top by group
+index=a | top 2 showperc=false user by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [host, user] [count=count()]
+sort [$host asc, $count desc]
+dedup 2 [$host]
+
+@@ case: sort keeps 10000
+index=a | sort -count, +user
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$count desc, $user asc]
+limit 10000
+
+@@ case: sort 0
+index=a | sort 0 - _time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$_time desc]
+
+@@ case: sort count argument and desc
+index=a | sort 100 x d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x desc]
+limit 100
+
+@@ case: head and tail
+index=a | head | tail 5 | head limit=3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+limit 10
+limit tail 5
+limit 3
+
+@@ case: reverse is kept
+index=a | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl reverse "reverse"
+
+@@ case: dedup
+index=a | dedup host | dedup 5 user, src keepempty=true
+@@ plan
+spl
+source named [] origin source spl "index=a"
+dedup [$host]
+dedup 5 keep-missing [$user $src]
+
+@@ case: dedup sortby is kept
+index=a | dedup 5 user sortby -_time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl dedup "dedup 5 user sortby -_time"
+
+@@ case: rex
+index=a | rex field=msg "user=(?<u>\w+) ip=(?P<ip>\\S+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extract $msg "user=(?<u>\\w+) ip=(?P<ip>\\S+)" [u, ip]
+
+@@ case: rex default field
+index=a | rex "(?<n>[0-9]+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extract $_raw "(?<n>[0-9]+)" [n]
+
+@@ case: rex sed is kept
+index=a | rex mode=sed "s/a/b/g"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl rex "rex mode=sed \"s/a/b/g\""
+
+@@ case: regex command
+index=a | regex c="^a.*" | regex d!="x" | regex "y+"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (regex $c "^a.*")
+filter (not (regex $d "x"))
+filter (regex $_raw "y+")
+
+@@ case: lookup
+index=a | lookup threats ip AS src OUTPUT category AS cat, score
+@@ plan
+spl
+source named [] origin source spl "index=a"
+lookup threats on [src=ip] out [cat=$category, score]
+
+@@ case: lookup all fields
+index=a | lookup assets host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+lookup assets on [host=host]
+
+@@ case: join defaults
+index=a | join host [search index=b | fields host, os]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join inner first-match on [host=host] {source named [] origin source spl "index=b" | project keep [host, os]}
+
+@@ case: left join all matches
+index=a | join type=left max=0 a, b [ index=b ]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join leftouter on [a=a, b=b] {source named [] origin source spl "index=b"}
+
+@@ case: append
+index=a | append [search index=b x=1]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+union {source named [] origin source spl "index=b" | filter (eq $x 1)}
+
+@@ case: union as first command
+| union [search index=a] [search index=b]
+@@ plan
+spl
+source union {source named [] origin source spl "index=a"} {source named [] origin source spl "index=b"}
+
+@@ case: bin
+index=a | bin span=1h _time | bucket span=10 n AS b
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend _time=bin($_time span(1h))
+extend b=bin($n 10)
+
+@@ case: bin without span is kept
+index=a | bin bins=10 n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl bin "bin bins=10 n"
+
+@@ case: mvexpand
+index=a | mvexpand ips
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand ips
+
+@@ case: fillnull
+index=a | fillnull value="NA" user host | fillnull n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend user=coalesce($user "NA"), host=coalesce($host "NA")
+extend n=coalesce($n 0)
+
+@@ case: fillnull of every field is kept
+index=a | fillnull
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl fillnull "fillnull"
+
+@@ case: convert ctime
+index=a | convert timeformat="%F" ctime(first) AS f, ctime(last)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend f=format_time($first "%F"), last=format_time($last "%F")
+
+@@ case: spath with path
+index=a | spath input=labels path=a.name output=l
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend l=(index (index parse_json($labels) "a") "name")
+
+@@ case: spath extract all is kept
+index=a | spath
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl spath "spath"
+
+@@ case: transaction is kept
+index=a | transaction user maxspan=30m
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl transaction "transaction user maxspan=30m"
+
+@@ case: fieldformat only displays
+index=a | fieldformat n=tostring(n,"commas")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque display spl fieldformat "fieldformat n=tostring(n,\"commas\")"
+
+@@ case: foreign syntax is unreadable
+index=a | ParentBaseFileName=/node/i
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl "ParentBaseFileName=/node/i"
+
+@@ case: tstats datamodel
+| tstats count min(_time) as firstTime from datamodel=Endpoint.Processes where Processes.process="*x*" by Processes.dest _time span=1h
+@@ plan
+spl
+source named [Endpoint.Processes] origin source spl "datamodel=Endpoint.Processes"
+filter (contains~ $Processes.process "x")
+aggregate by [Processes.dest, _time=bin($_time span(1h))] [count=count(), firstTime=min($_time)]
+
+@@ case: tstats with summaries macro
+| tstats `security_content_summariesonly` count from datamodel="Network_Traffic"."All_Traffic" by All_Traffic.src
+@@ plan
+spl
+source named [Network_Traffic.All_Traffic] origin source spl "datamodel=\"Network_Traffic\".\"All_Traffic\""
+aggregate by [All_Traffic.src] [count=count()]
+
+@@ case: tstats fillnull_value
+| tstats fillnull_value=NA count from datamodel=Web by Web.src
+@@ plan
+spl
+source named [Web] origin source spl "datamodel=Web"
+extend Web.src=coalesce($Web.src "NA")
+aggregate by [Web.src] [count=count()]
+
+@@ case: tstats over indexes
+| tstats count where index=a EventCode=1 by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq $EventCode 1)
+aggregate by [host] [count=count()]
+
+@@ case: tstats prestats is kept
+| tstats prestats=t count from datamodel=Web
+@@ plan
+spl
+source none
+opaque not-mapped spl tstats "tstats prestats=t count from datamodel=Web"
+
+@@ case: inputlookup
+| inputlookup assets.csv where tier=1
+@@ plan
+spl
+source named [assets.csv] origin source spl "inputlookup assets.csv where tier=1"
+filter (eq $tier 1)
+
+@@ case: from datamodel
+| from datamodel:"Endpoint"."Processes" | head 1
+@@ plan
+spl
+source named [Endpoint.Processes] origin source spl "from datamodel:\"Endpoint\".\"Processes\""
+limit 1
+
+@@ case: makeresults
+| makeresults count=2 | eval a=1
+@@ plan
+spl
+source opaque origin not-mapped spl makeresults "makeresults count=2"
+extend sequential a=1
+
+@@ case: security_content_ctime
+index=a | `security_content_ctime(firstTime)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend firstTime=format_time($firstTime "%Y-%m-%dT%H:%M:%S")
+
+@@ case: drop_dm_object_name
+index=a | `drop_dm_object_name("Processes")`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [`*`*glob=$`Processes.*`]
+
+@@ case: filter macro changes nothing
+index=a | `my_detection_filter`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque no-effect spl macro:my_detection_filter "`my_detection_filter`"
+
+@@ case: unknown macro step
+index=a | `ctime(x)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque external spl macro:ctime "`ctime(x)`"
+
+@@ case: macro in eval
+index=a | eval y=`norm(x)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential y=(opaque external spl macro:norm "`norm(x)`")
+
+@@ case: macro among command arguments
+index=a | stats count by x `extra_fields`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque external spl macro:extra_fields "stats count by x `extra_fields`"
+
+@@ case: block comments
+```start``` index=a ```mid``` x=1 | stats count ```end```
+@@ plan
+spl
+block comment spl "start"
+block comment spl "mid"
+block comment spl "end"
+source named [] origin source spl "index=a"
+filter (eq $x 1)
+aggregate by [] [count=count()]
+
+@@ case: comment macro
+index=a
+`comment("why | this [x]")`
+| head 1
+@@ plan
+spl
+block comment spl "why | this [x]"
+source named [] origin source spl "index=a"
+limit 1
+
+@@ case: comment before implicit search
+```note```
+index=a
+@@ plan
+spl
+block comment spl "note"
+source named [] origin source spl "index=a"
+
+@@ case: header line is skipped
+```PARTIAL TRANSLATION: 1 part is not translated (mv-apply). Each is kept below in a NOT TRANSLATED comment at its place.```
+search index=YOUR_INDEX x=1
+@@ plan
+spl
+source none
+filter (eq $x 1)
+
+@@ case: carrier step
+search index=YOUR_INDEX
+```NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.
+> mv-apply x on (where x > 1)```
+| head 2
+@@ plan
+spl
+source none
+opaque not-mapped kql mv-apply carrier "mv-apply x on (where x > 1)"
+limit 2
+
+@@ case: source carrier is a block
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> SecurityEvent```
+search index=YOUR_INDEX x=1
+@@ plan
+spl
+block source kql carrier "SecurityEvent"
+source none
+filter (eq $x 1)
+
+@@ case: only a comment
+```nothing here```
+@@ plan
+spl
+block comment spl "nothing here"
+source none
+
+@@ case: draft trailing pipe
+index=a |
+@@ plan
+spl
+draft
+source named [] origin source spl "index=a"
+
+@@ case: draft open string
+index=a | where x="ab
+@@ plan
+spl
+draft
+source named [] origin source spl "index=a"
+opaque unreadable spl where "where x=\"ab"
+
+@@ case: draft where without condition
+index=a | where
+@@ plan
+spl
+draft
+source named [] origin source spl "index=a"
+opaque unreadable spl where "where"
+
+@@ case: NOT IN in where
+index=a | where lower(p) NOT IN ("a.exe","b.exe")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (in lower($p) ["a.exe" "b.exe"]))
+
+@@ case: aggregate without a canonical name
+index=a | stats sparkline(count) as trend
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [trend=?sparkline($count)]
+
+@@ case: test function with the wrong argument count
+index=a | where isnull(a,b) | eval x=like(a)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter ?spl:isnull($a $b)
+extend sequential x=?spl:like($a)
+
+@@ case: a value that spells a keyword is no draft
+index=a x=by
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq~ $x "by")
+
+@@ case: sparkline without parentheses
+index=a | stats count sparkline by h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [h] [count=count(), sparkline=?sparkline()]
+
+@@ case: IN with a subsearch in where is kept
+index=a | where ip IN [search index=b | fields ip]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (opaque not-mapped spl subsearch "ip IN [search index=b | fields ip]")
+
+@@ case: carrier inside a subsearch stays there
+index=a | append [search index=b
+```NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.
+> mv-apply x```
+| head 1]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+union {source named [] origin source spl "index=b" | opaque not-mapped kql mv-apply carrier "mv-apply x" | limit 1}
+
+@@ case: a foreign line inside a step keeps the whole step once
+| tstats count from datamodel=Web
+// by source
+by Web.src
+@@ plan
+spl
+source named [Web] origin source spl "datamodel=Web"
+opaque unreadable spl foreign-comment "tstats count from datamodel=Web\n// by source\nby Web.src"
+

@@ -1,0 +1,412 @@
+// Package spl reads the Splunk Search Processing Language into the shared plan.
+package spl
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/carry"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// maxDepth bounds the nesting of brackets and parentheses the reader follows.
+const maxDepth = 200
+
+type reader struct {
+	text string
+	// masked is text with every comment replaced by white space, so that
+	// offsets stay the same and no later pass has to know about comments.
+	masked   string
+	q        *plan.Query
+	carriers []*plan.Opaque
+	// foreign are runs of lines written as comments of other languages.
+	foreign []plan.Span
+	depth   int
+}
+
+// Read reads an SPL query. It returns a plan for every input.
+func Read(text string) *plan.Query {
+	q := &plan.Query{Lang: plan.SPL, Text: text}
+	r := &reader{text: text, q: q}
+	scan := r.scan()
+	q.Draft = scan.open
+	cut := r.foreignCut()
+	q.Root = r.pipeline(0, cut.Start, true)
+	r.placeForeign(cut)
+	r.placeCarriers()
+	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
+	return q
+}
+
+type scanResult struct {
+	// open: the text ends inside a string, a comment, a macro or a bracket.
+	open bool
+}
+
+// scan finds comments, masks them and records them as blocks or carriers, and
+// tells whether the text ends inside something.
+func (r *reader) scan() scanResult {
+	masked := []byte(r.text)
+	var res scanResult
+	brackets, parens := 0, 0
+	mask := func(from, to int) {
+		for i := from; i < to; i++ {
+			if masked[i] != '\n' {
+				masked[i] = ' '
+			}
+		}
+	}
+	t := r.text
+	lineStart := true
+	for i := 0; i < len(t); i++ {
+		if lineStart && !isSpace(t[i]) {
+			lineStart = false
+			if end := foreignEnd(t, i); end > i {
+				r.addForeign(i, end)
+				mask(i, end)
+				i = end - 1
+				continue
+			}
+		}
+		if t[i] == '\n' {
+			lineStart = true
+		}
+		switch {
+		case strings.HasPrefix(t[i:], "```"):
+			end := strings.Index(t[i+3:], "```")
+			if end < 0 {
+				res.open = true
+				r.block(carry.Block(t[i+3:]), i, len(t))
+				mask(i, len(t))
+				i = len(t)
+				continue
+			}
+			stop := i + 3 + end + 3
+			r.block(carry.Block(t[i+3:i+3+end]), i, stop)
+			mask(i, stop)
+			i = stop - 1
+		case t[i] == '"':
+			end := stringEnd(t, i)
+			if end < 0 {
+				res.open = true
+				i = len(t)
+				continue
+			}
+			i = end - 1
+		case t[i] == '`':
+			end := macroEnd(t, i)
+			if end < 0 {
+				res.open = true
+				i = len(t)
+				continue
+			}
+			if content, ok := commentMacro(t[i+1 : end-1]); ok {
+				r.block(carry.Item{Node: &plan.Opaque{Reason: plan.Comment, Text: content}}, i, end)
+				mask(i, end)
+			}
+			i = end - 1
+		case t[i] == '\\' && i+1 < len(t) && strings.IndexByte("\"\\|[]`", t[i+1]) >= 0:
+			i++
+		case t[i] == '[':
+			brackets++
+		case t[i] == ']':
+			brackets--
+		case t[i] == '(':
+			parens++
+		case t[i] == ')':
+			parens--
+		}
+	}
+	r.masked = string(masked)
+	res.open = res.open || brackets > 0 || parens > 0
+	return res
+}
+
+func (r *reader) block(item carry.Item, from, to int) {
+	span := plan.Span{Start: from, End: to}
+	if item.Header {
+		r.q.Skipped = append(r.q.Skipped, span)
+		return
+	}
+	node := item.Node
+	node.Span = span
+	if node.Lang == "" {
+		node.Lang = plan.SPL
+	}
+	switch {
+	case node.Carrier && node.Reason != plan.DataSource && node.Reason != plan.Metadata && node.Reason != plan.Comment:
+		r.carriers = append(r.carriers, node)
+	default:
+		r.q.Blocks = append(r.q.Blocks, node)
+	}
+}
+
+// placeCarriers puts every carried step into the innermost pipeline around
+// it. A carrier before the first command, or inside a step, stays a block.
+func (r *reader) placeCarriers() {
+	first := len(r.text) - len(strings.TrimLeft(r.masked, " \t\r\n\f"))
+	for _, c := range r.carriers {
+		target := r.q.Root
+		// Only pipelines the plan holds: a subsearch read and then kept as
+		// text would lose the carrier.
+		for _, p := range subPipelines(r.q.Root, nil) {
+			if p.Start <= c.Start && c.End <= p.End && p.End-p.Start < target.End-target.Start {
+				target = p
+			}
+		}
+		inside := c.Start < first
+		at := len(target.Stages)
+		for i, st := range target.Stages {
+			s := st.Pos()
+			if s.Start <= c.Start && c.End <= s.End {
+				inside = true
+			}
+			if s.Start >= c.End && i < at {
+				at = i
+			}
+		}
+		if inside {
+			r.q.Blocks = append(r.q.Blocks, c)
+			continue
+		}
+		target.Stages = append(target.Stages[:at], append([]plan.Stage{c}, target.Stages[at:]...)...)
+	}
+}
+
+// subPipelines lists the pipelines below p.
+func subPipelines(p *plan.Pipeline, out []*plan.Pipeline) []*plan.Pipeline {
+	var below []*plan.Pipeline
+	if p.Source != nil {
+		below = p.Source.Sub
+	}
+	for _, st := range p.Stages {
+		below = append(below[:len(below):len(below)], plan.SubPipelines(st)...)
+	}
+	for _, s := range below {
+		out = subPipelines(s, append(out, s))
+	}
+	return out
+}
+
+// stringEnd returns the offset behind the quoted string that starts at i, or
+// -1 when it does not end.
+func stringEnd(t string, i int) int {
+	quote := t[i]
+	for j := i + 1; j < len(t); j++ {
+		switch t[j] {
+		case '\\':
+			j++
+		case quote:
+			return j + 1
+		}
+	}
+	return -1
+}
+
+// macroEnd returns the offset behind the macro that starts with the backtick
+// at i, or -1. Backticks inside quoted arguments do not end it.
+func macroEnd(t string, i int) int {
+	depth := 0
+	for j := i + 1; j < len(t); j++ {
+		switch t[j] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case '"':
+			if depth > 0 {
+				end := stringEnd(t, j)
+				if end < 0 {
+					return -1
+				}
+				j = end - 1
+			}
+		case '`':
+			return j + 1
+		}
+	}
+	return -1
+}
+
+// commentMacro reads the text of the comment macro.
+func commentMacro(body string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(body), "comment(")
+	if !ok || !strings.HasSuffix(rest, ")") {
+		return "", false
+	}
+	rest = strings.TrimSpace(strings.TrimSuffix(rest, ")"))
+	if len(rest) >= 2 && rest[0] == '"' && rest[len(rest)-1] == '"' {
+		rest = evalString(rest[1 : len(rest)-1])
+	}
+	return rest, true
+}
+
+// foreignEnd returns where the comment of another language that starts a line
+// at i ends, or i when there is none. SPL has no such comments: the lines are
+// not read as search terms.
+func foreignEnd(t string, i int) int {
+	line := t[i:]
+	if n := strings.IndexByte(line, '\n'); n >= 0 {
+		line = line[:n]
+	}
+	line = strings.TrimRight(line, " \t\r")
+	marked := func(mark string) bool {
+		return line == mark || strings.HasPrefix(line, mark+" ")
+	}
+	switch {
+	case strings.HasPrefix(line, "/*"):
+		if n := strings.Index(t[i+2:], "*/"); n >= 0 {
+			return i + 2 + n + 2
+		}
+	case marked("#"), marked("--"), strings.HasPrefix(line, "##"), strings.HasPrefix(line, "//"), strings.HasPrefix(line, "-- "):
+		return i + len(line)
+	}
+	return i
+}
+
+// addForeign records a line, joining it to the run before it.
+func (r *reader) addForeign(from, to int) {
+	if n := len(r.foreign); n > 0 && strings.TrimSpace(r.text[r.foreign[n-1].End:from]) == "" {
+		r.foreign[n-1].End = to
+		return
+	}
+	r.foreign = append(r.foreign, plan.Span{Start: from, End: to})
+}
+
+// querySelector is how another query starts: with a search of its own.
+var querySelector = regexp.MustCompile(`^[(\s]*(search\s|(index|sourcetype|source|eventtype|tag)\s*(=|IN\b))`)
+
+// foreignCut finds where the pipeline ends: at such a run that follows query
+// text and is followed by another search. The result spans the rest of the
+// text, or is empty.
+func (r *reader) foreignCut() plan.Span {
+	end := len(r.text)
+	for i, run := range r.foreign {
+		if strings.TrimSpace(r.masked[:run.Start]) == "" || !querySelector.MatchString(strings.TrimLeft(r.masked[run.End:], " \t\r\n\f")) {
+			continue
+		}
+		r.foreign = r.foreign[:i]
+		return plan.Span{Start: run.Start, End: len(strings.TrimRight(r.text, " \t\r\n\f"))}
+	}
+	return plan.Span{Start: end, End: end}
+}
+
+// placeForeign keeps every such run, and the text behind the cut, as text.
+func (r *reader) placeForeign(cut plan.Span) {
+	runs := r.foreign
+	if !cut.Empty() {
+		runs = append(runs, cut)
+	}
+	for _, run := range runs {
+		node := &plan.Opaque{Span: run, Lang: plan.SPL, Text: r.text[run.Start:run.End], Reason: plan.Unreadable, What: "foreign-comment"}
+		stages := r.q.Root.Stages
+		at := len(stages)
+		for i, st := range stages {
+			s := st.Pos()
+			if s.Start < run.End && run.Start < s.End {
+				// Inside a step: the step cannot be read without the line.
+				o := *node
+				o.Span = s
+				o.Text = r.text[s.Start:s.End]
+				// Every stage of that source step goes.
+				last := i + 1
+				for last < len(stages) && stages[last].Pos() == s {
+					last++
+				}
+				r.q.Root.Stages = append(stages[:i], append([]plan.Stage{&o}, stages[last:]...)...)
+				node = nil
+				break
+			}
+			if s.Start >= run.End && i < at {
+				at = i
+			}
+		}
+		if node != nil {
+			r.q.Root.Stages = append(stages[:at], append([]plan.Stage{node}, stages[at:]...)...)
+		}
+	}
+}
+
+// trim narrows [from, to) to its first and last byte that is not white space.
+func (r *reader) trim(from, to int) (int, int) {
+	for from < to && isSpace(r.masked[from]) {
+		from++
+	}
+	for to > from && isSpace(r.masked[to-1]) {
+		to--
+	}
+	return from, to
+}
+
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' }
+
+// split returns the offsets of the pipes of [from, to) that are outside
+// strings, macros and brackets.
+func (r *reader) split(from, to int) []int {
+	var pipes []int
+	depth := 0
+	t := r.masked
+	for i := from; i < to; i++ {
+		switch t[i] {
+		case '"':
+			end := stringEnd(t, i)
+			if end < 0 {
+				return pipes
+			}
+			i = end - 1
+		case '`':
+			end := macroEnd(t, i)
+			if end < 0 {
+				return pipes
+			}
+			i = end - 1
+		case '\\':
+			if i+1 < to && strings.IndexByte("\"\\|[]`", t[i+1]) >= 0 {
+				i++
+			}
+		case '[':
+			depth++
+		case ']':
+			if depth > 0 {
+				depth--
+			}
+		case '|':
+			if depth == 0 {
+				pipes = append(pipes, i)
+			}
+		}
+	}
+	return pipes
+}
+
+// pipeline reads the commands of [from, to).
+func (r *reader) pipeline(from, to int, top bool) *plan.Pipeline {
+	p := &plan.Pipeline{Span: plan.Span{Start: from, End: to}, Source: &plan.Source{Kind: plan.SourceNone}}
+	pipes := r.split(from, to)
+	start, first := from, true
+	for i := 0; i <= len(pipes); i++ {
+		end := to
+		if i < len(pipes) {
+			end = pipes[i]
+		}
+		a, b := r.trim(start, end)
+		start = end + 1
+		if a >= b {
+			if i == len(pipes) && i > 0 && top && strings.TrimSpace(r.text[pipes[i-1]+1:to]) == "" {
+				r.q.Draft = true
+			}
+			if i > 0 {
+				first = false
+			}
+			continue
+		}
+		c := &command{r: r, p: p, span: plan.Span{Start: a, End: b}, first: first, piped: i > 0}
+		c.read()
+		if top && i == len(pipes) && c.unfinished() {
+			r.q.Draft = true
+		}
+		first = false
+	}
+	return p
+}
