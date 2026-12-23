@@ -37,6 +37,7 @@ func (p *parser) step() []plan.Stage {
 	var out []plan.Stage
 	name := ""
 	mark := len(p.r.q.Notes)
+	p.r.failed = ""
 	reason := try(func() {
 		name = p.word()
 		out = p.command(name, span)
@@ -50,6 +51,8 @@ func (p *parser) step() []plan.Stage {
 	p.r.q.Notes = p.r.q.Notes[:mark]
 	what := name
 	switch {
+	case p.r.failed != "":
+		what = p.r.failed
 	case !commands[name] && reason == plan.Unreadable:
 		what = ""
 	case name == whatDisplay:
@@ -100,6 +103,13 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 		return one(p.searchStep(span))
 	case "":
 		p.fail()
+	}
+	if name == "invoke" {
+		if fn := p.peek(); fn.kind == tIdent && p.r.lets[fn.text] == nil {
+			p.r.failed = fnPrefix + strings.ToLower(fn.text)
+			p.pos = p.end
+			panic(failure{plan.External})
+		}
 	}
 	if commands[name] || name == "invoke" {
 		p.pos = p.end
@@ -210,6 +220,9 @@ func (p *parser) assignment(unnamed *int) (name string, value plan.Expr, named b
 		p.fail()
 	}
 	value = n.value()
+	if named {
+		p.r.dynamic[name] = p.dynamicValue(value)
+	}
 	if !named {
 		if name = p.resultName(value, at); name == "" {
 			*unnamed++
@@ -242,6 +255,23 @@ func (p *parser) resultName(value plan.Expr, at int) string {
 		}
 	}
 	return ""
+}
+
+// dynamicCalls return a dynamic value.
+var dynamicCalls = words("parse_json todynamic bag_pack pack parse_url parse_xml parse_path parse_urlquery")
+
+// dynamicValue reports whether a column assigned e holds a dynamic value, so
+// that "column.member" reads a member of it.
+func (p *parser) dynamicValue(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Call:
+		return x.Fn == plan.FnParseJSON || x.Fn == plan.FnBag || dynamicCalls[x.Native]
+	case *plan.Index:
+		return true
+	case *plan.Field:
+		return p.r.dynamic[x.Name]
+	}
+	return false
 }
 
 func (p *parser) extend(span plan.Span) plan.Stage {
@@ -363,8 +393,9 @@ func (p *parser) summarize(span plan.Span) []plan.Stage {
 	}
 	var after []plan.Assign
 	var drop []plan.Col
+	columns := 0 // unnamed expressions, which Kusto calls Column1, Column2, …
 	for _, item := range items {
-		if aggs, set, temps, ok := item.wrapped(out.Keys); ok {
+		if aggs, set, temps, ok := item.wrapped(out.Keys, &columns); ok {
 			out.Aggs = append(out.Aggs, aggs...)
 			after = append(after, set)
 			for _, name := range temps {
@@ -533,6 +564,8 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 	}
 	var out []plan.Stage
 	f, plain := value.(*plan.Field)
+	dynamic := p.dynamicValue(value)
+	defer func() { p.r.dynamic[name] = dynamic }()
 	switch {
 	case plain && !named:
 		name = f.Name

@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -35,14 +36,12 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 	case *plan.Aggregate:
 		return p.aggregation(x)
 	case *plan.Sort:
-		keys, no := p.sortKeys(x.Span, x.Keys)
-		return "sort 0 " + keys, no
+		return p.ordered(x.Span, x.Keys, "0")
 	case *plan.Top:
-		keys, no := p.sortKeys(x.Span, x.Keys)
 		if strings.Trim(x.N, "0") == "" {
-			return "head " + x.N, no
+			return "head " + x.N, nil
 		}
-		return "sort " + x.N + " " + keys, no
+		return p.ordered(x.Span, x.Keys, x.N)
 	case *plan.Limit:
 		if x.Tail {
 			return "tail " + x.N, nil
@@ -98,6 +97,41 @@ func (p *printer) sortKeys(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		out[i] = name
 	}
 	return strings.Join(out, ", "), nil
+}
+
+// ordered writes sort, computing first the keys that are not fields.
+func (p *printer) ordered(span plan.Span, keys []plan.SortKey, count string) (string, *emit.Cannot) {
+	var before, names []string
+	keys = append([]plan.SortKey(nil), keys...)
+	for i, k := range keys {
+		switch x := k.Value.(type) {
+		case *plan.Field, *plan.EventTime:
+			continue
+		case *plan.Call:
+			if x.Fn == "" && x.Lang == plan.SPL {
+				continue
+			}
+		}
+		name := p.unused("sort_key")
+		if i > 0 {
+			name = p.unused("sort_key_" + strconv.Itoa(i+1))
+		}
+		step, no := p.extend(&plan.Extend{Span: span, Sets: []plan.Assign{{Span: span, Name: name, Value: k.Value}}})
+		if no != nil {
+			return "", no
+		}
+		before, names = append(before, step), append(names, column(name))
+		keys[i].Value = &plan.Field{Span: span, Name: name}
+	}
+	text, no := p.sortKeys(span, keys)
+	if no != nil {
+		return "", no
+	}
+	lines := append(before, "sort "+count+" "+text)
+	if names != nil {
+		lines = append(lines, "fields - "+strings.Join(names, " "))
+	}
+	return strings.Join(lines, p.br()), nil
 }
 
 func fieldArgument(c *plan.Call) (string, bool) {
@@ -190,6 +224,30 @@ func converted(x *plan.Extend) (string, bool) {
 	return head + strings.Join(parts, ", "), true
 }
 
+// inputs gives assignments that read copies of the fields earlier ones set,
+// so that eval sees what one step over the input would, with the steps that
+// make the copies and their names.
+func (p *printer) inputs(sets []plan.Assign) (out []plan.Assign, steps, names []string) {
+	written, kept := map[string]bool{}, map[string]string{}
+	for _, set := range sets {
+		set.Value = plan.Map(set.Value, func(e plan.Expr) plan.Expr {
+			name, ok := fieldName(e)
+			if !ok || !written[name] {
+				return e
+			}
+			if kept[name] == "" {
+				kept[name] = p.unused("source_" + strings.TrimLeft(spelledName(name), "_"))
+				steps = append(steps, "eval "+reference(kept[name])+"="+reference(name))
+				names = append(names, column(kept[name]))
+			}
+			return &plan.Field{Span: e.Pos(), Name: kept[name]}
+		})
+		out = append(out, set)
+		written[set.Name] = true
+	}
+	return out, steps, names
+}
+
 // conflicts reports whether a later assignment reads a field an earlier one
 // sets, so that eval would give another result than one step over the input.
 func conflicts(sets []plan.Assign) bool {
@@ -252,9 +310,6 @@ func (p *printer) extracting(x *plan.Extend) (string, bool, *emit.Cannot) {
 				p.note(set.Span, "missing-values", "Without a match rex leaves "+set.Name+" as it was; the source empties it.")
 			}
 		} else {
-			if c, call := set.Value.(*plan.Call); call && c.Fn == plan.FnExtract {
-				return "", true, emit.No(plan.NotMapped, "fn:extract")
-			}
 			v, no := p.value(set.Value)
 			if no != nil {
 				return "", true, no
@@ -283,6 +338,9 @@ func (p *printer) fresh(name string) bool {
 }
 
 func (p *printer) extend(x *plan.Extend) (string, *emit.Cannot) {
+	if text, ok, no := p.allMatches(x); ok {
+		return text, no
+	}
 	if text, ok, no := p.extracting(x); ok {
 		return text, no
 	}
@@ -322,18 +380,23 @@ func (p *printer) extend(x *plan.Extend) (string, *emit.Cannot) {
 			}
 		}
 	}
-	if !x.Sequential && conflicts(x.Sets) {
-		return "", emit.No(plan.NotMapped, "assignment-order")
+	sets := x.Sets
+	var before, after []string
+	if !x.Sequential && conflicts(sets) {
+		var kept []string
+		sets, before, kept = p.inputs(sets)
+		after = []string{"fields - " + strings.Join(kept, " ")}
 	}
-	parts := make([]string, len(x.Sets))
-	for i, set := range x.Sets {
+	parts := make([]string, len(sets))
+	for i, set := range sets {
 		v, no := p.value(set.Value)
 		if no != nil {
 			return "", no
 		}
 		parts[i] = reference(set.Name) + "=" + v.text
 	}
-	return "eval " + strings.Join(parts, ", "), nil
+	lines := append(append(before, "eval "+strings.Join(parts, ", ")), after...)
+	return strings.Join(lines, p.br()), nil
 }
 
 func (p *printer) project(x *plan.Project) (string, *emit.Cannot) {
@@ -360,11 +423,13 @@ func (p *printer) project(x *plan.Project) (string, *emit.Cannot) {
 		if computed == nil {
 			return text, nil
 		}
+		var before []string
 		if conflicts(computed) {
-			return "", emit.No(plan.NotMapped, "assignment-order")
+			computed, before, _ = p.inputs(computed)
 		}
+		// table drops the copies made for the assignments.
 		eval, no := p.extend(&plan.Extend{Span: x.Span, Sequential: true, Sets: computed})
-		return eval + p.br() + text, no
+		return strings.Join(append(before, eval, text), p.br()), no
 	case plan.Rename:
 		sources, parts := map[string]bool{}, []string{}
 		for _, c := range x.Cols {

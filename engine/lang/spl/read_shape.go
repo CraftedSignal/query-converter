@@ -1,7 +1,9 @@
 package spl
 
 import (
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -197,8 +199,12 @@ func (c *command) rex() ([]plan.Stage, error) {
 	if _, ok := opts["offset_field"]; ok {
 		return nil, errNotMapped
 	}
+	every := false
 	if m, ok := opts["max_match"]; ok && m.value != "1" {
-		return nil, errNotMapped
+		if m.value != "0" {
+			return nil, errNotMapped
+		}
+		every = true
 	}
 	if len(toks) != 1 || toks[0].kind != tString {
 		return nil, errSyntax
@@ -213,6 +219,9 @@ func (c *command) rex() ([]plan.Stage, error) {
 	}
 	if out.Names == nil {
 		return nil, errNotMapped
+	}
+	if every {
+		return c.everyMatch(out)
 	}
 	return []plan.Stage{out}, nil
 }
@@ -367,13 +376,16 @@ func (c *command) convert() ([]plan.Stage, error) {
 	return []plan.Stage{out}, nil
 }
 
+// elementStep is the {n} of a path that takes an element of an array.
+var elementStep = regexp.MustCompile(`\{([0-9]+)\}`)
+
 func (c *command) spath() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "input", "output", "path")
 	path := opts["path"].value
 	if len(toks) == 1 && isName(toks[0]) && path == "" {
 		path, toks = toks[0].name(), nil
 	}
-	if path == "" || len(toks) != 0 || strings.ContainsAny(path, "{}@/*") {
+	if path == "" || len(toks) != 0 || strings.ContainsAny(path, "@/*") || strings.ContainsAny(elementStep.ReplaceAllString(path, ""), "{}") {
 		return nil, errNotMapped
 	}
 	input, output := "_raw", path
@@ -388,7 +400,16 @@ func (c *command) spath() ([]plan.Stage, error) {
 		if part == "" {
 			return nil, errSyntax
 		}
-		value = &plan.Index{Span: c.span, X: value, Key: &plan.Lit{Span: c.span, Kind: plan.String, Text: part}}
+		name := elementStep.ReplaceAllString(part, "")
+		if name != "" {
+			if !strings.HasPrefix(part, name) {
+				return nil, errNotMapped
+			}
+			value = &plan.Index{Span: c.span, X: value, Key: &plan.Lit{Span: c.span, Kind: plan.String, Text: name}}
+		}
+		for _, m := range elementStep.FindAllStringSubmatch(part, -1) {
+			value = &plan.Index{Span: c.span, X: value, Key: &plan.Lit{Span: c.span, Kind: plan.Int, Text: m[1]}}
+		}
 	}
 	c.r.assume(c.span, "spath reads JSON or XML; it is read as JSON.")
 	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: output, Value: value}}}}, nil
@@ -452,4 +473,135 @@ func (c *command) returned() ([]plan.Stage, error) {
 		return nil, errNotMapped
 	}
 	return []plan.Stage{&plan.Limit{Span: c.span, N: n}, &plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(toks)}}, nil
+}
+
+// everyMatch reads rex that keeps all matches of one group as the list they
+// are.
+func (c *command) everyMatch(x *plan.Extract) ([]plan.Stage, error) {
+	groups := captureGroups(x.Regex)
+	if len(x.Names) != 1 || groups != 1 {
+		return nil, errNotMapped
+	}
+	pattern := &plan.Lit{Span: c.span, Kind: plan.String, Text: namedGroup.ReplaceAllString(x.Regex, "(")}
+	value := &plan.Call{Span: c.span, Native: "extract_all", Lang: plan.KQL, Args: []plan.Expr{pattern, x.From}}
+	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: x.Names[0], Value: value}}}}, nil
+}
+
+// captureGroups counts the groups of an expression that capture.
+func captureGroups(expression string) int {
+	n, class := 0, false
+	for i := 0; i < len(expression); i++ {
+		switch c := expression[i]; {
+		case c == '\\':
+			i++
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case c == '(':
+			rest := expression[i+1:]
+			if !strings.HasPrefix(rest, "?") || namedStart.MatchString(rest) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+var namedStart = regexp.MustCompile(`^\?P?<[A-Za-z_]`)
+
+// knownColumns are the fields a row has after the stages, when the stages say
+// all of them.
+func knownColumns(stages []plan.Stage) ([]string, bool) {
+	var cols []string
+	known := false
+	for _, st := range stages {
+		switch x := st.(type) {
+		case *plan.Aggregate:
+			if x.Scope == plan.PerGroup {
+				cols, known = nil, true
+				for _, k := range x.Keys {
+					cols = append(cols, k.Name)
+				}
+			}
+			for _, a := range x.Aggs {
+				cols = append(cols, a.Name)
+			}
+		case *plan.Extend:
+			for _, set := range x.Sets {
+				if !slices.Contains(cols, set.Name) {
+					cols = append(cols, set.Name)
+				}
+			}
+		case *plan.Project:
+			switch x.Mode {
+			case plan.Keep:
+				cols, known = nil, true
+				for _, c := range x.Cols {
+					known = known && !c.Glob
+					cols = append(cols, c.Name)
+				}
+			case plan.Drop:
+				cols = slices.DeleteFunc(slices.Clone(cols), func(name string) bool {
+					return slices.ContainsFunc(x.Cols, func(c plan.Col) bool {
+						ok, _ := path.Match(c.Name, name)
+						return ok
+					})
+				})
+			case plan.Rename:
+				for _, c := range x.Cols {
+					from, ok := c.From.(*plan.Field)
+					if !ok || c.Glob {
+						return nil, false
+					}
+					if at := slices.Index(cols, from.Name); at >= 0 {
+						cols = slices.Clone(cols)
+						cols[at] = c.Name
+					}
+				}
+			}
+		case *plan.Filter, *plan.Sort, *plan.Limit, *plan.Top, *plan.Dedup:
+		default:
+			return nil, false
+		}
+	}
+	if slices.ContainsFunc(cols, func(name string) bool { return strings.Contains(name, "*") }) {
+		return nil, false
+	}
+	return cols, known
+}
+
+// namedRenames writes out a wildcard rename of columns that are all known.
+func namedRenames(stages []plan.Stage) {
+	for i, st := range stages {
+		x, ok := st.(*plan.Project)
+		if !ok || x.Mode != plan.Rename || !slices.ContainsFunc(x.Cols, func(c plan.Col) bool { return c.Glob }) {
+			continue
+		}
+		cols, known := knownColumns(stages[:i])
+		if !known {
+			continue
+		}
+		var out []plan.Col
+		for _, c := range x.Cols {
+			if !c.Glob {
+				out = append(out, c)
+				continue
+			}
+			from := c.From.(*plan.Field)
+			head, tail, _ := strings.Cut(from.Name, "*")
+			toHead, toTail, _ := strings.Cut(c.Name, "*")
+			for _, name := range cols {
+				if len(name) >= len(head)+len(tail) && strings.HasPrefix(name, head) && strings.HasSuffix(name, tail) {
+					to := toHead + name[len(head):len(name)-len(tail)] + toTail
+					if to != name {
+						out = append(out, plan.Col{Span: c.Span, Name: to, From: &plan.Field{Span: from.Span, Name: name}})
+					}
+				}
+			}
+		}
+		if len(out) > 0 {
+			stages[i] = &plan.Project{Span: x.Span, Mode: plan.Rename, Cols: out}
+		}
+	}
 }

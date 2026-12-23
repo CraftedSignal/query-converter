@@ -23,7 +23,9 @@ const (
 func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 	opts := p.options()
 	kind := opts["kind"]
-	if kind != "" && kind != "simple" && kind != "regex" {
+	// relaxed differs only in converting each typed column on its own, which is
+	// what a conversion after the match does.
+	if kind != "" && kind != "simple" && kind != "relaxed" && kind != "regex" {
 		p.notMapped()
 	}
 	delete(opts, "kind")
@@ -42,6 +44,7 @@ func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 	p.pos = with + 1
 	// open: a column waits for the text that ends it; skip: a "*" was read.
 	skip := p.accept("*")
+	leadStar := skip
 	open, literals := false, 0
 	var re, anchor strings.Builder
 	anchor.WriteString(reDotAll)
@@ -50,6 +53,11 @@ func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 		switch t := p.peek(); {
 		case t.kind == tString:
 			p.pos++
+			// Kusto matches from the start of the text.
+			if literals == 0 && len(out.Names) == 0 && !leadStar && kind != "regex" {
+				anchor.WriteString("^")
+				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "parse matches from the start of the text, so a pattern that starts with text starts there."))
+			}
 			text := regexp.QuoteMeta(t.text)
 			if kind == "regex" {
 				compiled, err := regexp.Compile(t.text)

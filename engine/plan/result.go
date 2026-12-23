@@ -61,6 +61,20 @@ type Note struct {
 	Span    Span
 }
 
+// The note codes that shared code itself writes or reads. A difference a
+// note declares is left out when a translation is compared with its source
+// (Loose).
+const (
+	NoteMissingValues    = "missing-values"
+	NoteTermMatch        = "term-match"
+	NoteCaseSensitivity  = "case-sensitivity"
+	NoteRowOrder         = "row-order"
+	NoteAssignmentOrder  = "assignment-order"
+	NoteMissingCondition = "missing-condition"
+	NoteTimeRange        = "time-range"
+	NoteNotChecked       = "not-checked"
+)
+
 // Notef builds a note.
 func Notef(span Span, code, format string, args ...any) Note {
 	return Note{Code: code, Message: fmt.Sprintf(format, args...), Span: span}

@@ -12,10 +12,10 @@ import (
 // group keys. One aggregate takes the item's name, several take names of their
 // own that temps reports; set computes the item afterwards. ok is false when
 // the item is not such an expression.
-func (p *parser) wrapped(keys []plan.Key) (aggs []plan.Agg, set plan.Assign, temps []string, ok bool) {
+func (p *parser) wrapped(keys []plan.Key, columns *int) (aggs []plan.Agg, set plan.Assign, temps []string, ok bool) {
 	q := *p
 	name, named := q.alias()
-	if !named || q.done() {
+	if q.done() {
 		return nil, set, nil, false
 	}
 	n := q.expr()
@@ -53,6 +53,14 @@ func (p *parser) wrapped(keys []plan.Key) (aggs []plan.Agg, set plan.Assign, tem
 		return nil, set, nil, false
 	}
 	span := p.span(p.pos, p.end)
+	if !named {
+		if len(calls) == 0 {
+			return nil, set, nil, false
+		}
+		*columns++
+		name = "Column" + strconv.Itoa(*columns)
+		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "An expression without a name is a column Kusto calls %s.", name))
+	}
 	names := map[*plan.Call]string{}
 	for i, call := range calls {
 		own := name

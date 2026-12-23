@@ -502,7 +502,7 @@ opaque not-mapped kql as "as X"
 opaque not-mapped kql getschema "getschema"
 opaque not-mapped kql evaluate "evaluate bag_unpack(d)"
 opaque not-mapped kql mv-apply "mv-apply x on (where x > 1)"
-opaque not-mapped kql invoke "invoke F()"
+opaque external kql fn:f "invoke F()"
 opaque display kql render "render timechart"
 
 @@ case: the placeholder source
@@ -1007,9 +1007,9 @@ filter (inquery-term~ $url {source let Bad origin source kql "Bad" | project kee
 let Bad = datatable(ip:string) ["1.1.1.1"]; T | where a in (Bad)
 @@ plan
 kql
-let Bad = {source opaque origin not-mapped kql datatable "datatable(ip:string) [\"1.1.1.1\"]"}
+let Bad = array("1.1.1.1")
 source named [T] origin source kql "T"
-filter (inquery $a {source let Bad origin source kql "Bad" | project keep [ip]})
+filter (in $a [$Bad])
 
 @@ case: parse with one column takes the whole text
 T | parse RawData with Domain:string
@@ -1023,7 +1023,7 @@ T | parse m with "id=" Id ", ms=" Ms:long
 @@ plan
 kql
 source named [T] origin source kql "T"
-extract $m "(?s)id=(.*?), ms=(.*)" [Id, Ms]
+extract $m "(?s)^id=(.*?), ms=(.*)" [Id, Ms]
 extend Ms=toint($Ms)
 
 @@ case: parse-where keeps the matching rows
@@ -1081,3 +1081,91 @@ T | as _d1 | where isnotempty(k) | summarize take_any(*) by k | union (_d1 | whe
 kql
 source named [T] origin source kql "T"
 dedup keep-missing [$k]
+
+@@ case: count of a condition is countif
+T | summarize c=count(a == 1), count(isnotempty(b))
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate by [] [c=count() if (eq $a 1), count_=count() if (not (isempty $b))]
+
+@@ case: count of a column is not Kusto
+T | summarize c=count(a) by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque unreadable kql count-argument "summarize c=count(a) by k"
+
+@@ case: parse starting with text is anchored
+T | parse m with "id=" Id " " *
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $m "(?s)^id=(.*?) " [Id]
+
+@@ case: relaxed parse reads like simple parse
+T | parse kind=relaxed m with * "n=" N:long " " *
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $m "(?s)n=(.*?) " [N]
+extend N=toint($N)
+
+@@ case: between two time columns and a span
+T | where RunTime between (PsTimestamp .. 5m) and Delta between (0s .. 5m)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (ge $RunTime $PsTimestamp) (le $RunTime (+ $PsTimestamp span(5m))) (ge $Delta span(0s)) (le $Delta span(5m)))
+
+@@ case: a time span inside a search call is not a search term
+search in (A, B) TimeGenerated between (ago(48h) .. now()) and x in ("y")
+@@ plan
+kql
+source union {source named [A] origin source kql "A"} {source named [B] origin source kql "B"}
+filter (and (ge $@time ago(span(48h))) (le $@time now()) (in $x ["y"]))
+
+@@ case: invoke needs the function definition
+T | invoke MyFunc(1)
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque external kql fn:myfunc "invoke MyFunc(1)"
+
+@@ case: a saved function in an expression is external
+T | where _IsBad(a)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (opaque external kql fn:_isbad "_IsBad(a)")
+
+@@ case: a member of a parsed value is a member read
+T | extend g = parse_json(d) | where g.user == "x" and d.ip == "y"
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend g=parse_json($d)
+filter (and (eq (index $g "user") "x") (eq $d.ip "y"))
+
+@@ case: take_any of every column by key is a dedup
+T | summarize take_any(*) by k, j
+@@ plan
+kql
+source named [T] origin source kql "T"
+dedup [$k $j]
+
+@@ case: an expression over aggregates without a name takes the Kusto default
+T | summarize (count() - countif(a == 1)) * 100.0 / count() by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [k] [_Column1_1=count(), _Column1_2=count() if (eq $a 1), _Column1_3=count()]
+extend Column1=(/ (* (- $_Column1_1 $_Column1_2) 100.0) $_Column1_3)
+project drop [_Column1_1, _Column1_2, _Column1_3]
+
+@@ case: has_any over an inline externaldata table
+T | where url has_any ((externaldata(domain:string) ["https://example.com/x.csv"]))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (inquery-term~ $url {source opaque origin source kql externaldata "externaldata(domain:string) [\"https://example.com/x.csv\"]" | project keep [domain]})

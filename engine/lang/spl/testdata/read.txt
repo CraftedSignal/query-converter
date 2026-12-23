@@ -1239,3 +1239,61 @@ index=a [search index=b | return 100 ioc]
 spl
 source named [] origin source spl "index=a"
 filter (inquery~ $ioc {source named [] origin source spl "index=b" | limit 100 | project keep [ioc]})
+
+@@ case: a member name read literally
+index=a | eval b=json_extract_exact(x, "a.b")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend b=(index parse_json($x) "a.b")
+
+@@ case: rex keeps every match
+index=a | rex field=m max_match=0 "id=(?<id>\d+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend id=?kql:extract_all("id=(\\d+)" $m)
+
+@@ case: stored rows are a data source to map
+| rest /services/saved/searches | table title
+@@ plan
+spl
+source opaque origin source spl rest "rest /services/saved/searches"
+project keep [title]
+
+@@ case: a wildcard rename of known columns is plain renames
+| tstats count from datamodel=Endpoint.Processes by Processes.dest Processes.user | rename Processes.* AS *
+@@ plan
+spl
+source named [Endpoint.Processes] origin source spl "datamodel=Endpoint.Processes"
+aggregate by [Processes.dest, Processes.user] [count=count()]
+project rename [dest=$Processes.dest, user=$Processes.user]
+
+@@ case: a comment written as a macro is a comment
+index=a | `comment: format the output` | head 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque comment spl "`comment: format the output`"
+limit 1
+
+@@ case: a word that is no command is not read as one
+index=a | net
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl unknown-command "net"
+
+@@ case: an unknown command with options needs its definition
+index=a | decrypt field=payload b64
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque external spl decrypt "decrypt field=payload b64"
+
+@@ case: spath into an array element
+index=a | spath input=t path="{0}.id" output=d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend d=(index (index parse_json($t) 0) "id")

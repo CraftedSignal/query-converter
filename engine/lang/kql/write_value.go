@@ -129,6 +129,9 @@ func (c *speller) call(x *plan.Call) frag {
 		return out
 	}
 	if x.Fn == "" {
+		if x.Lang == plan.SPL {
+			return c.splCall(x)
+		}
 		if x.Lang != plan.KQL {
 			return c.cannot(plan.NotMapped, "fn:"+strings.ToLower(x.Native))
 		}
@@ -257,6 +260,93 @@ func (c *speller) call(x *plan.Call) frag {
 	return invoke(name, args()...)
 }
 
+// sameMath are the SPL functions Kusto has under the same name.
+var sameMath = words("sin cos tan asin acos atan atan2 sqrt exp")
+
+// splCall writes an SPL function that the plan has no canonical form for.
+func (c *speller) splCall(x *plan.Call) frag {
+	name := strings.ToLower(x.Native)
+	n := len(x.Args)
+	switch {
+	case sameMath[name]:
+		args := make([]string, n)
+		for i, a := range x.Args {
+			args[i] = c.value(a)
+		}
+		return invoke(name, args...)
+	case name == "mvindex" && n == 2:
+		// A position counted from the end; Kusto counts it the same way.
+		if i, ok := x.Args[1].(*plan.Lit); ok && i.Kind == plan.Int {
+			return atom(c.expr(x.Args[0]).at(lvlAtom) + "[" + i.Text + "]")
+		}
+	case name == "mvindex" && n == 3:
+		return invoke("array_slice", c.value(x.Args[0]), c.value(x.Args[1]), c.value(x.Args[2]))
+	case name == "substr" && (n == 2 || n == 3):
+		if _, literal := x.Args[1].(*plan.Lit); !literal {
+			c.w.Note(x.Span, "assumed-definition", "substr with a computed start: the start is taken to be positive.")
+			args := []string{c.value(x.Args[0]), c.operand(x.Args[1], lvlAdd) + " - 1"}
+			if n == 3 {
+				args = append(args, c.value(x.Args[2]))
+			}
+			return invoke("substring", args...)
+		}
+	case name == "printf" && n > 0:
+		if out, ok := c.printf(x); ok {
+			return out
+		}
+	case name == "mvzip":
+		// zip pairs the values; nothing joins each pair into a text.
+		return c.cannot(plan.NoEquivalent, "fn:mvzip")
+	}
+	return c.cannot(plan.NotMapped, "fn:"+name)
+}
+
+// printf writes a format of text and number fields as the pieces joined.
+func (c *speller) printf(x *plan.Call) (frag, bool) {
+	format, ok := x.Args[0].(*plan.Lit)
+	if !ok || format.Kind != plan.String {
+		return frag{}, false
+	}
+	var parts []string
+	var text strings.Builder
+	flush := func() {
+		if text.Len() > 0 {
+			parts = append(parts, quote(text.String()))
+			text.Reset()
+		}
+	}
+	next := 1
+	for i := 0; i < len(format.Text); i++ {
+		if format.Text[i] != '%' {
+			text.WriteByte(format.Text[i])
+			continue
+		}
+		if i+1 >= len(format.Text) {
+			return frag{}, false
+		}
+		i++
+		switch format.Text[i] {
+		case '%':
+			text.WriteByte('%')
+		case 's', 'd':
+			if next >= len(x.Args) {
+				return frag{}, false
+			}
+			flush()
+			parts = append(parts, c.value(x.Args[next]))
+			next++
+		default:
+			return frag{}, false
+		}
+	}
+	flush()
+	// strcat takes at most 64 pieces.
+	if next != len(x.Args) || len(parts) == 0 || len(parts) > 64 {
+		return frag{}, false
+	}
+	return invoke("strcat", parts...), true
+}
+
 // choice writes iff and case. A missing result takes the type of the others:
 // a KQL text is never null.
 func (c *speller) choice(x *plan.Call) frag {
@@ -342,8 +432,8 @@ func (c *speller) dynamic(e plan.Expr) string {
 // The strftime fields that format_datetime writes, and the longer forms that
 // stand for several of them.
 var (
-	dotNetFields = map[byte]string{'Y': "yyyy", 'y': "yy", 'm': "MM", 'd': "dd", 'H': "HH", 'M': "mm", 'S': "ss", 'Q': "fff"}
-	shortForms   = strings.NewReplacer("%%", "%%", "%F", "%Y-%m-%d", "%T", "%H:%M:%S", "%3Q", "%Q")
+	dotNetFields = map[byte]string{'Y': "yyyy", 'y': "yy", 'm': "MM", 'd': "dd", 'H': "HH", 'I': "hh", 'p': "tt", 'M': "mm", 'S': "ss", 'Q': "fff"}
+	shortForms   = strings.NewReplacer("%%", "%%", "%F", "%Y-%m-%d", "%T", "%H:%M:%S", "%X", "%H:%M:%S", "%3Q", "%Q")
 )
 
 // formatTime writes a time in a strftime format. format_datetime takes only a
@@ -394,6 +484,13 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 				text.WriteString("UTC")
 			case '%':
 				text.WriteString("%")
+			case 'P':
+				// am and pm in lower case.
+				flushText()
+				parts = append(parts, invoke("tolower", invoke("format_datetime", value, quote("tt")).String()).String())
+			case 'a', 'A', 'b', 'B', 'c':
+				// format_datetime has no name of a weekday or of a month.
+				return c.cannot(plan.NoEquivalent, "fn:format_time")
 			default:
 				return c.cannot(plan.NotMapped, "fn:format_time")
 			}

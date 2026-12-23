@@ -101,6 +101,11 @@ func (p *printer) test(e plan.Expr) (piece, *emit.Cannot) {
 	case *plan.Call, *plan.OpaqueExpr:
 		return p.value(x)
 	case *plan.InQuery:
+		if p.inside != nil {
+			no := p.inside
+			p.inside = nil
+			return piece{}, no
+		}
 		return piece{}, emit.No(plan.NotMapped, "subsearch")
 	}
 	return piece{}, emit.No(plan.NotMapped, "condition")
@@ -157,6 +162,7 @@ func guarded(e plan.Expr) (plan.Expr, bool) {
 // value beside the guards for that value is SPL's own negation, which is
 // false without the value, so the guards are not written.
 func (p *printer) conjunction(items []plan.Expr) (piece, *emit.Cannot) {
+	items = guardedOnce(items)
 	guards := map[string]int{}
 	for i, item := range items {
 		if x, ok := guarded(item); ok {
@@ -344,6 +350,12 @@ var zeroSpan = regexp.MustCompile(`^0+[smhdw]$`)
 
 // subtraction reports the difference of two values, or its size.
 func subtraction(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Call:
+		if x.Fn == "" && strings.EqualFold(x.Native, "dayofweek") {
+			return true
+		}
+	}
 	switch x := e.(type) {
 	case *plan.Arith:
 		_, span := x.R.(*plan.Lit)
@@ -555,6 +567,9 @@ func (p *printer) value(e plan.Expr) (piece, *emit.Cannot) {
 		if n, ok := seconds(x.R); ok && x.Op == "/" && p.subtracted(x.L) {
 			return p.value(&plan.Arith{Span: x.Span, Op: "/", L: x.L, R: &plan.Lit{Span: x.Span, Kind: plan.Int, Text: strconv.Itoa(n)}})
 		}
+		if shifted, ok := shift(x); ok {
+			x = shifted
+		}
 		if d, ok := x.R.(*plan.Lit); ok && d.Kind == plan.Duration {
 			if !relativeUnit.MatchString(d.Text) || x.Op != "+" && x.Op != "-" {
 				return piece{}, emit.No(plan.NotMapped, "duration")
@@ -603,13 +618,43 @@ func (p *printer) value(e plan.Expr) (piece, *emit.Cannot) {
 	return piece{}, emit.No(plan.NotMapped, "expression")
 }
 
-var isoStamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z)?)?$`)
+var timeText = regexp.MustCompile(`^([0-9]{4})(?:-([0-9]{1,2})-([0-9]{1,2})(?:[T ]([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(\.[0-9]+)?)?)?)?(Z)?$`)
+
+// instant is a time literal taken apart. clock is "" for a date alone.
+type instant struct{ year, month, day, clock, fraction, zone string }
+
+func readInstant(text string) (instant, bool) {
+	m := timeText.FindStringSubmatch(text)
+	if m == nil {
+		return instant{}, false
+	}
+	two := func(s, absent string) string {
+		if s == "" {
+			return absent
+		}
+		if len(s) == 1 {
+			return "0" + s
+		}
+		return s
+	}
+	out := instant{year: m[1], month: two(m[2], "01"), day: two(m[3], "01"), zone: m[8], fraction: strings.TrimRight(m[7], "0")}
+	if out.fraction == "." {
+		out.fraction = ""
+	}
+	if m[4] != "" {
+		out.clock = two(m[4], "") + ":" + m[5] + ":" + two(m[6], "00")
+	}
+	return out, true
+}
 
 func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 	switch l.Kind {
 	case plan.String:
 		return atomic(quote(l.Text)), nil
 	case plan.Int, plan.Float:
+		if n, err := strconv.ParseUint(strings.TrimPrefix(l.Text, "0x"), 16, 63); err == nil && strings.HasPrefix(l.Text, "0x") {
+			return atomic(strconv.FormatUint(n, 10)), nil
+		}
 		if number(l) {
 			return atomic(l.Text), nil
 		}
@@ -619,20 +664,31 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 	case plan.Null:
 		return atomic("null()"), nil
 	case plan.Time:
-		m := isoStamp.FindStringSubmatch(l.Text)
-		if m == nil {
+		t, ok := readInstant(l.Text)
+		if !ok {
 			return piece{}, emit.No(plan.NotMapped, "time-literal")
 		}
-		format := "%Y-%m-%d"
-		if m[1] != "" {
-			format += "T%H:%M:%S"
+		text, format := t.year+"-"+t.month+"-"+t.day, "%Y-%m-%d"
+		if t.clock != "" {
+			text, format = text+"T"+t.clock, format+"T%H:%M:%S"
+			if t.fraction != "" {
+				text, format = text+t.fraction, format+".%N"
+			}
 		}
-		if m[2] != "" {
-			format += "%Z"
+		if t.zone != "" {
+			text, format = text+t.zone, format+"%Z"
 		} else if p.foreign() {
 			p.note(l.Span, "time-format", "SPL reads this time in the time zone of the user who searches.")
 		}
-		return atomic("strptime(" + quote(l.Text) + ", " + quote(format) + ")"), nil
+		return atomic("strptime(" + quote(text) + ", " + quote(format) + ")"), nil
+	case plan.Duration:
+		// A timespan is the number of its seconds.
+		if n, ok := seconds(l); ok {
+			if p.foreign() {
+				p.note(l.Span, "time-format", "A timespan is written as its number of seconds.")
+			}
+			return atomic(strconv.Itoa(n)), nil
+		}
 	}
 	return piece{}, emit.No(plan.NotMapped, "duration")
 }
@@ -641,23 +697,29 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 // holds JSON, into the input and the path.
 func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 	var parts []string
+	named := false
+	joined := func() string { return strings.ReplaceAll(strings.Join(parts, "."), ".{", "{") }
 	for {
 		switch x := e.(type) {
 		case *plan.Index:
 			key, lit := x.Key.(*plan.Lit)
-			if !lit || key.Kind != plan.String || !plainKey(key.Text) {
+			switch {
+			case lit && key.Kind == plan.String && plainKey(key.Text):
+				parts, named = append([]string{key.Text}, parts...), true
+			case lit && key.Kind == plan.Int && !strings.HasPrefix(key.Text, "-"):
+				parts = append([]string{"{" + key.Text + "}"}, parts...)
+			default:
 				return nil, "", false
 			}
-			parts = append([]string{key.Text}, parts...)
 			e = x.X
 			continue
 		case *plan.Call:
-			if x.Fn == plan.FnParseJSON && len(x.Args) == 1 && len(parts) > 0 {
-				return x.Args[0], strings.Join(parts, "."), true
+			if x.Fn == plan.FnParseJSON && len(x.Args) == 1 && named {
+				return x.Args[0], joined(), true
 			}
 		case *plan.Field:
-			if len(parts) > 0 {
-				return x, strings.Join(parts, "."), true
+			if named {
+				return x, joined(), true
 			}
 		}
 		return nil, "", false
@@ -665,6 +727,18 @@ func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 }
 
 func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
+	if c, ok := x.X.(*plan.Call); ok && kqlNamed(c, "split", 3) {
+		if at, ok := intValue(x.Key); ok && at == 0 {
+			v, _, no := p.kqlNative(c)
+			return v, no
+		}
+	}
+	if out, ok, no := p.literalMember(x); ok {
+		return out, no
+	}
+	if out, ok, no := p.pathMember(x); ok {
+		return out, no
+	}
 	if out, ok, no := p.urlMember(x); ok {
 		return out, no
 	}

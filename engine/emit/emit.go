@@ -580,7 +580,7 @@ func partialFilter(d Dialect, w *Writer, group []plan.Stage) (text string, ok bo
 		w.notes, w.extra = w.notes[:mark], nil
 		return "", false
 	}
-	w.Note(f.Span, "missing-condition", "%d of %d conditions of this filter are translated; the step is kept whole in the comment above it.", len(good), len(and.Items))
+	w.Note(f.Span, plan.NoteMissingCondition, "%d of %d conditions of this filter are translated; the step is kept whole in the comment above it.", len(good), len(and.Items))
 	return text, true
 }
 

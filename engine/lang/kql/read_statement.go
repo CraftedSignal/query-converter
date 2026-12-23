@@ -14,10 +14,11 @@ const placeholderBase = "Source"
 var placeholder = regexp.MustCompile(`^` + placeholderBase + `(_[0-9]+)?$`)
 
 const (
-	whatLet      = "let"
-	whatSource   = "source"
-	fnPrefix     = "fn:"
-	wordMaterial = "materialize"
+	whatLet           = "let"
+	whatSource        = "source"
+	fnPrefix          = "fn:"
+	whatCountArgument = "count-argument"
+	wordMaterial      = "materialize"
 )
 
 // qualifiers are the functions that qualify a table name.
@@ -33,6 +34,15 @@ func (r *reader) let(p *parser) {
 		p.expect("let")
 		let.Name = p.name()
 		p.expect("=")
+		// A literal table of one column that is only ever a list of values
+		// is read as that list.
+		if p.listOnly(let.Name) {
+			at := p.pos
+			if items, ok := p.literalTable(); ok {
+				let.Value = &plan.Call{Span: p.since(at), Fn: plan.FnArray, Native: "datatable", Lang: plan.KQL, Args: items}
+				return
+			}
+		}
 		p.binding(let)
 		if !p.done() {
 			p.fail()
@@ -197,9 +207,42 @@ func (p *parser) pipeline() *plan.Pipeline {
 		}
 		out.Stages = append(out.Stages, seg.step()...)
 	}
-	out.Stages = perRow(out.Stages)
+	out.Stages = p.dedups(perRow(out.Stages))
 	p.pos = p.end
 	return out
+}
+
+// dedups turns a summarize that keeps one whole row for each key, what is
+// left of them after perRow, into a Dedup.
+func (p *parser) dedups(stages []plan.Stage) []plan.Stage {
+	for i, stage := range stages {
+		agg, ok := stage.(*plan.Aggregate)
+		if !ok || len(agg.Keys) == 0 || len(agg.Aggs) != 1 || !anyRow(agg.Aggs[0]) {
+			continue
+		}
+		keys := make([]plan.Expr, len(agg.Keys))
+		for j, key := range agg.Keys {
+			if key.Value != nil {
+				keys = nil
+				break
+			}
+			keys[j] = plan.F(key.Name)
+		}
+		if keys != nil {
+			stages[i] = &plan.Dedup{Span: agg.Span, Keys: keys}
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(agg.Span, "row-order", "Which row of each key is kept is not fixed by the query."))
+		}
+	}
+	return stages
+}
+
+// anyRow reports whether an aggregate is "take_any(*)" or "any(*)".
+func anyRow(a plan.Agg) bool {
+	if a.Native != takeAny && a.Native != "any" || len(a.Args) != 1 || a.Cond != nil {
+		return false
+	}
+	_, star := a.Args[0].(*plan.Star)
+	return star
 }
 
 func (p *parser) origin(span plan.Span, reason plan.Reason, what string) *plan.Opaque {

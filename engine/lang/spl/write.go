@@ -34,7 +34,9 @@ func Write(q *plan.Query) plan.Result {
 
 // printer writes one query.
 type printer struct {
-	w *emit.Writer
+	// inside is why the last sub-query of a condition could not be written.
+	inside *emit.Cannot
+	w      *emit.Writer
 	// lang is the language of the query.
 	lang string
 	// stages and at locate the stage being written in its pipeline, for
@@ -132,7 +134,7 @@ func (p *printer) source(s *plan.Source, lead *plan.Filter, w *emit.Writer) (str
 		switch {
 		case strings.HasPrefix(o.Text, "datamodel="):
 			return p.tstats(o.Text, group)
-		case o.Reason != plan.DataSource || first == "inputlookup" || first == "from":
+		case o.Reason != plan.DataSource || first == "inputlookup" || first == "from" || stored[strings.ToLower(first)]:
 			head = "| " + o.Text
 			// An inputlookup names its own WHERE in the text.
 			own := len(group) > 0 && group[0].Pos() == s.Span && !s.Span.Empty()

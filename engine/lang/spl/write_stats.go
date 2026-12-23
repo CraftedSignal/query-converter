@@ -123,10 +123,19 @@ func isTest(e plan.Expr) bool {
 // aggregates writes the aggregations and the steps that must follow them.
 func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot) {
 	var parts, after []string
+	written := map[string]string{}
 	for _, agg := range a.Aggs {
 		text, no := p.aggregate(agg)
 		if no != nil {
 			return "", nil, no
+		}
+		// One function can be asked for under one name only.
+		if at := strings.LastIndex(text, " AS "); at >= 0 && agg.Max == "" && a.Scope == plan.PerGroup {
+			if name := written[text[:at]]; name != "" {
+				after = append(after, "eval "+reference(agg.Name)+"="+reference(name))
+				continue
+			}
+			written[text[:at]] = agg.Name
 		}
 		parts = append(parts, text)
 		if agg.Max != "" {
@@ -143,6 +152,10 @@ func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot)
 var aggregateCommands = map[plan.AggScope]string{plan.PerGroup: "stats", plan.PerRow: "eventstats", plan.Running: "streamstats"}
 
 func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
+	if keys, ok := oneRow(a); ok {
+		p.note(a.Span, "row-order", "Which row of a group is kept depends on the order of the results.")
+		return p.dedup(&plan.Dedup{Span: a.Span, Keys: keys, KeepMissing: a.KeepMissing})
+	}
 	if at, ok := picking(a); ok {
 		return p.pickRow(a, at)
 	}
@@ -280,6 +293,30 @@ func (p *printer) key(a *plan.Aggregate, k plan.Key) (string, *emit.Cannot) {
 		return "", emit.No(plan.NotMapped, "group-key")
 	}
 	return p.extend(&plan.Extend{Span: k.Span, Sets: []plan.Assign{{Span: k.Span, Name: k.Name, Value: k.Value}}})
+}
+
+// oneRow reports an aggregation that keeps any whole row of each group, and
+// the fields that name the group.
+func oneRow(a *plan.Aggregate) ([]plan.Expr, bool) {
+	if a.Scope != plan.PerGroup || len(a.Aggs) != 1 || a.Aggs[0].Fn != plan.AggAny && !anyRow(a.Aggs[0]) || len(a.Aggs[0].Args) != 1 || a.Aggs[0].Cond != nil || len(a.Keys) == 0 {
+		return nil, false
+	}
+	if _, all := a.Aggs[0].Args[0].(*plan.Star); !all {
+		return nil, false
+	}
+	var keys []plan.Expr
+	for _, k := range a.Keys {
+		if k.Value != nil && !sameField(k.Value, k.Name) || strings.Contains(k.Name, "*") {
+			return nil, false
+		}
+		keys = append(keys, &plan.Field{Span: k.Span, Name: k.Name})
+	}
+	return keys, true
+}
+
+// anyRow reports KQL's names for any row of a group.
+func anyRow(a plan.Agg) bool {
+	return a.Fn == "" && (strings.EqualFold(a.Native, "any") || strings.EqualFold(a.Native, "take_any"))
 }
 
 // picking finds the one aggregate that keeps a whole row.

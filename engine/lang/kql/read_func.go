@@ -83,6 +83,13 @@ var typedLiterals = map[string]plan.LitKind{
 	"decimal": plan.Float, "bool": plan.Bool,
 }
 
+// saved reports whether a name can only be that of a function saved in the
+// workspace: built-in functions are written in lower case and none starts
+// with "_".
+func saved(name string) bool {
+	return strings.HasPrefix(name, "_") || name != strings.ToLower(name)
+}
+
 func (p *parser) call() node {
 	start := p.pos
 	name := p.next().text
@@ -102,6 +109,8 @@ func (p *parser) call() node {
 			p.notMapped()
 		}
 	}
+	// Inside a call of a search predicate the values are values again.
+	inner.search = inner.search && name == "not"
 	args := inner.list()
 	span := p.since(start)
 	vals := make([]plan.Expr, len(args))
@@ -110,6 +119,9 @@ func (p *parser) call() node {
 	}
 	if n, ok := p.testCall(span, name, args, vals); ok {
 		return n
+	}
+	if p.r.lets[name] == nil && saved(name) {
+		return value(&plan.OpaqueExpr{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.External, What: fnPrefix + strings.ToLower(name)})
 	}
 	if kind, ok := typedLiterals[name]; ok && len(vals) == 1 {
 		if lit, ok := vals[0].(*plan.Lit); ok {
@@ -194,7 +206,7 @@ func (p *parser) canonical(out *plan.Call, args []node) {
 // strftime converts a .NET style time format of format_datetime.
 func strftime(format string) (string, bool) {
 	specs := []struct{ from, to string }{
-		{"yyyy", "%Y"}, {"yy", "%y"}, {"MM", "%m"}, {"dd", "%d"}, {"HH", "%H"}, {"mm", "%M"}, {"ss", "%S"}, {"fff", "%3Q"},
+		{"yyyy", "%Y"}, {"yy", "%y"}, {"MM", "%m"}, {"dd", "%d"}, {"HH", "%H"}, {"hh", "%I"}, {"tt", "%p"}, {"mm", "%M"}, {"ss", "%S"}, {"fff", "%3Q"},
 	}
 	var b strings.Builder
 next:
@@ -410,8 +422,16 @@ func (p *parser) aggregateCall(start int, name string, named bool) []plan.Agg {
 	agg := plan.Agg{Span: span, Native: head.text, Args: vals, Name: named1(name, column)}
 	switch head.text {
 	case "count":
-		if len(vals) == 0 {
+		switch {
+		case len(vals) == 0:
 			agg.Fn, agg.Args = plan.AggCount, nil
+		case len(vals) == 1 && args[0].t != nil:
+			// The old form of countif.
+			agg.Fn, agg.Args, agg.Cond = plan.AggCount, nil, plan.Simplify(args[0].truth().T)
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "count of a condition is read as countif, its obsolete form."))
+		default:
+			p.r.failed = whatCountArgument
+			p.fail()
 		}
 		return []plan.Agg{agg}
 	case "countif":

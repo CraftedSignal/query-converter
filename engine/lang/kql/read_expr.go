@@ -248,7 +248,7 @@ func (p *parser) subquery() bool {
 		return true
 	}
 	t := p.peek()
-	if t.text == "union" || t.text == wordMaterial {
+	if t.text == "union" || t.text == "externaldata" || t.text == "datatable" || t.text == wordMaterial {
 		return true
 	}
 	if t.text == "(" && p.match[p.pos] == p.end-1 {
@@ -316,6 +316,10 @@ func values(nodes []node, out []plan.Expr) []plan.Expr {
 
 func (p *parser) membership(start int, x plan.Expr, ci bool) plan.Truth {
 	inner := p.group()
+	inner.search = false // a list holds values, not search terms
+	if items, ok := inner.literalTable(); ok {
+		return plan.Known(&plan.In{Span: p.since(start), X: x, Items: items, CI: ci})
+	}
 	if inner.subquery() {
 		sub := inner.nested()
 		inner.firstColumn(sub)
@@ -336,13 +340,16 @@ func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
 		fn = plan.FnHasAll
 	}
 	inner := p.group()
-	if op == "has_any" {
+	inner.search = false
+	items, literal := inner.literalTable()
+	if !literal && op == "has_any" {
 		if sub := inner.termTable(); sub != nil {
 			return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: true, Kind: plan.Term})
 		}
 	}
-	var items []plan.Expr
-	if inner.subquery() {
+	if literal {
+		// The rows of a literal table are the list.
+	} else if inner.subquery() {
 		sub := inner.nested()
 		items = []plan.Expr{&plan.Scalar{Span: sub.Span, Sub: sub}}
 	} else {
@@ -380,6 +387,35 @@ func timeValued(e plan.Expr) bool {
 	return false
 }
 
+func isSpan(e plan.Expr) bool {
+	lit, ok := e.(*plan.Lit)
+	return ok && lit.Kind == plan.Duration
+}
+
+// timeSuffixes end the names of columns that hold a point in time.
+var timeSuffixes = []string{"time", "timestamp", "timegenerated"}
+
+// dateTime reports whether e is a point in time, by what computes it or by the
+// name of its column.
+func (p *parser) dateTime(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Field:
+		if let := p.r.lets[x.Name]; let != nil && let.Value != nil {
+			return timeValued(let.Value)
+		}
+		name := strings.ToLower(x.Name)
+		for _, suffix := range timeSuffixes {
+			if strings.HasSuffix(name, suffix) {
+				return true
+			}
+		}
+		return false
+	case *plan.Arith:
+		return isSpan(x.R) && p.dateTime(x.L)
+	}
+	return timeValued(e)
+}
+
 // between reads "(low .. high)". A time span as the upper bound of a time is
 // counted from the lower bound.
 func (p *parser) between(start int, x plan.Expr) plan.Truth {
@@ -390,7 +426,9 @@ func (p *parser) between(start int, x plan.Expr) plan.Truth {
 	if !inner.done() {
 		inner.fail()
 	}
-	if lit, ok := high.(*plan.Lit); ok && lit.Kind == plan.Duration && timeValued(low) {
+	// Only a time takes a span as its upper bound: a span between two spans
+	// stays one.
+	if lit, ok := high.(*plan.Lit); ok && lit.Kind == plan.Duration && !isSpan(low) && (p.dateTime(low) || p.dateTime(x)) {
 		high = &plan.Arith{Span: lit.Span, Op: "+", L: low, R: high}
 	}
 	span := p.since(start)
@@ -468,7 +506,7 @@ func (p *parser) postfix() node {
 			}
 			at := p.pos
 			name := p.name()
-			if f, ok := out.v.(*plan.Field); ok && !strings.Contains(name, ".") {
+			if f, ok := out.v.(*plan.Field); ok && !p.r.dynamic[f.Name] && !strings.Contains(name, ".") {
 				out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + name})
 				continue
 			}
@@ -480,7 +518,7 @@ func (p *parser) postfix() node {
 				inner.fail()
 			}
 			// d["k"] is the path d.k when the key can be part of one.
-			if f, ok := out.v.(*plan.Field); ok {
+			if f, ok := out.v.(*plan.Field); ok && !p.r.dynamic[f.Name] {
 				if lit, ok := key.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text != "" && !strings.ContainsAny(lit.Text, ". ") {
 					out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + lit.Text})
 					continue

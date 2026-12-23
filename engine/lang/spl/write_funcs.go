@@ -76,9 +76,15 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 		n, ok := intValue(c.Args[i])
 		return n, ok && n >= 0
 	}
+	if out, ok, cannot := p.canonical(c); ok {
+		return out, cannot
+	}
 	switch c.Fn {
 	case "":
 		if c.Lang == plan.KQL {
+			if out, ok, cannot := p.kqlNative(c); ok {
+				return out, cannot
+			}
 			if out, ok, cannot := p.kqlCall(c); ok {
 				return out, cannot
 			}

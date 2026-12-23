@@ -25,6 +25,12 @@ var generators = map[string]bool{
 	"walklex": true, "searchtxn": true, "loadjob": true, "savedsearch": true,
 }
 
+// stored are the generators whose rows the user has to map to data of the
+// target: they read what Splunk holds.
+var stored = map[string]bool{
+	"rest": true, "metadata": true, "datamodel": true, "dbxquery": true, "history": true, "mcatalog": true, "eventcount": true, "walklex": true,
+}
+
 // generating reads a command that starts a pipeline with rows of its own.
 func (c *command) generating() bool {
 	if !c.first {
@@ -33,6 +39,8 @@ func (c *command) generating() bool {
 	switch {
 	case c.name == "loadjob" || c.name == "savedsearch":
 		c.opaqueSource(plan.External, c.name)
+	case stored[c.name]:
+		c.opaqueSource(plan.DataSource, c.name)
 	case generators[c.name]:
 		c.opaqueSource(plan.NotMapped, c.name)
 	case c.name == "inputlookup":

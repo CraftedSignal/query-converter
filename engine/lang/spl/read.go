@@ -37,6 +37,9 @@ func Read(text string) *plan.Query {
 	r.placeProse(rest)
 	r.dropHeld()
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
+	for _, p := range append([]*plan.Pipeline{q.Root}, subPipelines(q.Root, nil)...) {
+		namedRenames(p.Stages)
+	}
 	return plan.Finish(q, timeField)
 }
 

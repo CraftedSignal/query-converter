@@ -299,3 +299,75 @@ func (p *printer) fieldMatch(x piece, m *plan.Match, before, after string) (piec
 	}
 	return atomic("match(" + x.text + ", " + strings.Join(parts, " . ") + ")"), nil
 }
+
+// shift writes a time moved by a signed or computed timespan as one moved by a
+// plain one.
+func shift(x *plan.Arith) (*plan.Arith, bool) {
+	if x.Op != "+" && x.Op != "-" {
+		return nil, false
+	}
+	span, count := x.R, 1
+	if a, ok := span.(*plan.Arith); ok && a.Op == "*" {
+		if n, ok := intValue(a.L); ok {
+			span, count = a.R, n
+		}
+	}
+	l, ok := span.(*plan.Lit)
+	if !ok || l.Kind != plan.Duration {
+		return nil, false
+	}
+	text, negative := strings.CutPrefix(l.Text, "-")
+	if negative {
+		count = -count
+	}
+	if !relativeUnit.MatchString(text) || count == 0 || span == x.R && !negative {
+		return nil, false
+	}
+	op := x.Op
+	if count < 0 {
+		count = -count
+		op = map[string]string{"+": "-", "-": "+"}[op]
+	}
+	size, err := strconv.Atoi(text[:len(text)-1])
+	if err != nil {
+		return nil, false
+	}
+	plain := &plan.Lit{Span: l.Span, Kind: plan.Duration, Text: strconv.Itoa(size*count) + text[len(text)-1:]}
+	return &plan.Arith{Span: x.Span, Op: op, L: x.L, R: plain}, true
+}
+
+// urlObject writes a whole parsed address as an object of its members.
+func (p *printer) urlObject(c *plan.Call) (piece, bool, *emit.Cannot) {
+	if !kqlNamed(c, "parse_url", 1) {
+		return piece{}, false, nil
+	}
+	var parts []string
+	for _, name := range []string{"Scheme", "Host", "Port", "Path"} {
+		member, _, no := p.urlMember(&plan.Index{Span: c.Span, X: c, Key: &plan.Lit{Span: c.Span, Kind: plan.String, Text: name}})
+		if no != nil {
+			return piece{}, true, no
+		}
+		parts = append(parts, quote(name), member.text)
+	}
+	return atomic("json_object(" + strings.Join(parts, ", ") + ")"), true, nil
+}
+
+// pathParts match, in the first group, a member of a file path.
+var pathParts = map[string]string{
+	"Filename":      `^(?:.*[\\/])?([^\\/]*)$`,
+	"DirectoryPath": `^(.*)[\\/][^\\/]*$`,
+	"Extension":     `^.*\.([^.\\/]*)$`,
+}
+
+// pathMember writes one member of parse_path.
+func (p *printer) pathMember(x *plan.Index) (piece, bool, *emit.Cannot) {
+	c, ok := x.X.(*plan.Call)
+	key, lit := stringLit(x.Key)
+	if !ok || !lit || !kqlNamed(c, "parse_path", 1) || pathParts[key] == "" {
+		return piece{}, false, nil
+	}
+	p.note(x.Span, "function-nuance", "The "+key+" is read by the separators of the path; a path without the part gives nothing.")
+	v, no := p.value(c.Args[0])
+	pattern := pathParts[key]
+	return atomic("if(match(" + v.text + ", " + quote(pattern) + "), replace(" + v.text + ", " + quote(pattern) + ", " + quote(`\1`) + "), null())"), true, no
+}

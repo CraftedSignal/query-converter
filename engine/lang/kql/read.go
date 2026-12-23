@@ -20,7 +20,7 @@ const (
 func Read(text string) *plan.Query {
 	r := &reader{
 		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
-		lets: map[string]*plan.Let{},
+		lets: map[string]*plan.Let{}, dynamic: map[string]bool{},
 		rest: -1,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
@@ -44,6 +44,11 @@ type reader struct {
 	repaired bool
 	// rest is where a further query starts, -1 when there is none.
 	rest int
+	// dynamic holds the columns assigned a dynamic value so far.
+	dynamic map[string]bool
+	// failed names what made the step being read fail, when that is more
+	// precise than its command.
+	failed string
 }
 
 func (r *reader) block(span plan.Span, reason plan.Reason, what string) {

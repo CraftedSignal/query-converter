@@ -253,7 +253,9 @@ func branch(p *plan.Pipeline, w *emit.Writer) (string, *emit.Cannot) {
 	if no != nil {
 		return "", no
 	}
-	if len(p.Stages) > 0 || p.Source.Kind == plan.SourceUnion {
+	// The written text decides, not the plan: a step carried beside the branch
+	// leaves a bare name, which reads back without brackets.
+	if strings.ContainsAny(text, " |\n\t") {
 		text = "(" + text + ")"
 	}
 	return text, nil

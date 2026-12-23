@@ -101,6 +101,13 @@ func (r *reader) function(n *node) plan.Expr {
 				return call(plan.FnSubstr, n.name, span, args...)
 			}
 		}
+	case "json_extract_exact":
+		if len(args) == 2 {
+			if key, ok := args[1].(*plan.Lit); ok && key.Kind == plan.String {
+				object := call(plan.FnParseJSON, n.name, span, args[0])
+				return &plan.Index{Span: span, X: object, Key: key}
+			}
+		}
 	case "mvindex":
 		if len(args) == 2 || len(args) == 3 {
 			start, ok := intValue(args[1])

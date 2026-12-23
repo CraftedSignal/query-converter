@@ -15,6 +15,54 @@ func (p *parser) boundTable() bool {
 	return let != nil && let.Table != nil
 }
 
+// literalTable reads "datatable(Name:type)[values]", a table of one column,
+// as its values; nothing is consumed otherwise.
+func (p *parser) literalTable() ([]plan.Expr, bool) {
+	i := p.pos
+	if p.peek().text != "datatable" || p.peekAt(1).text != "(" || p.peekAt(3).text != ":" || p.peekAt(5).text != ")" || p.peekAt(6).text != "[" {
+		return nil, false
+	}
+	open := i + 6
+	if p.match[open] != p.end-1 {
+		return nil, false
+	}
+	end := p.end - 1
+	if end > open+1 && p.toks[end-1].text == "," {
+		end--
+	}
+	var items []plan.Expr
+	reason := try(func() { items = values(p.sub(open+1, end).list(), nil) })
+	if reason != "" || len(items) == 0 {
+		return nil, false
+	}
+	for _, item := range items {
+		if _, ok := item.(*plan.Lit); !ok {
+			return nil, false
+		}
+	}
+	p.pos = p.end
+	return items, true
+}
+
+// listOperators take a list in parentheses on their right.
+var listOperators = words("in !in in~ !in~ has_any has_all")
+
+// listOnly reports whether name is used, after its declaration, only as the
+// list of a membership test.
+func (p *parser) listOnly(name string) bool {
+	used := false
+	for i := p.pos; i < len(p.toks); i++ {
+		if p.toks[i].kind != tIdent || p.toks[i].text != name {
+			continue
+		}
+		if i < 2 || i+1 >= len(p.toks) || p.toks[i-1].text != "(" || p.toks[i+1].text != ")" || !listOperators[p.toks[i-2].text] {
+			return false
+		}
+		used = true
+	}
+	return used
+}
+
 // termTable reads the right side of has_any when it is a table whose first
 // column is known; nil otherwise, with nothing consumed.
 func (p *parser) termTable() *plan.Pipeline {

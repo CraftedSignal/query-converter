@@ -501,6 +501,10 @@ func (c *speller) agg(a plan.Agg) (string, *emit.Cannot) {
 	if a.Fn != "" {
 		no = emit.No(plan.NotMapped, "fn:"+a.Fn)
 	}
+	// A sparkline is a drawing inside a cell; a Kusto column holds values.
+	if a.Fn == "" && !c.own && strings.EqualFold(a.Native, "sparkline") {
+		return "", emit.No(plan.NoEquivalent, "fn:sparkline")
+	}
 	args := make([]string, len(a.Args))
 	for i, arg := range a.Args {
 		args[i] = c.value(arg)

@@ -3,6 +3,7 @@ package spl
 import (
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -180,6 +181,9 @@ func (p *printer) searchCmp(x *plan.Cmp) (term, bool) {
 	if !ok || !lit {
 		return term{}, false
 	}
+	if n, span := seconds(l); span {
+		l = &plan.Lit{Span: l.Span, Kind: plan.Int, Text: strconv.Itoa(n)}
+	}
 	if x.Op == plan.Eq {
 		v, ok := searchLiteral(l, x.CI)
 		return atom(f + "=" + v), ok
@@ -292,6 +296,8 @@ func (p *printer) subquery(x *plan.InQuery) (term, bool) {
 	}
 	text, no := p.pipeline(inner)
 	if no != nil {
+		// Why the sub-query cannot be written says more than that it cannot.
+		p.inside = no
 		return term{}, false
 	}
 	switch x.Kind {
@@ -390,8 +396,6 @@ func relative(e plan.Expr) (string, bool) {
 	return "", false
 }
 
-var plainTime = regexp.MustCompile(`^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}:[0-9]{2}:[0-9]{2}))?(Z?)$`)
-
 // window writes a bound of the event time as earliest= or latest=.
 func (p *printer) window(x *plan.Cmp) (term, bool) {
 	key := ""
@@ -418,11 +422,11 @@ func (p *printer) window(x *plan.Cmp) (term, bool) {
 			}
 		}
 	case *plan.Lit:
-		m := plainTime.FindStringSubmatch(v.Text)
-		if v.Kind != plan.Time || m == nil {
+		t, ok := readInstant(v.Text)
+		if v.Kind != plan.Time || !ok || t.fraction != "" {
 			return term{}, false
 		}
-		clock := m[4]
+		clock := t.clock
 		if clock == "" {
 			clock = "00:00:00"
 		}
@@ -430,7 +434,7 @@ func (p *printer) window(x *plan.Cmp) (term, bool) {
 			p.note(x.Span, "time-format", "SPL reads this time in the time zone of the user who searches.")
 		}
 		p.boundary(x)
-		return atom(key + m[2] + "/" + m[3] + "/" + m[1] + ":" + clock), true
+		return atom(key + t.month + "/" + t.day + "/" + t.year + ":" + clock), true
 	}
 	return term{}, false
 }

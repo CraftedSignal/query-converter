@@ -65,6 +65,12 @@ type Outcome struct {
 	// the check that failed; Text is then empty and the whole query is
 	// carried, so that no unchecked output reaches the user.
 	SelfCheck string
+	// Agreement says whether Text, as the target's own reader reads it, is
+	// the same query as the source without its carried parts (plan.Canon):
+	// Same, Differs, or "" when the two were not compared (no text, or a
+	// filter of which only some conditions are written). Difference shows the
+	// first line in which they differ.
+	Agreement, Difference string
 }
 
 // Languages returns the names of the languages that have a reader and a
@@ -214,6 +220,15 @@ func join(first, next Outcome, offset int) Outcome {
 	if next.SelfCheck != "" {
 		out.SelfCheck = strings.TrimPrefix(out.SelfCheck+"; "+next.SelfCheck, "; ")
 	}
+	// One part that differs makes the whole differ; one that was not compared
+	// leaves the whole not compared.
+	switch {
+	case first.Agreement == Differs:
+	case next.Agreement == Differs:
+		out.Agreement, out.Difference = Differs, next.Difference
+	case next.Agreement == "":
+		out.Agreement = ""
+	}
 	out.Fidelity = worse(first.Fidelity, next.Fidelity)
 	return out
 }
@@ -263,18 +278,21 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 	if text != "" {
 		for _, c := range res.Carried {
 			if c.Reason == plan.TimeRange {
-				notes = append(notes, plan.Notef(c.Span, "time-range", "The time range is not part of the translated query: set it on the search. The condition is kept beside the result."))
+				notes = append(notes, plan.Notef(c.Span, plan.NoteTimeRange, "The time range is not part of the translated query: set it on the search. The condition is kept beside the result."))
 				break
 			}
 		}
 	}
 	out := Outcome{Text: text, Notes: once(notes), Carried: res.Carried}
-	problem := check(q, target, text, res)
+	problem, back := check(q, target, text, res)
+	if problem == "" && back != nil {
+		out.Agreement, out.Difference = compare(q, back, res.Carried, out.Notes)
+	}
 	if problem == "" && text != "" && accepts != nil {
 		switch err := accepts(target, text); {
 		case err == nil:
 		case errors.Is(err, ErrUnchecked):
-			out.Notes = append(out.Notes, plan.Notef(plan.Span{}, "not-checked", "The result is larger than the syntax checker's limit, so the checker did not read it."))
+			out.Notes = append(out.Notes, plan.Notef(plan.Span{}, plan.NoteNotChecked, "The result is larger than the syntax checker's limit, so the checker did not read it."))
 		default:
 			problem = "target-parser"
 		}
@@ -375,26 +393,27 @@ func held(carried []plan.Carried, o *plan.Opaque) bool {
 }
 
 // check is the self-check of one translation. It returns "" when the output
-// is sound and the name of the failed check otherwise.
-func check(q *plan.Query, target, text string, res plan.Result) string {
+// is sound and the name of the failed check otherwise, and the plan the
+// target's reader made of the text when it read one.
+func check(q *plan.Query, target, text string, res plan.Result) (problem string, back *plan.Query) {
 	// Nothing of the source may vanish: every part kept as text is carried,
 	// or written back verbatim in its own language.
 	for _, o := range plan.Opaques(q) {
 		if held(res.Carried, o) || (o.Lang == target && strings.Contains(text, o.Text)) {
 			continue
 		}
-		return "dropped-part"
+		return "dropped-part", nil
 	}
 	if text == "" {
-		return ""
+		return "", nil
 	}
 	if _, ok := languages[target]; !ok {
-		return ""
+		return "", nil
 	}
 	// The target's own reader must read the output completely.
-	back := Read(target, text)
+	back = Read(target, text)
 	if back.Draft {
-		return "output-unfinished"
+		return "output-unfinished", back
 	}
 	spliced := map[string]bool{}
 	for _, o := range plan.Opaques(q) {
@@ -404,7 +423,7 @@ func check(q *plan.Query, target, text string, res plan.Result) string {
 	}
 	for _, o := range plan.Opaques(back) {
 		if !o.Carrier && o.Reason.Lossy() && !spliced[o.Text] {
-			return "output-unread"
+			return "output-unread", back
 		}
 	}
 	// Every carried part that belongs in the text is there, exactly.
@@ -418,21 +437,21 @@ func check(q *plan.Query, target, text string, res plan.Result) string {
 		got := carriers(back)
 		for key, n := range want {
 			if got[key] != n {
-				return "carrier-mismatch"
+				return "carrier-mismatch", back
 			}
 		}
 		for key, n := range got {
 			if key.reason != plan.Comment && want[key] != n {
-				return "carrier-mismatch"
+				return "carrier-mismatch", back
 			}
 		}
 	}
 	// Writing the reading again gives the same text.
 	again := Write(target, back)
 	if again.Text == "" || carry.Header(target, again.Carried)+again.Text != text {
-		return "not-a-fixed-point"
+		return "not-a-fixed-point", back
 	}
-	return ""
+	return "", back
 }
 
 // Explain turns a self-check name into a sentence for a diagnostic.

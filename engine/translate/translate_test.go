@@ -24,6 +24,16 @@ import (
 //     (time-window-the-target-cannot-write-stays-carried).
 //  6. The note that points at a carried time range is missing, or is there
 //     without one (the notes= flags of the time-window classes).
+//  7. A text that means something else than its source counts as agreeing
+//     with it: a negation that is gone, another operator, a step that is not
+//     in the text and not carried either.
+//  8. A faithful translation counts as different because of what it carries:
+//     a step kept as text, a time range kept beside the query, one condition
+//     of a filter kept as text, the data source, a comment.
+//  9. A difference the result declares in a note counts as a difference, or
+//     a note hides a difference it does not declare.
+// 10. A result that cannot be compared (no text, a filter of which only some
+//     conditions are written) counts as agreeing or as different.
 
 func TestNoTextIsNotExact(t *testing.T) {
 	cases := []struct{ source, target, query string }{
@@ -72,5 +82,123 @@ func TestNotesAreListedOnce(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("note %d is %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	at := func(start, end int) plan.Span { return plan.Span{Start: start, End: end} }
+	eq := func(span plan.Span, field, value string) plan.Expr {
+		return &plan.Cmp{Span: span, Op: plan.Eq, L: plan.F(field), R: plan.Str(value)}
+	}
+	text := func(kind plan.MatchKind, ci bool) plan.Expr {
+		return &plan.Match{Kind: kind, X: plan.F("a"), Pattern: plan.Str("adm"), CI: ci}
+	}
+	keep := func(span plan.Span, cond plan.Expr) plan.Stage { return &plan.Filter{Span: span, Cond: cond} }
+	query := func(stages ...plan.Stage) *plan.Query {
+		return &plan.Query{Lang: plan.KQL, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: stages}}
+	}
+	read := func(stages ...plan.Stage) *plan.Query {
+		q := query(stages...)
+		q.Lang = plan.SPL
+		return q
+	}
+	carrier := func(c plan.Carried) plan.Stage {
+		return &plan.Opaque{Lang: c.Lang, Text: c.Text, Reason: c.Reason, What: c.What, Carrier: true}
+	}
+	note := func(code string) []plan.Note { return []plan.Note{{Code: code}} }
+
+	a := eq(at(6, 14), "a", "x")
+	step := plan.Carried{Lang: plan.KQL, Text: "transaction host", Reason: plan.NotMapped, What: "transaction", Span: at(17, 33)}
+	opaque := &plan.Opaque{Span: step.Span, Lang: step.Lang, Text: step.Text, Reason: step.Reason, What: step.What}
+	limit := &plan.Limit{Span: at(36, 43), N: "5"}
+	limitCarried := plan.Carried{Lang: plan.KQL, Text: "take 5", Reason: plan.NoEquivalent, What: "limit", Span: limit.Span}
+
+	recent := &plan.Cmp{Span: at(6, 25), Op: plan.Gt, L: &plan.EventTime{}, R: &plan.Call{Fn: plan.FnAgo, Args: []plan.Expr{&plan.Lit{Kind: plan.Duration, Text: "1d"}}}}
+	other := eq(at(30, 38), "a", "x")
+	window := plan.Carried{Lang: plan.KQL, Text: "Timestamp > ago(1d)", Reason: plan.TimeRange, Span: recent.Span}
+
+	unread := &plan.OpaqueExpr{Span: at(19, 30), Lang: plan.KQL, Text: "geo(a) == 1", Reason: plan.NotMapped, What: "fn:geo"}
+	unreadCarried := plan.Carried{Lang: plan.KQL, Text: unread.Text, Reason: unread.Reason, What: unread.What, Span: unread.Span}
+
+	named := query(keep(at(6, 14), a))
+	origin := &plan.Opaque{Span: at(0, 5), Lang: plan.KQL, Text: "Table", Reason: plan.DataSource}
+	named.Root.Source = &plan.Source{Span: at(0, 5), Kind: plan.SourceNamed, Names: []string{"Table"}, Origin: origin}
+	named.Blocks = []*plan.Opaque{{Span: at(50, 60), Lang: plan.KQL, Text: "a comment", Reason: plan.Comment}}
+	placeholder := read(keep(plan.Span{}, a))
+	placeholder.Blocks = []*plan.Opaque{{Lang: plan.KQL, Text: "Table", Reason: plan.DataSource, Carrier: true}}
+
+	// SPL tstats: the data source is named inside the step that filters, so
+	// the carried source has the place of the whole step.
+	inStep := query(keep(at(0, 40), a))
+	inStep.Root.Source = &plan.Source{Span: at(0, 40), Kind: plan.SourceNamed, Names: []string{"datamodel=x"},
+		Origin: &plan.Opaque{Span: at(0, 40), Lang: plan.KQL, Text: "datamodel=x", Reason: plan.DataSource}}
+
+	cases := []struct {
+		name    string
+		q, back *plan.Query
+		carried []plan.Carried
+		notes   []plan.Note
+		want    string
+	}{
+		// 7.
+		{"the same test", query(keep(at(0, 14), a)), read(keep(plan.Span{}, a)), nil, nil, Same},
+		{"a negation that is gone", query(keep(at(0, 14), &plan.Not{X: a})), read(keep(plan.Span{}, a)), nil, nil, Differs},
+		{"another operator", query(keep(at(0, 14), &plan.Cmp{Op: plan.Lt, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})),
+			read(keep(plan.Span{}, &plan.Cmp{Op: plan.Le, L: plan.F("n"), R: &plan.Lit{Kind: plan.Int, Text: "5"}})), nil, nil, Differs},
+		{"a step that is in no text", query(keep(at(0, 14), a), limit), read(keep(plan.Span{}, a)), nil, nil, Differs},
+		{"a step that is written and carried", query(keep(at(0, 14), a), limit),
+			read(keep(plan.Span{}, a), &plan.Limit{N: "5"}, carrier(limitCarried)), []plan.Carried{limitCarried}, nil, Differs},
+		// 8.
+		{"a step kept as text", query(keep(at(0, 14), a), opaque, limit),
+			read(keep(plan.Span{}, a), carrier(step), &plan.Limit{N: "5"}), []plan.Carried{step}, nil, Same},
+		{"a step kept as text, the next one gone", query(keep(at(0, 14), a), opaque, limit),
+			read(keep(plan.Span{}, a), carrier(step)), []plan.Carried{step}, nil, Differs},
+		{"a step the target has no words for", query(keep(at(0, 14), a), limit),
+			read(keep(plan.Span{}, a), carrier(limitCarried)), []plan.Carried{limitCarried}, nil, Same},
+		{"a time range kept beside", query(keep(at(0, 38), plan.AndOf(recent, other))),
+			read(keep(plan.Span{}, a), carrier(window)), []plan.Carried{window}, note(plan.NoteTimeRange), Same},
+		{"a time range that is only gone", query(keep(at(0, 38), plan.AndOf(recent, other))),
+			read(keep(plan.Span{}, a)), nil, nil, Differs},
+		{"one condition kept as text", query(keep(at(0, 30), plan.AndOf(a, unread))),
+			read(keep(plan.Span{}, a), carrier(unreadCarried)), []plan.Carried{unreadCarried}, nil, Same},
+		{"data source and comment", named, placeholder, []plan.Carried{plan.CarriedOf(origin), plan.CarriedOf(named.Blocks[0])}, nil, Same},
+		{"a data source named inside the step that also tests", inStep, placeholder, []plan.Carried{plan.CarriedOf(inStep.Root.Source.Origin)}, nil, Same},
+		// 9.
+		{"whole term written as any place, declared", query(keep(at(0, 14), text(plan.Term, true))),
+			read(keep(plan.Span{}, text(plan.Contains, true))), nil, note(plan.NoteTermMatch), Same},
+		{"whole term written as any place, not declared", query(keep(at(0, 14), text(plan.Term, true))),
+			read(keep(plan.Span{}, text(plan.Contains, true))), nil, nil, Differs},
+		{"the note does not cover letter case", query(keep(at(0, 14), text(plan.Term, true))),
+			read(keep(plan.Span{}, text(plan.Contains, false))), nil, note(plan.NoteTermMatch), Differs},
+		{"rows without the field, declared", query(keep(at(0, 14), &plan.Not{X: a, Strict: true})),
+			read(keep(plan.Span{}, &plan.Not{X: a})), nil, note(plan.NoteMissingValues), Same},
+		{"rows without the field, not declared", query(keep(at(0, 14), &plan.Not{X: a, Strict: true})),
+			read(keep(plan.Span{}, &plan.Not{X: a})), nil, nil, Differs},
+		// 10.
+		{"only some conditions are written", query(keep(at(0, 30), plan.AndOf(a, unread))),
+			read(keep(plan.Span{}, a), carrier(unreadCarried)), []plan.Carried{unreadCarried}, note(plan.NoteMissingCondition), ""},
+	}
+	for _, c := range cases {
+		before := plan.Dump(c.q)
+		got, difference := compare(c.q, c.back, c.carried, c.notes)
+		if got != c.want {
+			t.Errorf("%s: %q, want %q\n%s", c.name, got, c.want, difference)
+		}
+		if (got == Differs) != (difference != "") {
+			t.Errorf("%s: agreement %q with difference %q", c.name, got, difference)
+		}
+		if after := plan.Dump(c.q); after != before {
+			t.Errorf("%s: the comparison changed the plan it compares", c.name)
+		}
+	}
+}
+
+func TestAgreementOfARealTranslation(t *testing.T) {
+	out := Translate(plan.KQL, plan.SPL, "Source\n| where a == 1\n| take 5", nil)
+	if out.Agreement != Same {
+		t.Errorf("agreement %q (%s), want %q for\n%s", out.Agreement, out.Difference, Same, out.Text)
+	}
+	if out := Translate(plan.KQL, plan.Sigma, "Source", nil); out.Text == "" && out.Agreement != "" {
+		t.Errorf("no text, but agreement %q", out.Agreement)
 	}
 }

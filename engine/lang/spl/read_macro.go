@@ -42,6 +42,9 @@ func (r *reader) assume(span plan.Span, message string) {
 func (c *command) macroStep(t token) {
 	name, arg := macroName(t.inner()), macroArg(t.inner())
 	switch {
+	case strings.HasPrefix(name, "comment:") || strings.HasPrefix(name, "#"):
+		// Text between backticks that says what it is.
+		c.keep(plan.Comment, "")
 	case (name == "security_content_ctime" || name == "ctime") && arg != "" && !strings.ContainsAny(arg, "*,"):
 		c.r.assume(c.span, "The macro "+name+" is read by its published definition.")
 		value := call(plan.FnFormatTime, "ctime", c.span, &plan.Field{Span: c.span, Name: arg}, &plan.Lit{Span: c.span, Kind: plan.String, Text: ctimeFormat})

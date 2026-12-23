@@ -44,6 +44,20 @@ import "testing"
 //     field, an equality, a negation, an "or" with another test, a test of
 //     another field, and a value from a sub-query or from text nobody read
 //     are not: taking one of them out of a filter would change the rows.
+// 13. Canon (canon_test.go): one query in two spellings gives two texts: the
+//     order of the items of an and, two filters in a row, a list test as an
+//     or of equals, a comparison written the other way round, a wildcard
+//     pattern that says contains, top for sort and limit, assignments in one
+//     step or two, a binding for its value, 60 minutes for one hour, and
+//     each of them inside a join side, a union branch or a sub-query. Or a
+//     data source, a comment or a display-only step counts as a difference.
+// 14. Canon: two queries give one text: another operator, another kind of
+//     text test, letter case, rows without the field kept or dropped, a test
+//     before or after counting, assignments that read each other, another
+//     row limit, a step nobody translated that is gone.
+// 15. Canon, loose: leaving out a declared difference hides another one.
+// 16. Canon gives two answers for one plan.
+// 17. Canon changes the plan it is asked about.
 
 func eq(field string, value string) Expr { return &Cmp{Op: Eq, L: F(field), R: Str(value)} }
 func num(field, op, n string) Expr {

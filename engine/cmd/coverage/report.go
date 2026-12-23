@@ -29,6 +29,8 @@ const (
 	// an earlier step is carried. It is a consequence, never the blocker.
 	whatAfterCarried = "after-carried-step"
 	maxExamples      = 10
+	topDifferences   = 12
+	notCompared      = "not-compared"
 	carriedRunes     = 100
 	sourceRunes      = 200
 
@@ -56,8 +58,12 @@ type tally struct {
 	Steps       int            `json:"steps"`
 	Native      int            `json:"nativeSteps"`
 	// Lossy counts conversions that carry at least one part with a lossy reason.
-	Lossy      int `json:"lossyCarried"`
-	SelfChecks int `json:"selfChecks"`
+	Lossy int `json:"lossyCarried"`
+	// Agreement counts the tier-two results with text by grade and by
+	// whether the text, read back by the target's reader, is the same query
+	// as the source: translate.Same, translate.Differs or notCompared.
+	Agreement  map[string]map[string]int `json:"agreement"`
+	SelfChecks int                       `json:"selfChecks"`
 	// Regraded counts conversions that were graded exact or notes although
 	// they carry a lossy part or show no output; they count as partial.
 	Regraded int `json:"regraded"`
@@ -76,7 +82,7 @@ type shares struct {
 }
 
 func newTally(pair string) *tally {
-	return &tally{Pair: pair, Status: map[string]int{}, Tier: map[string]int{}, Fidelity: map[string]int{}}
+	return &tally{Pair: pair, Status: map[string]int{}, Tier: map[string]int{}, Fidelity: map[string]int{}, Agreement: map[string]map[string]int{}}
 }
 
 type carriedRow struct {
@@ -100,6 +106,17 @@ type blockerRow struct {
 type countRow struct {
 	Code  string `json:"code"`
 	Count int    `json:"count"`
+}
+
+// differenceRow is one kind of difference between a source and its
+// translation read back: the step the source has and the step the result has
+// in the first line that differs.
+type differenceRow struct {
+	Kind    string `json:"kind"`
+	Count   int    `json:"count"`
+	Grade   string `json:"grade"`
+	Source  string `json:"source"`
+	Example string `json:"example"`
 }
 
 type example struct {
@@ -131,6 +148,9 @@ type report struct {
 	Blockers map[string][]blockerRow `json:"blockers"`
 	Notes    map[string][]countRow   `json:"notes"`
 	Errors   []countRow              `json:"errors"`
+	// Differences, by pair: the kinds of difference between a source and its
+	// translation read back, most frequent first.
+	Differences map[string][]differenceRow `json:"differences"`
 
 	SelfChecks        map[string]int `json:"selfChecks"`
 	SelfCheckNames    []countRow     `json:"selfCheckNames"`
@@ -154,6 +174,7 @@ func summarize(jobs []job, results []result) *report {
 	checkNames := map[string]int{}
 	notes := map[string]map[string]int{}
 	errorCodes := map[string]int{}
+	differences := map[string]map[string]*differenceRow{}
 
 	for i, j := range jobs {
 		got := results[i]
@@ -259,7 +280,32 @@ func summarize(jobs []job, results []result) *report {
 			}
 		}
 
+		agreement := ""
+		if response.Tier == 2 && response.Output != "" && !selfChecked {
+			if agreement = got.agreement; agreement == "" {
+				agreement = notCompared
+			}
+		}
+		if agreement == translate.Differs {
+			kind := differenceKind(got.difference) + " (" + fidelity + ")"
+			if differences[name] == nil {
+				differences[name] = map[string]*differenceRow{}
+			}
+			row := differences[name][kind]
+			if row == nil {
+				row = &differenceRow{Kind: kind, Grade: fidelity, Source: short(j.query.Query, sourceRunes), Example: got.difference}
+				differences[name][kind] = row
+			}
+			row.Count++
+		}
+
 		for _, t := range []*tally{pair, r.Total} {
+			if agreement != "" {
+				if t.Agreement[fidelity] == nil {
+					t.Agreement[fidelity] = map[string]int{}
+				}
+				t.Agreement[fidelity][agreement]++
+			}
 			t.Conversions++
 			t.Status[status]++
 			t.Tier[tier]++
@@ -311,12 +357,35 @@ func summarize(jobs []job, results []result) *report {
 		})
 		r.Blockers[pair] = list
 	}
+	r.Differences = map[string][]differenceRow{}
+	for pair, rows := range differences {
+		var list []differenceRow
+		for _, row := range rows {
+			list = append(list, *row)
+		}
+		slices.SortFunc(list, func(a, b differenceRow) int {
+			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Kind, b.Kind))
+		})
+		r.Differences[pair] = list
+	}
 	r.SelfCheckNames = ranked(checkNames)
 	for target, counts := range notes {
 		r.Notes[target] = ranked(counts)
 	}
 	r.Errors = ranked(errorCodes)
 	return r
+}
+
+// differenceKind names a difference by the step of the source and the step
+// of the result in the first line that differs ("filter / filter").
+func differenceKind(difference string) string {
+	step := func(line string) string {
+		_, rest, _ := strings.Cut(line, ": ")
+		word, _, _ := strings.Cut(rest, " ")
+		return word
+	}
+	source, result, _ := strings.Cut(difference, "\n")
+	return step(source) + " / " + step(result)
 }
 
 func ranked(counts map[string]int) []countRow {
@@ -515,6 +584,32 @@ func (r *report) print(w io.Writer) {
 		fmt.Fprintf(w, "  %7d  %s\n", row.Count, row.Code)
 	}
 	examples(r.SelfCheckExamples)
+
+	fmt.Fprintf(w, "\n5b. Read back: is the translated text, read by the target's own reader, the same query as the source without its carried parts? (tier two, results with text)\n")
+	var agreed [][]string
+	for _, t := range all {
+		row := []string{t.Pair}
+		for _, grade := range []string{translate.Exact, translate.Notes, translate.Partial} {
+			counts := t.Agreement[grade]
+			compared := counts[translate.Same] + counts[translate.Differs]
+			row = append(row, fmt.Sprintf("%d of %d", counts[translate.Same], compared), fmt.Sprint(counts[translate.Differs]), fmt.Sprint(counts[notCompared]))
+		}
+		agreed = append(agreed, row)
+	}
+	table(w, []string{"pair", "exact: same", "differs", "not compared", "notes: same", "differs", "not compared", "partial: same", "differs", "not compared"}, agreed)
+	for _, t := range r.Pairs {
+		rows := r.Differences[t.Pair]
+		if len(rows) == 0 || (len(r.Pairs) > maxBlockerPairs && !slices.Contains(barPairs, t.Pair)) {
+			continue
+		}
+		fmt.Fprintf(w, "\n  %s: kinds of difference (source step / result step, grade)\n", t.Pair)
+		for _, row := range rows[:min(len(rows), topDifferences)] {
+			fmt.Fprintf(w, "  %6d  %s\n          %s\n          %s\n", row.Count, row.Kind, strings.ReplaceAll(row.Example, "\n", "\n          "), row.Source)
+		}
+		if more := len(rows) - topDifferences; more > 0 {
+			fmt.Fprintf(w, "  and %d more kinds (all are in the JSON output)\n", more)
+		}
+	}
 
 	fmt.Fprintf(w, "\n6. Failures: %d panics, %d timeouts, %d engine failures\n", r.Panics, r.Timeouts, r.EngineFailures)
 	examples(r.FailureExamples)

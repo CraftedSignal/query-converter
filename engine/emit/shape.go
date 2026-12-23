@@ -276,7 +276,7 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 			for _, at := range takenAt {
 				if f := part[at]; f != nil {
 					all, _ := plan.Groups(work.Root.Stages)[at][0].(*plan.Filter).Cond.(*plan.And)
-					w.Note(f.Span, "missing-condition", "%d of %d conditions of this filter are translated; the step is kept whole beside the result.", conditions(f.Cond), len(all.Items))
+					w.Note(f.Span, plan.NoteMissingCondition, "%d of %d conditions of this filter are translated; the step is kept whole beside the result.", conditions(f.Cond), len(all.Items))
 				}
 			}
 		}

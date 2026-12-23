@@ -115,6 +115,11 @@ func selects(e plan.Expr) bool {
 // prepared simplifies a condition and spells tests of private addresses as
 // the network tests they are, so that each is placed like any other test.
 func prepared(cond plan.Expr) plan.Expr {
+	// Mapping copies sub-queries, so it is done only where there is something
+	// to change.
+	if has(cond, func(e plan.Expr) bool { return guardedNegation(e) != e }) {
+		cond = plan.Map(cond, guardedNegation)
+	}
 	if has(cond, func(e plan.Expr) bool { _, ok := e.(*plan.Arith); return ok }) && has(cond, isSpan) {
 		cond = plan.Map(cond, constantSpans)
 	}
@@ -135,6 +140,24 @@ func prepared(cond plan.Expr) plan.Expr {
 	}))
 }
 
+// guardedNegation writes a strict negation of a test that eval has no value
+// for as the guards and the plain negation, which is how it reads back.
+func guardedNegation(e plan.Expr) plan.Expr {
+	n, ok := e.(*plan.Not)
+	if !ok || !n.Strict || allTotal(operands(n.X)) {
+		return e
+	}
+	switch n.X.(type) {
+	case *plan.And, *plan.Or:
+		return e
+	}
+	var items []plan.Expr
+	for _, name := range plan.Reads(n.X) {
+		items = append(items, &plan.Not{Span: n.Span, X: &plan.IsNull{Span: n.Span, X: &plan.Field{Span: n.Span, Name: name}}})
+	}
+	return &plan.And{Span: n.Span, Items: append(items, &plan.Not{Span: n.Span, X: n.X})}
+}
+
 func isSpan(e plan.Expr) bool {
 	l, ok := e.(*plan.Lit)
 	return ok && l.Kind == plan.Duration
@@ -149,6 +172,10 @@ func networksOf(e plan.Expr) ([]string, bool) {
 		return privateNetworks, true
 	case c.Fn == "" && c.Lang == plan.KQL && strings.EqualFold(c.Native, "ipv4_is_private"):
 		return kqlPrivateNetworks, true
+	}
+	if ok && c.Fn == "" && c.Lang == plan.KQL && len(c.Args) >= 2 &&
+		(strings.EqualFold(c.Native, "ipv4_is_in_any_range") || strings.EqualFold(c.Native, "ipv4_is_match") && len(c.Args) == 2) {
+		return rangesOf(c.Args[1:])
 	}
 	return nil, false
 }
@@ -350,4 +377,43 @@ func networkOnly(e plan.Expr) bool {
 func isTrue(e plan.Expr) bool {
 	l, ok := e.(*plan.Lit)
 	return ok && l.Kind == plan.Bool && l.Text == "true"
+}
+
+// guardedOnce spells out the guards of the strict negations of a conjunction
+// and keeps each once, as a reading of the text would.
+func guardedOnce(items []plan.Expr) []plan.Expr {
+	strict := false
+	for _, item := range items {
+		strict = strict || guardedNegation(item) != item
+	}
+	if !strict {
+		return items
+	}
+	var all []plan.Expr
+	for _, item := range items {
+		if and, ok := guardedNegation(item).(*plan.And); ok && guardedNegation(item) != item {
+			all = append(all, and.Items...)
+		} else {
+			all = append(all, item)
+		}
+	}
+	seen := map[string]bool{}
+	for _, item := range all {
+		if n, ok := item.(*plan.Not); ok {
+			if empty, ok := n.X.(*plan.IsEmpty); ok {
+				seen[plan.DumpExpr(empty.X)] = true
+			}
+		}
+	}
+	var out []plan.Expr
+	for _, item := range all {
+		if x, ok := guarded(item); ok {
+			if seen[plan.DumpExpr(x)] {
+				continue
+			}
+			seen[plan.DumpExpr(x)] = true
+		}
+		out = append(out, item)
+	}
+	return out
 }

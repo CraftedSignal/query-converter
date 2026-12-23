@@ -69,6 +69,9 @@ type result struct {
 	// selfCheck names the check the translation did not pass, "" when it
 	// passed.
 	selfCheck string
+	// agreement and difference are translate.Outcome's: whether the text read
+	// back is the same query as the source.
+	agreement, difference string
 }
 
 const (
@@ -238,6 +241,7 @@ func convert(id int64, j job) (r result) {
 		return result{failure: failure, message: "translate.Translate: " + message}
 	}
 	r.steps, r.native = out.Steps, out.Native
+	r.agreement, r.difference = out.Agreement, out.Difference
 	// Translate ran here without the target parser, so a self-check that only
 	// Convert reports is the parser's.
 	if r.selfCheck = out.SelfCheck; r.selfCheck == "" && hasCode(r.response, codeSelfCheck) {
