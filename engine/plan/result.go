@@ -80,6 +80,10 @@ const (
 	NoteEventText        = "event-text"
 	NoteFunctionNuance   = "function-nuance"
 	NoteFlatLists        = "flat-lists"
+	// NoteResultShape: the columns or the order of the result that the source
+	// sets at its end are not set in the target, which returns the matching
+	// events as they are. The step is kept as text (reason Display).
+	NoteResultShape = "result-shape"
 	// NoteNotConfirmed: the result, read back by the target's own reader, did
 	// not compare as the same query as the source. It is never graded exact.
 	NoteNotConfirmed = "not-confirmed"

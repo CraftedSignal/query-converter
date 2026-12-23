@@ -48,6 +48,12 @@ import (
 //     Or what it carries points into another text than the whole one. Or a
 //     name it binds itself is taken from the query before, or the binding
 //     before is kept beside its own.
+// 14. The shape of the result (R30). A column list or an order at the end of
+//     a query, in a target that cannot set either, counts as a lost step
+//     although every matching event is still there. Or more than that is
+//     taken for shape: a column that is computed, a step before one that
+//     changes the rows (an order before a limit, a list before a test), a
+//     step the target can write itself. Or the result says nothing about it.
 // 13. A result whose text, read back, is another query than its source is
 //     graded exact and says nothing about it. Or a result that reads back as
 //     its source gets the caution too.
@@ -111,6 +117,50 @@ func TestReadBackThatDiffersIsDeclared(t *testing.T) {
 	same := Translate(plan.KQL, fake, "Source\n| where a == 1", nil)
 	if same.Agreement != Same || declared(same) {
 		t.Errorf("the same query: agreement %q, declared %v; want same and no note", same.Agreement, declared(same))
+	}
+}
+
+func TestResultShapeAtTheEnd(t *testing.T) {
+	cases := []struct {
+		name, target, query string
+		shape               string // the step kept as text with the reason display; "" for none
+		lossy               bool   // a lossy part is left
+	}{
+		{"a column list at the end, in a language without one", plan.EQL,
+			"Source\n| where a == \"x\"\n| project a, b", "project a, b", false},
+		{"an order at the end, in a language without one", plan.Sigma,
+			"Source\n| where a == \"x\"\n| sort by b desc", "sort by b desc", false},
+		{"a list and an order at the end", plan.EQL,
+			"Source\n| where a == \"x\"\n| project a, b\n| sort by b desc", "project a, b", false},
+		{"a list with a column that is computed: a value is lost", plan.EQL,
+			"Source\n| where a == \"x\"\n| project a, c = strcat(a, b)", "", true},
+		{"an order before a limit decides which rows come out", plan.Sigma,
+			"Source\n| where a == \"x\"\n| sort by b desc\n| take 5", "", true},
+		{"a list the target writes itself", plan.SPL,
+			"Source\n| where a == \"x\"\n| project a, b", "", false},
+	}
+	for _, c := range cases {
+		out := Translate(plan.KQL, c.target, c.query, nil)
+		shape, lossy := "", false
+		for _, part := range out.Carried {
+			if part.Reason == plan.Display && shape == "" {
+				shape = part.Text
+			}
+			lossy = lossy || part.Reason.Lossy()
+		}
+		if out.SelfCheck != "" || out.Text == "" {
+			t.Errorf("%s: self-check %q, text %q", c.name, out.SelfCheck, out.Text)
+			continue
+		}
+		if shape != c.shape || lossy != c.lossy {
+			t.Errorf("%s: kept as shape %q (want %q), a lossy part %v (want %v)\n%s", c.name, shape, c.shape, lossy, c.lossy, out.Text)
+		}
+		if said := noted(out.Notes, plan.NoteResultShape); said != (c.shape != "") {
+			t.Errorf("%s: note %s is %v, want %v", c.name, plan.NoteResultShape, said, c.shape != "")
+		}
+		if c.shape != "" && out.Fidelity != Notes {
+			t.Errorf("%s: graded %s, want %s", c.name, out.Fidelity, Notes)
+		}
 	}
 }
 

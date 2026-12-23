@@ -377,6 +377,13 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 		res = Write(target, work)
 	}
 	q = work
+	shaped, shapeNote, reshaped := shapeAtEnd(q, res.Carried)
+	if reshaped {
+		// The target returns the events as they are: a step at the end that
+		// only sets the columns or the order of the result is kept as text.
+		q = shaped
+		res = Write(target, q)
+	}
 	if res.Text == "" && !res.Lossy() {
 		// Nothing is written and nothing is named as lost: the target has no
 		// words for a query that is only this.
@@ -387,6 +394,9 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 		text = carry.Header(target, res.Carried) + text
 	}
 	notes := append(append([]plan.Note(nil), q.Notes...), res.Notes...)
+	if reshaped && text != "" {
+		notes = append(notes, shapeNote)
+	}
 	if text != "" {
 		for _, c := range res.Carried {
 			if c.Reason == plan.TimeRange {
