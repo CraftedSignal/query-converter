@@ -87,6 +87,11 @@ const (
 	// NoteNotConfirmed: the result, read back by the target's own reader, did
 	// not compare as the same query as the source. It is never graded exact.
 	NoteNotConfirmed = "not-confirmed"
+	// NoteSequenceMatching: a sequence of events written with the target's
+	// own way of matching events in order (Kusto scan, Splunk transaction).
+	// The same sequences are found; which of several events that match one
+	// step in a row is listed, and the form of a result row, are the target's.
+	NoteSequenceMatching = "sequence-matching"
 )
 
 // Notef builds a note.
