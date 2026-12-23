@@ -93,3 +93,68 @@ func timeValue(s string, span plan.Span) (plan.Expr, bool) {
 	}
 	return relativeTime(s, now, span)
 }
+
+const timeField = "_time"
+
+// eventTime turns the uses of _time into the event's time, up to the step
+// that assigns the name itself.
+func eventTime(stages []plan.Stage) []plan.Stage {
+	for i, st := range stages {
+		// A projection names columns; its names stay as written.
+		if _, project := st.(*plan.Project); !project {
+			out := plan.MapStage(st, func(e plan.Expr) plan.Expr {
+				if f, ok := e.(*plan.Field); ok && f.Name == timeField {
+					return &plan.EventTime{Span: f.Span}
+				}
+				return e
+			})
+			// Sub-pipelines were done when they were read.
+			switch x := out.(type) {
+			case *plan.Join:
+				x.Right = st.(*plan.Join).Right
+			case *plan.Union:
+				x.Branches = st.(*plan.Union).Branches
+			case *plan.Aggregate:
+				for k, key := range x.Keys {
+					if key.Name == timeField && key.Value == nil {
+						x.Keys[k].Value = &plan.EventTime{Span: key.Span}
+					}
+				}
+			}
+			stages[i] = out
+		}
+		if assignsTime(st) {
+			break
+		}
+	}
+	return stages
+}
+
+func assignsTime(st plan.Stage) bool {
+	switch x := st.(type) {
+	case *plan.Extend:
+		for _, set := range x.Sets {
+			if set.Name == timeField {
+				return true
+			}
+		}
+	case *plan.Project:
+		for _, col := range x.Cols {
+			if col.From != nil && col.Name == timeField {
+				return true
+			}
+		}
+	case *plan.Aggregate:
+		for _, key := range x.Keys {
+			if key.Name == timeField {
+				return true
+			}
+		}
+		for _, agg := range x.Aggs {
+			if agg.Name == timeField {
+				return true
+			}
+		}
+	}
+	return false
+}

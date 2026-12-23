@@ -1,0 +1,638 @@
+package spl
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Binding strength of the pieces of an expression.
+const (
+	bindOr = iota + 1
+	bindAnd
+	bindNot
+	bindCompare
+	bindSum
+	bindProduct
+	bindAtom
+)
+
+type piece struct {
+	text string
+	bind int
+	// alts are the alternatives of an OR.
+	alts []string
+}
+
+// alternatives joins the pieces of an OR, each said once.
+func alternatives(alts []string) piece {
+	seen := map[string]bool{}
+	kept := alts[:0]
+	for _, alt := range alts {
+		if !seen[alt] {
+			seen[alt] = true
+			kept = append(kept, alt)
+		}
+	}
+	return piece{text: strings.Join(kept, " OR "), bind: bindOr, alts: kept}
+}
+
+// at returns the text, in parentheses when it binds weaker than min.
+func (x piece) at(min int) string {
+	if x.bind < min {
+		return "(" + x.text + ")"
+	}
+	return x.text
+}
+
+func atomic(text string) piece { return piece{text: text, bind: bindAtom} }
+
+// condition writes e as the condition of where, if and case.
+func (p *printer) condition(e plan.Expr) (string, *emit.Cannot) {
+	x, no := p.test(plan.Simplify(e))
+	return x.text, no
+}
+
+// test writes a boolean expression. SPL compares case-sensitively here and a
+// comparison with a missing value is unknown.
+func (p *printer) test(e plan.Expr) (piece, *emit.Cannot) {
+	switch x := e.(type) {
+	case *plan.And:
+		return p.conjunction(x.Items)
+	case *plan.Or:
+		var parts []string
+		for _, item := range x.Items {
+			t, no := p.test(item)
+			if no != nil {
+				return t, no
+			}
+			// An AND inside an OR is bracketed for the reader's sake; an
+			// OR inside it needs no brackets.
+			if t.bind == bindOr && len(t.alts) > 0 {
+				parts = append(parts, t.alts...)
+				continue
+			}
+			parts = append(parts, t.at(bindNot))
+		}
+		return alternatives(parts), nil
+	case *plan.Not:
+		return p.negation(x)
+	case *plan.IsNull:
+		v, no := p.value(x.X)
+		return atomic("isnull(" + v.text + ")"), no
+	case *plan.IsEmpty:
+		v, no := p.value(x.X)
+		return alternatives([]string{"isnull(" + v.text + ")", v.at(bindSum) + ` = ""`}), no
+	case *plan.Cmp:
+		return p.compare(x, false)
+	case *plan.Match:
+		return p.match(x)
+	case *plan.In:
+		return p.member(x)
+	case *plan.Lit:
+		if x.Kind == plan.Bool {
+			return atomic(x.Text + "()"), nil
+		}
+	case *plan.Field:
+		return piece{text: reference(x.Name) + ` = "true"`, bind: bindCompare}, nil
+	case *plan.Call, *plan.OpaqueExpr:
+		return p.value(x)
+	case *plan.InQuery:
+		return piece{}, emit.No(plan.NotMapped, "subsearch")
+	}
+	return piece{}, emit.No(plan.NotMapped, "condition")
+}
+
+// operands returns the values a test reads, literals left out.
+func operands(e plan.Expr) []plan.Expr {
+	var all []plan.Expr
+	switch x := e.(type) {
+	case *plan.Cmp:
+		all = []plan.Expr{x.L, x.R}
+	case *plan.Match:
+		all = []plan.Expr{x.X, x.Pattern}
+	case *plan.In:
+		all = append([]plan.Expr{x.X}, x.Items...)
+	default:
+		all = []plan.Expr{e}
+	}
+	var out []plan.Expr
+	for _, o := range all {
+		switch o.(type) {
+		case nil, *plan.Lit:
+		default:
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func allTotal(items []plan.Expr) bool {
+	for _, item := range items {
+		switch item.(type) {
+		case *plan.AnyField, *plan.EventTime, *plan.OpaqueExpr:
+		default:
+			if !total(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// guarded returns the operand whose presence e requires: e is not(isnull(x)).
+func guarded(e plan.Expr) (plan.Expr, bool) {
+	if n, ok := e.(*plan.Not); ok && !n.Strict {
+		if null, ok := n.X.(*plan.IsNull); ok {
+			return null.X, true
+		}
+	}
+	return nil, false
+}
+
+// conjunction writes the items of an AND. A plain negation of a computed
+// value beside the guards for that value is SPL's own negation, which is
+// false without the value, so the guards are not written.
+func (p *printer) conjunction(items []plan.Expr) (piece, *emit.Cannot) {
+	guards := map[string]int{}
+	for i, item := range items {
+		if x, ok := guarded(item); ok {
+			guards[plan.DumpExpr(x)] = i
+		}
+	}
+	strict, dropped := map[int]bool{}, map[int]bool{}
+	for i, item := range items {
+		n, ok := item.(*plan.Not)
+		if !ok || n.Strict {
+			continue
+		}
+		read := operands(n.X)
+		if len(read) == 0 || allTotal(read) {
+			continue
+		}
+		covered := true
+		for _, o := range read {
+			_, ok := guards[plan.DumpExpr(o)]
+			covered = covered && ok
+		}
+		if covered {
+			strict[i] = true
+			for _, o := range read {
+				dropped[guards[plan.DumpExpr(o)]] = true
+			}
+		}
+	}
+	var parts []string
+	for i, item := range items {
+		if dropped[i] {
+			continue
+		}
+		var t piece
+		var no *emit.Cannot
+		if strict[i] {
+			t, no = p.unmet(item.(*plan.Not).X)
+		} else {
+			t, no = p.test(item)
+		}
+		if no != nil {
+			return t, no
+		}
+		parts = append(parts, t.at(bindAnd+boolInt(t.bind == bindOr)))
+	}
+	if len(parts) == 1 {
+		return piece{text: parts[0], bind: bindAtom}, nil
+	}
+	return piece{text: strings.Join(parts, " AND "), bind: bindAnd}, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// unmet writes where's negation of a test: true when the test is false, and
+// unknown when a value is missing.
+func (p *printer) unmet(e plan.Expr) (piece, *emit.Cannot) {
+	if c, ok := e.(*plan.Cmp); ok && c.Op == plan.Eq {
+		return p.compare(c, true)
+	}
+	if f, ok := e.(*plan.Field); ok {
+		return piece{text: reference(f.Name) + ` != "true"`, bind: bindCompare}, nil
+	}
+	t, no := p.test(e)
+	return piece{text: "NOT " + t.at(bindCompare), bind: bindNot}, no
+}
+
+func (p *printer) negation(n *plan.Not) (piece, *emit.Cannot) {
+	switch x := n.X.(type) {
+	case *plan.IsNull:
+		v, no := p.value(x.X)
+		return atomic("isnotnull(" + v.text + ")"), no
+	case *plan.IsEmpty:
+		v, no := p.value(x.X)
+		return piece{text: v.at(bindSum) + ` != ""`, bind: bindCompare}, no
+	case *plan.And, *plan.Or:
+		if !n.Strict {
+			return p.test(plan.NNF(n))
+		}
+		return piece{}, emit.No(plan.NotMapped, "negation")
+	}
+	read := operands(n.X)
+	if !allTotal(read) {
+		// if() takes an unknown test as false, so this is the plain negation.
+		t, no := p.condition(n.X)
+		if no != nil {
+			return piece{}, no
+		}
+		out := piece{text: "if(" + t + ", 1, 0) = 0", bind: bindCompare}
+		if !n.Strict {
+			return out, nil
+		}
+		var parts []string
+		for _, name := range plan.Reads(n.X) {
+			parts = append(parts, "isnotnull("+reference(name)+")")
+		}
+		return piece{text: strings.Join(append(parts, out.text), " AND "), bind: bindAnd}, nil
+	}
+	t, no := p.unmet(n.X)
+	if no != nil || n.Strict {
+		return t, no
+	}
+	var parts []string
+	for _, name := range plan.Reads(n.X) {
+		if !p.present(name) {
+			parts = append(parts, "isnull("+reference(name)+")")
+		}
+	}
+	if len(parts) == 0 {
+		return t, nil
+	}
+	if t.bind == bindOr && len(t.alts) > 0 {
+		return alternatives(append(parts, t.alts...)), nil
+	}
+	return alternatives(append(parts, t.text)), nil
+}
+
+// folded writes an operand of a test that ignores case.
+func (p *printer) folded(e plan.Expr) (piece, *emit.Cannot) {
+	if l, ok := e.(*plan.Lit); ok && l.Kind == plan.String {
+		return atomic(quote(strings.ToLower(l.Text))), nil
+	}
+	if c, ok := e.(*plan.Call); ok && c.Fn == plan.FnLower {
+		return p.value(e)
+	}
+	v, no := p.value(e)
+	return atomic("lower(" + v.text + ")"), no
+}
+
+func (p *printer) compare(c *plan.Cmp, negated bool) (piece, *emit.Cannot) {
+	write := p.value
+	if c.CI && c.Op == plan.Eq {
+		write = p.folded
+	}
+	l, no := write(c.L)
+	if no != nil {
+		return l, no
+	}
+	r, no := write(c.R)
+	if no != nil {
+		return r, no
+	}
+	sign := "="
+	switch {
+	case c.Op != plan.Eq:
+		sign = orderSigns[c.Op]
+	case negated:
+		sign = "!="
+	}
+	return piece{text: l.at(bindSum) + " " + sign + " " + r.at(bindSum), bind: bindCompare}, nil
+}
+
+// likeText writes wildcard tokens as a LIKE pattern. ok is false when the
+// reader could not tell the literal backslashes apart.
+func likeText(toks []plan.GlobTok) (string, bool) {
+	var b strings.Builder
+	for _, t := range toks {
+		switch {
+		case t.Any:
+			b.WriteByte('%')
+		case t.One:
+			b.WriteByte('_')
+		default:
+			b.WriteString(strings.NewReplacer(`%`, `\%`, `_`, `\_`).Replace(t.Lit))
+		}
+	}
+	read, ok := likePattern(b.String())
+	return b.String(), ok && sameTokens(read, toks)
+}
+
+func sameTokens(a, b []plan.GlobTok) bool {
+	join := func(toks []plan.GlobTok) string {
+		var s strings.Builder
+		for _, t := range toks {
+			switch {
+			case t.Any:
+				s.WriteString("\x00*")
+			case t.One:
+				s.WriteString("\x00?")
+			default:
+				s.WriteString(t.Lit)
+			}
+		}
+		return s.String()
+	}
+	return join(a) == join(b)
+}
+
+// globRegex writes wildcard tokens as an anchored regular expression.
+func globRegex(toks []plan.GlobTok) string {
+	var b strings.Builder
+	b.WriteString("(?s)^")
+	for _, t := range toks {
+		switch {
+		case t.Any:
+			b.WriteString(".*")
+		case t.One:
+			b.WriteString(".")
+		default:
+			b.WriteString(regexp.QuoteMeta(t.Lit))
+		}
+	}
+	return b.String() + "$"
+}
+
+const notTerm = "[^0-9A-Za-z]"
+
+// lucene are characters that only an EQL-style regular expression reads as
+// operators.
+const lucene = `~@&<>#"`
+
+func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
+	subject := m.X
+	if _, anyField := subject.(*plan.AnyField); anyField {
+		if m.Kind != plan.Regex {
+			return piece{}, emit.No(plan.NotMapped, "free-text")
+		}
+		subject = plan.F("_raw")
+	}
+	if m.Kind == plan.CIDR {
+		x, no := p.value(subject)
+		if no != nil {
+			return x, no
+		}
+		network, no := p.value(m.Pattern)
+		return atomic("cidrmatch(" + network.text + ", " + x.text + ")"), no
+	}
+	regex := func(x piece, pattern string, ci bool) piece {
+		if ci && !strings.HasPrefix(pattern, "(?i)") {
+			pattern = "(?i)" + pattern
+		}
+		return atomic("match(" + x.text + ", " + quote(pattern) + ")")
+	}
+	x, no := p.value(subject)
+	if no != nil {
+		return x, no
+	}
+	lit, isLit := m.Pattern.(*plan.Lit)
+	switch m.Kind {
+	case plan.Regex:
+		if !isLit {
+			v, no := p.value(m.Pattern)
+			if m.CI || m.Full {
+				return v, emit.No(plan.NotMapped, "regex")
+			}
+			return atomic("match(" + x.text + ", " + v.text + ")"), no
+		}
+		pattern := lit.Text
+		if m.Full {
+			pattern = "^(?:" + pattern + ")$"
+		}
+		if m.Flavor == plan.EQL && strings.ContainsAny(lit.Text, lucene) {
+			p.note(m.Span, "regex-dialect", "The expression uses characters that SPL reads literally.")
+		}
+		return regex(x, pattern, m.CI), nil
+	case plan.Term, plan.TermPrefix, plan.TermSuffix:
+		if !isLit {
+			return x, emit.No(plan.NotMapped, "term")
+		}
+		pattern := regexp.QuoteMeta(lit.Text)
+		if m.Kind != plan.TermSuffix {
+			pattern = "(^|" + notTerm + ")" + pattern
+		}
+		if m.Kind != plan.TermPrefix {
+			pattern += "($|" + notTerm + ")"
+		}
+		return regex(x, pattern, m.CI), nil
+	}
+	toks, ok := tokens(m)
+	if !ok {
+		return x, emit.No(plan.NotMapped, "match")
+	}
+	pattern, ok := likeText(toks)
+	if !ok {
+		return regex(x, globRegex(toks), m.CI), nil
+	}
+	if m.CI {
+		if x, no = p.folded(subject); no != nil {
+			return x, no
+		}
+		pattern = strings.ToLower(pattern)
+	}
+	return atomic("like(" + x.text + ", " + quote(pattern) + ")"), nil
+}
+
+func (p *printer) member(x *plan.In) (piece, *emit.Cannot) {
+	if len(x.Items) == 0 {
+		return atomic("false()"), nil
+	}
+	write := p.value
+	if x.CI {
+		write = p.folded
+	}
+	v, no := write(x.X)
+	if no != nil {
+		return v, no
+	}
+	items := make([]string, len(x.Items))
+	for i, item := range x.Items {
+		t, no := write(item)
+		if no != nil {
+			return t, no
+		}
+		items[i] = t.text
+	}
+	return piece{text: v.at(bindSum) + " IN (" + strings.Join(items, ", ") + ")", bind: bindCompare}, nil
+}
+
+var arithBind = map[string]int{"+": bindSum, "-": bindSum, "*": bindProduct, "/": bindProduct, "%": bindProduct}
+
+// value writes an expression that has a value.
+func (p *printer) value(e plan.Expr) (piece, *emit.Cannot) {
+	switch x := e.(type) {
+	case *plan.Field:
+		return atomic(reference(x.Name)), nil
+	case *plan.EventTime:
+		return atomic(timeField), nil
+	case *plan.AnyField:
+		return atomic("_raw"), nil
+	case *plan.Lit:
+		return p.literal(x)
+	case *plan.Arith:
+		bind := arithBind[x.Op]
+		if bind == 0 {
+			return piece{}, emit.No(plan.NotMapped, "arithmetic")
+		}
+		if d, ok := x.R.(*plan.Lit); ok && d.Kind == plan.Duration {
+			if !relativeUnit.MatchString(d.Text) || x.Op != "+" && x.Op != "-" {
+				return piece{}, emit.No(plan.NotMapped, "duration")
+			}
+			base, no := p.value(x.L)
+			return atomic("relative_time(" + base.text + ", " + quote(x.Op+d.Text) + ")"), no
+		}
+		if isConcat(x) {
+			// eval joins two values with . when + would be read as that.
+			return p.call(&plan.Call{Span: x.Span, Fn: plan.FnConcat, Args: []plan.Expr{x.L, x.R}})
+		}
+		l, no := p.value(x.L)
+		if no != nil {
+			return l, no
+		}
+		r, no := p.value(x.R)
+		return piece{text: l.at(bind) + " " + x.Op + " " + r.at(bind+1), bind: bind}, no
+	case *plan.Neg:
+		v, no := p.value(x.X)
+		text := v.at(bindAtom)
+		if _, lit := x.X.(*plan.Lit); lit {
+			text = "(" + text + ")"
+		}
+		return atomic("-" + text), no
+	case *plan.Call:
+		return p.call(x)
+	case *plan.Index:
+		return p.index(x)
+	case *plan.OpaqueExpr:
+		if x.Lang != plan.SPL {
+			return piece{}, emit.No(x.Reason, x.What)
+		}
+		return atomic(x.Text), nil
+	case *plan.And, *plan.Or, *plan.Not, *plan.Cmp, *plan.Match, *plan.In, *plan.IsNull, *plan.IsEmpty:
+		t, no := p.test(x)
+		if no != nil || !p.foreign() {
+			return t, no
+		}
+		// eval cannot assign a boolean.
+		return atomic("if(" + t.text + `, "true", "false")`), nil
+	case *plan.Star:
+		return piece{}, emit.No(plan.NotMapped, "all-fields")
+	case *plan.Scalar:
+		return piece{}, emit.No(plan.NotMapped, "scalar")
+	}
+	return piece{}, emit.No(plan.NotMapped, "expression")
+}
+
+var isoStamp = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z)?)?$`)
+
+func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
+	switch l.Kind {
+	case plan.String:
+		return atomic(quote(l.Text)), nil
+	case plan.Int, plan.Float:
+		if number(l) {
+			return atomic(l.Text), nil
+		}
+		return piece{}, emit.No(plan.NotMapped, "number")
+	case plan.Bool:
+		return atomic(l.Text + "()"), nil
+	case plan.Null:
+		return atomic("null()"), nil
+	case plan.Time:
+		m := isoStamp.FindStringSubmatch(l.Text)
+		if m == nil {
+			return piece{}, emit.No(plan.NotMapped, "time-literal")
+		}
+		format := "%Y-%m-%d"
+		if m[1] != "" {
+			format += "T%H:%M:%S"
+		}
+		if m[2] != "" {
+			format += "%Z"
+		} else if p.foreign() {
+			p.note(l.Span, "time-format", "SPL reads this time in the time zone of the user who searches.")
+		}
+		return atomic("strptime(" + quote(l.Text) + ", " + quote(format) + ")"), nil
+	}
+	return piece{}, emit.No(plan.NotMapped, "duration")
+}
+
+// jsonPath splits an index chain over parsed JSON, or over a field that
+// holds JSON, into the input and the path.
+func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
+	var parts []string
+	for {
+		switch x := e.(type) {
+		case *plan.Index:
+			key, lit := x.Key.(*plan.Lit)
+			if !lit || key.Kind != plan.String || !plainKey(key.Text) {
+				return nil, "", false
+			}
+			parts = append([]string{key.Text}, parts...)
+			e = x.X
+			continue
+		case *plan.Call:
+			if x.Fn == plan.FnParseJSON && len(x.Args) == 1 && len(parts) > 0 {
+				return x.Args[0], strings.Join(parts, "."), true
+			}
+		case *plan.Field:
+			if len(parts) > 0 {
+				return x, strings.Join(parts, "."), true
+			}
+		}
+		return nil, "", false
+	}
+}
+
+func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
+	if input, path, ok := jsonPath(x); ok {
+		p.json(x.Span)
+		v, no := p.value(input)
+		return atomic("spath(" + v.text + ", " + quote(path) + ")"), no
+	}
+	// A member of one element of an array: take the element, then read it.
+	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.String && plainKey(key.Text) {
+		if at, ok := x.X.(*plan.Index); ok {
+			if n, ok := at.Key.(*plan.Lit); ok && n.Kind == plan.Int && jsonText(at.X) {
+				p.json(x.Span)
+				v, no := p.value(at.X)
+				return atomic("spath(mvindex(spath(" + v.text + `, "{}"), ` + n.Text + "), " + quote(key.Text) + ")"), no
+			}
+		}
+	}
+	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.Int {
+		v, no := p.value(x.X)
+		return atomic("mvindex(" + v.text + ", " + key.Text + ")"), no
+	}
+	return piece{}, emit.No(plan.NotMapped, "index")
+}
+
+func isString(e plan.Expr) bool {
+	l, ok := e.(*plan.Lit)
+	return ok && l.Kind == plan.String
+}
+
+// plainKey reports a member name an spath path can hold.
+func plainKey(key string) bool { return key != "" && !strings.ContainsAny(key, ".{}@/*") }
+
+// jsonText reports a value that holds JSON: a field or parsed text.
+func jsonText(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Field:
+		return true
+	case *plan.Call:
+		return x.Fn == plan.FnParseJSON
+	}
+	return false
+}

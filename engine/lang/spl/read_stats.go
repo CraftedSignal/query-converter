@@ -325,7 +325,7 @@ func (c *command) top() ([]plan.Stage, error) {
 	for _, t := range by {
 		count.Keys = append(count.Keys, key(t))
 		groups = append(groups, key(t))
-		order = append(order, plan.SortKey{Value: field(t)})
+		order = append(order, plan.SortKey{Value: field(t), Nulls: plan.NullsLast})
 		groupFields = append(groupFields, field(t))
 	}
 	for _, t := range list {
@@ -344,7 +344,7 @@ func (c *command) top() ([]plan.Stage, error) {
 			&plan.Project{Span: c.span, Mode: plan.Drop, Cols: []plan.Col{{Span: c.span, Name: totalField}}})
 	}
 	limited := strings.Trim(n, "0") != ""
-	byCount := plan.SortKey{Value: countField, Desc: c.name == "top"}
+	byCount := plan.SortKey{Value: countField, Desc: c.name == "top", Nulls: plan.NullsLast}
 	switch {
 	case by == nil && limited:
 		stages = append(stages, &plan.Top{Span: c.span, N: n, Keys: []plan.SortKey{byCount}})

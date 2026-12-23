@@ -198,7 +198,7 @@ func (c *command) eval(from int) {
 		return
 	}
 	p := &evalParser{r: c.r, toks: toks}
-	out := &plan.Extend{Span: c.span, Sequential: true}
+	out := &plan.Extend{Span: c.span}
 	for {
 		name := p.next()
 		if name.kind != tWord && name.kind != tQuoted && name.kind != tString || !p.accept("=") {
@@ -219,6 +219,8 @@ func (c *command) eval(from int) {
 			return
 		}
 	}
+	// The assignments of one eval see each other; one alone has no order.
+	out.Sequential = len(out.Sets) > 1
 	c.add(out)
 }
 

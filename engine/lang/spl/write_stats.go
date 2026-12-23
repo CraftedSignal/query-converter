@@ -1,0 +1,293 @@
+package spl
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+var aggregateNames = map[string]string{
+	plan.AggCount: "count", plan.AggDCount: "dc", plan.AggSum: "sum", plan.AggAvg: "avg", plan.AggMin: "min",
+	plan.AggMax: "max", plan.AggValues: "values", plan.AggList: "list", plan.AggFirst: "first", plan.AggLast: "last",
+	plan.AggAny: "first", plan.AggEarliest: "earliest", plan.AggLatest: "latest", plan.AggMedian: "median",
+	plan.AggMode: "mode", plan.AggStdev: "stdev", plan.AggVariance: "var", plan.AggRange: "range",
+}
+
+var percentText = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+
+// aggregate writes one aggregation with its name.
+func (p *printer) aggregate(a plan.Agg) (string, *emit.Cannot) {
+	name := aggregateNames[a.Fn]
+	args := a.Args
+	switch {
+	case a.Fn == "":
+		if p.foreign() {
+			return "", emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Native))
+		}
+		name = a.Native
+	case a.Fn == plan.AggPercentile:
+		if len(args) != 2 {
+			return "", emit.No(plan.NotMapped, "percentile")
+		}
+		l, ok := args[1].(*plan.Lit)
+		if !ok || !percentText.MatchString(l.Text) {
+			return "", emit.No(plan.NotMapped, "percentile")
+		}
+		name, args = "perc"+l.Text, args[:1]
+	case name == "":
+		return "", emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Native))
+	}
+	if len(args) == 1 {
+		if _, star := args[0].(*plan.Star); star && a.Fn == plan.AggCount {
+			args = nil
+		}
+	}
+	if len(args) > 1 {
+		return "", emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Native))
+	}
+	argument := ""
+	switch {
+	case a.Cond != nil && a.Fn == plan.AggCount && len(args) == 0 && isTest(a.Cond):
+		cond, no := p.condition(a.Cond)
+		if no != nil {
+			return "", no
+		}
+		argument = "eval(" + cond + ")"
+	case a.Cond != nil:
+		var value plan.Expr = &plan.Lit{Kind: plan.Int, Text: "1"}
+		if len(args) == 1 {
+			value = args[0]
+		}
+		v, no := p.value(call(plan.FnIf, "if", a.Span, a.Cond, value, &plan.Lit{Kind: plan.Null}))
+		if no != nil {
+			return "", no
+		}
+		argument = "eval(" + v.text + ")"
+	case len(args) == 1:
+		switch x := args[0].(type) {
+		case *plan.Field:
+			if strings.Contains(x.Name, "*") {
+				return "", emit.No(plan.NotMapped, "stats-wildcard")
+			}
+			argument = column(x.Name)
+		case *plan.EventTime:
+			argument = timeField
+		default:
+			v, no := p.value(x)
+			if no != nil {
+				return "", no
+			}
+			argument = "eval(" + v.text + ")"
+		}
+	}
+	text := name
+	if argument != "" || a.Fn == "" && a.Native != "sparkline" {
+		text += "(" + argument + ")"
+	} else if a.Fn != plan.AggCount && a.Fn != "" {
+		return "", emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Native))
+	}
+	if a.Name != text {
+		if a.Name == "" || strings.Contains(a.Name, "*") {
+			return "", emit.No(plan.NotMapped, "aggregate-name")
+		}
+		text += " AS " + column(a.Name)
+	}
+	if a.Fn == plan.AggDCount && p.lang == plan.KQL && strings.HasPrefix(strings.ToLower(a.Native), "dcount") {
+		p.note(a.Span, "approximate-distinct", "The source estimates the distinct count; dc counts it.")
+	}
+	if a.Fn == plan.AggList && p.foreign() && a.Max == "" {
+		p.note(a.Span, "result-limit", "list keeps at most 100 values.")
+	}
+	return text, nil
+}
+
+// isTest reports whether count(eval(e)) is read as counting the rows that
+// pass e, rather than the values of e.
+func isTest(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.And, *plan.Or, *plan.Not, *plan.Cmp, *plan.In:
+		return true
+	case *plan.Match:
+		return true
+	case *plan.IsNull, *plan.IsEmpty:
+		return true
+	case *plan.Call:
+		return x.Native == "searchmatch"
+	}
+	return false
+}
+
+// aggregates writes the aggregations and the steps that must follow them.
+func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot) {
+	var parts, after []string
+	for _, agg := range a.Aggs {
+		text, no := p.aggregate(agg)
+		if no != nil {
+			return "", nil, no
+		}
+		parts = append(parts, text)
+		if agg.Max != "" {
+			max, err := strconv.Atoi(agg.Max)
+			if err != nil || max < 1 || a.Scope != plan.PerGroup {
+				return "", nil, emit.No(plan.NotMapped, "aggregate-limit")
+			}
+			after = append(after, "eval "+reference(agg.Name)+"=mvindex("+reference(agg.Name)+", 0, "+itoa(max-1)+")")
+		}
+	}
+	return strings.Join(parts, ", "), after, nil
+}
+
+var aggregateCommands = map[plan.AggScope]string{plan.PerGroup: "stats", plan.PerRow: "eventstats", plan.Running: "streamstats"}
+
+func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
+	if len(a.Aggs) == 1 && (a.Aggs[0].Fn == plan.AggArgMax || a.Aggs[0].Fn == plan.AggArgMin) {
+		return p.pickRow(a)
+	}
+	command := aggregateCommands[a.Scope]
+	if command == "" || len(a.Aggs) == 0 && (len(a.Keys) == 0 || a.Scope != plan.PerGroup) {
+		return "", emit.No(plan.NotMapped, "aggregate")
+	}
+	aggs, after, no := p.aggregates(a)
+	if no != nil {
+		return "", no
+	}
+	var before, keys, fill []string
+	for _, k := range a.Keys {
+		if strings.Contains(k.Name, "*") {
+			return "", emit.No(plan.NotMapped, "stats-wildcard")
+		}
+		item := column(k.Name)
+		bucket, inline := bucketOf(k)
+		// The pinned SPL parser does not take span in a BY clause, so a
+		// translation cuts _time in a step of its own.
+		inline = inline && !p.foreign()
+		if inline {
+			item += " span=" + bucket
+		}
+		keys = append(keys, item)
+		present := k.Name == timeField || k.Value == nil && p.present(k.Name)
+		if !inline && k.Value != nil && !sameField(k.Value, k.Name) {
+			step, no := p.key(a, k)
+			if no != nil {
+				return "", no
+			}
+			before = append(before, step)
+		}
+		if a.KeepMissing && !present {
+			fill = append(fill, column(k.Name))
+		}
+	}
+	if len(fill) > 0 {
+		before = append(before, `fillnull value="" `+strings.Join(fill, " "))
+	}
+	if aggs == "" {
+		// Only the distinct keys remain.
+		aggs, after = "count", append(after, "fields - count")
+	}
+	text := command + " " + aggs
+	if len(keys) > 0 {
+		text += " BY " + strings.Join(keys, " ")
+	}
+	return strings.Join(append(append(before, text), after...), p.br()), nil
+}
+
+// bucketOf reports a grouping field that is _time cut into spans, which the
+// BY clause says itself.
+func bucketOf(k plan.Key) (string, bool) {
+	c, ok := k.Value.(*plan.Call)
+	if !ok || k.Name != timeField || c.Fn != plan.FnBin || len(c.Args) != 2 || !sameField(c.Args[0], k.Name) {
+		return "", false
+	}
+	return spanOf(c.Args[1])
+}
+
+// key writes the step that computes a grouping field before the aggregation.
+// It must not change a field the aggregation still reads.
+func (p *printer) key(a *plan.Aggregate, k plan.Key) (string, *emit.Cannot) {
+	var from plan.Expr = k.Value
+	bucket, _ := k.Value.(*plan.Call)
+	if bucket != nil && bucket.Fn == plan.FnBin && len(bucket.Args) == 2 {
+		from = bucket.Args[0]
+	}
+	overwritten := false
+	read := func(e plan.Expr) {
+		plan.Walk(e, func(n plan.Expr) {
+			overwritten = overwritten || sameField(n, k.Name)
+		})
+	}
+	for _, agg := range a.Aggs {
+		for _, arg := range agg.Args {
+			read(arg)
+		}
+		read(agg.Cond)
+	}
+	if overwritten || a.Scope != plan.PerGroup && sameField(from, k.Name) {
+		return "", emit.No(plan.NotMapped, "group-key")
+	}
+	return p.extend(&plan.Extend{Span: k.Span, Sets: []plan.Assign{{Span: k.Span, Name: k.Name, Value: k.Value}}})
+}
+
+// pickRow writes the aggregation that keeps, per group, the row where a value
+// is largest or smallest.
+func (p *printer) pickRow(a *plan.Aggregate) (string, *emit.Cannot) {
+	no := emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Aggs[0].Native))
+	agg := a.Aggs[0]
+	if a.Scope != plan.PerGroup || len(agg.Args) < 2 || agg.Cond != nil {
+		return "", no
+	}
+	by, ok := fieldName(agg.Args[0])
+	// The column of the compared value keeps its name; the event time gets
+	// the name the source calls it.
+	_, eventTime := agg.Args[0].(*plan.EventTime)
+	if !ok || agg.Name != by && !eventTime {
+		return "", no
+	}
+	var keys, fill []string
+	for _, k := range a.Keys {
+		if k.Value != nil && !sameField(k.Value, k.Name) || strings.Contains(k.Name, "*") {
+			return "", no
+		}
+		keys = append(keys, column(k.Name))
+		if a.KeepMissing && !p.present(k.Name) {
+			fill = append(fill, column(k.Name))
+		}
+	}
+	var columns []string
+	if _, all := agg.Args[1].(*plan.Star); !all {
+		columns = append(append(columns, keys...), column(by))
+		for _, arg := range agg.Args[1:] {
+			name, ok := fieldName(arg)
+			if !ok {
+				return "", no
+			}
+			columns = append(columns, column(name))
+		}
+	}
+	sign := ""
+	if agg.Fn == plan.AggArgMax {
+		sign = "-"
+	}
+	var lines []string
+	if len(fill) > 0 {
+		lines = append(lines, `fillnull value="" `+strings.Join(fill, " "))
+	}
+	lines = append(lines, "sort 0 "+sign+column(by))
+	if len(keys) > 0 {
+		lines = append(lines, "dedup "+strings.Join(keys, " "))
+	} else {
+		lines = append(lines, "head 1")
+	}
+	if agg.Name != by {
+		lines = append(lines, "eval "+reference(agg.Name)+"="+by)
+		if columns != nil {
+			columns[len(keys)] = column(agg.Name)
+		}
+	}
+	if columns != nil {
+		lines = append(lines, "table "+strings.Join(columns, " "))
+	}
+	return strings.Join(lines, p.br()), nil
+}

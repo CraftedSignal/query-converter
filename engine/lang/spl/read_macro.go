@@ -42,8 +42,8 @@ func (r *reader) assume(span plan.Span, message string) {
 func (c *command) macroStep(t token) {
 	name, arg := macroName(t.inner()), macroArg(t.inner())
 	switch {
-	case name == "security_content_ctime" && arg != "" && !strings.ContainsAny(arg, "*,"):
-		c.r.assume(c.span, "The macro security_content_ctime is read by its published definition.")
+	case (name == "security_content_ctime" || name == "ctime") && arg != "" && !strings.ContainsAny(arg, "*,"):
+		c.r.assume(c.span, "The macro "+name+" is read by its published definition.")
 		value := call(plan.FnFormatTime, "ctime", c.span, &plan.Field{Span: c.span, Name: arg}, &plan.Lit{Span: c.span, Kind: plan.String, Text: ctimeFormat})
 		c.add(&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: arg, Value: value}}})
 	case name == "drop_dm_object_name" && arg != "" && !strings.ContainsAny(arg, "*,"):

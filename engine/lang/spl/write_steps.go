@@ -1,0 +1,599 @@
+package spl
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
+	switch x := st.(type) {
+	case *plan.Filter:
+		return p.filter(prepared(x.Cond))
+	case *plan.Extend:
+		return p.extend(x)
+	case *plan.Project:
+		return p.project(x)
+	case *plan.Aggregate:
+		return p.aggregation(x)
+	case *plan.Sort:
+		keys, no := p.sortKeys(x.Span, x.Keys)
+		return "sort 0 " + keys, no
+	case *plan.Top:
+		keys, no := p.sortKeys(x.Span, x.Keys)
+		if strings.Trim(x.N, "0") == "" {
+			return "head " + x.N, no
+		}
+		return "sort " + x.N + " " + keys, no
+	case *plan.Limit:
+		if x.Tail {
+			return "tail " + x.N, nil
+		}
+		return "head " + x.N, nil
+	case *plan.Dedup:
+		return p.dedup(x)
+	case *plan.Join:
+		return p.join(x)
+	case *plan.Union:
+		return p.union(x)
+	case *plan.Lookup:
+		return p.lookup(x)
+	case *plan.Extract:
+		return p.extract(x)
+	case *plan.Expand:
+		return "mvexpand " + column(x.Field), nil
+	case *plan.Sequence:
+		return "", emit.No(plan.NotMapped, "sequence")
+	case *plan.Opaque:
+		if x.Lang == plan.SPL {
+			return x.Text, nil
+		}
+		return "", emit.No(x.Reason, x.What)
+	}
+	return "", emit.No(plan.NotMapped, "step")
+}
+
+func (p *printer) sortKeys(span plan.Span, keys []plan.SortKey) (string, *emit.Cannot) {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		name := ""
+		switch x := k.Value.(type) {
+		case *plan.Field:
+			name = column(x.Name)
+			if k.Nulls == plan.NullsFirst && !p.present(x.Name) {
+				p.note(span, "missing-values", "SPL puts rows without the sort field last.")
+			}
+		case *plan.EventTime:
+			name = timeField
+		case *plan.Call:
+			f, ok := fieldArgument(x)
+			if !ok || x.Fn != "" || x.Lang != plan.SPL {
+				return "", emit.No(plan.NotMapped, "sort-expression")
+			}
+			name = x.Native + "(" + column(f) + ")"
+		default:
+			return "", emit.No(plan.NotMapped, "sort-expression")
+		}
+		if k.Desc {
+			name = "-" + name
+		}
+		out[i] = name
+	}
+	return strings.Join(out, ", "), nil
+}
+
+func fieldArgument(c *plan.Call) (string, bool) {
+	if len(c.Args) != 1 {
+		return "", false
+	}
+	switch x := c.Args[0].(type) {
+	case *plan.Field:
+		return x.Name, true
+	case *plan.EventTime:
+		return timeField, true
+	}
+	return "", false
+}
+
+// fieldName names the field a value reads, when it only reads one.
+func fieldName(e plan.Expr) (string, bool) {
+	switch x := e.(type) {
+	case *plan.Field:
+		return x.Name, true
+	case *plan.EventTime:
+		return timeField, true
+	}
+	return "", false
+}
+
+// fillValue reports an extend that only fills missing fields with one value.
+func fillValue(x *plan.Extend) (*plan.Lit, []string, bool) {
+	var value *plan.Lit
+	var names []string
+	for _, set := range x.Sets {
+		c, ok := set.Value.(*plan.Call)
+		if !ok || c.Fn != plan.FnCoalesce || len(c.Args) != 2 {
+			return nil, nil, false
+		}
+		f, ok := fieldName(c.Args[0])
+		lit, isLit := c.Args[1].(*plan.Lit)
+		if !ok || f != set.Name || !isLit || lit.Kind != plan.String && !number(lit) ||
+			value != nil && (value.Kind != lit.Kind || value.Text != lit.Text) {
+			return nil, nil, false
+		}
+		value, names = lit, append(names, column(f))
+	}
+	return value, names, value != nil && !x.Sequential
+}
+
+// convertFunctions are the conversions that only convert says.
+var convertFunctions = map[string]bool{"num": true, "auto": true, "memk": true, "rmunit": true, "rmcomma": true, "dur2sec": true, "mstime": true, "none": true}
+
+// converted writes an extend read from convert as convert again.
+func converted(x *plan.Extend) (string, bool) {
+	format, parts, written := "", []string{}, map[string]bool{}
+	sequential := false
+	for _, set := range x.Sets {
+		c, ok := set.Value.(*plan.Call)
+		if !ok || c.Lang != plan.SPL || len(c.Args) == 0 {
+			return "", false
+		}
+		native := strings.ToLower(c.Native)
+		switch {
+		case c.Fn == plan.FnFormatTime && native == "ctime" || c.Fn == plan.FnParseTime && native == "mktime":
+			l, ok := c.Args[len(c.Args)-1].(*plan.Lit)
+			if !ok || len(c.Args) != 2 || format != "" && format != l.Text {
+				return "", false
+			}
+			format = l.Text
+		case c.Fn == "" && len(c.Args) == 1 && convertFunctions[native]:
+		default:
+			return "", false
+		}
+		subject, ok := fieldName(c.Args[0])
+		if !ok {
+			return "", false
+		}
+		text := c.Native + "(" + column(subject) + ")"
+		if set.Name != subject {
+			text += " AS " + column(set.Name)
+		}
+		sequential = sequential || written[subject]
+		written[set.Name] = true
+		parts = append(parts, text)
+	}
+	if len(parts) == 0 || sequential != x.Sequential {
+		return "", false
+	}
+	head := "convert "
+	if format != "" && format != convertTime {
+		head += "timeformat=" + quote(format) + " "
+	}
+	return head + strings.Join(parts, ", "), true
+}
+
+// conflicts reports whether a later assignment reads a field an earlier one
+// sets, so that eval would give another result than one step over the input.
+func conflicts(sets []plan.Assign) bool {
+	written := map[string]bool{}
+	for _, set := range sets {
+		bad := false
+		plan.Walk(set.Value, func(e plan.Expr) {
+			name, ok := fieldName(e)
+			bad = bad || ok && written[name]
+		})
+		if bad {
+			return true
+		}
+		written[set.Name] = true
+	}
+	return false
+}
+
+// captured writes field=extract(source, regex, group) as rex.
+func captured(set plan.Assign) (string, bool) {
+	c, ok := set.Value.(*plan.Call)
+	if !ok || c.Fn != plan.FnExtract || len(c.Args) != 3 || !groupName.MatchString(set.Name) {
+		return "", false
+	}
+	source := c.Args[0]
+	// rex reads the text of a field as it is.
+	if text, ok := source.(*plan.Call); ok && text.Fn == plan.FnToString && len(text.Args) == 1 {
+		source = text.Args[0]
+	}
+	from, field := fieldName(source)
+	expression, a := c.Args[1].(*plan.Lit)
+	group, b := intValue(c.Args[2])
+	if !field || from == set.Name || !a || !b || expression.Kind != plan.String || namedGroup.MatchString(expression.Text) {
+		return "", false
+	}
+	named := "(?<" + set.Name + ">" + expression.Text + ")"
+	if group > 0 {
+		if named, ok = nameGroup(expression.Text, set.Name, group); !ok {
+			return "", false
+		}
+	}
+	return "rex field=" + column(from) + " " + quote(named), true
+}
+
+// extracting writes an extend with extractions one assignment at a time.
+func (p *printer) extracting(x *plan.Extend) (string, bool, *emit.Cannot) {
+	found := false
+	for _, set := range x.Sets {
+		c, ok := set.Value.(*plan.Call)
+		found = found || ok && c.Fn == plan.FnExtract
+	}
+	if !found || !x.Sequential && conflicts(x.Sets) {
+		return "", false, nil
+	}
+	var lines []string
+	for _, set := range x.Sets {
+		text, ok := captured(set)
+		if ok {
+			if p.foreign() && !p.fresh(set.Name) {
+				p.note(set.Span, "missing-values", "Without a match rex leaves "+set.Name+" as it was; the source empties it.")
+			}
+		} else {
+			if c, call := set.Value.(*plan.Call); call && c.Fn == plan.FnExtract {
+				return "", true, emit.No(plan.NotMapped, "fn:extract")
+			}
+			v, no := p.value(set.Value)
+			if no != nil {
+				return "", true, no
+			}
+			text = "eval " + reference(set.Name) + "=" + v.text
+		}
+		lines = append(lines, text)
+	}
+	return strings.Join(lines, p.br()), true, nil
+}
+
+// fresh reports whether no earlier stage names the field.
+func (p *printer) fresh(name string) bool {
+	if p.stages == nil {
+		return false
+	}
+	for _, st := range p.stages[:p.at] {
+		names, _ := plan.Defines(st)
+		for _, n := range names {
+			if n == name {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (p *printer) extend(x *plan.Extend) (string, *emit.Cannot) {
+	if text, ok, no := p.extracting(x); ok {
+		return text, no
+	}
+	if len(x.Sets) == 0 {
+		return "", emit.No(plan.NotMapped, "extend")
+	}
+	if value, names, ok := fillValue(x); ok {
+		text := value.Text
+		if value.Kind == plan.String {
+			text = quote(text)
+		}
+		return "fillnull value=" + text + " " + strings.Join(names, " "), nil
+	}
+	if text, ok := converted(x); ok {
+		return text, nil
+	}
+	if !x.Sequential && len(x.Sets) == 1 {
+		set := x.Sets[0]
+		if c, ok := set.Value.(*plan.Call); ok && c.Fn == plan.FnBin && len(c.Args) == 2 {
+			from, field := fieldName(c.Args[0])
+			size, sized := spanOf(c.Args[1])
+			if field && sized {
+				text := "bin span=" + size + " " + column(from)
+				if set.Name != from {
+					text += " AS " + column(set.Name)
+				}
+				return text, nil
+			}
+		}
+		if input, path, ok := jsonPath(set.Value); ok {
+			if from, field := fieldName(input); field {
+				text := "spath input=" + column(from) + " path=" + word(path)
+				if set.Name != path {
+					text += " output=" + column(set.Name)
+				}
+				return text, nil
+			}
+		}
+	}
+	if !x.Sequential && conflicts(x.Sets) {
+		return "", emit.No(plan.NotMapped, "assignment-order")
+	}
+	parts := make([]string, len(x.Sets))
+	for i, set := range x.Sets {
+		v, no := p.value(set.Value)
+		if no != nil {
+			return "", no
+		}
+		parts[i] = reference(set.Name) + "=" + v.text
+	}
+	return "eval " + strings.Join(parts, ", "), nil
+}
+
+func (p *printer) project(x *plan.Project) (string, *emit.Cannot) {
+	if len(x.Cols) == 0 {
+		return "", emit.No(plan.NotMapped, "project")
+	}
+	var names []string
+	for _, c := range x.Cols {
+		names = append(names, column(c.Name))
+	}
+	switch x.Mode {
+	case plan.Drop:
+		return "fields - " + strings.Join(names, " "), nil
+	case plan.Reorder:
+		return "table " + strings.Join(names, " ") + " *", nil
+	case plan.Keep:
+		var computed []plan.Assign
+		for _, c := range x.Cols {
+			if c.From != nil && !sameField(c.From, c.Name) {
+				computed = append(computed, plan.Assign{Span: c.Span, Name: c.Name, Value: c.From})
+			}
+		}
+		text := "table " + strings.Join(names, " ")
+		if computed == nil {
+			return text, nil
+		}
+		if conflicts(computed) {
+			return "", emit.No(plan.NotMapped, "assignment-order")
+		}
+		eval, no := p.extend(&plan.Extend{Span: x.Span, Sequential: true, Sets: computed})
+		return eval + p.br() + text, no
+	case plan.Rename:
+		sources, parts := map[string]bool{}, []string{}
+		for _, c := range x.Cols {
+			from, ok := fieldName(c.From)
+			if !ok {
+				return "", emit.No(plan.NotMapped, "rename")
+			}
+			sources[from] = true
+			parts = append(parts, column(from)+" AS "+column(c.Name))
+		}
+		// SPL renames one pair after the other.
+		for i, c := range x.Cols {
+			if sources[c.Name] && i < len(x.Cols)-1 {
+				return "", emit.No(plan.NotMapped, "rename")
+			}
+		}
+		return "rename " + strings.Join(parts, ", "), nil
+	}
+	return "", emit.No(plan.NotMapped, "project")
+}
+
+func (p *printer) dedup(x *plan.Dedup) (string, *emit.Cannot) {
+	parts := []string{"dedup"}
+	if x.N != "" {
+		parts = append(parts, x.N)
+	}
+	if len(x.Keys) == 0 {
+		return "", emit.No(plan.NotMapped, "dedup")
+	}
+	for _, k := range x.Keys {
+		name, ok := fieldName(k)
+		if !ok {
+			return "", emit.No(plan.NotMapped, "dedup")
+		}
+		parts = append(parts, column(name))
+	}
+	if x.KeepMissing {
+		parts = append(parts, "keepempty=true")
+	}
+	return strings.Join(parts, " "), nil
+}
+
+// marker is the field that tells which rows found a match in a join.
+const marker = "matched"
+
+func (p *printer) join(x *plan.Join) (string, *emit.Cannot) {
+	what := "join-" + string(x.Kind)
+	if len(x.Keys) == 0 || x.Right == nil {
+		return "", emit.No(plan.NotMapped, what)
+	}
+	var keys, equal []string
+	for _, k := range x.Keys {
+		keys = append(keys, column(k.Left))
+		if k.Left != k.Right {
+			equal = append(equal, reference(k.Left)+"="+reference(k.Right))
+		}
+	}
+	sub, no := p.pipeline(x.Right)
+	if no != nil {
+		return "", no
+	}
+	if equal != nil {
+		sub += " | eval " + strings.Join(equal, ", ")
+	}
+	var before, after []string
+	options := ""
+	max := ""
+	if !x.FirstMatch {
+		max = " max=0"
+	}
+	switch x.Kind {
+	case plan.JoinInner:
+		options = max
+	case plan.JoinLeftOuter:
+		options = " type=left" + max
+	case plan.JoinInnerUnique:
+		before = []string{"dedup " + strings.Join(keys, " ")}
+		options = max
+	case plan.JoinLeftSemi, plan.JoinLeftAnti:
+		test := "isnotnull"
+		if x.Kind == plan.JoinLeftAnti {
+			test = "isnull"
+		}
+		options = " type=left"
+		sub += " | eval " + marker + "=1 | table " + strings.Join(append(append([]string(nil), keys...), marker), " ")
+		after = []string{"where " + test + "(" + marker + ")", "fields - " + marker}
+	default:
+		return "", emit.No(plan.NotMapped, what)
+	}
+	if p.foreign() {
+		p.note(x.Span, "result-limit", "A subsearch of join returns at most 50,000 rows.")
+		if len(after) == 0 {
+			p.note(x.Span, "function-nuance", "For a field both sides have, join keeps the value of the right side.")
+		}
+	}
+	text := "join" + options + " " + strings.Join(keys, ", ") + " [" + sub + "]"
+	return strings.Join(append(append(before, text), after...), p.br()), nil
+}
+
+func (p *printer) union(x *plan.Union) (string, *emit.Cannot) {
+	var subs []string
+	for _, b := range x.Branches {
+		text, no := p.pipeline(b)
+		if no != nil {
+			return "", no
+		}
+		subs = append(subs, "["+text+"]")
+	}
+	if len(subs) == 0 {
+		return "", emit.No(plan.NotMapped, "union")
+	}
+	if p.foreign() {
+		p.note(x.Span, "result-limit", "A subsearch returns at most 50,000 rows.")
+	}
+	if len(subs) == 1 {
+		return "append " + subs[0], nil
+	}
+	return "union " + strings.Join(subs, " "), nil
+}
+
+func (p *printer) lookup(x *plan.Lookup) (string, *emit.Cannot) {
+	if x.Right != nil {
+		right := x.Right
+		if x.Out != nil {
+			keep := &plan.Project{Span: x.Span, Mode: plan.Keep}
+			for _, k := range x.Keys {
+				keep.Cols = append(keep.Cols, plan.Col{Name: k.Right})
+			}
+			keep.Cols = append(keep.Cols, x.Out...)
+			copied := *right
+			copied.Stages = append(append([]plan.Stage(nil), right.Stages...), keep)
+			right = &copied
+		}
+		return p.join(&plan.Join{Span: x.Span, Kind: plan.JoinLeftOuter, Keys: x.Keys, Right: right})
+	}
+	if x.Table == "" || len(x.Keys) == 0 {
+		return "", emit.No(plan.NotMapped, "lookup")
+	}
+	var keys, out []string
+	for _, k := range x.Keys {
+		text := column(k.Right)
+		if k.Left != k.Right {
+			text += " AS " + column(k.Left)
+		}
+		keys = append(keys, text)
+	}
+	text := "lookup " + column(x.Table) + " " + strings.Join(keys, ", ")
+	for _, c := range x.Out {
+		from := c.Name
+		if c.From != nil {
+			name, ok := fieldName(c.From)
+			if !ok {
+				return "", emit.No(plan.NotMapped, "lookup")
+			}
+			from = name
+		}
+		item := column(from)
+		if from != c.Name {
+			item += " AS " + column(c.Name)
+		}
+		out = append(out, item)
+	}
+	if out != nil {
+		text += " OUTPUT " + strings.Join(out, ", ")
+	}
+	return text, nil
+}
+
+var groupName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// nameGroups writes the names into the capture groups of an expression that
+// has one unnamed group per name.
+func nameGroups(expression string, names []string) (string, bool) {
+	var b strings.Builder
+	n, class := 0, false
+	for i := 0; i < len(expression); i++ {
+		c := expression[i]
+		b.WriteByte(c)
+		switch {
+		case c == '\\' && i+1 < len(expression):
+			i++
+			b.WriteByte(expression[i])
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case c == '(' && !strings.HasPrefix(expression[i+1:], "?"):
+			if n >= len(names) {
+				return "", false
+			}
+			b.WriteString("?<" + names[n] + ">")
+			n++
+		}
+	}
+	return b.String(), n == len(names)
+}
+
+// nameGroup names the n-th capture group of an expression.
+func nameGroup(expression, name string, n int) (string, bool) {
+	seen, class := 0, false
+	for i := 0; i < len(expression); i++ {
+		switch c := expression[i]; {
+		case c == '\\':
+			i++
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case c == '(' && !strings.HasPrefix(expression[i+1:], "?"):
+			if seen++; seen == n {
+				return expression[:i+1] + "?<" + name + ">" + expression[i+1:], true
+			}
+		}
+	}
+	return "", false
+}
+
+func (p *printer) extract(x *plan.Extract) (string, *emit.Cannot) {
+	from := "_raw"
+	if _, anyField := x.From.(*plan.AnyField); !anyField {
+		name, ok := fieldName(x.From)
+		if !ok {
+			return "", emit.No(plan.NotMapped, "extract")
+		}
+		from = name
+	}
+	for _, n := range x.Names {
+		if !groupName.MatchString(n) {
+			return "", emit.No(plan.NotMapped, "extract")
+		}
+	}
+	var named []string
+	for _, m := range namedGroup.FindAllStringSubmatch(x.Regex, -1) {
+		named = append(named, m[1])
+	}
+	expression := x.Regex
+	if strings.Join(named, ",") != strings.Join(x.Names, ",") {
+		ok := false
+		if expression, ok = nameGroups(x.Regex, x.Names); !ok || named != nil {
+			return "", emit.No(plan.NotMapped, "extract")
+		}
+	}
+	text := "rex "
+	if from != "_raw" {
+		text += "field=" + column(from) + " "
+	}
+	return text + quote(expression), nil
+}

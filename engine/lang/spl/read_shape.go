@@ -125,17 +125,17 @@ func (c *command) sort() ([]plan.Stage, error) {
 			}
 			i = end
 		}
-		keys = append(keys, plan.SortKey{Value: value, Desc: desc != reverse})
+		// SPL puts rows without the key last.
+		keys = append(keys, plan.SortKey{Value: value, Desc: desc != reverse, Nulls: plan.NullsLast})
 		desc, signed = false, false
 	}
 	if len(keys) == 0 || signed {
 		return nil, errSyntax
 	}
-	stages := []plan.Stage{&plan.Sort{Span: c.span, Keys: keys}}
 	if strings.Trim(limit, "0") != "" {
-		stages = append(stages, &plan.Limit{Span: c.span, N: limit})
+		return []plan.Stage{&plan.Top{Span: c.span, N: limit, Keys: keys}}, nil
 	}
-	return stages, nil
+	return []plan.Stage{&plan.Sort{Span: c.span, Keys: keys}}, nil
 }
 
 // head reads head and tail.

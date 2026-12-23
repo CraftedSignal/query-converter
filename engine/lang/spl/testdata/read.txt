@@ -213,7 +213,7 @@ index=a NOT (a=1 AND (b=2 OR c=3))
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (not (and (eq $a 1) (or (eq $b 2) (eq $c 3))))
+filter (or (not (eq $a 1)) (and (not (eq $b 2)) (not (eq $c 3))))
 
 @@ case: lowercase boolean words are terms
 index=a x or y
@@ -241,21 +241,21 @@ index=a earliest=-24h latest=now
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (and (ge $_time ago(span(24h))) (lt $_time now()))
+filter (and (ge $@time ago(span(24h))) (lt $@time now()))
 
 @@ case: snapped time
 index=a earliest=-7d@d latest=@h
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (and (ge $_time start_of_day(ago(span(7d)))) (lt $_time start_of_hour(now())))
+filter (and (ge $@time start_of_day(ago(span(7d)))) (lt $@time start_of_hour(now())))
 
 @@ case: absolute and epoch time
 index=a earliest=10/23/2024:00:00:00 latest=1700000000
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (and (ge $_time time(2024-10-23T00:00:00)) (lt $_time from_unix(1700000000)))
+filter (and (ge $@time time(2024-10-23T00:00:00)) (lt $@time from_unix(1700000000)))
 
 @@ case: unsupported time unit is kept
 index=a earliest=-1mon
@@ -297,8 +297,8 @@ filter (opaque not-mapped spl subsearch "[search index=b | fields src, dest]")
 index=a x=1
 @@ plan
 spl
+block comment spl prose "## Author: someone"
 source named [] origin source spl "index=a"
-opaque unreadable spl foreign-comment "## Author: someone"
 filter (eq $x 1)
 
 @@ case: foreign comment before a pipe
@@ -307,8 +307,8 @@ index=a
 | head 1
 @@ plan
 spl
+block comment spl prose "// only admins"
 source named [] origin source spl "index=a"
-opaque unreadable spl foreign-comment "// only admins"
 limit 1
 
 @@ case: a second query behind a heading is not part of the pipeline
@@ -317,9 +317,9 @@ index=a | head 1
 index=b x=1
 @@ plan
 spl
+block not-mapped spl statement "### 2) next hunt\nindex=b x=1"
 source named [] origin source spl "index=a"
 limit 1
-opaque unreadable spl foreign-comment "### 2) next hunt\nindex=b x=1"
 
 @@ case: foreign mark inside a line
 index=a x=1 // known accounts
@@ -333,7 +333,7 @@ index=a latest=now()
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (lt $_time now())
+filter (lt $@time now())
 
 @@ case: where compares with case
 index=a | where User="Admin" AND count>5
@@ -459,7 +459,7 @@ index=a | eval r=Processes.process
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extend sequential r=$Processes.process
+extend r=$Processes.process
 
 @@ case: if and case
 index=a | eval s=if(n>1,"a","b"), t=case(x=1,"one",x=2,"two"), u=case(x=1,"one",true(),"other")
@@ -494,7 +494,7 @@ index=a | eval a=strftime(_time,"%F"), b=strptime(s,"%Y"), c=now(), d=relative_t
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extend sequential a=format_time($_time "%F"), b=parse_time($s "%Y"), c=now(), d=bin(ago(span(15m)) span(1s)), e=null
+extend sequential a=format_time($@time "%F"), b=parse_time($s "%Y"), c=now(), d=bin(ago(span(15m)) span(1s)), e=null
 
 @@ case: plus with a string joins
 index=a | eval a="x"+y, b=y+1
@@ -559,7 +559,7 @@ index=a | stats count min(_time) as first max(_time) as last by user
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [user] [count=count(), first=min($_time), last=max($_time)]
+aggregate by [user] [count=count(), first=min($@time), last=max($@time)]
 
 @@ case: stats functions
 index=a | stats sum(b) avg(b) values(c) list(c) first(c) last(c) latest(c) earliest(c) median(b) perc95(b) stdev(b) range(b) sumsq(b)
@@ -580,7 +580,7 @@ index=a | stats earliest(eval(if(x=1,_time,null()))) AS t
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [] [t=earliest(if((eq $x 1) $_time null))]
+aggregate by [] [t=earliest(if((eq $x 1) $@time null))]
 
 @@ case: eventstats and streamstats
 index=a | eventstats avg(b) AS m by h | streamstats count by h
@@ -602,14 +602,14 @@ index=a | stats count by _time span=1h
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [_time=bin($_time span(1h))] [count=count()]
+aggregate by [_time=bin($@time span(1h))] [count=count()]
 
 @@ case: timechart without split
 index=a | timechart span=5m count
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [_time=bin($_time span(5m))] [count=count()]
+aggregate by [_time=bin($@time span(5m))] [count=count()]
 
 @@ case: timechart with split is kept
 index=a | timechart span=1m avg(CPU) by host
@@ -648,7 +648,7 @@ aggregate by [user] [count=count()]
 aggregate per-row by [] [_total=sum($count)]
 extend percent=(/ (* 100 $count) $_total)
 project drop [_total]
-top 5 [$count desc]
+top 5 [$count desc nulls-last]
 
 @@ case: rare without percent
 index=a | rare user showperc=f
@@ -656,7 +656,7 @@ index=a | rare user showperc=f
 spl
 source named [] origin source spl "index=a"
 aggregate by [user] [count=count()]
-top 10 [$count asc]
+top 10 [$count asc nulls-last]
 
 @@ case: top by group
 index=a | top 2 showperc=false user by host
@@ -664,7 +664,7 @@ index=a | top 2 showperc=false user by host
 spl
 source named [] origin source spl "index=a"
 aggregate by [host, user] [count=count()]
-sort [$host asc, $count desc]
+sort [$host asc nulls-last, $count desc nulls-last]
 dedup 2 [$host]
 
 @@ case: sort keeps 10000
@@ -672,23 +672,21 @@ index=a | sort -count, +user
 @@ plan
 spl
 source named [] origin source spl "index=a"
-sort [$count desc, $user asc]
-limit 10000
+top 10000 [$count desc nulls-last, $user asc nulls-last]
 
 @@ case: sort 0
 index=a | sort 0 - _time
 @@ plan
 spl
 source named [] origin source spl "index=a"
-sort [$_time desc]
+sort [$@time desc nulls-last]
 
 @@ case: sort count argument and desc
 index=a | sort 100 x d
 @@ plan
 spl
 source named [] origin source spl "index=a"
-sort [$x desc]
-limit 100
+top 100 [$x desc nulls-last]
 
 @@ case: head and tail
 index=a | head | tail 5 | head limit=3
@@ -797,7 +795,7 @@ index=a | bin span=1h _time | bucket span=10 n AS b
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extend _time=bin($_time span(1h))
+extend _time=bin($@time span(1h))
 extend b=bin($n 10)
 
 @@ case: bin without span is kept
@@ -877,7 +875,7 @@ opaque unreadable spl "ParentBaseFileName=/node/i"
 spl
 source named [Endpoint.Processes] origin source spl "datamodel=Endpoint.Processes"
 filter (contains~ $Processes.process "x")
-aggregate by [Processes.dest, _time=bin($_time span(1h))] [count=count(), firstTime=min($_time)]
+aggregate by [Processes.dest, _time=bin($@time span(1h))] [count=count(), firstTime=min($@time)]
 
 @@ case: tstats with summaries macro
 | tstats `security_content_summariesonly` count from datamodel="Network_Traffic"."All_Traffic" by All_Traffic.src
@@ -928,7 +926,7 @@ limit 1
 @@ plan
 spl
 source opaque origin not-mapped spl makeresults "makeresults count=2"
-extend sequential a=1
+extend a=1
 
 @@ case: security_content_ctime
 index=a | `security_content_ctime(firstTime)`
@@ -952,18 +950,18 @@ source named [] origin source spl "index=a"
 opaque no-effect spl macro:my_detection_filter "`my_detection_filter`"
 
 @@ case: unknown macro step
-index=a | `ctime(x)`
+index=a | `my_enrichment(x)`
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque external spl macro:ctime "`ctime(x)`"
+opaque external spl macro:my_enrichment "`my_enrichment(x)`"
 
 @@ case: macro in eval
 index=a | eval y=`norm(x)`
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extend sequential y=(opaque external spl macro:norm "`norm(x)`")
+extend y=(opaque external spl macro:norm "`norm(x)`")
 
 @@ case: macro among command arguments
 index=a | stats count by x `extra_fields`
@@ -1080,7 +1078,7 @@ index=a | where isnull(a,b) | eval x=like(a)
 spl
 source named [] origin source spl "index=a"
 filter ?spl:isnull($a $b)
-extend sequential x=?spl:like($a)
+extend x=?spl:like($a)
 
 @@ case: a value that spells a keyword is no draft
 index=a x=by
@@ -1119,6 +1117,69 @@ union {source named [] origin source spl "index=b" | opaque not-mapped kql mv-ap
 by Web.src
 @@ plan
 spl
-source named [Web] origin source spl "datamodel=Web"
+source none
 opaque unreadable spl foreign-comment "tstats count from datamodel=Web\n// by source\nby Web.src"
+
+@@ case: prose around a query
+/* Hunt for
+   odd logins */
+index=a x=1
+-- end
+@@ plan
+spl
+block comment spl prose "/* Hunt for\n   odd logins */"
+block comment spl prose "-- end"
+source named [] origin source spl "index=a"
+filter (eq $x 1)
+
+@@ case: a mark inside a command keeps the command
+index=a x=1
+# more
+y=2
+| head 1
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "index=a x=1\n# more\ny=2"
+limit 1
+
+@@ case: a LogScale tag filter is no comment
+#event_simpleName=ProcessRollup2
+| head 1
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "#event_simpleName=ProcessRollup2"
+limit 1
+
+@@ case: placeholder beside another selector
+search index=YOUR_INDEX_2 sourcetype=x y=1
+@@ plan
+spl
+source named [] origin source spl "sourcetype=x"
+filter (eq $y 1)
+
+@@ case: ctime macro
+index=a | `ctime(lastTime)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend lastTime=format_time($lastTime "%Y-%m-%dT%H:%M:%S")
+
+@@ case: an assigned _time is a field
+index=a | sort 0 _time | eval _time=strptime(t,"%Y") | where _time>0
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time asc nulls-last]
+extend _time=parse_time($t "%Y")
+filter (gt $_time 0)
+
+@@ case: stats by _time without a span
+index=a | stats count by _time | sort 0 -_time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [_time=$@time] [count=count()]
+sort [$_time desc nulls-last]
 

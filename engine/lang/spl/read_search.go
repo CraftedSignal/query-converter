@@ -282,7 +282,7 @@ func (p *searchParser) comparison(f token, op string) (*searchNode, error) {
 		if !ok || op != "=" {
 			return kept("time-modifier"), nil
 		}
-		return leaf(f.start, end, &plan.Cmp{Span: span, Op: cmp, L: &plan.Field{Span: plan.Span{Start: f.start, End: f.end}, Name: "_time"}, R: value}), nil
+		return leaf(f.start, end, &plan.Cmp{Span: span, Op: cmp, L: &plan.EventTime{Span: plan.Span{Start: f.start, End: f.end}}, R: value}), nil
 	}
 	field := &plan.Field{Span: plan.Span{Start: f.start, End: f.end}, Name: name}
 	raw, quoted := unquote(v), v.kind == tString
@@ -486,6 +486,9 @@ func (r *reader) leading(n *searchNode, span plan.Span) (*plan.Source, *plan.Fil
 	others := 0
 	for i, it := range items {
 		switch {
+		case it.placeholder(): // nothing stated
+			picked = append(picked, i)
+			selectors = append(selectors, it)
 		case macro && i == 0, it.selector():
 			picked = append(picked, i)
 			selectors = append(selectors, it)
@@ -499,7 +502,9 @@ func (r *reader) leading(n *searchNode, span plan.Span) (*plan.Source, *plan.Fil
 	}
 	var texts []string
 	for _, s := range selectors {
-		texts = append(texts, r.text[s.start:s.end])
+		if !s.placeholder() {
+			texts = append(texts, r.text[s.start:s.end])
+		}
 	}
 	origin := func() *plan.Opaque {
 		return &plan.Opaque{Lang: plan.SPL, Text: strings.Join(texts, " "), Reason: plan.DataSource}
@@ -510,8 +515,7 @@ func (r *reader) leading(n *searchNode, span plan.Span) (*plan.Source, *plan.Fil
 		if items[0].kind == nMacro {
 			src.Origin.What = "macro:" + items[0].macro
 		}
-	case len(selectors) == 1 && selectors[0].placeholder():
-	case len(selectors) > 0:
+	case len(texts) > 0:
 		src.Kind, src.Origin = plan.SourceNamed, origin()
 	}
 	var filter *plan.Filter
@@ -570,11 +574,11 @@ func (r *reader) sub(t token) (*plan.Pipeline, bool) {
 // outputColumn names the only column a pipeline returns, when its last
 // reshaping step says so.
 func outputColumn(stages []plan.Stage) (string, bool) {
-	renames := map[string]string{}
+	renames, dropped := map[string]string{}, map[string]bool{}
 	for i := len(stages) - 1; i >= 0; i-- {
 		var names []string
 		switch s := stages[i].(type) {
-		case *plan.Sort, *plan.Limit, *plan.Dedup, *plan.Filter:
+		case *plan.Sort, *plan.Limit, *plan.Top, *plan.Dedup, *plan.Filter:
 			continue
 		case *plan.Project:
 			switch s.Mode {
@@ -598,6 +602,14 @@ func outputColumn(stages []plan.Stage) (string, bool) {
 					renames[f.Name] = to
 				}
 				continue
+			case plan.Drop:
+				for _, c := range s.Cols {
+					if c.Glob {
+						return "", false
+					}
+					dropped[c.Name] = true
+				}
+				continue
 			default:
 				return "", false
 			}
@@ -614,6 +626,13 @@ func outputColumn(stages []plan.Stage) (string, bool) {
 		default:
 			return "", false
 		}
+		kept := names[:0]
+		for _, name := range names {
+			if !dropped[name] {
+				kept = append(kept, name)
+			}
+		}
+		names = kept
 		if len(names) != 1 {
 			return "", false
 		}

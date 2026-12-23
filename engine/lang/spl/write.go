@@ -1,12 +1,300 @@
 package spl
 
-import "github.com/craftedsignal/query-converter/engine/plan"
+import (
+	"regexp"
+	"strings"
 
-// Write renders a plan in this language. Until the writer is written it
-// carries the whole query.
+	"github.com/craftedsignal/query-converter/engine/emit"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+const (
+	// lineBreak separates the lines one source step is written as.
+	lineBreak   = "\n| "
+	placeholder = "index=YOUR_INDEX"
+)
+
+// Write renders a plan in SPL.
 func Write(q *plan.Query) plan.Result {
-	return plan.Result{Carried: []plan.Carried{{
-		Lang: q.Lang, Text: q.Text, Reason: plan.NotMapped, What: "no-writer",
-		Span: plan.Span{Start: 0, End: len(q.Text)},
-	}}}
+	// The writer state holds the query the skeleton works on, which has the
+	// bindings inlined; it is set on the first call.
+	out := &printer{lang: q.Lang}
+	return emit.WritePipe(emit.Dialect{
+		Lang:   plan.SPL,
+		Source: out.source,
+		Placeholder: func(n, total int) string {
+			if total == 1 {
+				return placeholder
+			}
+			return placeholder + "_" + itoa(n)
+		},
+		Step:    out.step,
+		Declare: declare,
+	}, q)
+}
+
+// printer writes one query.
+type printer struct {
+	w *emit.Writer
+	// lang is the language of the query.
+	lang string
+	// stages and at locate the stage being written in its pipeline, for
+	// plan.Present. stages is nil for a stage made up here.
+	stages []plan.Stage
+	at     int
+	// nested counts the subsearches being written; they stand on one line.
+	nested int
+}
+
+// br separates two commands.
+func (p *printer) br() string {
+	if p.nested > 0 {
+		return " | "
+	}
+	return lineBreak
+}
+
+// pipeline writes a subsearch.
+func (p *printer) pipeline(sub *plan.Pipeline) (string, *emit.Cannot) {
+	p.nested++
+	defer func() { p.nested-- }()
+	return p.w.Sub(sub)
+}
+
+func (p *printer) foreign() bool { return p.lang != plan.SPL }
+
+func (p *printer) note(span plan.Span, code, message string) {
+	p.w.Note(span, code, "%s", message)
+}
+
+// declare names the constructs of other languages SPL cannot say.
+func declare(lang, what string) plan.Reason {
+	if noEquivalent[lang+" "+what] {
+		return plan.NoEquivalent
+	}
+	return plan.NotMapped
+}
+
+var noEquivalent = map[string]bool{
+	// SPL reads indexed data and lookups, not a file at a URL.
+	"kql externaldata": true,
+}
+
+// present reports whether every row at the stage being written has the field.
+func (p *printer) present(name string) bool {
+	return p.stages != nil && plan.Present(p.stages, p.at, name)
+}
+
+// find returns the pipeline below root for which is reports true.
+func find(root *plan.Pipeline, is func(*plan.Pipeline) bool) *plan.Pipeline {
+	if root == nil {
+		return nil
+	}
+	for _, p := range append([]*plan.Pipeline{root}, subPipelines(root, nil)...) {
+		if is(p) {
+			return p
+		}
+	}
+	return nil
+}
+
+func (p *printer) locate(st plan.Stage) {
+	p.stages, p.at = nil, 0
+	find(p.w.Query().Root, func(pipe *plan.Pipeline) bool {
+		for i, s := range pipe.Stages {
+			if s == st {
+				p.stages, p.at = pipe.Stages, i
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// source writes the start of a pipeline, with the first filter when it can
+// stand there.
+func (p *printer) source(s *plan.Source, lead *plan.Filter, w *emit.Writer) (string, bool, *emit.Cannot) {
+	p.w = w
+	pipe := find(w.Query().Root, func(x *plan.Pipeline) bool { return x.Source == s })
+	var group []plan.Stage
+	if pipe != nil {
+		if groups := plan.Groups(pipe.Stages); len(groups) > 0 {
+			group = groups[0]
+		}
+	}
+	head := ""
+	switch o := s.Origin; {
+	case o != nil && o.Lang == plan.SPL:
+		first, _, _ := strings.Cut(o.Text, " ")
+		switch {
+		case strings.HasPrefix(o.Text, "datamodel="):
+			return p.tstats(o.Text, group)
+		case o.Reason != plan.DataSource || first == "inputlookup" || first == "from":
+			head = "| " + o.Text
+			// An inputlookup names its own WHERE in the text.
+			own := len(group) > 0 && group[0].Pos() == s.Span && !s.Span.Empty()
+			return head, own, nil
+		}
+		head = "search " + o.Text
+	case s.Kind == plan.SourceUnion:
+		head = "| union"
+		for _, sub := range s.Sub {
+			text, no := p.pipeline(sub)
+			if no != nil {
+				return "", false, no
+			}
+			head += " [" + text + "]"
+		}
+		return head, false, nil
+	default:
+		names := w.Placeholders(s)
+		if own := p.writtenPlaceholder(s, pipe); own != "" {
+			names = []string{own}
+		}
+		head = "search " + names[0]
+		if len(names) > 1 {
+			head = "search (" + strings.Join(names, " OR ") + ")"
+		}
+	}
+	if len(group) == 0 {
+		return head, false, nil
+	}
+	first, ok := group[0].(*plan.Filter)
+	if !ok || (lead == nil && len(group) == 1) {
+		return head, false, nil
+	}
+	p.locate(first)
+	text, rest, no := p.leadFilter(prepared(first.Cond))
+	if no != nil {
+		return head, false, nil
+	}
+	if text != "" {
+		head += " " + text
+	}
+	if rest != "" {
+		head += p.br() + rest
+	}
+	if len(group) > 1 {
+		more, no := p.step(group[1:], w)
+		if no != nil {
+			return "search " + strings.TrimPrefix(head, "search "), false, nil
+		}
+		head += p.br() + more
+	}
+	return head, true, nil
+}
+
+// numbered is a search that opens with one of several placeholders.
+var numbered = regexp.MustCompile(`^[\s\[|]*search (index=YOUR_INDEX_[0-9]+)\b`)
+
+// writtenPlaceholder returns the numbered placeholder an SPL query already
+// has for a source that states nothing. The plan does not keep the number
+// (R8a), so writing SPL again takes it from the text.
+func (p *printer) writtenPlaceholder(s *plan.Source, pipe *plan.Pipeline) string {
+	text := p.w.Query().Text
+	if p.foreign() || s.Kind != plan.SourceNone || s.Origin != nil || pipe == nil || pipe.Start < 0 || pipe.Start > pipe.End || pipe.End > len(text) {
+		return ""
+	}
+	own := text[pipe.Start:pipe.End]
+	// Comments before the first command belong to the text, not to the source.
+	own = strings.TrimSpace(comments.ReplaceAllString(own, ""))
+	if m := numbered.FindStringSubmatch(own); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+var comments = regexp.MustCompile("(?s)```.*?```")
+
+// step writes the stages of one source step.
+func (p *printer) step(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
+	p.w = w
+	var lines []string
+	for _, st := range group {
+		p.locate(st)
+		text, no := p.stage(st)
+		if no != nil {
+			return "", no
+		}
+		lines = append(lines, text)
+	}
+	return strings.Join(lines, p.br()), nil
+}
+
+// tstats writes a data model source together with the WHERE, the filled
+// fields and the aggregation that were read with it.
+func (p *printer) tstats(origin string, group []plan.Stage) (string, bool, *emit.Cannot) {
+	no := emit.No(plan.NotMapped, "tstats")
+	var cond plan.Expr
+	var agg *plan.Aggregate
+	fill := ""
+	for _, st := range group {
+		switch x := st.(type) {
+		case *plan.Filter:
+			if cond != nil || agg != nil {
+				return "", false, no
+			}
+			cond = x.Cond
+		case *plan.Extend:
+			value, _, ok := fillValue(x)
+			if !ok || value.Kind != plan.String {
+				return "", false, no
+			}
+			fill = " fillnull_value=" + word(value.Text)
+		case *plan.Aggregate:
+			agg = x
+		default:
+			return "", false, no
+		}
+	}
+	if agg == nil || agg.Scope != plan.PerGroup || agg.KeepMissing {
+		return "", false, no
+	}
+	aggs, after, c := p.aggregates(agg)
+	if c != nil || len(after) > 0 {
+		return "", false, no
+	}
+	head := "| tstats" + fill
+	if aggs != "" {
+		head += " " + aggs
+	}
+	head += " from " + origin
+	if cond != nil {
+		text, ok := p.search(plan.Regroup(cond))
+		if !ok {
+			return "", false, no
+		}
+		head += " where " + text.text
+	}
+	var keys []string
+	for _, k := range agg.Keys {
+		name := column(k.Name)
+		if k.Value != nil {
+			if call, ok := k.Value.(*plan.Call); ok && call.Fn == plan.FnBin && len(call.Args) == 2 && sameField(call.Args[0], k.Name) {
+				size, ok := spanOf(call.Args[1])
+				if !ok {
+					return "", false, no
+				}
+				name += " span=" + size
+			} else if !sameField(k.Value, k.Name) {
+				return "", false, no
+			}
+		}
+		keys = append(keys, name)
+	}
+	if len(keys) > 0 {
+		head += " BY " + strings.Join(keys, " ")
+	}
+	return head, true, nil
+}
+
+// sameField reports whether e reads the field called name.
+func sameField(e plan.Expr, name string) bool {
+	switch x := e.(type) {
+	case *plan.Field:
+		return x.Name == name
+	case *plan.EventTime:
+		return name == timeField
+	}
+	return false
 }

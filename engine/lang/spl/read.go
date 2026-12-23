@@ -31,10 +31,11 @@ func Read(text string) *plan.Query {
 	r := &reader{text: text, q: q}
 	scan := r.scan()
 	q.Draft = scan.open
-	cut := r.foreignCut()
-	q.Root = r.pipeline(0, cut.Start, true)
-	r.placeForeign(cut)
+	rest := r.furtherQuery()
+	q.Root = r.pipeline(0, rest.Start, true)
 	r.placeCarriers()
+	r.placeProse(rest)
+	r.dropHeld()
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
 	return q
 }
@@ -133,6 +134,11 @@ func (r *reader) block(item carry.Item, from, to int) {
 	node.Span = span
 	if node.Lang == "" {
 		node.Lang = plan.SPL
+	}
+	// Prose kept by an earlier translation is written as a comment; it reads
+	// back as what it was.
+	if node.Reason == plan.Comment && node.What == "" && node.Lang == plan.SPL && proseMarked(node.Text) {
+		node.What = whatProse
 	}
 	switch {
 	case node.Carrier && node.Reason != plan.DataSource && node.Reason != plan.Metadata && node.Reason != plan.Comment:
@@ -242,6 +248,10 @@ func commentMacro(body string) (string, bool) {
 	return rest, true
 }
 
+// tagFilter is a LogScale filter on a tag field (#type=x): query text of
+// another language, not a comment.
+var tagFilter = regexp.MustCompile(`^#[A-Za-z_][A-Za-z0-9_.]*\s*!?=`)
+
 // foreignEnd returns where the comment of another language that starts a line
 // at i ends, or i when there is none. SPL has no such comments: the lines are
 // not read as search terms.
@@ -252,14 +262,16 @@ func foreignEnd(t string, i int) int {
 	}
 	line = strings.TrimRight(line, " \t\r")
 	marked := func(mark string) bool {
-		return line == mark || strings.HasPrefix(line, mark+" ")
+		return line == mark || strings.HasPrefix(line, mark+" ") || strings.HasPrefix(line, mark+"\t")
 	}
 	switch {
+	case tagFilter.MatchString(line):
+		return i
 	case strings.HasPrefix(line, "/*"):
 		if n := strings.Index(t[i+2:], "*/"); n >= 0 {
 			return i + 2 + n + 2
 		}
-	case marked("#"), marked("--"), strings.HasPrefix(line, "##"), strings.HasPrefix(line, "//"), strings.HasPrefix(line, "-- "):
+	case marked("#"), strings.HasPrefix(line, "##"), strings.HasPrefix(line, "//"), strings.HasPrefix(line, "--"):
 		return i + len(line)
 	}
 	return i
@@ -277,10 +289,10 @@ func (r *reader) addForeign(from, to int) {
 // querySelector is how another query starts: with a search of its own.
 var querySelector = regexp.MustCompile(`^[(\s]*(search\s|(index|sourcetype|source|eventtype|tag)\s*(=|IN\b))`)
 
-// foreignCut finds where the pipeline ends: at such a run that follows query
-// text and is followed by another search. The result spans the rest of the
-// text, or is empty.
-func (r *reader) foreignCut() plan.Span {
+// furtherQuery finds where another query of the same text starts: behind
+// lines that are not query text, after query text, with a search of its own.
+// The result spans the rest of the text, or is empty.
+func (r *reader) furtherQuery() plan.Span {
 	end := len(r.text)
 	for i, run := range r.foreign {
 		if strings.TrimSpace(r.masked[:run.Start]) == "" || !querySelector.MatchString(strings.TrimLeft(r.masked[run.End:], " \t\r\n\f")) {
@@ -292,40 +304,102 @@ func (r *reader) foreignCut() plan.Span {
 	return plan.Span{Start: end, End: end}
 }
 
-// placeForeign keeps every such run, and the text behind the cut, as text.
-func (r *reader) placeForeign(cut plan.Span) {
-	runs := r.foreign
-	if !cut.Empty() {
-		runs = append(runs, cut)
+// placeProse keeps the lines that stand apart from the commands as comments,
+// and a further query as one block. Lines inside a command made that command
+// unreadable when it was read.
+func (r *reader) placeProse(rest plan.Span) {
+	noted := false
+	for _, run := range r.foreign {
+		if inside(r.q.Root, run) {
+			continue
+		}
+		r.q.Blocks = append(r.q.Blocks, &plan.Opaque{Span: run, Lang: plan.SPL, Text: r.text[run.Start:run.End], Reason: plan.Comment, What: whatProse})
+		if !noted {
+			noted = true
+			r.q.Notes = append(r.q.Notes, plan.Note{Code: "not-query-text", Span: run,
+				Message: "Lines that are not SPL were kept as comments."})
+		}
 	}
-	for _, run := range runs {
-		node := &plan.Opaque{Span: run, Lang: plan.SPL, Text: r.text[run.Start:run.End], Reason: plan.Unreadable, What: "foreign-comment"}
-		stages := r.q.Root.Stages
-		at := len(stages)
-		for i, st := range stages {
-			s := st.Pos()
-			if s.Start < run.End && run.Start < s.End {
-				// Inside a step: the step cannot be read without the line.
-				o := *node
-				o.Span = s
-				o.Text = r.text[s.Start:s.End]
-				// Every stage of that source step goes.
-				last := i + 1
-				for last < len(stages) && stages[last].Pos() == s {
-					last++
+	if !rest.Empty() {
+		r.q.Blocks = append(r.q.Blocks, &plan.Opaque{Span: rest, Lang: plan.SPL, Text: r.text[rest.Start:rest.End], Reason: plan.NotMapped, What: plan.WhatStatement})
+	}
+}
+
+// dropHeld removes the comments that a kept step holds in its text already.
+func (r *reader) dropHeld() {
+	kept := r.q.Blocks[:0]
+	for _, block := range r.q.Blocks {
+		held := false
+		if block.Reason == plan.Comment {
+			for _, p := range append([]*plan.Pipeline{r.q.Root}, subPipelines(r.q.Root, nil)...) {
+				for _, st := range p.Stages {
+					o, ok := st.(*plan.Opaque)
+					held = held || ok && o.Start <= block.Start && block.End <= o.End && strings.Contains(o.Text, block.Text)
 				}
-				r.q.Root.Stages = append(stages[:i], append([]plan.Stage{&o}, stages[last:]...)...)
-				node = nil
-				break
-			}
-			if s.Start >= run.End && i < at {
-				at = i
 			}
 		}
-		if node != nil {
-			r.q.Root.Stages = append(stages[:at], append([]plan.Stage{node}, stages[at:]...)...)
+		if !held {
+			kept = append(kept, block)
 		}
 	}
+	r.q.Blocks = kept
+}
+
+// whatProse marks lines that are not query text.
+const whatProse = "prose"
+
+// proseMarked reports whether a comment starts with another syntax's comment
+// mark.
+func proseMarked(text string) bool {
+	for _, mark := range []string{"#", "//", "--", "/*"} {
+		if strings.HasPrefix(text, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// inside reports whether a step or the data source of p holds span.
+func inside(p *plan.Pipeline, span plan.Span) bool {
+	holds := func(s plan.Span) bool { return s.Start <= span.Start && span.End <= s.End }
+	if p.Source != nil && holds(p.Source.Span) {
+		return true
+	}
+	for _, st := range p.Stages {
+		if holds(st.Pos()) {
+			return true
+		}
+	}
+	return false
+}
+
+// interrupted reports whether such a line stands between the tokens of the
+// command in [from, to), outside its subsearches.
+func (r *reader) interrupted(from, to int) bool {
+	for _, run := range r.foreign {
+		if run.Start <= from || run.End >= to {
+			continue
+		}
+		depth := 0
+		for i := from; i < run.Start; i++ {
+			switch r.masked[i] {
+			case '"':
+				if end := stringEnd(r.masked, i); end > 0 {
+					i = end - 1
+				}
+			case '\\':
+				i++
+			case '[':
+				depth++
+			case ']':
+				depth--
+			}
+		}
+		if depth <= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // trim narrows [from, to) to its first and last byte that is not white space.
@@ -402,11 +476,16 @@ func (r *reader) pipeline(from, to int, top bool) *plan.Pipeline {
 			continue
 		}
 		c := &command{r: r, p: p, span: plan.Span{Start: a, End: b}, first: first, piped: i > 0}
-		c.read()
+		if r.interrupted(a, b) {
+			c.keep(plan.Unreadable, "foreign-comment")
+		} else {
+			c.read()
+		}
 		if top && i == len(pipes) && c.unfinished() {
 			r.q.Draft = true
 		}
 		first = false
 	}
+	p.Stages = eventTime(p.Stages)
 	return p
 }
