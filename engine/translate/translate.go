@@ -164,25 +164,45 @@ func Translate(source, target, query string, accepts func(lang, text string) boo
 	return out
 }
 
-// count returns the number of source steps that affect results and how many
-// of them are written natively.
+// count returns the number of parts of the source that affect results (let
+// bindings, steps, and a data source or block that is kept for a lossy
+// reason) and how many of them are written natively.
 func count(q *plan.Query, res plan.Result) (steps, native int) {
-	lost := map[plan.Span]bool{}
-	whole := false
+	var lost []plan.Carried
 	for _, c := range res.Carried {
 		if c.Reason.Lossy() {
-			lost[c.Span] = true
-			whole = whole || (c.Span.Start == 0 && c.Span.End == len(q.Text))
+			lost = append(lost, c)
 		}
 	}
-	for _, group := range plan.Groups(q.Root.Stages) {
-		if o, ok := group[0].(*plan.Opaque); ok && !o.Reason.Lossy() {
-			continue // display only
-		}
+	add := func(span plan.Span, written bool) {
 		steps++
-		if !whole && !lost[group[0].Pos()] {
-			native++
+		if !written {
+			return
 		}
+		for _, c := range lost {
+			if c.Span == span || c.Holds(span) {
+				return
+			}
+		}
+		native++
+	}
+	for _, block := range q.Blocks {
+		if block.Reason.Lossy() {
+			add(block.Span, false)
+		}
+	}
+	for _, let := range q.Lets {
+		add(let.Span, true)
+	}
+	if s := q.Root.Source; s != nil && s.Origin != nil && s.Origin.Reason.Lossy() {
+		add(s.Span, false)
+	}
+	for _, group := range plan.Groups(q.Root.Stages) {
+		o, opaque := group[0].(*plan.Opaque)
+		if opaque && !o.Reason.Lossy() {
+			continue // presentation only, or without effect
+		}
+		add(group[0].Pos(), !opaque || o.Reason != plan.Unreadable)
 	}
 	return steps, native
 }

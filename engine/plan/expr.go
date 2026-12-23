@@ -21,6 +21,14 @@ type Field struct {
 // free-text search term (SPL bare terms, Sigma keywords, KQL search).
 type AnyField struct{ Span }
 
+// EventTime is the time of the event, for a construct that uses it without
+// naming a field: SPL earliest= and timechart, LEQL timeslice, FQL timerange.
+// A reader uses it only there; a time field the query names stays a Field.
+// A writer spells it as its language's event-time field (SPL _time, EQL
+// @timestamp) or, where the schema decides the name (KQL), as the usual one
+// with the note "assumed-definition".
+type EventTime struct{ Span }
+
 // LitKind is the type of a literal.
 type LitKind int
 
@@ -215,6 +223,7 @@ type OpaqueExpr struct {
 
 func (*Field) expr()      {}
 func (*AnyField) expr()   {}
+func (*EventTime) expr()  {}
 func (*Lit) expr()        {}
 func (*And) expr()        {}
 func (*Or) expr()         {}

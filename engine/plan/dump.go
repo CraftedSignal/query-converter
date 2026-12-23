@@ -19,7 +19,7 @@ import (
 //	limit 10
 //
 // Expressions: $name is a field ($`odd name` when it has other characters
-// than letters, digits, _ . @ -; $?name when marked optional), $* the whole event, "text" a string, 5 and
+// than letters, digits, _ . @ -; $?name when marked optional), $* the whole event, $@time the event time, "text" a string, 5 and
 // 1.5 numbers, true false null, time(...) and span(5m). A trailing ~ on an
 // operator means "ignore case". (not! X) is the strict negation.
 func Dump(q *Query) string {
@@ -358,6 +358,8 @@ func DumpExpr(e Expr) string {
 		return "$" + dumpName(x.Name)
 	case *AnyField:
 		return "$*"
+	case *EventTime:
+		return "$@time"
 	case *Lit:
 		switch x.Kind {
 		case String:

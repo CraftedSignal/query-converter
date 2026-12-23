@@ -114,6 +114,7 @@ the same plan. The forms every reader uses:
 | A free-text term (no field) | `Match` on `AnyField`: `Term` where the language matches whole terms (SPL bare terms, KQL `search`/`has`), `Contains` where it matches substrings (Sigma keywords). |
 | An escaped character in a value | The decoded character. Writers quote again for their language. |
 | `ago(1d)`, `now()` | `Call{FnAgo, Lit{Duration, "1d"}}`, `Call{FnNow}`. A relative-time string (SPL `earliest=-24h`) reads the same way. |
+| The event's time, used without naming a field (SPL `earliest=`, `timechart`, `_time`; LEQL `timeslice`; FQL `timerange`; EQL `@timestamp`) | `EventTime`. A time window is `Cmp{Ge, EventTime, Call{FnAgo, …}}`; a time bucket is `Call{FnBin, EventTime, Lit{Duration}}` as an aggregation key. |
 | Sort | Every key carries its direction explicitly, also when the language's default applies. `Nulls` is set when the source writes it. |
 | A step with an implicit row limit (SPL `sort` keeps 10000 rows) | The step and a `Limit` with the same span. |
 

@@ -132,6 +132,9 @@ func Map(e Expr, fn func(Expr) Expr) Expr {
 	case *AnyField:
 		c := *x
 		return fn(&c)
+	case *EventTime:
+		c := *x
+		return fn(&c)
 	case *Star:
 		c := *x
 		return fn(&c)

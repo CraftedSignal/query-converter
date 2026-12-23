@@ -8,7 +8,7 @@ import (
 
 // separators are the characters between accounting units that belong to no
 // unit: the pipe between steps and the semicolon after a statement.
-var separators = map[string]string{KQL: "|;", SPL: "|", EQL: "|", LEQL: "", FQL: "", Sigma: ""}
+var separators = map[string]string{KQL: "|;", SPL: "|", EQL: "|", LEQL: "", FQL: "|", Sigma: ""}
 
 // Units returns the spans of the accounting units of q: every block, every
 // skipped header, every let, the data source and every top-level stage. Stages of one source step

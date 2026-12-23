@@ -1,0 +1,460 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+	"github.com/craftedsignal/query-converter/engine/translate"
+)
+
+const (
+	arrow     = " → "
+	totalName = "total"
+	// none labels a conversion that has no tier or no fidelity: a failure, an
+	// error or an unfinished source.
+	none = "none"
+
+	topCarried   = 40
+	maxExamples  = 10
+	carriedRunes = 100
+	sourceRunes  = 200
+
+	releaseBar = 0.02
+)
+
+// barPairs are the pairs the release bar is set on.
+var barPairs = []string{plan.KQL + arrow + plan.SPL, plan.SPL + arrow + plan.KQL}
+
+var (
+	statuses   = []string{"success", "warning", "partial", "incomplete", "empty", "error", failurePanic, failureTimeout}
+	tiers      = []string{"1", "2", none}
+	fidelities = []string{translate.Exact, translate.Notes, translate.Partial, translate.Unread, none}
+)
+
+// tally counts the conversions of one pair, or of all. Shares are filled in
+// after counting; every share but NativeSteps is of Conversions.
+type tally struct {
+	Pair        string         `json:"pair"`
+	Conversions int            `json:"conversions"`
+	Output      int            `json:"output"`
+	Status      map[string]int `json:"status"`
+	Tier        map[string]int `json:"tier"`
+	Fidelity    map[string]int `json:"fidelity"`
+	Steps       int            `json:"steps"`
+	Native      int            `json:"nativeSteps"`
+	// Lossy counts conversions that carry at least one part with a lossy reason.
+	Lossy      int `json:"lossyCarried"`
+	SelfChecks int `json:"selfChecks"`
+	// Regraded counts conversions that were graded exact or notes although
+	// they carry a lossy part or show no output; they count as partial.
+	Regraded int `json:"regraded"`
+
+	Shares shares `json:"shares"`
+}
+
+type shares struct {
+	Output       float64            `json:"output"`
+	ExactOrNotes float64            `json:"exactOrNotes"`
+	LossyCarried float64            `json:"lossyCarried"`
+	NativeSteps  float64            `json:"nativeSteps"`
+	Status       map[string]float64 `json:"status"`
+	Tier         map[string]float64 `json:"tier"`
+	Fidelity     map[string]float64 `json:"fidelity"`
+}
+
+func newTally(pair string) *tally {
+	return &tally{Pair: pair, Status: map[string]int{}, Tier: map[string]int{}, Fidelity: map[string]int{}}
+}
+
+type carriedRow struct {
+	Count   int    `json:"count"`
+	Reason  string `json:"reason"`
+	What    string `json:"what"`
+	Source  string `json:"source"`
+	Example string `json:"example"`
+}
+
+type countRow struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+type example struct {
+	Pair    string `json:"pair"`
+	Source  string `json:"source"`
+	Message string `json:"message"`
+}
+
+type runInfo struct {
+	Corpora      string         `json:"corpora"`
+	Source       string         `json:"source,omitempty"`
+	Target       string         `json:"target,omitempty"`
+	Sample       int            `json:"sample"`
+	Workers      int            `json:"workers"`
+	Queries      map[string]int `json:"queries"`
+	SkippedLines int            `json:"skippedLines"`
+	Seconds      float64        `json:"seconds"`
+}
+
+type report struct {
+	Run   runInfo  `json:"run"`
+	Pairs []*tally `json:"pairs"`
+	Total *tally   `json:"total"`
+	// Carried holds the top lossy carried parts and Notes the note codes, both
+	// by target language. Errors counts the codes of error answers.
+	Carried map[string][]carriedRow `json:"carried"`
+	Notes   map[string][]countRow   `json:"notes"`
+	Errors  []countRow              `json:"errors"`
+
+	SelfChecks        map[string]int `json:"selfChecks"`
+	SelfCheckExamples []example      `json:"selfCheckExamples"`
+	Panics            int            `json:"panics"`
+	Timeouts          int            `json:"timeouts"`
+	EngineFailures    int            `json:"engineFailures"`
+	FailureExamples   []example      `json:"failureExamples"`
+}
+
+type carriedKey struct{ reason, what, source string }
+
+func summarize(jobs []job, results []result) *report {
+	r := &report{
+		Total: newTally(totalName), Carried: map[string][]carriedRow{}, Notes: map[string][]countRow{},
+		SelfChecks: map[string]int{}, SelfCheckExamples: []example{}, FailureExamples: []example{},
+	}
+	pairs := map[string]*tally{}
+	carried := map[string]map[carriedKey]*carriedRow{}
+	notes := map[string]map[string]int{}
+	errorCodes := map[string]int{}
+
+	for i, j := range jobs {
+		got := results[i]
+		response := got.response
+		name := j.query.Lang + arrow + j.target
+		pair := pairs[name]
+		if pair == nil {
+			pair = newTally(name)
+			pairs[name] = pair
+		}
+
+		lossy := false
+		for _, part := range response.Carried {
+			if !plan.Reason(part.Reason).Lossy() {
+				continue
+			}
+			lossy = true
+			key := carriedKey{part.Reason, part.What, part.Language}
+			if carried[j.target] == nil {
+				carried[j.target] = map[carriedKey]*carriedRow{}
+			}
+			row := carried[j.target][key]
+			if row == nil {
+				row = &carriedRow{Reason: key.reason, What: key.what, Source: key.source, Example: short(part.Text, carriedRunes)}
+				carried[j.target][key] = row
+			}
+			row.Count++
+		}
+		for _, note := range response.Notes {
+			if notes[j.target] == nil {
+				notes[j.target] = map[string]int{}
+			}
+			notes[j.target][note.Code]++
+		}
+
+		status, tier, fidelity := response.Status, fmt.Sprint(response.Tier), response.Fidelity
+		if got.failure != "" {
+			status = got.failure
+		}
+		if response.Tier == 0 {
+			tier = none
+		}
+		if fidelity == "" {
+			fidelity = none
+		}
+		regraded := (fidelity == translate.Exact || fidelity == translate.Notes) && (lossy || response.Output == "")
+		if regraded {
+			fidelity = translate.Partial
+		}
+
+		failed := func(message string) {
+			if len(r.FailureExamples) < maxExamples {
+				r.FailureExamples = append(r.FailureExamples, example{Pair: name, Source: short(j.query.Query, sourceRunes), Message: message})
+			}
+		}
+		switch got.failure {
+		case failurePanic:
+			r.Panics++
+			failed(failurePanic + ": " + got.message)
+		case failureTimeout:
+			r.Timeouts++
+			failed(failureTimeout + ": " + got.message)
+		}
+		if response.Status == "error" {
+			for _, d := range response.Diagnostics {
+				if d.Severity == "error" {
+					errorCodes[d.Code]++
+				}
+			}
+			if hasCode(response, codeEngineFailure) {
+				r.EngineFailures++
+				failed(codeEngineFailure)
+			}
+		}
+		selfChecked := false
+		for _, d := range response.Diagnostics {
+			if d.Code != codeSelfCheck {
+				continue
+			}
+			selfChecked = true
+			r.SelfChecks[name]++
+			if len(r.SelfCheckExamples) < maxExamples {
+				r.SelfCheckExamples = append(r.SelfCheckExamples, example{Pair: name, Source: short(j.query.Query, sourceRunes), Message: d.Message})
+			}
+		}
+
+		for _, t := range []*tally{pair, r.Total} {
+			t.Conversions++
+			t.Status[status]++
+			t.Tier[tier]++
+			t.Fidelity[fidelity]++
+			t.Steps += got.steps
+			t.Native += got.native
+			if response.Output != "" {
+				t.Output++
+			}
+			if lossy {
+				t.Lossy++
+			}
+			if selfChecked {
+				t.SelfChecks++
+			}
+			if regraded {
+				t.Regraded++
+			}
+		}
+	}
+
+	for _, source := range languages {
+		for _, target := range languages {
+			if t := pairs[source+arrow+target]; t != nil {
+				t.fill()
+				r.Pairs = append(r.Pairs, t)
+			}
+		}
+	}
+	r.Total.fill()
+	for target, rows := range carried {
+		var list []carriedRow
+		for _, row := range rows {
+			list = append(list, *row)
+		}
+		slices.SortFunc(list, func(a, b carriedRow) int {
+			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.What, b.What), cmp.Compare(a.Source, b.Source))
+		})
+		r.Carried[target] = list[:min(len(list), topCarried)]
+	}
+	for target, counts := range notes {
+		r.Notes[target] = ranked(counts)
+	}
+	r.Errors = ranked(errorCodes)
+	return r
+}
+
+func ranked(counts map[string]int) []countRow {
+	rows := []countRow{}
+	for _, code := range slices.Sorted(maps.Keys(counts)) {
+		rows = append(rows, countRow{code, counts[code]})
+	}
+	slices.SortStableFunc(rows, func(a, b countRow) int { return cmp.Compare(b.Count, a.Count) })
+	return rows
+}
+
+func share(part, whole int) float64 {
+	if whole == 0 {
+		return 0
+	}
+	return float64(part) / float64(whole)
+}
+
+func (t *tally) fill() {
+	of := func(counts map[string]int, keys []string) map[string]float64 {
+		out := map[string]float64{}
+		for _, key := range keys {
+			out[key] = share(counts[key], t.Conversions)
+		}
+		return out
+	}
+	t.Shares = shares{
+		Output:       share(t.Output, t.Conversions),
+		ExactOrNotes: share(t.Fidelity[translate.Exact]+t.Fidelity[translate.Notes], t.Conversions),
+		LossyCarried: share(t.Lossy, t.Conversions),
+		NativeSteps:  share(t.Native, t.Steps),
+		Status:       of(t.Status, statuses),
+		Tier:         of(t.Tier, tiers),
+		Fidelity:     of(t.Fidelity, fidelities),
+	}
+}
+
+// broken reports whether the run must fail.
+func (r *report) broken() bool {
+	return r.Panics+r.Timeouts+r.EngineFailures+r.Total.SelfChecks > 0
+}
+
+// short collapses white space and cuts after limit characters.
+func short(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
+}
+
+// percent never rounds a share that is not all or nothing to 0% or 100%.
+func percent(part, whole int) string {
+	if whole == 0 {
+		return "n/a"
+	}
+	p := 100 * share(part, whole)
+	switch {
+	case part > 0 && p < 0.05:
+		return "<0.1%"
+	case part < whole && p >= 99.95:
+		return ">99.9%"
+	}
+	return fmt.Sprintf("%.1f%%", p)
+}
+
+func table(w io.Writer, header []string, rows [][]string) {
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, row := range append([][]string{header}, rows...) {
+		fmt.Fprintln(t, "  "+strings.Join(row, "\t"))
+	}
+	t.Flush()
+}
+
+func (r *report) print(w io.Writer) {
+	all := append(slices.Clone(r.Pairs), r.Total)
+	queries := 0
+	for _, n := range r.Run.Queries {
+		queries += n
+	}
+	fmt.Fprintf(w, "coverage: %d queries, %d conversions, %d workers, %.1fs, %d corpus lines skipped\n", queries, r.Total.Conversions, r.Run.Workers, r.Run.Seconds, r.Run.SkippedLines)
+	for _, lang := range languages {
+		if n := r.Run.Queries[lang]; n > 0 {
+			fmt.Fprintf(w, "  %-6s %d queries\n", lang, n)
+		}
+	}
+
+	// section prints one table with a row per pair and the total.
+	section := func(title string, header []string, cells func(*tally) []string) {
+		fmt.Fprintf(w, "\n%s\n", title)
+		var rows [][]string
+		for _, t := range all {
+			rows = append(rows, append([]string{t.Pair, fmt.Sprint(t.Conversions)}, cells(t)...))
+		}
+		table(w, append([]string{"pair", "n"}, header...), rows)
+	}
+	columns := func(keys []string, counts func(*tally) map[string]int) func(*tally) []string {
+		return func(t *tally) []string {
+			var cells []string
+			for _, key := range keys {
+				cells = append(cells, percent(counts(t)[key], t.Conversions))
+			}
+			return cells
+		}
+	}
+	section("1a. Output, fidelity and native steps (steps: tier two only)",
+		append([]string{"output"}, append(slices.Clone(fidelities), "native steps", "steps", "native%")...),
+		func(t *tally) []string {
+			cells := append([]string{percent(t.Output, t.Conversions)}, columns(fidelities, func(t *tally) map[string]int { return t.Fidelity })(t)...)
+			return append(cells, fmt.Sprint(t.Native), fmt.Sprint(t.Steps), percent(t.Native, t.Steps))
+		})
+	section("1b. Status", statuses, columns(statuses, func(t *tally) map[string]int { return t.Status }))
+	section("1c. Tier", tiers, columns(tiers, func(t *tally) map[string]int { return t.Tier }))
+
+	fmt.Fprintf(w, "\n2. Headline\n")
+	total := r.Total
+	fmt.Fprintf(w, "  conversions with output:       %s (%d of %d)\n", percent(total.Output, total.Conversions), total.Output, total.Conversions)
+	exact := total.Fidelity[translate.Exact] + total.Fidelity[translate.Notes]
+	fmt.Fprintf(w, "  conversions exact or notes:    %s (%d of %d)\n", percent(exact, total.Conversions), exact, total.Conversions)
+	fmt.Fprintf(w, "  regraded to partial:           %d\n", total.Regraded)
+	for _, name := range barPairs {
+		i := slices.IndexFunc(r.Pairs, func(t *tally) bool { return t.Pair == name })
+		if i < 0 {
+			fmt.Fprintf(w, "  %s with a lossy part:   not run\n", name)
+			continue
+		}
+		t := r.Pairs[i]
+		translated := t.Fidelity[translate.Exact] + t.Fidelity[translate.Notes]
+		verdict := "not met"
+		// The bar is met only if what is not translated, for any reason,
+		// stays under it: a failed conversion carries no part.
+		if share(t.Conversions-translated, t.Conversions) < releaseBar {
+			verdict = "met"
+		}
+		fmt.Fprintf(w, "  %s with a lossy part:   %s (%d of %d); not exact or notes: %s; bar under %.0f%%: %s\n",
+			name, percent(t.Lossy, t.Conversions), t.Lossy, t.Conversions,
+			percent(t.Conversions-translated, t.Conversions), 100*releaseBar, verdict)
+	}
+
+	fmt.Fprintf(w, "\n3. Carried parts with a lossy reason, by target (top %d; count of parts)\n", topCarried)
+	for _, target := range languages {
+		rows := r.Carried[target]
+		if len(rows) == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "\n  to %s\n", target)
+		var cells [][]string
+		for _, row := range rows {
+			cells = append(cells, []string{fmt.Sprint(row.Count), row.Reason, row.What, row.Source, row.Example})
+		}
+		table(w, []string{"count", "reason", "what", "source", "example"}, cells)
+	}
+	if len(r.Carried) == 0 {
+		fmt.Fprintln(w, "  none")
+	}
+
+	fmt.Fprintf(w, "\n4. Note codes, by target\n")
+	for _, target := range languages {
+		for _, row := range r.Notes[target] {
+			fmt.Fprintf(w, "  %-6s %7d  %s\n", target, row.Count, row.Code)
+		}
+	}
+	if len(r.Notes) == 0 {
+		fmt.Fprintln(w, "  none")
+	}
+
+	examples := func(list []example) {
+		for _, e := range list {
+			fmt.Fprintf(w, "  %s: %s\n    %s\n", e.Pair, e.Message, e.Source)
+		}
+	}
+	fmt.Fprintf(w, "\n5. Self-check diagnostics (bar: zero): %d\n", r.Total.SelfChecks)
+	for _, t := range r.Pairs {
+		if n := r.SelfChecks[t.Pair]; n > 0 {
+			fmt.Fprintf(w, "  %-14s %d\n", t.Pair, n)
+		}
+	}
+	examples(r.SelfCheckExamples)
+
+	fmt.Fprintf(w, "\n6. Failures: %d panics, %d timeouts, %d engine failures\n", r.Panics, r.Timeouts, r.EngineFailures)
+	examples(r.FailureExamples)
+	fmt.Fprintf(w, "  error codes of answers with status error:\n")
+	for _, row := range r.Errors {
+		fmt.Fprintf(w, "  %7d  %s\n", row.Count, row.Code)
+	}
+	if len(r.Errors) == 0 {
+		fmt.Fprintln(w, "  none")
+	}
+
+	verdict := "PASS"
+	if r.broken() {
+		verdict = "FAIL (exit code 1)"
+	}
+	fmt.Fprintf(w, "\nresult: %s\n", verdict)
+}

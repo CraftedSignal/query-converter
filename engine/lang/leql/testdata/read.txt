@@ -1,0 +1,656 @@
+LEQL reader expectations: Rapid7 LEQL documentation and the plan model.
+
+@@ case: string equality is case-sensitive
+where(user="admin")
+@@ plan
+leql
+source none
+filter (eq $user "admin")
+
+@@ case: bare value and number
+where(result=SUCCESS AND status=500)
+@@ plan
+leql
+source none
+filter (and (eq $result "SUCCESS") (eq $status 500))
+
+@@ case: not equal drops entries without the key
+where(user!="admin")
+@@ plan
+leql
+source none
+filter (not! (eq $user "admin"))
+
+@@ case: NOT of a comparison is the same
+where(NOT user="admin")
+@@ plan
+leql
+source none
+filter (not! (eq $user "admin"))
+
+@@ case: NOT over a conjunction follows three-valued logic
+where(NOT (a=1 AND b=2))
+@@ plan
+leql
+source none
+filter (or (not! (eq $a 1)) (not! (eq $b 2)))
+
+@@ case: prefix hyphen negation
+where(-user=admin AND -error)
+@@ plan
+leql
+source none
+filter (and (not! (eq $user "admin")) (not (term $* "error")))
+
+@@ case: ordering operators
+where(a<1 AND b<=2 AND c>3 AND d>=4.5)
+@@ plan
+leql
+source none
+filter (and (lt $a 1) (le $b 2) (gt $c 3) (ge $d 4.5))
+
+@@ case: bang ordering is strict negation
+where(a!>5)
+@@ plan
+leql
+source none
+filter (not! (gt $a 5))
+
+@@ case: ordering against a bare key reads a field
+where(a>b)
+@@ plan
+leql
+source none
+filter (gt $a $b)
+
+@@ case: key comparison operators compare two keys
+where(a==b AND c!=="d")
+@@ plan
+leql
+source none
+filter (and (eq $a $b) (not! (eq $c $d)))
+
+@@ case: contains is case-sensitive, icontains is not
+where(a CONTAINS "x" OR b ICONTAINS y)
+@@ plan
+leql
+source none
+filter (or (contains $a "x") (contains~ $b "y"))
+
+@@ case: starts-with and ends-with
+where(a STARTS-WITH "x" AND b istarts-with "y" AND c ENDS-WITH "z" AND d IENDS-WITH "w")
+@@ plan
+leql
+source none
+filter (and (prefix $a "x") (prefix~ $b "y") (suffix $c "z") (suffix~ $d "w"))
+
+@@ case: postfix NOT on a string test
+where(a NOT ICONTAINS "x")
+@@ plan
+leql
+source none
+filter (not! (contains~ $a "x"))
+
+@@ case: list string operators
+where(a ICONTAINS-ANY ["x", "y"] AND b CONTAINS-ALL [p, q])
+@@ plan
+leql
+source none
+filter (and (or (contains~ $a "x") (contains~ $a "y")) (contains $b "p") (contains $b "q"))
+
+@@ case: starts-with-any and iends-with-any
+where(a STARTS-WITH-ANY ["x","y"] AND b IENDS-WITH-ANY ["z"])
+@@ plan
+leql
+source none
+filter (and (or (prefix $a "x") (prefix $a "y")) (suffix~ $b "z"))
+
+@@ case: negated contains-any
+where(a NOT CONTAINS-ANY ["x","y"])
+@@ plan
+leql
+source none
+filter (and (not! (contains $a "x")) (not! (contains $a "y")))
+
+@@ case: IN and IIN
+where(port IN [80, 443] AND cc IIN ["us","gb"])
+@@ plan
+leql
+source none
+filter (and (in $port [80 443]) (in~ $cc ["us" "gb"]))
+
+@@ case: NOT IN drops entries without the key
+where(geoip_country_code NOT IN [US, GB])
+@@ plan
+leql
+source none
+filter (not! (in $geoip_country_code ["US" "GB"]))
+
+@@ case: not equal with a list
+where(a != [x, y])
+@@ plan
+leql
+source none
+filter (not! (in $a ["x" "y"]))
+
+@@ case: NOCASE
+where(a=NOCASE("Foo") AND b!=NOCASE(bar))
+@@ plan
+leql
+source none
+filter (and (eq~ $a "Foo") (not! (eq~ $b "bar")))
+
+@@ case: IP ranges
+where(source_address IN [IP(10.0.0.0/8), IP(192.168.0.0/16)])
+@@ plan
+leql
+source none
+filter (or (cidr $source_address "10.0.0.0/8") (cidr $source_address "192.168.0.0/16"))
+
+@@ case: negated IP test
+where(source_ip != IP("10.0.0.0/8"))
+@@ plan
+leql
+source none
+filter (not! (cidr $source_ip "10.0.0.0/8"))
+
+@@ case: single address in IP wrapper is kept
+where(a = IP(10.0.0.1))
+@@ plan
+leql
+source none
+filter (opaque not-mapped leql ip "a = IP(10.0.0.1)")
+
+@@ case: unwrapped CIDR is kept
+where(a=10.0.0.0/8 AND b=1)
+@@ plan
+leql
+source none
+filter (and (opaque not-mapped leql cidr "a=10.0.0.0/8") (eq $b 1))
+
+@@ case: field regex with flags
+where(a=/foo.*bar/i AND b=~/x\/y/)
+@@ plan
+leql
+source none
+filter (and (regex~ $a "foo.*bar") (regex $b "x\\/y"))
+
+@@ case: negated regex
+where(a!=/x/ AND b!~"y")
+@@ plan
+leql
+source none
+filter (and (not! (regex $a "x")) (not! (regex $b "y")))
+
+@@ case: bare regex searches the whole entry
+where(/4625 EVENT/ OR NOT /ok/i)
+@@ plan
+leql
+source none
+filter (or (regex $* "4625 EVENT") (not (regex~ $* "ok")))
+
+@@ case: other regex flags stay with the pattern
+where(a=/x.y/si)
+@@ plan
+leql
+source none
+filter (regex~ $a "(?s)x.y")
+
+@@ case: keyword terms match whole words
+where(run AND "login failed" AND 42)
+@@ plan
+leql
+source none
+filter (and (term $* "run") (term $* "login failed") (term $* "42"))
+
+@@ case: triple quoted keyword
+where(key = '''banana " pudding''' OR """a'b""")
+@@ plan
+leql
+source none
+filter (or (eq $key "banana \" pudding") (term $* "a'b"))
+
+@@ case: quoted values are not unescaped, bare escapes are decoded
+where(a="C:\Windows" AND b=C:\\Windows)
+@@ plan
+leql
+source none
+filter (and (eq $a "C:\\Windows") (eq $b "C:\\Windows"))
+
+@@ case: pipes, comment markers and wildcards inside a string are text
+where(url="https://x.com/a|b*")
+@@ plan
+leql
+source none
+filter (eq $url "https://x.com/a|b*")
+
+@@ case: quoted field name
+where("process name"="x")
+@@ plan
+leql
+source none
+filter (eq $`process name` "x")
+
+@@ case: key presence
+where(obj.field1/ AND NOT b/)
+@@ plan
+leql
+source none
+filter (and (not (isnull $obj.field1)) (isnull $b))
+
+@@ case: adjacent regex shorthand
+where(obj.field1/pat/)
+@@ plan
+leql
+source none
+filter (regex $obj.field1 "pat")
+
+@@ case: implicit AND binds below AND and above OR
+where(a=1 b=2 OR c=3)
+@@ plan
+leql
+source none
+filter (or (and (eq $a 1) (eq $b 2)) (eq $c 3))
+
+@@ case: lone words after OR are keyword searches
+where(file_event="delete" OR "write")
+@@ plan
+leql
+source none
+filter (or (eq $file_event "delete") (term $* "write"))
+
+@@ case: compound keys are OR, ALL is AND
+where(a,b="x" AND ALL(c,d) ICONTAINS y)
+@@ plan
+leql
+source none
+filter (and (or (eq $a "x") (eq $b "x")) (contains~ $c "y") (contains~ $d "y"))
+
+@@ case: compound keys with not equal
+where(a,b != 1)
+@@ plan
+leql
+source none
+filter (or (not! (eq $a 1)) (not! (eq $b 1)))
+
+@@ case: nested where is grouping
+where(where(a=1 OR b=2) AND c=3)
+@@ plan
+leql
+source none
+filter (and (or (eq $a 1) (eq $b 2)) (eq $c 3))
+
+@@ case: variables need their definition
+where(ip NOT IN [${private}] AND a=1)
+@@ plan
+leql
+source none
+filter (and (opaque external leql variable "ip NOT IN [${private}]") (eq $a 1))
+
+@@ case: bare variable search
+where(${keyphrase})
+@@ plan
+leql
+source none
+filter (opaque external leql variable "${keyphrase}")
+
+@@ case: NOT over kept text keeps the whole negation
+where(NOT (a=1 OR b IN [${v}]))
+@@ plan
+leql
+source none
+filter (opaque external leql variable "NOT (a=1 OR b IN [${v}])")
+
+@@ case: unquoted wildcard value is kept
+where(a=foo*)
+@@ plan
+leql
+source none
+filter (opaque not-mapped leql wildcard "a=foo*")
+
+@@ case: loose matching keeps the clause
+where(user=admin, loose) groupby(user)
+@@ plan
+leql
+source none
+opaque not-mapped leql loose "where(user=admin, loose)"
+aggregate keep-missing by [user] [count=count()]
+
+@@ case: bare search expression is a filter
+dessert="banana pudding"
+@@ plan
+leql
+source none
+filter (eq $dessert "banana pudding")
+
+@@ case: bare expression before a clause
+a=1 OR b=2 groupby(c)
+@@ plan
+leql
+source none
+filter (or (eq $a 1) (eq $b 2))
+aggregate keep-missing by [c] [count=count()]
+
+@@ case: two where clauses are two steps
+where(a=1) where(b=2)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+filter (eq $b 2)
+
+@@ case: groupby alone counts
+groupby(source_user, "my key")
+@@ plan
+leql
+source none
+aggregate keep-missing by [source_user, `my key`] [count=count()]
+
+@@ case: groupby with calculate is one aggregate
+where(a=1) groupby(user) calculate(sum:bytes_in)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+aggregate keep-missing by [user] [`sum:bytes_in`=sum($bytes_in)]
+
+@@ case: calculate alone
+calculate(COUNT)
+@@ plan
+leql
+source none
+aggregate by [] [count=count()]
+
+@@ case: calculate average
+calculate(average:x)
+@@ plan
+leql
+source none
+aggregate by [] [`average:x`=avg($x)]
+
+@@ case: calculate unique
+calculate(UNIQUE:x)
+@@ plan
+leql
+source none
+aggregate by [] [`unique:x`=dcount($x)]
+
+@@ case: calculate min
+calculate(min:x)
+@@ plan
+leql
+source none
+aggregate by [] [`min:x`=min($x)]
+
+@@ case: calculate max
+calculate(max:x)
+@@ plan
+leql
+source none
+aggregate by [] [`max:x`=max($x)]
+
+@@ case: calculate count of a key
+calculate(count:x)
+@@ plan
+leql
+source none
+aggregate by [] [`count:x`=count($x)]
+
+@@ case: calculate percentile
+calculate(percentile(95):x)
+@@ plan
+leql
+source none
+aggregate by [] [`percentile(95):x`=percentile($x 95)]
+
+@@ case: calculate pctl
+calculate(pctl(99):x)
+@@ plan
+leql
+source none
+aggregate by [] [`percentile(99):x`=percentile($x 99)]
+
+@@ case: calculate percentile without key
+calculate(percentile(95))
+@@ plan
+leql
+source none
+aggregate by [] [`percentile(95)`=?percentile(95)]
+
+@@ case: calculate bytes
+calculate(bytes)
+@@ plan
+leql
+source none
+aggregate by [] [bytes=?bytes()]
+
+@@ case: calculate standard deviation has no stated sample or population form
+calculate(sd:x)
+@@ plan
+leql
+source none
+aggregate by [] [`standarddeviation:x`=?sd($x)]
+
+@@ case: having sort limit
+groupby(user) calculate(count) having(count>=5) sort(desc) limit(10)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user] [count=count()]
+filter (ge $count 5)
+sort [$count desc]
+limit 10
+
+@@ case: having refers to the calculation
+groupby(a) calculate(unique:ip) having(unique:ip>=5) sort(asc)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a] [`unique:ip`=dcount($ip)]
+filter (ge $`unique:ip` 5)
+sort [$`unique:ip` asc]
+
+@@ case: sort by key
+groupby(a) sort(asc#key)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a] [count=count()]
+sort [$a asc]
+
+@@ case: sort with a second level is kept, with what follows
+groupby(a) calculate(count) sort(desc, asc#key) limit(5)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a] [count=count()]
+opaque not-mapped leql sort "sort(desc, asc#key) limit(5)"
+
+@@ case: two level limit is kept
+groupby(a, b) limit(100, 20)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a, b] [count=count()]
+opaque not-mapped leql limit "limit(100, 20)"
+
+@@ case: limit of a nested grouping is not a row limit
+groupby(a, b) limit(5)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a, b] [count=count()]
+opaque not-mapped leql limit "limit(5)"
+
+@@ case: limit on entries
+where(a=1) limit(10)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+limit 10
+
+@@ case: timeslice has no node, the aggregation is kept with it
+where(a=1) calculate(count) timeslice(30m)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque not-mapped leql timeslice "calculate(count) timeslice(30m)"
+
+@@ case: select with aliases applies after where
+select(user as account, host) where(a=1)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+project keep [account=$user, host]
+
+@@ case: select with groupby is not valid LEQL
+select(user as u) groupby(u)
+@@ plan
+leql
+source none
+opaque not-mapped leql select "select(user as u)"
+aggregate keep-missing by [u] [count=count()]
+
+@@ case: clause names ignore case, group_by and timeSlice
+WHERE(a=1) Group_By(b)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+aggregate keep-missing by [b] [count=count()]
+
+@@ case: where is applied first whatever the text order
+groupby(b) where(a=1)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+aggregate keep-missing by [b] [count=count()]
+
+@@ case: from selects the data
+from(event_type="vpn") where(a=1)
+@@ plan
+leql
+source opaque origin not-mapped leql from "from(event_type=\"vpn\")"
+filter (eq $a 1)
+
+@@ case: named capture used later is an extraction
+where(/user (?P<u>\w+) (x|y)/i) groupby(u)
+@@ plan
+leql
+source none
+extract $* "(?i)user (?P<u>\\w+) (?:x|y)" [u]
+filter (regex~ $* "user (?P<u>\\w+) (x|y)")
+aggregate keep-missing by [u] [count=count()]
+
+@@ case: named capture tested in the same where
+where(/(?P<c>[A-Z]+)/ c=ACCESS)
+@@ plan
+leql
+source none
+extract $* "(?P<c>[A-Z]+)" [c]
+filter (and (regex $* "(?P<c>[A-Z]+)") (eq $c "ACCESS"))
+
+@@ case: unused named capture adds no field step
+where(/(?P<c>x)/)
+@@ plan
+leql
+source none
+filter (regex $* "(?P<c>x)")
+
+@@ case: the text has no comment syntax
+where(a=1) // note
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque unreadable leql "// note"
+
+@@ case: a partial translation header is not LEQL
+// PARTIAL TRANSLATION: 1 part is not translated
+@@ plan
+leql
+source none
+opaque unreadable leql "// PARTIAL TRANSLATION: 1 part is not translated"
+
+@@ case: unreadable clause
+where(a=) calculate(count)
+@@ plan
+leql
+source none
+opaque unreadable leql where "where(a=)"
+aggregate by [] [count=count()]
+
+@@ case: a boolean operator binds text to its clause
+where(a=1) OR where(b=2)
+@@ plan
+leql
+source none
+opaque unreadable leql where "where(a=1) OR where(b=2)"
+
+@@ case: unreadable trailing text
+where(a=1) sort(sideways)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque unreadable leql sort "sort(sideways)"
+
+@@ case: empty input
+
+@@ plan
+leql
+source none
+opaque unreadable leql ""
+
+@@ case: draft: open string
+where(a="x
+@@ plan
+leql
+draft
+source none
+opaque unreadable leql where "where(a=\"x"
+
+@@ case: draft: open bracket
+where(a=1) groupby(b
+@@ plan
+leql
+draft
+source none
+filter (eq $a 1)
+opaque unreadable leql groupby "groupby(b"
+
+@@ case: draft: trailing operator
+a=1 AND
+@@ plan
+leql
+draft
+source none
+opaque unreadable leql "a=1 AND"
+
+
+@@ case: clauses between the parts of an aggregation keep the whole text
+groupby(a) from(x=1) calculate(count)
+@@ plan
+leql
+source none
+opaque unreadable leql "groupby(a) from(x=1) calculate(count)"
+
+@@ case: timeslice alone is kept
+where(a=1) timeslice(10)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque not-mapped leql timeslice "timeslice(10)"
+
+@@ case: sort without a grouping is kept
+where(a=1) sort(desc)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque not-mapped leql sort "sort(desc)"
