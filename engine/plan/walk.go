@@ -508,10 +508,15 @@ func Defines(st Stage) (names []string, all bool) {
 	return nil, true
 }
 
-// Under reports whether reading the field named read reads the column named
-// column: the column itself, or a member of it (user.name of user). A step
-// that makes the column decides what the member is. A name that only starts
-// alike (username, user_name) is another field.
+// Under reports whether reading the field named read may read the column
+// named column: the column itself, or a name under it (user.name of user). A
+// name that only starts alike (username, user_name) is another field.
+//
+// A field name is one name, dots and all, and a reader gives an Index for a
+// member of a column the query made. The languages disagree about a dotted
+// name under such a column all the same (Kusto reads the member of the new
+// value, Splunk another field), so a test of it is never moved across the
+// step that makes the column.
 func Under(read, column string) bool {
 	return read == column || len(read) > len(column) && read[len(column)] == '.' && read[:len(column)] == column
 }

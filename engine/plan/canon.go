@@ -720,7 +720,9 @@ func (c *canon) assignments(x *Extend) []Stage {
 	dependent, set := false, map[string]bool{}
 	for _, s := range x.Sets {
 		for _, name := range Reads(s.Value) {
-			if underAny(name, set) {
+			// The name as it is: a.b beside a is another field (a member of
+			// a column the query made is an Index).
+			if set[name] {
 				dependent = true
 			}
 		}
