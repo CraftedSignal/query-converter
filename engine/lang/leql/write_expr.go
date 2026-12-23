@@ -460,6 +460,10 @@ func (out *writer) match(m *plan.Match, negated bool) (string, *emit.Cannot) {
 		}
 		if m.Full {
 			pattern = "^(?:" + pattern + ")$"
+			// The dot of an EQL expression also stands for a line break.
+			if m.Flavor == plan.EQL && strings.Contains(pattern, ".") {
+				pattern = "(?s)" + pattern
+			}
 		}
 		return test(regexValue(pattern, m.CI)), nil
 	case plan.CIDR:

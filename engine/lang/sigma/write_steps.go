@@ -182,3 +182,11 @@ func checkSequence(x *plan.Sequence, t timeField) *emit.Cannot {
 	}
 	return nil
 }
+
+// resultName is what a rule calls the result of an aggregation function.
+func resultName(fn string) string {
+	if fn == plan.AggDCount {
+		return plan.AggCount
+	}
+	return fn
+}

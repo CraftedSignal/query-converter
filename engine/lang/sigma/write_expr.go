@@ -3,6 +3,7 @@ package sigma
 import (
 	"net"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -254,7 +255,7 @@ func (b *builder) and(items []plan.Expr) (*node, *emit.Cannot) {
 		switch {
 		case n.op == "" && len(n.entries) == 1:
 			ent := n.entries[0]
-			if open != nil && ent.keyword() == open.entries[0].keyword() && addEntry(open, ent) {
+			if open != nil && ent.keyword() == open.entries[0].keyword() && (!ent.keyword() || ent.same(open.entries[0])) && addEntry(open, ent) {
 				continue
 			}
 			open = n
@@ -591,10 +592,13 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 		b.note(noteTerm, "Sigma has no whole-term test: the term is matched as a substring.")
 		kind = plan.Contains
 	}
-	regex := func(pattern string) (atom, *emit.Cannot) {
+	regex := func(pattern string, dotAll bool) (atom, *emit.Cannot) {
 		mods := "|re"
 		if x.CI {
 			mods = "|re|i"
+		}
+		if dotAll {
+			mods += "|s"
 		}
 		return done(mods, quote(pattern))
 	}
@@ -605,7 +609,7 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 				return fail(no("keyword-position"))
 			}
 			if !x.CI {
-				return regex(regexp.QuoteMeta(lit.Text))
+				return regex(regexp.QuoteMeta(lit.Text), false)
 			}
 		}
 		text, ok := sigmaText(literal(lit.Text))
@@ -617,14 +621,10 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 		}
 		return done(positionWords[kind]+cased(x.CI), quote(text))
 	case plan.Regex:
-		pattern := lit.Text
-		if x.Full {
-			pattern = "^(?:" + pattern + ")$"
-		}
 		if x.Flavor == plan.EQL && strings.ContainsAny(lit.Text, plan.LuceneOperators) {
 			b.note(noteDialect, "The regular expression uses characters that EQL and Sigma read differently.")
 		}
-		return regex(pattern)
+		return regex(sigmaRegex(lit.Text, x.Full, x.Flavor == plan.EQL))
 	case plan.CIDR:
 		block := lit.Text
 		if ip := net.ParseIP(block); ip != nil {
@@ -692,4 +692,97 @@ func tidy(e plan.Expr) plan.Expr {
 func isEventTime(e plan.Expr) bool {
 	_, ok := e.(*plan.EventTime)
 	return ok
+}
+
+const dotAllFlag = "(?s)"
+
+// sigmaRegex spells a pattern for "|re", which looks for a match anywhere.
+// dotAll says that the dot of the source also stands for a line break; then
+// the result has the "s" flag, and ".*" at an end of a whole-value pattern is
+// the same as leaving that end open.
+func sigmaRegex(pattern string, full, dotAll bool) (string, bool) {
+	if strings.HasPrefix(pattern, dotAllFlag) {
+		pattern, dotAll = pattern[len(dotAllFlag):], true
+	}
+	openStart, openEnd := false, false
+	if full && dotAll && !hasAlternatives(pattern) {
+		body := pattern
+		for strings.HasPrefix(body, ".*") {
+			body, openStart = strings.TrimPrefix(body[2:], "?"), true
+		}
+		for strings.HasSuffix(body, ".*") && !escaped(body, len(body)-2) {
+			body, openEnd = body[:len(body)-2], true
+		}
+		// What is left must be a pattern of its own.
+		if _, err := syntax.Parse(body, syntax.Perl); body != "" && err == nil {
+			pattern = body
+		} else {
+			openStart, openEnd = false, false
+		}
+	}
+	if full {
+		switch {
+		case !openStart && !openEnd:
+			pattern = "^(?:" + pattern + ")$"
+		case !openStart:
+			pattern = "^(?:" + pattern + ")"
+		case !openEnd:
+			pattern = "(?:" + pattern + ")$"
+		}
+	}
+	return pattern, dotAll && hasDot(pattern)
+}
+
+// escaped reports whether the byte at i follows an odd number of backslashes.
+func escaped(s string, i int) bool {
+	n := 0
+	for i > n && s[i-n-1] == '\\' {
+		n++
+	}
+	return n%2 == 1
+}
+
+// scan calls f for every character of a pattern that is neither escaped nor
+// inside a class, with the depth of its group.
+func scan(pattern string, f func(c byte, depth int)) {
+	depth, class := 0, false
+	for i := 0; i < len(pattern); i++ {
+		c := pattern[i]
+		switch {
+		case c == '\\':
+			i++
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+			// A "]" that comes first belongs to the class.
+			if i+1 < len(pattern) && pattern[i+1] == '^' {
+				i++
+			}
+			if i+1 < len(pattern) && pattern[i+1] == ']' {
+				i++
+			}
+		default:
+			if c == '(' {
+				depth++
+			}
+			f(c, depth)
+			if c == ')' {
+				depth--
+			}
+		}
+	}
+}
+
+// hasAlternatives reports a "|" outside every group.
+func hasAlternatives(pattern string) bool {
+	found := false
+	scan(pattern, func(c byte, depth int) { found = found || c == '|' && depth == 0 })
+	return found
+}
+
+func hasDot(pattern string) bool {
+	found := false
+	scan(pattern, func(c byte, _ int) { found = found || c == '.' })
+	return found
 }

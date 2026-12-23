@@ -140,6 +140,12 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 		switch x := v.(type) {
 		case *plan.Field:
 			agg.Keys = append(agg.Keys, plan.Key{Span: x.Span, Name: x.Name})
+		case *plan.Index:
+			name, ok := indexName(x)
+			if !ok {
+				return nil, false
+			}
+			agg.Keys = append(agg.Keys, plan.Key{Span: x.Span, Name: name})
 		default:
 			return nil, false
 		}
@@ -151,4 +157,14 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 	}
 	agg.Scope = plan.PerRow
 	return []plan.Stage{agg, &plan.Dedup{Span: at, Keys: values, KeepMissing: true}}, true
+}
+
+// indexName is the name a column of an indexed field has.
+func indexName(x *plan.Index) (string, bool) {
+	f, isField := x.X.(*plan.Field)
+	key, isLit := x.Key.(*plan.Lit)
+	if !isField || !isLit || key.Kind != plan.Int || strings.HasPrefix(key.Text, "-") {
+		return "", false
+	}
+	return f.Name + "[" + key.Text + "]", true
 }

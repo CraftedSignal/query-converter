@@ -573,9 +573,39 @@ b']
 fql
 source none
 filter (eq $CommandLine "a\nb")
-@@ case: no property is the event time by name
+@@ case: timestamp is the event time
 timestamp:>'now-1d'
 @@ plan
 fql
 source none
-filter (gt $timestamp ago(span(1d)))
+filter (gt $@time ago(span(1d)))
+@@ case: the event time in a sort pipe
+| sort(timestamp.desc)
+@@ plan
+fql
+source none
+sort [$@time desc]
+@@ case: only the name timestamp is the event time
+Timestamp:!null+event.timestamp:!null
+@@ plan
+fql
+source none
+filter (and (not (isnull $Timestamp)) (not (isnull $event.timestamp)))
+@@ case: one null alternative for several negations of the property
+(a:null,(a:!'x'+a:!'y'))
+@@ plan
+fql
+source none
+filter (and (not (eq $a "x")) (not (eq $a "y")))
+@@ case: null beside "has a value and is not empty text"
+(a:null,(a:!null+a:!['']))
+@@ plan
+fql
+source none
+filter (not (eq $a ""))
+@@ case: a null alternative of another property stays an alternative
+(a:null,(b:!'x'+b:!'y'))
+@@ plan
+fql
+source none
+filter (or (isnull $a) (and (not! (eq $b "x")) (not! (eq $b "y"))))

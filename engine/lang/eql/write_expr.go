@@ -1,6 +1,7 @@
 package eql
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -50,6 +51,9 @@ func (w *writer) test(e plan.Expr) (string, int, *emit.Cannot) {
 		text, no := w.null(x.X, " == null")
 		return text, levelTest, no
 	case *plan.IsEmpty:
+		if lit, ok := x.X.(*plan.Lit); ok && lit.Kind == plan.String {
+			return strconv.FormatBool(lit.Text == ""), levelTest, nil
+		}
 		missing, no := w.null(x.X, " == null")
 		if no != nil {
 			return "", 0, no
@@ -94,6 +98,11 @@ func (w *writer) join(items []plan.Expr, operator string, level int) (string, in
 func (w *writer) null(x plan.Expr, test string) (string, *emit.Cannot) {
 	if f, ok := x.(*plan.Field); ok {
 		return "?" + fieldName(f.Name) + test, nil
+	}
+	if at, ok := x.(*plan.Index); ok {
+		if name, ok := indexName(at); ok {
+			return "?" + fieldName(name) + test, nil
+		}
 	}
 	text, _, no := w.value(x)
 	if _, ok := x.(*plan.EventTime); ok {
@@ -201,6 +210,9 @@ func (w *writer) not(n *plan.Not) (string, int, *emit.Cannot) {
 		text, no := w.null(x.X, " != null")
 		return text, levelTest, no
 	case *plan.IsEmpty:
+		if lit, ok := x.X.(*plan.Lit); ok && lit.Kind == plan.String {
+			return strconv.FormatBool(lit.Text != ""), levelTest, nil
+		}
 		value, _, no := w.value(x.X)
 		return value + ` != ""`, levelTest, no
 	case *plan.InQuery:
@@ -267,7 +279,16 @@ func (w *writer) negation(n *plan.Not) (guards []string, rest string, no *emit.C
 			case *plan.IsNull, *plan.IsEmpty:
 				continue // never unknown
 			}
-			for _, name := range plan.Reads(item) {
+			// A missing member of an array is guarded by itself.
+			named := plan.Map(item, func(e plan.Expr) plan.Expr {
+				if at, ok := e.(*plan.Index); ok {
+					if name, ok := indexName(at); ok {
+						return &plan.Field{Name: name}
+					}
+				}
+				return e
+			})
+			for _, name := range plan.Reads(named) {
 				// The event time is never missing.
 				if !seen[name] && name != plan.TimeName {
 					seen[name] = true

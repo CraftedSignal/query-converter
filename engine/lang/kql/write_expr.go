@@ -565,6 +565,10 @@ func (c *speller) match(x *plan.Match, negated bool) frag {
 		}
 		if x.Full {
 			pattern = "^(?:" + pattern + ")$"
+			// For an expression over the whole value the dot is any character.
+			if strings.Contains(pattern, ".") {
+				pattern = "(?s)" + pattern
+			}
 		}
 		if x.CI {
 			pattern = "(?i)" + pattern

@@ -166,6 +166,9 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		if agg.KeepMissing && !plan.KeysPresent(q.Root.Stages, slices.Index(q.Root.Stages, plan.Stage(agg))) {
 			w.Note(aggregateSpan, noteMissing, "Sigma does not say whether rows without the group field form a group of their own.")
 		}
+		if a := agg.Aggs[0]; a.Name != resultName(a.Fn) {
+			w.Note(aggregateSpan, plan.NoteColumnName, "Sigma cannot name the result of an aggregation: it is called %s here.", resultName(a.Fn))
+		}
 		if head.window != "" {
 			w.Note(aggregateSpan, noteAssumed, "The timeframe is written for fixed windows of that length; a Sigma engine may use a sliding one.")
 		}
@@ -289,6 +292,10 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		b.WriteString(keyFields + ":")
 		for _, col := range project.Cols {
 			name, _ := r.time.spell(col.Name)
+			// The result of the count has the rule's name for it here too.
+			if agg != nil && col.Name == agg.Aggs[0].Name {
+				name = resultName(agg.Aggs[0].Fn)
+			}
 			b.WriteString("\n" + indent + "- " + item(name))
 		}
 		units = append(units, unit{at(project.Span, 1), b.String()})

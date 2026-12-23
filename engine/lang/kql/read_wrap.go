@@ -13,6 +13,10 @@ import (
 // own that temps reports; set computes the item afterwards. ok is false when
 // the item is not such an expression.
 func (p *parser) wrapped(keys []plan.Key, columns *int) (aggs []plan.Agg, set plan.Assign, temps []string, ok bool) {
+	// A tuple of names is read with its aggregate.
+	if p.is("(") && p.match[p.pos]+1 < p.end && p.toks[p.match[p.pos]+1].text == "=" {
+		return nil, set, nil, false
+	}
 	q := *p
 	name, named := q.alias()
 	if q.done() {

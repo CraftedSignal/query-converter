@@ -26,12 +26,43 @@ func Read(text string) *plan.Query {
 	q.Draft = unfinished(tokens)
 	if q.Draft || len(tokens) == 0 {
 		q.Root.Stages = []plan.Stage{unreadable(plan.Span{End: len(text)}, text)}
-		return plan.Finish(q)
+		return finish(q)
 	}
 	readSteps(q, tokens)
-	// No name is passed: the property that holds the event time differs per
-	// Falcon data set.
-	return plan.Finish(q)
+	return finish(q)
+}
+
+// finish puts a plan into the shared form: "timestamp" is FQL's name for the
+// time of the event. A query that reads that time only through a pipe uses the
+// name too.
+func finish(q *plan.Query) *plan.Query {
+	plan.Finish(q, eventTime)
+	if q.TimeField == "" && readsEventTime(q.Root) {
+		q.TimeField = eventTime
+	}
+	return q
+}
+
+func readsEventTime(p *plan.Pipeline) bool {
+	found := false
+	see := func(e plan.Expr) {
+		plan.Walk(e, func(n plan.Expr) {
+			if _, ok := n.(*plan.EventTime); ok {
+				found = true
+			}
+		})
+	}
+	for _, st := range p.Stages {
+		switch x := st.(type) {
+		case *plan.Filter:
+			see(x.Cond)
+		case *plan.Sort:
+			for _, key := range x.Keys {
+				see(key.Value)
+			}
+		}
+	}
+	return found
 }
 
 // unfinished reports whether the user is still typing: the text ends inside a

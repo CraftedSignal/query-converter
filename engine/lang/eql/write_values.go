@@ -163,10 +163,11 @@ func (w *writer) value(e plan.Expr) (string, int, *emit.Cannot) {
 		text, level, no := w.value(x.X)
 		return "-" + wrap(text, level, levelValue), levelValue, no
 	case *plan.Index:
-		f, isField := x.X.(*plan.Field)
-		key, isLit := x.Key.(*plan.Lit)
-		if isField && isLit && key.Kind == plan.Int && !strings.HasPrefix(key.Text, "-") {
-			return fieldName(f.Name) + "[" + key.Text + "]", levelValue, nil
+		if name, ok := indexName(x); ok {
+			if x.X.(*plan.Field).Optional {
+				return "?" + fieldName(name), levelValue, nil
+			}
+			return fieldName(name), levelValue, nil
 		}
 		return "", 0, emit.No(plan.NoEquivalent, "index")
 	case *plan.Call:

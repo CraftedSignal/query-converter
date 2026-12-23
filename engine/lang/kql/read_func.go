@@ -38,6 +38,10 @@ var functions = map[string]function{
 	// KQL floor(x, size) is bin(x, size).
 	"bin": {plan.FnBin, 2, 2}, "floor": {plan.FnBin, 2, 2},
 
+	"sin": {plan.FnSin, 1, 1}, "cos": {plan.FnCos, 1, 1}, "tan": {plan.FnTan, 1, 1},
+	"asin": {plan.FnAsin, 1, 1}, "acos": {plan.FnAcos, 1, 1}, "atan": {plan.FnAtan, 1, 1},
+	"atan2": {plan.FnAtan2, 2, 2}, "pi": {plan.FnPi, 0, 0},
+
 	"now": {plan.FnNow, 0, 0}, "ago": {plan.FnAgo, 1, 1},
 	"unixtime_seconds_todatetime": {plan.FnFromUnix, 1, 1},
 	"startofday":                  {plan.FnStartOfDay, 1, 1}, "startofweek": {plan.FnStartOfWeek, 1, 1},
@@ -145,6 +149,38 @@ func (p *parser) call() node {
 }
 
 // canonical gives the call its canonical name when the meanings agree.
+// joinedTime reads pieces of text and formats of one time,
+// strcat(format_datetime(t, a), " UTC"), as the arguments of one format.
+func joinedTime(pieces []plan.Expr) ([]plan.Expr, bool) {
+	var of plan.Expr
+	var format strings.Builder
+	for _, piece := range pieces {
+		switch x := piece.(type) {
+		case *plan.Lit:
+			if x.Kind != plan.String || strings.Contains(x.Text, "%") {
+				return nil, false
+			}
+			format.WriteString(x.Text)
+		case *plan.Call:
+			if x.Fn != plan.FnFormatTime || len(x.Args) != 2 {
+				return nil, false
+			}
+			lit, ok := x.Args[1].(*plan.Lit)
+			if !ok || of != nil && plan.DumpExpr(of) != plan.DumpExpr(x.Args[0]) {
+				return nil, false
+			}
+			of = x.Args[0]
+			format.WriteString(lit.Text)
+		default:
+			return nil, false
+		}
+	}
+	if of == nil {
+		return nil, false
+	}
+	return []plan.Expr{of, plan.Str(format.String())}, true
+}
+
 func (p *parser) canonical(out *plan.Call, args []node) {
 	n := len(out.Args)
 	switch out.Native {
@@ -169,6 +205,14 @@ func (p *parser) canonical(out *plan.Call, args []node) {
 			}
 		}
 		return
+	case "datetime_diff":
+		if n == 3 {
+			if unit, ok := out.Args[0].(*plan.Lit); ok && unit.Kind == plan.String && timeUnits[unit.Text] != "" {
+				out.Fn = plan.FnTimeDiff
+				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(out.Span, "assumed-definition", "datetime_diff counts the boundaries crossed between two times; the translation counts whole units elapsed."))
+			}
+		}
+		return
 	case "format_datetime":
 		if n == 2 {
 			if lit, ok := out.Args[1].(*plan.Lit); ok && lit.Kind == plan.String {
@@ -179,6 +223,21 @@ func (p *parser) canonical(out *plan.Call, args []node) {
 			}
 		}
 		return
+	}
+	if out.Native == "strcat" && n > 1 {
+		if joined, ok := joinedTime(out.Args); ok {
+			out.Fn, out.Args = plan.FnFormatTime, joined
+			return
+		}
+	}
+	// "tt" in lower case is the am/pm of %P.
+	if out.Native == "tolower" && n == 1 {
+		if t, ok := out.Args[0].(*plan.Call); ok && t.Fn == plan.FnFormatTime {
+			if format, ok := t.Args[1].(*plan.Lit); ok && format.Text == "%p" {
+				out.Fn, out.Args = plan.FnFormatTime, []plan.Expr{t.Args[0], plan.Str("%P")}
+				return
+			}
+		}
 	}
 	f, ok := functions[out.Native]
 	if !ok || n < f.min || f.max >= 0 && n > f.max {
@@ -227,6 +286,9 @@ next:
 	return b.String(), true
 }
 
+// privateNetworks are what ipv4_is_private takes as private.
+var privateNetworks = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
+
 // testCall reads the functions that are tests in the plan.
 func (p *parser) testCall(span plan.Span, name string, args []node, vals []plan.Expr) (node, bool) {
 	n := len(vals)
@@ -234,6 +296,12 @@ func (p *parser) testCall(span plan.Span, name string, args []node, vals []plan.
 		return plan.Strict(&plan.Match{Span: span, Kind: plan.CIDR, X: x, Pattern: network})
 	}
 	switch {
+	case name == "ipv4_is_private" && n == 1:
+		var truths []plan.Truth
+		for _, network := range privateNetworks {
+			truths = append(truths, cidr(vals[0], &plan.Lit{Span: span, Kind: plan.String, Text: network}))
+		}
+		return test(plan.TOr(truths...)), true
 	case name == "not" && n == 1:
 		return test(plan.TNot(args[0].truth())), true
 	case name == "isnull" && n == 1:
@@ -358,8 +426,41 @@ var aggregates = map[string]aggregateRule{
 }
 
 // aggregate reads one item of summarize: "name = agg(args)" or "agg(args)".
+// percentileTuple reads "(a, b) = percentiles(x, 50, 95)", one name for each
+// rank; nil, with nothing consumed, for anything else.
+func (p *parser) percentileTuple() []plan.Agg {
+	if !p.is("(") {
+		return nil
+	}
+	close := p.match[p.pos]
+	if close+2 >= p.end || p.toks[close+1].text != "=" || p.toks[close+2].text != "percentiles" {
+		return nil
+	}
+	var names []string
+	list := p.group()
+	for _, part := range list.split(list.pos, list.end, ",") {
+		one := list.sub(part[0], part[1])
+		names = append(names, one.name())
+		if !one.done() {
+			one.fail()
+		}
+	}
+	p.expect("=")
+	aggs := p.aggregateCall(p.pos, "", false)
+	if len(aggs) != len(names) || aggs[0].Fn != plan.AggPercentile {
+		p.notMapped()
+	}
+	for i := range aggs {
+		aggs[i].Name = names[i]
+	}
+	return aggs
+}
+
 func (p *parser) aggregate() []plan.Agg {
 	start := p.pos
+	if aggs := p.percentileTuple(); aggs != nil {
+		return aggs
+	}
 	name, named := p.alias()
 	at := p.pos
 	head := p.peek()
@@ -429,9 +530,9 @@ func (p *parser) aggregateCall(start int, name string, named bool) []plan.Agg {
 			// The old form of countif.
 			agg.Fn, agg.Args, agg.Cond = plan.AggCount, nil, plan.Simplify(args[0].truth().T)
 			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "count of a condition is read as countif, its obsolete form."))
-		default:
-			p.r.failed = whatCountArgument
-			p.fail()
+		case len(vals) == 1:
+			agg.Fn, agg.Args = plan.AggCount, nil
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "Kusto documents no argument for count(); it is read as the number of rows."))
 		}
 		return []plan.Agg{agg}
 	case "countif":

@@ -2,6 +2,7 @@ package kql
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -14,11 +15,11 @@ const placeholderBase = "Source"
 var placeholder = regexp.MustCompile(`^` + placeholderBase + `(_[0-9]+)?$`)
 
 const (
-	whatLet           = "let"
-	whatSource        = "source"
-	fnPrefix          = "fn:"
-	whatCountArgument = "count-argument"
-	wordMaterial      = "materialize"
+	whatLet      = "let"
+	whatSource   = "source"
+	fnPrefix     = "fn:"
+	wordMaterial = "materialize"
+	watchlist    = "_GetWatchlist"
 )
 
 // qualifiers are the functions that qualify a table name.
@@ -351,6 +352,9 @@ func (p *parser) table() *plan.Source {
 		branches := p.union()
 		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: branches}
 	case first.kind == tIdent && rowSources[first.text] && p.r.lets[first.text] == nil && (first.text != "range" || p.peekAt(1).kind == tIdent):
+		if out := p.rows(); out != nil {
+			return out
+		}
 		p.pos = p.end
 		span := p.since(start)
 		reason := plan.NotMapped
@@ -399,6 +403,74 @@ func (p *parser) table() *plan.Source {
 	return out
 }
 
+// rows reads "datatable(name:type, …)[values]" and "print name = value, …"
+// as the rows written there; nil, with nothing consumed, when a value is not
+// a literal or the text is something else.
+func (p *parser) rows() *plan.Source {
+	start := p.pos
+	out := &plan.Source{Kind: plan.SourceRows}
+	reason := try(func() {
+		switch p.next().text {
+		case "datatable":
+			schema := p.group()
+			for _, part := range schema.split(schema.pos, schema.end, ",") {
+				column := schema.sub(part[0], part[1])
+				out.Names = append(out.Names, column.name())
+				column.expect(":")
+				column.next()
+				if !column.done() {
+					column.fail()
+				}
+			}
+			body := p.group()
+			end := body.end
+			if end > body.pos && body.toks[end-1].text == "," {
+				end--
+			}
+			items := values(body.sub(body.pos, end).list(), nil)
+			if len(out.Names) == 0 || len(items)%len(out.Names) != 0 {
+				p.fail()
+			}
+			for i := 0; i < len(items); i += len(out.Names) {
+				out.Rows = append(out.Rows, items[i:i+len(out.Names)])
+			}
+		case "print":
+			var row []plan.Expr
+			for i, item := range p.items() {
+				name, named := item.alias()
+				if !named {
+					name = "print_" + strconv.Itoa(i)
+				}
+				value := item.expr().value()
+				if !item.done() {
+					item.fail()
+				}
+				out.Names, row = append(out.Names, name), append(row, value)
+			}
+			out.Rows = [][]plan.Expr{row}
+			p.pos = p.end
+		default:
+			p.fail()
+		}
+		for _, row := range out.Rows {
+			for _, value := range row {
+				if _, ok := value.(*plan.Lit); !ok {
+					p.fail()
+				}
+			}
+		}
+		if !p.done() {
+			p.fail()
+		}
+	})
+	if reason != "" {
+		p.pos = start
+		return nil
+	}
+	out.Span = p.since(start)
+	return out
+}
+
 // invocation reads a function used as a table: a let function or one that is
 // defined outside the query.
 func (p *parser) invocation() *plan.Source {
@@ -406,6 +478,10 @@ func (p *parser) invocation() *plan.Source {
 	name := p.next().text
 	args := p.group()
 	span := p.since(start)
+	// A watchlist of Microsoft Sentinel is a table of the workspace.
+	if name == watchlist {
+		return &plan.Source{Span: span, Kind: plan.SourceNamed, Names: []string{name}, Origin: p.origin(span, plan.DataSource, "")}
+	}
 	if p.r.lets[name] == nil {
 		return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.External, fnPrefix+strings.ToLower(name))}
 	}

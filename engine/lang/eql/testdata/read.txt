@@ -167,7 +167,21 @@ any where `odd name` == 1 and process.args[0] == "a"
 @@ plan
 eql
 source none
-filter (and (eq $`odd name` 1) (eq $`process.args[0]` "a"))
+filter (and (eq $`odd name` 1) (eq (index $process.args 0) "a"))
+
+@@ case: an index at the end of a path is a member read, one inside is part of the name
+any where ?process.args[1] != null and a[0].b == 1
+@@ plan
+eql
+source none
+filter (and (not (isnull (index $process.args 1))) (eq $`a[0].b` 1))
+
+@@ case: Lucene's "@" is any text, its other operators have no other dialect
+any where a regex "x@y\\@z" and b regex ("q", "r~s")
+@@ plan
+eql
+source none
+filter (and (fullregex $a "x.*y\\@z") (opaque not-mapped eql regex-syntax "b regex (\"q\", \"r~s\")"))
 
 @@ case: string escapes and raw strings
 any where a == "C:\\x\\\"q\"" and b == """raw\n"text\"""" and c : "C:\\Windows\\*"
@@ -526,3 +540,10 @@ block comment eql " one"
 block comment eql " two "
 source none
 filter (eq $a 1)
+
+@@ case: missing or not the empty text is the plain negation of the test
+any where ?a == null or a != "" or ?b == null
+@@ plan
+eql
+source none
+filter (or (not (eq $a "")) (isnull $b))

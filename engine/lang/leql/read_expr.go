@@ -118,7 +118,7 @@ func expression(text string, toks []token) (plan.Expr, error) {
 	if err != nil || p.pos != len(p.toks) || len(toks) == 0 {
 		return nil, errSyntax
 	}
-	return plan.Simplify(truth.T), nil
+	return anyText(plan.Simplify(truth.T)), nil
 }
 
 func (p *parser) or() (plan.Truth, error) {
@@ -161,6 +161,39 @@ func (p *parser) and() (plan.Truth, error) {
 		}
 	}
 	return combine(items, plan.TAnd), nil
+}
+
+// anyText rewrites "no key, or a text that is not empty" as what it says:
+// every value but the empty text.
+func anyText(e plan.Expr) plan.Expr {
+	switch x := e.(type) {
+	case *plan.And:
+		for i := range x.Items {
+			x.Items[i] = anyText(x.Items[i])
+		}
+	case *plan.Not:
+		x.X = anyText(x.X)
+	case *plan.Or:
+		for i := range x.Items {
+			x.Items[i] = anyText(x.Items[i])
+		}
+		if len(x.Items) != 2 {
+			return x
+		}
+		null, a := x.Items[0].(*plan.IsNull)
+		text, b := x.Items[1].(*plan.Not)
+		if !a || !b {
+			return x
+		}
+		empty, ok := text.X.(*plan.IsEmpty)
+		if !ok {
+			return x
+		}
+		if f, ok := null.X.(*plan.Field); ok && plan.DumpExpr(f) == plan.DumpExpr(empty.X) {
+			return &plan.Not{Span: x.Span, X: &plan.Cmp{Span: x.Span, Op: plan.Eq, L: empty.X, R: &plan.Lit{Span: x.Span, Kind: plan.String}}}
+		}
+	}
+	return e
 }
 
 func combine(items []plan.Truth, join func(...plan.Truth) plan.Truth) plan.Truth {

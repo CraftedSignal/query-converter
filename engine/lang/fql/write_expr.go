@@ -95,8 +95,15 @@ func (n *node) isList() bool {
 // condWriter turns one condition into nodes. present reports whether the whole
 // condition can only hold when a property has a value.
 type condWriter struct {
-	own     bool
-	present func(name string) bool
+	own bool
+	// filled is set where the source never misses a text value: KQL, whose
+	// text fields are empty instead.
+	filled bool
+	// alternative counts the "or" nodes around the one being written: under
+	// one, a test elsewhere that needs the property no longer shows, in the
+	// text, that the negation beside it needs no null alternative.
+	alternative int
+	present     func(name string) bool
 	// timed holds the name the event time was written with: it always has a
 	// value.
 	timed string
@@ -107,9 +114,9 @@ func (c *condWriter) note(span plan.Span, code, message string) {
 	c.notes = append(c.notes, plan.Note{Code: code, Message: message, Span: span})
 }
 
-func writeCondition(cond plan.Expr, span plan.Span, own bool, w *emit.Writer) (string, *emit.Cannot) {
+func writeCondition(cond plan.Expr, span plan.Span, own, filled bool, w *emit.Writer) (string, *emit.Cannot) {
 	whole := []plan.Stage{&plan.Filter{Span: span, Cond: cond}}
-	c := &condWriter{own: own, present: func(name string) bool { return plan.Present(whole, 1, name) }}
+	c := &condWriter{own: own, filled: filled, present: func(name string) bool { return plan.Present(whole, 1, name) }}
 	n, no := c.node(cond)
 	if no != nil {
 		return "", no
@@ -136,7 +143,9 @@ const settlePasses = 3
 // the null alternative of a negation), which can change their order.
 func settle(text string, whole []plan.Stage) string {
 	for range settlePasses {
-		filter, ok := readFilter(&plan.Query{Lang: plan.FQL, Text: text}, lex(text)).(*plan.Filter)
+		read := &plan.Query{Lang: plan.FQL, Text: text}
+		read.Root = &plan.Pipeline{Stages: []plan.Stage{readFilter(read, lex(text))}}
+		filter, ok := finish(read).Root.Stages[0].(*plan.Filter)
 		if !ok {
 			break
 		}
@@ -196,6 +205,10 @@ func (c *condWriter) join(or bool, items []plan.Expr) (*node, *emit.Cannot) {
 		return nil, emit.No(plan.NotMapped, "constant")
 	}
 	kids := make([]*node, len(items))
+	if or {
+		c.alternative++
+		defer func() { c.alternative-- }()
+	}
 	for i, item := range items {
 		k, no := c.node(item)
 		if no != nil {
@@ -256,11 +269,18 @@ func (c *condWriter) property(e plan.Expr) (string, *emit.Cannot) {
 		}) >= 0 {
 		return "", emit.No(plan.NoEquivalent, "field-name")
 	}
+	if f.Name == eventTime {
+		// FQL reads this name as the event time, which always has a value.
+		c.timed = eventTime
+	}
 	return f.Name, nil
 }
 
 func (c *condWriter) eventTime(span plan.Span) string {
-	c.note(span, "assumed-definition", timeNote)
+	// FQL text that names the property needs no remark about its own name.
+	if !c.own {
+		c.note(span, "assumed-definition", timeNote)
+	}
 	c.timed = eventTime
 	return eventTime
 }
@@ -277,7 +297,7 @@ func (c *condWriter) presence(x plan.Expr, op string) (*node, *emit.Cannot) {
 // property under a negated operator, so they are named as an alternative.
 // present is true where the rest of the condition already requires it.
 func (c *condWriter) keepMissing(n *node, name string, negated, strict bool) *node {
-	if !negated || strict || name == c.timed || c.present != nil && c.present(name) {
+	if !negated || strict || name == c.timed || c.alternative == 0 && c.present != nil && c.present(name) {
 		return n
 	}
 	return group(true, test(name+":"+nullWord), n)
@@ -597,8 +617,13 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 		return c.keepMissing(n, name, negated, strict), nil
 	}
 	if anyRun && pattern.String() == "*" {
-		// Any text at all: the property has a value.
+		// Any text at all: the property has a value. A source that never
+		// misses one holds it for every record, also for one without it here.
 		switch {
+		case !negated && c.filled:
+			return group(true, test(name+":"+nullWord), test(name+":!"+nullWord)), nil
+		case negated && c.filled:
+			return nil, emit.No(plan.NoEquivalent, "constant")
 		case !negated:
 			return test(name + ":!" + nullWord), nil
 		case !strict:

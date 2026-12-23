@@ -147,7 +147,7 @@ T | where IsAdmin and not(IsSystem) and ipv4_is_private(ip)
 @@ plan
 kql
 source named [T] origin source kql "T"
-filter (and $IsAdmin (not! $IsSystem) ?kql:ipv4_is_private($ip))
+filter (and $IsAdmin (not! $IsSystem) (or (cidr $ip "10.0.0.0/8") (cidr $ip "172.16.0.0/12") (cidr $ip "192.168.0.0/16")))
 
 @@ case: boolean comparison with a literal
 T | where isempty(a) == false and (b == "x") == true
@@ -263,7 +263,7 @@ T | extend a=ipv4_is_private(ip), b=datetime_diff("day", a, b), c=trim("\"", s),
 @@ plan
 kql
 source named [T] origin source kql "T"
-extend a=?kql:ipv4_is_private($ip), b=?kql:datetime_diff("day" $a $b), c=?kql:trim("\"" $s), d=?kql:dayofweek($t), e=trim($s)
+extend a=(or (cidr $ip "10.0.0.0/8") (cidr $ip "172.16.0.0/12") (cidr $ip "192.168.0.0/16")), b=time_diff("day" $a $b), c=?kql:trim("\"" $s), d=?kql:dayofweek($t), e=trim($s)
 
 @@ case: dynamic object and scalar subquery
 T | extend a = dynamic({"k": [1, 'x'], "n": null}), b = toscalar(U | count)
@@ -529,7 +529,7 @@ source union {source named [workspace("w").SigninLogs] origin source kql "worksp
 datatable(a:int)[1, 2] | take 1
 @@ plan
 kql
-source opaque origin not-mapped kql datatable "datatable(a:int)[1, 2]"
+source rows [a] [(1) (2)]
 limit 1
 
 @@ case: externaldata in a let
@@ -545,13 +545,13 @@ filter (inquery $Url {source let ioc origin source kql "ioc" | project keep [u]}
 union (range x from 1 to 3 step 1), (print a=1)
 @@ plan
 kql
-source union {source opaque origin not-mapped kql range "range x from 1 to 3 step 1"} {source opaque origin not-mapped kql print "print a=1"}
+source union {source opaque origin not-mapped kql range "range x from 1 to 3 step 1"} {source rows [a] [(1)]}
 
 @@ case: unknown function as source
 _GetWatchlist("vip") | project SearchKey
 @@ plan
 kql
-source opaque origin external kql fn:_getwatchlist "_GetWatchlist(\"vip\")"
+source named [_GetWatchlist] origin source kql "_GetWatchlist(\"vip\")"
 project keep [SearchKey]
 
 @@ case: scalar and tabular lets
@@ -1089,12 +1089,12 @@ kql
 source named [T] origin source kql "T"
 aggregate by [] [c=count() if (eq $a 1), count_=count() if (not (isempty $b))]
 
-@@ case: count of a column is not Kusto
-T | summarize c=count(a) by k
+@@ case: count of a column is read as the number of rows
+T | summarize count(a) by k
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque unreadable kql count-argument "summarize c=count(a) by k"
+aggregate keep-missing by [k] [count_a=count()]
 
 @@ case: parse starting with text is anchored
 T | parse m with "id=" Id " " *
@@ -1169,3 +1169,60 @@ T | where url has_any ((externaldata(domain:string) ["https://example.com/x.csv"
 kql
 source named [T] origin source kql "T"
 filter (inquery-term~ $url {source opaque origin source kql externaldata "externaldata(domain:string) [\"https://example.com/x.csv\"]" | project keep [domain]})
+
+@@ case: a watchlist is a data source of the workspace
+_GetWatchlist('vip') | take 1
+@@ plan
+kql
+source named [_GetWatchlist] origin source kql "_GetWatchlist('vip')"
+limit 1
+
+@@ case: FileProfile is a lookup of its documented columns
+T | invoke FileProfile(InitiatingProcessSHA256, 500)
+@@ plan
+kql
+source named [T] origin source kql "T"
+lookup FileProfile on [InitiatingProcessSHA256=SHA256] out [SHA1, MD5, FileSize, GlobalPrevalence, GlobalFirstSeen, GlobalLastSeen, Signer, Issuer, SignerHash, IsCertificateValid, IsRootSignerMicrosoft, SignatureState, IsExecutable, ThreatName, Publisher, SoftwareName, ProfileAvailability]
+
+@@ case: a private address is one of three networks
+T | where ipv4_is_private(ip) and not(ipv4_is_private(src))
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (or (cidr $ip "10.0.0.0/8") (cidr $ip "172.16.0.0/12") (cidr $ip "192.168.0.0/16")) (not! (cidr $src "10.0.0.0/8")) (not! (cidr $src "172.16.0.0/12")) (not! (cidr $src "192.168.0.0/16")))
+
+@@ case: datetime_diff is the difference in whole units
+T | extend m = datetime_diff('minute', b, a)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend m=time_diff("minute" $b $a)
+
+@@ case: a datatable holds its rows
+datatable(ip:string, n:long)["1.1.1.1", 1, "2.2.2.2", 2,] | where n > 1
+@@ plan
+kql
+source rows [ip, n] [("1.1.1.1" 1) ("2.2.2.2" 2)]
+filter (gt $n 1)
+
+@@ case: print holds one row
+print a = 1, b = "x"
+@@ plan
+kql
+source rows [a, b] [(1 "x")]
+
+@@ case: in over a datatable of two columns takes the first
+let Bad = datatable(ip:string, why:string)["1.1.1.1", "x"]; T | where a in (Bad)
+@@ plan
+kql
+let Bad = {source rows [ip, why] [("1.1.1.1" "x")]}
+source named [T] origin source kql "T"
+filter (inquery $a {source let Bad origin source kql "Bad" | project keep [ip]})
+
+
+@@ case: percentiles named as a tuple
+T | summarize (p50, p95)=percentiles(d, 50, 95) by k
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [k] [p50=percentile($d 50), p95=percentile($d 95)]

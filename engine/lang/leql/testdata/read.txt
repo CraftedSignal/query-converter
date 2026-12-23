@@ -713,3 +713,10 @@ groupby(a) calculate(count) having(count>1) timeslice(5m)
 leql
 source none
 opaque not-mapped leql timeslice "groupby(a) calculate(count) having(count>1) timeslice(5m)"
+
+@@ case: a missing key or a text that is not empty is every value but the empty one
+where(NOT a/ OR a != "")
+@@ plan
+leql
+source none
+filter (not (eq $a ""))

@@ -97,7 +97,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		for _, st := range group {
 			switch x := st.(type) {
 			case *plan.Filter:
-				rest, windows := splitWindows(x.Cond)
+				rest, windows := splitWindows(x.Cond, own)
 				// A window after a limit is only kept where the source
 				// wrote it as a pipe.
 				if limited && (rest != nil || !own) {
@@ -105,7 +105,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 				}
 				if rest != nil {
 					// Written once alone, to know which step fails.
-					probe := &condWriter{own: own}
+					probe := &condWriter{own: own, filled: q.Lang == plan.KQL}
 					if _, no := probe.node(plan.Simplify(rest)); no != nil {
 						return "", i, no
 					}
@@ -142,7 +142,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 	text := ""
 	if len(conds) > 0 {
 		var no *emit.Cannot
-		if text, no = writeCondition(plan.Simplify(plan.AndOf(conds...)), span, own, w); no != nil {
+		if text, no = writeCondition(plan.Simplify(plan.AndOf(conds...)), span, own, q.Lang == plan.KQL, w); no != nil {
 			return "", -1, no
 		}
 	}

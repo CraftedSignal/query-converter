@@ -903,7 +903,7 @@ search index=YOUR_INDEX
 search index=YOUR_INDEX
 | bin _time span=1h
 | stats count AS count_ BY _time
-@@ leql target notes=assumed-definition
+@@ leql target notes=assumed-definition,column-name
 calculate(count) timeslice(1h)
 
 @@ class: count-per-hour-from-leql

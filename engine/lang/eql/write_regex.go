@@ -63,7 +63,46 @@ func (w *writer) regex(m *plan.Match, pattern string) (out string, caseless, ok 
 			return "", false, false
 		}
 	}
+	if m.Flavor != plan.EQL && !strings.Contains(flagsOf(m), "s") && anyCharacter(pattern) {
+		w.note(m.Span, plan.NoteRegexDialect, `In EQL "." also stands for a line break.`)
+	}
 	return strings.Join(branches, "|"), caseless, true
+}
+
+// flagsOf returns the letters of the flag groups a pattern starts with.
+func flagsOf(m *plan.Match) string {
+	lit, ok := m.Pattern.(*plan.Lit)
+	if !ok {
+		return ""
+	}
+	pattern, flags := lit.Text, ""
+	for strings.HasPrefix(pattern, "(?") {
+		end := strings.IndexByte(pattern, ')')
+		if end < 3 || strings.Trim(pattern[2:end], "isx") != "" {
+			break
+		}
+		flags, pattern = flags+pattern[2:end], pattern[end+1:]
+	}
+	return flags
+}
+
+// anyCharacter reports whether a pattern has a "." that is not escaped and
+// outside every class.
+func anyCharacter(pattern string) bool {
+	class := false
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; {
+		case c == '\\':
+			i++
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case c == '.':
+			return true
+		}
+	}
+	return false
 }
 
 // leadingFlags takes the flags off the front of a pattern. "s" says what
@@ -278,7 +317,7 @@ func (w *writer) branch(m *plan.Match, pattern string) (string, bool) {
 		}
 	}
 	if classes && m.Flavor != plan.EQL {
-		w.note(m.Span, "regex-dialect", "The regular expression uses escapes that EQL may read differently.")
+		w.note(m.Span, plan.NoteRegexDialect, "The regular expression uses escapes that EQL may read differently.")
 	}
 	return out, true
 }

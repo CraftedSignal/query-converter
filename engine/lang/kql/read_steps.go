@@ -61,6 +61,71 @@ func (p *parser) step() []plan.Stage {
 	return []plan.Stage{&plan.Opaque{Span: span, Lang: plan.KQL, Text: p.text(start, p.end), Reason: reason, What: what}}
 }
 
+// fileProfile is the Microsoft Defender XDR function that adds the profile of
+// a file to each row.
+const fileProfile = "FileProfile"
+
+// profileColumns are the columns its documentation lists.
+var profileColumns = strings.Fields("SHA1 SHA256 MD5 FileSize GlobalPrevalence GlobalFirstSeen GlobalLastSeen Signer Issuer SignerHash IsCertificateValid IsRootSignerMicrosoft SignatureState IsExecutable ThreatName Publisher SoftwareName ProfileAvailability")
+
+// profileKey is the column of the profile that the hash column x is looked up
+// in.
+func profileKey(x string) string {
+	if strings.Contains(strings.ToUpper(x), "SHA256") {
+		return "SHA256"
+	}
+	return "SHA1"
+}
+
+func (p *parser) fileProfile(span plan.Span) plan.Stage {
+	p.pos++
+	args := p.group().list()
+	if len(args) > 2 {
+		p.notMapped()
+	}
+	column := "SHA1"
+	if len(args) > 0 {
+		switch x := args[0].value().(type) {
+		case *plan.Field:
+			column = x.Name
+		case *plan.Lit:
+			if x.Kind != plan.String {
+				p.notMapped()
+			}
+			column = x.Text
+		default:
+			p.notMapped()
+		}
+	}
+	key := profileKey(column)
+	out := &plan.Lookup{Span: span, Table: fileProfile, Keys: []plan.JoinKey{{Left: column, Right: key}}}
+	for _, name := range profileColumns {
+		if name != key {
+			out.Out = append(out.Out, plan.Col{Name: name})
+		}
+	}
+	p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "FileProfile() is data of Microsoft Defender XDR; the translation expects a lookup of that name with these columns; the limit of records is not kept."))
+	return out
+}
+
+// isProfile reports whether a lookup is the one FileProfile() is read as.
+func isProfile(x *plan.Lookup) bool {
+	if x.Table != fileProfile || x.Right != nil || len(x.Keys) != 1 || x.Keys[0].Right != profileKey(x.Keys[0].Left) || len(x.Out) != len(profileColumns)-1 {
+		return false
+	}
+	at := 0
+	for _, col := range x.Out {
+		for at < len(profileColumns) && profileColumns[at] == x.Keys[0].Right {
+			at++
+		}
+		if at >= len(profileColumns) || col.Name != profileColumns[at] || col.From != nil {
+			return false
+		}
+		at++
+	}
+	return true
+}
+
 func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	one := func(st plan.Stage) []plan.Stage { return []plan.Stage{st} }
 	switch name {
@@ -103,6 +168,9 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 		return one(p.searchStep(span))
 	case "":
 		p.fail()
+	}
+	if name == "invoke" && p.peek().text == fileProfile {
+		return one(p.fileProfile(span))
 	}
 	if name == "invoke" {
 		if fn := p.peek(); fn.kind == tIdent && p.r.lets[fn.text] == nil {

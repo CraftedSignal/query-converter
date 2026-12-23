@@ -47,6 +47,7 @@ func Read(text string) *plan.Query {
 		span := plan.Span{End: len(text)}
 		q.Root.Stages = []plan.Stage{r.opaque(span, plan.Unreadable, "")}
 	}
+	q.Root = plan.MapPipeline(q.Root, notEmptyText)
 	return plan.Finish(q, eventTimeField)
 }
 
@@ -194,4 +195,53 @@ func commentLines(c comment) []comment {
 // break and indentation.
 func adjacentLines(between string) bool {
 	return strings.TrimSpace(between) == "" && strings.Count(between, "\n") == 1
+}
+
+// notEmptyText reads "?f == null or f != \"\"" as the one test it is, the
+// negation of f == "" that also holds when f is missing. The "!=" alone does
+// not: it needs the field.
+func notEmptyText(e plan.Expr) plan.Expr {
+	or, ok := e.(*plan.Or)
+	if !ok {
+		return e
+	}
+	missing := map[string]int{}
+	for i, item := range or.Items {
+		if null, ok := item.(*plan.IsNull); ok {
+			if f, ok := null.X.(*plan.Field); ok {
+				missing[f.Name] = i
+			}
+		}
+	}
+	items := append([]plan.Expr(nil), or.Items...)
+	drop := map[int]bool{}
+	for i, item := range items {
+		not, ok := item.(*plan.Not)
+		if !ok {
+			continue
+		}
+		empty, ok := not.X.(*plan.IsEmpty)
+		if !ok {
+			continue
+		}
+		f, ok := empty.X.(*plan.Field)
+		if !ok {
+			continue
+		}
+		if at, ok := missing[f.Name]; ok {
+			blank := &plan.Lit{Span: empty.Span, Kind: plan.String}
+			items[i] = &plan.Not{Span: not.Span, X: &plan.Cmp{Span: empty.Span, Op: plan.Eq, L: empty.X, R: blank}}
+			drop[at] = true
+		}
+	}
+	if len(drop) == 0 {
+		return e
+	}
+	var out []plan.Expr
+	for i, item := range items {
+		if !drop[i] {
+			out = append(out, item)
+		}
+	}
+	return plan.OrOf(out...)
 }

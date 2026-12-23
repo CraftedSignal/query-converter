@@ -17,6 +17,7 @@ func Write(q *plan.Query) plan.Result {
 	}
 	return emit.WritePipe(emit.Dialect{
 		Lang: plan.KQL,
+		Rows: true,
 		Source: func(s *plan.Source, _ *plan.Filter, w *emit.Writer) (string, bool, *emit.Cannot) {
 			return writeSource(s, w)
 		},
@@ -202,9 +203,55 @@ func wrapped(s *plan.Source) *plan.Source {
 }
 
 // writeSource writes the start of a pipeline.
+// columnTypes are the Kusto types of literal values.
+var columnTypes = map[plan.LitKind]string{
+	plan.String: "string", plan.Int: "long", plan.Float: "real", plan.Bool: "bool",
+	plan.Time: "datetime", plan.Duration: "timespan",
+}
+
+// datatable writes rows that the query holds. A column of mixed or unknown
+// values is dynamic.
+func datatable(s *plan.Source, w *emit.Writer) (string, *emit.Cannot) {
+	c := newSpeller(w)
+	columns := make([]string, len(s.Names))
+	for i, name := range s.Names {
+		kind := ""
+		for _, row := range s.Rows {
+			lit, ok := row[i].(*plan.Lit)
+			if !ok {
+				return "", emit.No(plan.NotMapped, "datatable")
+			}
+			switch next := columnTypes[lit.Kind]; {
+			case lit.Kind == plan.Null || next == kind:
+			case kind == "":
+				kind = next
+			case kind == "long" && next == "real" || kind == "real" && next == "long":
+				kind = "real"
+			default:
+				kind = "dynamic"
+			}
+		}
+		if kind == "" {
+			kind = "dynamic"
+		}
+		columns[i] = columnName(name) + ":" + kind
+	}
+	var values []string
+	for _, row := range s.Rows {
+		for _, v := range row {
+			values = append(values, c.value(v))
+		}
+	}
+	return "datatable(" + strings.Join(columns, ", ") + ")[" + strings.Join(values, ", ") + "]", c.no
+}
+
 func writeSource(s *plan.Source, w *emit.Writer) (string, bool, *emit.Cannot) {
 	if o := s.Origin; o != nil && o.Lang == plan.KQL {
 		return o.Text, false, nil
+	}
+	if s.Kind == plan.SourceRows {
+		text, no := datatable(s, w)
+		return text, false, no
 	}
 	if s.Kind == plan.SourceUnion {
 		// Text in brackets or behind union is written as it was.

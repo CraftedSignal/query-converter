@@ -33,7 +33,7 @@ func readFilter(q *plan.Query, tokens []token) plan.Stage {
 		return unreadable(span, q.Text[span.Start:span.End])
 	}
 	q.Notes = append(q.Notes, r.notes...)
-	return &plan.Filter{Span: span, Cond: plan.Simplify(truth.T)}
+	return &plan.Filter{Span: span, Cond: plan.Simplify(plan.Map(plan.Simplify(truth.T), joinMissing))}
 }
 
 func (r *reader) peek() token {
@@ -179,4 +179,87 @@ func (r *reader) operatorAt() int {
 		}
 	}
 	return -1
+}
+
+// joinMissing reads "p is null, or every one of these negations of p holds" as
+// the plain negations: each holds where p has no value, and elsewhere means
+// what it meant with a value. This is how one null alternative stands for
+// several negated tests of a property.
+func joinMissing(e plan.Expr) plan.Expr {
+	or, ok := e.(*plan.Or)
+	if !ok {
+		return e
+	}
+	for i, item := range or.Items {
+		null, ok := item.(*plan.IsNull)
+		if !ok {
+			continue
+		}
+		field, ok := null.X.(*plan.Field)
+		if !ok {
+			continue
+		}
+		for j, other := range or.Items {
+			if i == j {
+				continue
+			}
+			negations := []plan.Expr{other}
+			if and, ok := other.(*plan.And); ok {
+				negations = and.Items
+			}
+			plain, ok := plainNegations(negations, field.Name)
+			if !ok {
+				continue
+			}
+			items := []plan.Expr{plan.AndOf(plain...)}
+			for k, rest := range or.Items {
+				if k != i && k != j {
+					items = append(items, rest)
+				}
+			}
+			return joinMissing(plan.OrOf(items...))
+		}
+	}
+	return e
+}
+
+// plainNegations gives the negations of one property that hold without it too.
+// ok is false unless every item is a negated test of that property.
+func plainNegations(items []plan.Expr, name string) ([]plan.Expr, bool) {
+	out := make([]plan.Expr, len(items))
+	for i, item := range items {
+		not, ok := item.(*plan.Not)
+		if !ok {
+			return nil, false
+		}
+		var of plan.Expr
+		switch x := not.X.(type) {
+		case *plan.Cmp:
+			if _, lit := x.R.(*plan.Lit); lit && x.Op == plan.Eq {
+				of = x.L
+			}
+		case *plan.Match:
+			if _, lit := x.Pattern.(*plan.Lit); lit || x.Kind == plan.Glob {
+				of = x.X
+			}
+		case *plan.In:
+			of = x.X
+			for _, value := range x.Items {
+				if _, lit := value.(*plan.Lit); !lit {
+					of = nil
+				}
+			}
+		case *plan.IsEmpty:
+			// "Has a value that is not empty" becomes "is not the empty text".
+			if field, ok := x.X.(*plan.Field); ok && field.Name == name && !not.Strict {
+				out[i] = &plan.Not{Span: not.Span, X: &plan.Cmp{Span: x.Span, Op: plan.Eq, L: field, R: plan.Str("")}}
+				continue
+			}
+		}
+		if field, ok := of.(*plan.Field); !ok || field.Name != name {
+			return nil, false
+		}
+		out[i] = &plan.Not{Span: not.Span, X: not.X}
+	}
+	return out, true
 }

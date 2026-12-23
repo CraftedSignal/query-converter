@@ -110,6 +110,8 @@ var canonicalNames = map[string]string{
 	plan.FnBase64Encode: "base64_encode_tostring", plan.FnURLDecode: "url_decode",
 	plan.FnURLEncode: "url_encode", plan.FnMD5: "hash_md5", plan.FnSHA1: "hash_sha1",
 	plan.FnSHA256: "hash_sha256",
+	plan.FnSin:    "sin", plan.FnCos: "cos", plan.FnTan: "tan", plan.FnAsin: "asin",
+	plan.FnAcos: "acos", plan.FnAtan: "atan", plan.FnAtan2: "atan2", plan.FnPi: "pi",
 }
 
 var trimNames = map[string]string{plan.FnTrim: "trim", plan.FnLTrim: "trim_start", plan.FnRTrim: "trim_end"}
@@ -211,6 +213,9 @@ func (c *speller) call(x *plan.Call) frag {
 	case plan.FnTimeDiff:
 		if !need(3) {
 			return atom("?")
+		}
+		if x.Lang == plan.KQL && x.Native == "datetime_diff" {
+			return invoke("datetime_diff", args()...)
 		}
 		unit, ok := x.Args[0].(*plan.Lit)
 		if !ok || timeUnits[unit.Text] == "" {
@@ -460,6 +465,9 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 		_, ok := strftime(date.String())
 		return ok
 	}
+	if strings.Contains(format, "%X") {
+		c.w.Note(x.Span, plan.NoteTimeFormat, "%%X is the time of day of the user's locale; it is written as hours, minutes and seconds.")
+	}
 	format = shortForms.Replace(format)
 	for i := 0; i < len(format); i++ {
 		switch {
@@ -481,6 +489,7 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 			switch format[i] {
 			case 'Z':
 				c.w.Note(x.Span, "function-nuance", "KQL times are in UTC; the source writes the name of the user's time zone.")
+				c.w.Note(x.Span, plan.NoteTimeFormat, "The time zone is written as the letters UTC.")
 				text.WriteString("UTC")
 			case '%':
 				text.WriteString("%")

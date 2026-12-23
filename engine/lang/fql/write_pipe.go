@@ -9,7 +9,7 @@ import (
 
 // splitWindows takes the time windows off a condition: they are written as
 // timerange pipes. rest is nil when nothing else remains.
-func splitWindows(cond plan.Expr) (rest plan.Expr, pipes []string) {
+func splitWindows(cond plan.Expr, own bool) (rest plan.Expr, pipes []string) {
 	items := []plan.Expr{cond}
 	if and, ok := cond.(*plan.And); ok {
 		items = and.Items
@@ -17,7 +17,7 @@ func splitWindows(cond plan.Expr) (rest plan.Expr, pipes []string) {
 	var others []plan.Expr
 	seen := map[string]bool{}
 	for _, item := range items {
-		duration, ok := windowOf(item)
+		duration, ok := windowOf(item, own)
 		if !ok {
 			others = append(others, item)
 		} else if !seen[duration] {
@@ -28,17 +28,28 @@ func splitWindows(cond plan.Expr) (rest plan.Expr, pipes []string) {
 	return plan.AndOf(others...), pipes
 }
 
-// windowOf reads "event time >= ago(d)", with the boundary in or out.
-func windowOf(e plan.Expr) (string, bool) {
+// windowOf reads "event time >= ago(d)", with the boundary in or out. FQL text
+// that leaves the boundary out keeps its filter: timerange includes it.
+func windowOf(e plan.Expr, own bool) (string, bool) {
 	cmp, ok := e.(*plan.Cmp)
-	if !ok || cmp.Op != plan.Ge && cmp.Op != plan.Gt {
+	if !ok || cmp.Op != plan.Ge && (own || cmp.Op != plan.Gt) {
 		return "", false
 	}
-	if _, ok := cmp.L.(*plan.EventTime); !ok {
+	if !isEventTime(cmp.L) {
 		return "", false
 	}
 	duration, ok := agoOf(cmp.R)
 	return duration, ok && window.MatchString(duration)
+}
+
+// isEventTime reports whether e is read back from FQL text as the event time:
+// the event time itself, or a field that bears its FQL name.
+func isEventTime(e plan.Expr) bool {
+	if f, ok := e.(*plan.Field); ok {
+		return f.Name == eventTime || f.Name == plan.TimeName
+	}
+	_, ok := e.(*plan.EventTime)
+	return ok
 }
 
 // agoOf returns d of ago(d).
@@ -63,14 +74,15 @@ func writeSort(span plan.Span, keys []plan.SortKey, own bool, w *emit.Writer) (s
 	for i, key := range keys {
 		field, ok := key.Value.(*plan.Field)
 		if t, isTime := key.Value.(*plan.EventTime); isTime {
-			w.Note(t.Span, "assumed-definition", "%s", timeNote)
-			field, ok = &plan.Field{Name: eventTime}, true
+			field, ok = &plan.Field{Span: t.Span, Name: plan.TimeName}, true
 		}
 		if !ok {
 			return "", emit.No(plan.NoEquivalent, "sort-expression")
 		}
 		if field.Name == plan.TimeName {
-			w.Note(field.Span, "assumed-definition", "%s", timeNote)
+			if !own {
+				w.Note(field.Span, "assumed-definition", "%s", timeNote)
+			}
 			field = &plan.Field{Name: eventTime}
 		}
 		part := field.Name + ".asc"
@@ -84,7 +96,7 @@ func writeSort(span plan.Span, keys []plan.SortKey, own bool, w *emit.Writer) (s
 		unplaced = unplaced || key.Nulls != plan.NullsDefault
 	}
 	if unplaced && !own {
-		w.Note(span, "missing-values", "FQL does not say where records without the sort property go.")
+		w.Note(span, plan.NoteRowOrder, "FQL does not say where records without the sort property go.")
 	}
 	return "sort(" + strings.Join(parts, ",") + ")", nil
 }

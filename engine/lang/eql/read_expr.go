@@ -235,8 +235,12 @@ func (r *reader) comparison(n *node, op string) plan.Truth {
 			return r.opaqueTruth(n.at, plan.NotMapped, "compare-null")
 		}
 		subject := r.value(other)
-		if f, ok := subject.(*plan.Field); ok {
-			// "?" changes nothing in a null test, and writers always set it.
+		// "?" changes nothing in a null test, and writers always set it.
+		inner := subject
+		if at, ok := inner.(*plan.Index); ok {
+			inner = at.X
+		}
+		if f, ok := inner.(*plan.Field); ok {
 			f.Optional = false
 		}
 		return negate(plan.Known(&plan.IsNull{Span: n.at, X: subject}), op == "!=")
@@ -316,6 +320,12 @@ func (r *reader) pattern(n *node, x *eqlparser.PatternExpr) plan.Truth {
 	}
 	left := r.value(subject)
 	if x.Kind == eqlparser.PatternRegex {
+		for i, text := range texts {
+			var ok bool
+			if texts[i], ok = luceneRegex(text); !ok {
+				return r.opaqueTruth(n.at, plan.NotMapped, "regex-syntax")
+			}
+		}
 		return r.anyOf(n, patterns, func(i int, at plan.Span) plan.Expr {
 			return &plan.Match{Span: n.at, Kind: plan.Regex, X: left, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: texts[i]},
 				CI: ci, Full: true, Flavor: plan.EQL}
@@ -518,7 +528,16 @@ func (r *reader) value(n *node) plan.Expr {
 	case *eqlparser.Literal:
 		return literal(n.at, x)
 	case *eqlparser.Field:
-		return &plan.Field{Span: n.at, Name: x.Name(), Optional: x.Optional}
+		field := &plan.Field{Span: n.at, Name: x.Name(), Optional: x.Optional}
+		// An index at the end reads a member of an array, as in the other
+		// languages; one inside a path stays part of the name.
+		if last := len(x.Path) - 1; last > 0 && x.Path[last].IsIndex && !x.Path[last-1].IsIndex {
+			at := strings.LastIndexByte(field.Name, '[')
+			key := &plan.Lit{Span: n.at, Kind: plan.Int, Text: strconv.Itoa(x.Path[last].Index)}
+			field.Name = field.Name[:at]
+			return &plan.Index{Span: n.at, X: field, Key: key}
+		}
+		return field
 	case *eqlparser.Unary:
 		inner := r.value(n.kids[0])
 		if x.Op != "-" {
@@ -540,4 +559,33 @@ func (r *reader) value(n *node) plan.Expr {
 	}
 	// A test used as a value would lose its null result.
 	return r.opaqueExpr(n.at, plan.NotMapped, "test-as-value")
+}
+
+// luceneRegex says a regular expression of EQL without Lucene's own operators:
+// "@" is any text. ok is false for the operators that other regular expressions
+// do not have: the empty language "#", "&", "~", quoted text and the number
+// range "<1-9>".
+func luceneRegex(pattern string) (string, bool) {
+	var b strings.Builder
+	class := false
+	for i := 0; i < len(pattern); i++ {
+		c := pattern[i]
+		switch {
+		case c == '\\' && i+1 < len(pattern):
+			b.WriteByte(c)
+			i++
+			c = pattern[i]
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case strings.IndexByte(`#&~<"`, c) >= 0:
+			return "", false
+		case c == '@':
+			b.WriteString(".*")
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String(), true
 }

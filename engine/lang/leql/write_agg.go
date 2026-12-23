@@ -140,6 +140,9 @@ func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
 				return emit.No(plan.NotMapped, clTimeslice)
 			}
 			slice = size
+			if k.Name != plan.TimeName {
+				out.w.Note(a.Span, plan.NoteColumnName, "LEQL cannot name the time slices.")
+			}
 			continue
 		}
 		name := k.Name
@@ -167,6 +170,10 @@ func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
 	calc, no := out.calculation(a.Aggs[0])
 	if no != nil {
 		return no
+	}
+	// LEQL calls the result by its calculation and cannot rename it.
+	if named, err := out.parser(calc).calculation(); err != nil || named.Name != a.Aggs[0].Name {
+		out.w.Note(a.Span, plan.NoteColumnName, "LEQL names the result after its calculation: %s.", calc)
 	}
 	out.agg = a
 	if len(keys) > 0 {
@@ -240,6 +247,10 @@ func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		default:
 			return "", refuse("sort")
 		}
+		// A group may have no value of a sum or the like; a count always has one.
+		if fn := a.Aggs[0].Fn; field == a.Aggs[0].Name && k.Nulls != plan.NullsDefault && !own && fn != plan.AggCount && fn != plan.AggDCount {
+			out.w.Note(span, plan.NoteRowOrder, "LEQL does not say where a group without a value sorts.")
+		}
 	}
 	return "sort(" + strings.Join(specs, ", ") + ")", nil
 }
@@ -256,3 +267,6 @@ func (out *writer) limit(n string, tail bool) (string, *emit.Cannot) {
 	}
 	return "limit(" + n + ")", nil
 }
+
+// parser reads written text back.
+func (out *writer) parser(text string) *parser { return &parser{text: text, toks: lex(text)} }

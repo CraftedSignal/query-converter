@@ -233,6 +233,27 @@ func (c *speller) presentAt(st plan.Stage, name string) bool {
 	return false
 }
 
+// readsWholeRow reports whether a step takes a value out of the text of the
+// whole row, which KQL has no column for.
+func readsWholeRow(st plan.Stage) bool {
+	if x, ok := st.(*plan.Extract); ok {
+		_, row := x.From.(*plan.AnyField)
+		return row
+	}
+	x, ok := st.(*plan.Extend)
+	if !ok {
+		return false
+	}
+	for _, set := range x.Sets {
+		if c, ok := set.Value.(*plan.Call); ok && c.Fn == plan.FnExtract && len(c.Args) > 0 {
+			if _, row := c.Args[0].(*plan.AnyField); row {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // keyGuards drops the rows without a key, for a step of another language that
 // does so: KQL keeps them as a group of their own.
 func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
@@ -243,10 +264,13 @@ func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
 	}
 	var lines []string
 	stages := c.w.Query().Root.Stages
+	// A step that is not written says nothing about which rows are left.
+	unwritten := false
 	for i, have := range stages {
-		if have == st && plan.KeysPresent(stages, i) {
+		if have == st && !unwritten && plan.KeysPresent(stages, i) {
 			return nil
 		}
+		unwritten = unwritten || readsWholeRow(have)
 	}
 	for _, key := range keys {
 		value := key.Value
@@ -254,7 +278,7 @@ func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
 			value = plan.F(key.Name)
 		}
 		reads := plan.Reads(value)
-		known := len(reads) > 0
+		known := len(reads) > 0 && !unwritten
 		for _, name := range reads {
 			known = known && c.presentAt(st, name)
 		}
@@ -682,6 +706,9 @@ func (c *speller) join(x *plan.Join) ([]string, *emit.Cannot) {
 }
 
 func (c *speller) lookup(x *plan.Lookup) ([]string, *emit.Cannot) {
+	if isProfile(x) {
+		return line("invoke " + fileProfile + "(" + c.column(x.Keys[0].Left, x.Span) + ")")
+	}
 	on, no := c.joinKeys(x.Keys)
 	if no != nil {
 		return nil, no
@@ -730,6 +757,34 @@ func (c *speller) lookup(x *plan.Lookup) ([]string, *emit.Cannot) {
 }
 
 // extract writes the capture groups of a regular expression as columns.
+var groupName = regexp.MustCompile(`^\(\?P<[^>]*>`)
+
+// unnamed removes the names of the capture groups of an RE2 pattern.
+func unnamed(pattern string) string {
+	var b strings.Builder
+	set := false // inside [...]
+	for i := 0; i < len(pattern); i++ {
+		switch {
+		case pattern[i] == '\\' && i+1 < len(pattern):
+			b.WriteString(pattern[i : i+2])
+			i++
+			continue
+		case pattern[i] == '[':
+			set = true
+		case pattern[i] == ']':
+			set = false
+		case !set:
+			if m := groupName.FindString(pattern[i:]); m != "" {
+				b.WriteByte('(')
+				i += len(m) - 1
+				continue
+			}
+		}
+		b.WriteByte(pattern[i])
+	}
+	return b.String()
+}
+
 func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
 	if _, row := x.From.(*plan.AnyField); row {
 		return nil, emit.No(plan.NotMapped, "extract")
@@ -741,8 +796,12 @@ func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
 	re := regexp.MustCompile(pattern)
 	var groups []int
 	for _, name := range x.Names {
-		if i := re.SubexpIndex(name); i > 0 {
-			groups = append(groups, i)
+		// Of groups with one name, the last one gives the column its value.
+		for i := re.NumSubexp(); i > 0; i-- {
+			if re.SubexpNames()[i] == name {
+				groups = append(groups, i)
+				break
+			}
 		}
 	}
 	if len(groups) != len(x.Names) {
@@ -754,10 +813,20 @@ func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
 			groups = append(groups, i+1)
 		}
 	}
+	if !c.own {
+		// The groups are read by number, and RE2 takes no name twice.
+		pattern = unnamed(pattern)
+	}
 	from := c.value(x.From)
-	items := make([]string, len(x.Names))
+	last := map[string]int{}
 	for i, name := range x.Names {
-		items[i] = c.column(name, x.Span) + " = extract(" + quote(pattern) + ", " + strconv.Itoa(groups[i]) + ", " + from + ")"
+		last[name] = i
+	}
+	var items []string
+	for i, name := range x.Names {
+		if last[name] == i {
+			items = append(items, c.column(name, x.Span)+" = extract("+quote(pattern)+", "+strconv.Itoa(groups[i])+", "+from+")")
+		}
 	}
 	if len(items) == 0 {
 		return nil, emit.No(plan.NotMapped, "extract")

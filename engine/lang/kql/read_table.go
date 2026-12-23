@@ -165,6 +165,9 @@ func (r *reader) columns(p *plan.Pipeline, depth int) (first string, named, know
 			return name, named && !more, known
 		}
 	}
+	if s.Kind == plan.SourceRows && len(s.Names) > 0 {
+		return s.Names[0], len(s.Names) == 1 && !more, true
+	}
 	if s.Kind == plan.SourceOpaque && s.Origin != nil {
 		if m := declared.FindStringSubmatch(s.Origin.Text); m != nil {
 			return m[1] + m[2], false, true
