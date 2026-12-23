@@ -898,6 +898,8 @@ func TestDumpRunningWindow(t *testing.T) {
 		{"the row before", &Aggregate{Scope: Running, Aggs: last, Window: "1", SkipCurrent: true}, "aggregate running window=1 before by [] [p=last($x)]"},
 		{"the last five rows of the group", &Aggregate{Scope: Running, Keys: []Key{{Name: "k"}}, Aggs: last, Window: "5"}, "aggregate running window=5 by [k] [p=last($x)]"},
 		{"the rows before, all of them", &Aggregate{Scope: Running, Aggs: last, SkipCurrent: true}, "aggregate running before by [] [p=last($x)]"},
+		{"the row before of all rows, when it has the key", &Aggregate{Scope: Running, Keys: []Key{{Name: "k"}}, Aggs: last, Window: "1", SkipCurrent: true, AcrossKeys: true},
+			"aggregate running window=1 across-keys before by [k] [p=last($x)]"},
 	} {
 		if got := DumpStage(c.st); got != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
@@ -909,5 +911,19 @@ func TestDumpRunningWindow(t *testing.T) {
 	}
 	if same(&Aggregate{Scope: Running, Aggs: last}, &Aggregate{Scope: Running, Aggs: last, Window: "1", SkipCurrent: true}) {
 		t.Error("the value of the row before and the value of the row itself compare as one step")
+	}
+	byKey := []Key{{Name: "k"}}
+	if same(&Aggregate{Scope: Running, Keys: byKey, Aggs: last, Window: "1", SkipCurrent: true},
+		&Aggregate{Scope: Running, Keys: byKey, Aggs: last, Window: "1", SkipCurrent: true, AcrossKeys: true}) {
+		t.Error("the row before with the same key and the row before of all rows compare as one step")
+	}
+	// Without keys there is one window, and without a window nothing to count.
+	if !same(&Aggregate{Scope: Running, Aggs: last, Window: "1", SkipCurrent: true},
+		&Aggregate{Scope: Running, Aggs: last, Window: "1", SkipCurrent: true, AcrossKeys: true}) {
+		t.Error("a window across keys differs from a window where there is no key")
+	}
+	if !same(&Aggregate{Scope: Running, Keys: byKey, Aggs: last, SkipCurrent: true},
+		&Aggregate{Scope: Running, Keys: byKey, Aggs: last, SkipCurrent: true, AcrossKeys: true}) {
+		t.Error("across keys differs where there is no window")
 	}
 }

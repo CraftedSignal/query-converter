@@ -287,8 +287,16 @@ type Aggregate struct {
 	// the row itself when SkipCurrent is set. SPL streamstats window=5 is
 	// Window "5"; current=f is SkipCurrent; KQL prev(x) is last(x) with
 	// Window "1" and SkipCurrent. Both are empty for the other scopes.
+	//
+	// With keys, the window holds the last Window rows that have the keys
+	// of the row (SPL streamstats window=5 global=f by k). AcrossKeys says
+	// it is counted over all rows instead, and the aggregation takes those
+	// of them that have the row's keys (SPL window=5 by k, where global is
+	// true unless the query says otherwise; KQL prev(x) where prev(k) == k).
+	// It says nothing without keys or without a window.
 	Window      string
 	SkipCurrent bool
+	AcrossKeys  bool
 }
 
 // Key is one group-by key.

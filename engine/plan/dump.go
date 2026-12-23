@@ -210,6 +210,9 @@ func DumpStage(st Stage) string {
 		if x.Window != "" {
 			head += " window=" + x.Window
 		}
+		if x.AcrossKeys {
+			head += " across-keys"
+		}
 		if x.SkipCurrent {
 			head += " before"
 		}

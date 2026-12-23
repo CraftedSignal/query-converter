@@ -396,6 +396,10 @@ func (c *canon) stage(st Stage) []Stage {
 		if c.loose.Missing || len(x.Keys) == 0 {
 			x.KeepMissing = false
 		}
+		if x.Window == "" || len(x.Keys) == 0 {
+			// One window, or none to count rows in.
+			x.AcrossKeys = false
+		}
 		if first := c.firstRow(x); first != nil {
 			return first
 		}
@@ -744,6 +748,18 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 		}
 		return stages
 	case *Aggregate:
+		if x.Scope == Running && x.SkipCurrent && x.Window == "" && len(x.Aggs) > 0 {
+			// The last value of the rows before is the value of the row
+			// before, where every row has one.
+			every := true
+			for _, a := range x.Aggs {
+				every = every && a.Fn == AggLast && len(a.Args) == 1 && a.Cond == nil &&
+					(c.loose.Missing || has(stages, len(stages), a.Args[0]))
+			}
+			if every {
+				x.Window = "1"
+			}
+		}
 		return c.aggregate(stages, x)
 	case *Dedup:
 		if rest, keep, ok := c.unfilled(stages, x.Keys, nil, x.KeepMissing); ok {
