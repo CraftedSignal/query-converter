@@ -1840,7 +1840,8 @@ func (c *canon) node(e Expr) Expr {
 // test the other way round. The same goes for a value that is there whenever
 // its fields are (total). The plain negation of such a test of a field holds
 // for the rows without the field as well: "is not below the number" is "is
-// at least the number, or has no value".
+// at least the number, or has no value"; the same for a sum of fields, which
+// is there exactly when every one of them is.
 func (c *canon) turned(e Expr) Expr {
 	switch x := e.(type) {
 	case *And:
@@ -1854,12 +1855,31 @@ func (c *canon) turned(e Expr) Expr {
 		case x.Strict:
 			return opposite
 		default:
-			if f, ok := opposite.L.(*Field); ok {
-				return OrOf(opposite, c.null(f))
+			if fields := Reads(opposite.L); summed(opposite.L) && len(fields) > 0 {
+				items := []Expr{opposite}
+				for _, name := range fields {
+					items = append(items, c.null(F(name)))
+				}
+				return OrOf(items...)
 			}
 		}
 	}
 	return e
+}
+
+// summed reports whether a value is a field, a number, or a sum, a difference
+// or a product of such values: it is there exactly when every field it reads
+// is.
+func summed(e Expr) bool {
+	switch x := e.(type) {
+	case *Field:
+		return true
+	case *Lit:
+		return number(x)
+	case *Arith:
+		return (x.Op == "+" || x.Op == "-" || x.Op == "*") && summed(x.L) && summed(x.R)
+	}
+	return false
 }
 
 func (c *canon) eachTurned(items []Expr) []Expr {
@@ -2585,8 +2605,13 @@ func required(e Expr, strict, empty bool) map[string]int {
 		return shared(x.Items, func(item Expr) map[string]int { return required(item, strict, empty) })
 	case *Not:
 		if empty, ok := x.X.(*IsEmpty); ok {
-			// "Is not empty": the field has text.
-			if f, ok := empty.X.(*Field); ok {
+			// "Is not empty": the field has text, and so has the field whose
+			// member does.
+			of := empty.X
+			if member, ok := of.(*Index); ok {
+				of = member.X
+			}
+			if f, ok := of.(*Field); ok {
 				return map[string]int{f.Name: texted}
 			}
 		}
@@ -2612,6 +2637,14 @@ func leaf(e Expr, empty bool) map[string]int {
 		return map[string]int{name: valued}
 	}
 	if cmp, ok := e.(*Cmp); ok {
+		if lit, isLit := cmp.R.(*Lit); isLit && number(lit) && summed(cmp.L) {
+			// A sum compared with a number: every field of it holds one.
+			out := map[string]int{}
+			for _, name := range Reads(cmp.L) {
+				out[name] = texted
+			}
+			return out
+		}
 		// Two fields compared: the test does not hold for a row without
 		// one of them.
 		left, isLeft := testedField(cmp.L)
