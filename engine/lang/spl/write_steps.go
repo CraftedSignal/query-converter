@@ -13,13 +13,20 @@ func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
 	if prefix, address, ok := located(st); ok {
 		return p.iplocation(prefix, address)
 	}
-	st, steps, no := p.lookedUp(st)
+	written := st
+	st, steps, globs, no := p.lookedUp(st)
 	if no != nil {
 		return "", no
 	}
 	text, no := p.plain(st)
 	if len(steps) > 0 && no == nil {
-		text = strings.Join(append(steps, text), p.br())
+		lines := append(steps, text)
+		// The columns of the lookup are not part of the query: they go once
+		// the step has read them, unless a later step leaves them out itself.
+		if !p.consumed(written) {
+			lines = append(lines, "fields - "+strings.Join(globs, " "))
+		}
+		text = strings.Join(lines, p.br())
 	}
 	return text, no
 }
@@ -78,7 +85,7 @@ func (p *printer) sortKeys(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		case *plan.Field:
 			name = column(x.Name)
 			if k.Nulls == plan.NullsFirst && !p.present(x.Name) {
-				p.note(span, "missing-values", "SPL puts rows without the sort field last.")
+				p.note(span, plan.NoteRowOrder, "SPL puts rows without the sort field last.")
 			}
 		case *plan.EventTime:
 			name = timeField
@@ -370,7 +377,7 @@ func (p *printer) extend(x *plan.Extend) (string, *emit.Cannot) {
 				return text, nil
 			}
 		}
-		if input, path, ok := jsonPath(set.Value); ok {
+		if input, path, ok := jsonPath(set.Value); ok && !extracted(set.Value) {
 			if from, field := fieldName(input); field {
 				text := "spath input=" + column(from) + " path=" + word(path)
 				if set.Name != path {
@@ -684,4 +691,54 @@ func (p *printer) extract(x *plan.Extract) (string, *emit.Cannot) {
 		text += "field=" + column(from) + " "
 	}
 	return text + quote(expression), nil
+}
+
+// extracted reports members read by json_extract, which is written back as it
+// is and not as spath.
+func extracted(e plan.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *plan.Index:
+			e = x.X
+		case *plan.Call:
+			return x.Fn == plan.FnParseJSON && x.Native == "json_extract"
+		default:
+			return false
+		}
+	}
+}
+
+// consumed reports whether the columns a step is written with are gone after
+// it or after a later step of its pipeline: an aggregation and a table leave
+// out what they do not name.
+func (p *printer) consumed(st plan.Stage) bool {
+	pipe := find(p.w.Query().Root, func(x *plan.Pipeline) bool {
+		for _, s := range x.Stages {
+			if s == st {
+				return true
+			}
+		}
+		return false
+	})
+	later := []plan.Stage{st}
+	if pipe != nil {
+		for i, s := range pipe.Stages {
+			if s == st {
+				later = pipe.Stages[i:]
+			}
+		}
+	}
+	for _, s := range later {
+		switch x := s.(type) {
+		case *plan.Aggregate:
+			if x.Scope == plan.PerGroup {
+				return true
+			}
+		case *plan.Project:
+			if x.Mode == plan.Keep {
+				return true
+			}
+		}
+	}
+	return false
 }

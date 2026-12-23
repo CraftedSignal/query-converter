@@ -172,7 +172,16 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 		return "", no
 	}
 	var cut, keys, fill []string
-	before := copies
+	// A copy of the event time comes just before the time is cut: a reading
+	// takes the two together.
+	var before, times []string
+	for _, step := range copies {
+		if strings.HasSuffix(step, "="+timeField) {
+			times = append(times, step)
+		} else {
+			before = append(before, step)
+		}
+	}
 	for _, k := range a.Keys {
 		if strings.Contains(k.Name, "*") {
 			return "", emit.No(plan.NotMapped, "stats-wildcard")
@@ -181,7 +190,7 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 		bucket, inline := bucketOf(k)
 		// A span in the BY clause, which the pinned SPL parser rejects, is
 		// only needed when an aggregate reads the time before it is cut.
-		inline = inline && !p.foreign() && reads(a, k.Name)
+		inline = inline && !p.foreign() && reads(a, k.Name) && !p.copiesTime()
 		if inline {
 			item += " span=" + bucket
 		}
@@ -207,7 +216,7 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 	if len(fill) > 0 {
 		before = append(before, `fillnull value="" `+strings.Join(fill, " "))
 	}
-	before = append(before, cut...)
+	before = append(append(before, times...), cut...)
 	if aggs == "" {
 		// Only the distinct keys remain.
 		aggs, after = "count", append(after, "fields - count")
@@ -233,7 +242,7 @@ func (p *printer) keptValues(a *plan.Aggregate) (*plan.Aggregate, []string, *emi
 		if k.Value == nil || sameField(k.Value, k.Name) || !reads(out, k.Name) {
 			continue
 		}
-		if _, inline := bucketOf(k); inline && !p.foreign() {
+		if _, inline := bucketOf(k); inline && !p.foreign() && !p.copiesTime() {
 			continue
 		}
 		spelled := spelledName(k.Name)
@@ -261,9 +270,10 @@ func (p *printer) keptValues(a *plan.Aggregate) (*plan.Aggregate, []string, *emi
 	return out, steps, nil
 }
 
-// unused gives a field name the query does not mention.
+// unused gives a field name the query does not mention. The plan is asked, not
+// the text: a helper column that reading the query has taken away is free again.
 func (p *printer) unused(name string) string {
-	text := p.w.Query().Text
+	text := plan.Dump(p.w.Query())
 	free := name
 	for n := 2; strings.Contains(text, free); n++ {
 		free = name + "_" + strconv.Itoa(n)
@@ -448,4 +458,10 @@ func reads(a *plan.Aggregate, name string) bool {
 
 func (p *printer) keysPresent() bool {
 	return p.stages != nil && plan.KeysPresent(p.stages, p.at)
+}
+
+// copiesTime reports a query that keeps a copy of the event time for its
+// aggregates and cuts the time before them, and is written that way again.
+func (p *printer) copiesTime() bool {
+	return strings.Contains(p.w.Query().Text, "eval source_time=_time")
 }

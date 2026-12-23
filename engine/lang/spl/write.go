@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -22,6 +23,7 @@ func Write(q *plan.Query) plan.Result {
 	return emit.WritePipe(emit.Dialect{
 		Lang:   plan.SPL,
 		Source: out.source,
+		Rows:   true,
 		Placeholder: func(n, total int) string {
 			if total == 1 {
 				return placeholder
@@ -128,6 +130,10 @@ func (p *printer) source(s *plan.Source, lead *plan.Filter, w *emit.Writer) (str
 		group = []plan.Stage{lead}
 	}
 	head := ""
+	if s.Kind == plan.SourceRows {
+		text, no := rowsData(s)
+		return text, false, no
+	}
 	switch o := s.Origin; {
 	case o != nil && o.Lang == plan.SPL:
 		first, _, _ := strings.Cut(o.Text, " ")
@@ -325,4 +331,49 @@ func filled(k plan.Key) (string, bool) {
 		return "", false
 	}
 	return l.Text, true
+}
+
+// rowsData writes rows given in the query as the data of makeresults, in
+// JSON, which keeps a number apart from text.
+func rowsData(s *plan.Source) (string, *emit.Cannot) {
+	var rows []string
+	for _, row := range s.Rows {
+		if len(row) != len(s.Names) {
+			return "", emit.No(plan.NotMapped, "rows")
+		}
+		cells := make([]string, len(row))
+		for i, cell := range row {
+			l, ok := cell.(*plan.Lit)
+			if !ok {
+				return "", emit.No(plan.NotMapped, "rows")
+			}
+			value := ""
+			switch {
+			case l.Kind == plan.Null:
+				value = "null"
+			case l.Kind == plan.Bool:
+				value = l.Text
+			case number(l) && json.Valid([]byte(l.Text)):
+				value = l.Text
+			case l.Kind == plan.String:
+				value = jsonString(l.Text)
+			default:
+				return "", emit.No(plan.NotMapped, "rows")
+			}
+			cells[i] = jsonString(s.Names[i]) + ":" + value
+		}
+		rows = append(rows, "{"+strings.Join(cells, ",")+"}")
+	}
+	if len(rows) == 0 || len(s.Names) == 0 {
+		return "", emit.No(plan.NotMapped, "rows")
+	}
+	return "| makeresults format=json data=" + quote("["+strings.Join(rows, ",")+"]"), nil
+}
+
+func jsonString(s string) string {
+	var out strings.Builder
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s) // text always encodes
+	return strings.TrimSuffix(out.String(), "\n")
 }

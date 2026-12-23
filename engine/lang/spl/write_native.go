@@ -17,7 +17,7 @@ var specialChars = `([^A-Za-z0-9 ])`
 
 // escaped writes a value as an expression that matches its text.
 func escaped(value string) string {
-	return "replace(" + value + ", " + quote(specialChars) + ", " + quote(`\\\\\\1`) + ")"
+	return "replace(" + value + ", " + quote(specialChars) + ", " + quote(`\\\1`) + ")"
 }
 
 func stringLit(e plan.Expr) (string, bool) {

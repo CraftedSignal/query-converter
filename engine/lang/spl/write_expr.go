@@ -248,6 +248,13 @@ func (p *printer) negation(n *plan.Not) (piece, *emit.Cannot) {
 		}
 		return piece{}, emit.No(plan.NotMapped, "negation")
 	}
+	if c, ok := n.X.(*plan.Call); ok && c.Fn == plan.FnArrayHas && !n.Strict {
+		// A search that finds nothing has no value.
+		t, no := p.condition(n.X)
+		if rest, found := strings.CutPrefix(t, "isnotnull("); found && no == nil {
+			return atomic("isnull(" + rest), nil
+		}
+	}
 	read := operands(n.X)
 	if !allTotal(read) {
 		// if() takes an unknown test as false, so this is the plain negation.
@@ -447,10 +454,7 @@ const lucene = plan.LuceneOperators
 func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 	subject := m.X
 	if _, anyField := subject.(*plan.AnyField); anyField {
-		if m.Kind != plan.Regex {
-			return piece{}, emit.No(plan.NotMapped, "free-text")
-		}
-		subject = plan.F("_raw")
+		subject = plan.F(rawField)
 	}
 	if m.Kind == plan.CIDR {
 		x, no := p.value(subject)
@@ -471,7 +475,7 @@ func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 		return x, no
 	}
 	lit, isLit := m.Pattern.(*plan.Lit)
-	if around, ok := fieldPatterns[m.Kind]; ok && !isLit && p.foreign() {
+	if around, ok := fieldPatterns[m.Kind]; ok && !isLit {
 		return p.fieldMatch(x, m, around[0], around[1])
 	}
 	switch m.Kind {
@@ -486,6 +490,10 @@ func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 		pattern := lit.Text
 		if m.Full {
 			pattern = "^(?:" + pattern + ")$"
+		}
+		// The dot of an EQL expression also stands for a line break.
+		if m.Flavor == plan.EQL && !strings.HasPrefix(pattern, "(?s)") {
+			pattern = "(?s)" + pattern
 		}
 		if m.Flavor == plan.EQL && strings.ContainsAny(lit.Text, lucene) {
 			p.note(m.Span, "regex-dialect", "The expression uses characters that SPL reads literally.")

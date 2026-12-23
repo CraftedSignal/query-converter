@@ -731,7 +731,7 @@ index=a | rex "(?<n>[0-9]+)"
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extract $_raw "(?<n>[0-9]+)" [n]
+extract $* "(?<n>[0-9]+)" [n]
 
 @@ case: rex sed is kept
 index=a | rex mode=sed "s/a/b/g"
@@ -747,7 +747,7 @@ spl
 source named [] origin source spl "index=a"
 filter (regex $c "^a.*")
 filter (not (regex $d "x"))
-filter (regex $_raw "y+")
+filter (regex $* "y+")
 
 @@ case: lookup
 index=a | lookup threats ip AS src OUTPUT category AS cat, score
@@ -1297,3 +1297,156 @@ index=a | spath input=t path="{0}.id" output=d
 spl
 source named [] origin source spl "index=a"
 extend d=(index (index parse_json($t) 0) "id")
+
+@@ case: json_extract is a chain of members
+index=a | eval u=json_extract(t, "a{0}.b"), v=spath(t, "c")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential u=(index (index (index parse_json($t) "a") 0) "b"), v=(index parse_json($t) "c")
+
+@@ case: a test of the raw event is a test of the whole event
+index=a | where match(_raw, "w{3}")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (regex $* "w{3}")
+
+@@ case: rex without a field reads the whole event
+index=a | rex "id=(?<id>\d+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extract $* "id=(?<id>\\d+)" [id]
+
+@@ case: an anchored mvfind asks for a value of the list
+index=a | where isnotnull(mvfind(x, "^a\.b$"))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter array_has($x "a.b")
+
+@@ case: a term of another field
+index=a | where match(x, "(?i)(^|[^0-9A-Za-z])" . replace(y, "([^A-Za-z0-9 ])", "\\\\\\1") . "($|[^0-9A-Za-z])")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (term~ $x $y)
+
+@@ case: a guarded replace of the whole value takes a group
+index=a | eval p=if(match(c, "id=(\d+)"), replace(c, "^[\s\S]*?(?:id=(\d+))[\s\S]*$", "\1"), null())
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend p=extract($c "id=(\\d+)" 1)
+
+@@ case: ISO spellings and a number are a time held as text
+index=a | eval t=coalesce(strptime(x, "%Y-%m-%dT%H:%M:%S.%N%Z"), strptime(x, "%Y-%m-%dT%H:%M:%S%Z"), tonumber(x))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend t=totime($x)
+
+@@ case: strptime of a literal is that moment
+index=a | where t >= strptime("2026-02-08", "%Y-%m-%d")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (ge $t time(2026-02-08))
+
+@@ case: rounding toward zero is the conversion to a whole number
+index=a | eval n=if(tonumber(x)<0, ceiling(tonumber(x)), floor(tonumber(x)))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend n=toint($x)
+
+@@ case: a marked left join with the unmatched rows kept is an anti join
+index=a | join type=left k [search index=b | eval matched=1 | table k matched] | where isnull(matched) | fields - matched
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join leftanti on [k=k] {source named [] origin source spl "index=b"}
+
+@@ case: a list cut after aggregation is its limit
+index=a | stats values(x) AS v BY k | eval v=mvindex(v, 0, 9)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [k] [v=values($x) max 10]
+
+@@ case: a sort by a column computed and removed around it
+index=a | eval k=coalesce(x,0) | sort 0 -k | fields - k
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [coalesce($x 0) desc nulls-last]
+
+@@ case: a copy of the event time kept for the aggregates before the bucket
+index=a | eval t=_time | bin span=1h _time | stats min(t) AS first BY _time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time=bin($@time span(1h))] [first=min($@time)]
+
+@@ case: copies that let one eval read its input
+index=a | eval h=x | eval x=1, y=h | fields - h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend x=1, y=$x
+
+@@ case: iplocation around the step that asks for the place
+index=a | iplocation prefix=ip_geo_ ip | eval c=ip_geo_Country | fields - ip_geo_*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend c=(index ?kql:geo_info_from_ip_address($ip) "country")
+
+@@ case: whole units counted toward zero are the time difference
+index=a | eval m=if(a<b, -floor((b-a)/60), floor((a-b)/60))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend m=time_diff("minute" $a $b)
+
+@@ case: rows written as data are the source
+| makeresults format=json data="[{\"a\":1,\"b\":\"x\"},{\"a\":2,\"b\":null}]" | where a>1
+@@ plan
+spl
+source rows [a, b] [(1 "x") (2 null)]
+filter (gt $a 1)
+
+@@ case: rows written as CSV are the source
+| makeresults format=csv data="a,b
+1,x"
+@@ plan
+spl
+source rows [a, b] [(1 "x")]
+
+@@ case: one row set by eval is the source
+| makeresults | eval a=1, b="x"
+@@ plan
+spl
+source rows [a, b] [(1 "x")]
+
+@@ case: a value rounded down to a multiple
+index=a | eval h=floor(t/3600)*3600
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend h=bin($t 3600)
+
+@@ case: the pieces a literal cuts a text into give its count
+index=a | eval n=coalesce(mvcount(split(replace(x, "a\.b", "§§"), "§§")), 1) - 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend n=count_of($x "a.b")
+
+@@ case: angles are radians
+index=a | eval s=sin(x), t=atan2(y, x), p=pi()
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential s=sin($x), t=atan2($y $x), p=pi()

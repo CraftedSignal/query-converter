@@ -273,10 +273,20 @@ func (p *printer) computed(cond plan.Expr) (plan.Expr, []string, *emit.Cannot) {
 	}
 	var steps []string
 	var failed *emit.Cannot
+	// The sub-queries stay the ones the query holds.
+	held := map[plan.Span]*plan.Pipeline{}
+	plan.Walk(cond, func(e plan.Expr) {
+		if x, ok := e.(*plan.InQuery); ok {
+			held[x.Span] = x.Sub
+		}
+	})
 	out := plan.Map(cond, func(e plan.Expr) plan.Expr {
 		x, ok := e.(*plan.InQuery)
 		if !ok || failed != nil {
 			return e
+		}
+		if sub := held[x.Span]; sub != nil {
+			x.Sub = sub
 		}
 		if _, named := fieldName(x.X); named {
 			return e
@@ -286,16 +296,28 @@ func (p *printer) computed(cond plan.Expr) (plan.Expr, []string, *emit.Cannot) {
 			failed = no
 			return e
 		}
-		name := "match_value"
-		if len(steps) > 0 {
-			name += itoa(len(steps) + 1)
-		}
+		name := computedName(len(steps))
 		steps = append(steps, "eval "+name+"="+v.text)
 		copied := *x
 		copied.X = &plan.Field{Name: name}
 		return &copied
 	})
 	return out, steps, failed
+}
+
+func computedName(n int) string {
+	if n == 0 {
+		return "match_value"
+	}
+	return "match_value" + itoa(n+1)
+}
+
+func computedNames(n int) []string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = computedName(i)
+	}
+	return names
 }
 
 // filter writes a filter that does not stand on the first search line.
@@ -308,7 +330,12 @@ func (p *printer) filter(cond plan.Expr) (string, *emit.Cannot) {
 	if no != nil {
 		return "", no
 	}
-	return strings.Join(append(steps, text), p.br()), nil
+	lines := append(steps, text)
+	if len(steps) > 0 {
+		// The computed values are not part of the query.
+		lines = append(lines, "fields - "+strings.Join(computedNames(len(steps)), " "))
+	}
+	return strings.Join(lines, p.br()), nil
 }
 
 func (p *printer) tests(cond plan.Expr) (string, *emit.Cannot) {

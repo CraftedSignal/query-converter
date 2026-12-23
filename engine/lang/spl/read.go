@@ -40,6 +40,7 @@ func Read(text string) *plan.Query {
 	for _, p := range append([]*plan.Pipeline{q.Root}, subPipelines(q.Root, nil)...) {
 		namedRenames(p.Stages)
 	}
+	idioms(q)
 	return plan.Finish(q, timeField)
 }
 

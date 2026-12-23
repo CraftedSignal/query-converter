@@ -26,6 +26,9 @@ var functions = map[string]signature{
 	"strftime": {plan.FnFormatTime, 2, 2}, "strptime": {plan.FnParseTime, 2, 2}, "now": {plan.FnNow, 0, 0},
 	"mvcount": {plan.FnArrayLen, 1, 1}, "mvjoin": {plan.FnArrayJoin, 2, 2}, "mvdedup": {plan.FnArrayDistinct, 1, 1},
 	"mvsort": {plan.FnArraySort, 1, 1}, "mvappend": {plan.FnArrayConcat, 1, -1},
+	"sin": {plan.FnSin, 1, 1}, "cos": {plan.FnCos, 1, 1}, "tan": {plan.FnTan, 1, 1},
+	"asin": {plan.FnAsin, 1, 1}, "acos": {plan.FnAcos, 1, 1}, "atan": {plan.FnAtan, 1, 1},
+	"atan2": {plan.FnAtan2, 2, 2}, "pi": {plan.FnPi, 0, 0},
 	"md5": {plan.FnMD5, 1, 1}, "sha1": {plan.FnSHA1, 1, 1}, "sha256": {plan.FnSHA256, 1, 1}, "sha512": {plan.FnSHA512, 1, 1},
 }
 
@@ -56,6 +59,11 @@ func testArity(name string, n int) bool {
 func (r *reader) function(n *node) plan.Expr {
 	span := n.span()
 	name := strings.ToLower(n.name)
+	if name == "coalesce" {
+		if out, ok := r.timeOfText(n); ok {
+			return out
+		}
+	}
 	switch name {
 	case "isnull", "isnotnull", "like", "match", "cidrmatch", "in":
 		if testArity(name, len(n.kids)) {
@@ -63,7 +71,17 @@ func (r *reader) function(n *node) plan.Expr {
 		}
 	case "if":
 		if len(n.kids) == 3 {
-			return call(plan.FnIf, n.name, span, plan.Simplify(r.truth(n.kids[0]).T), r.value(n.kids[1]), r.value(n.kids[2]))
+			if out, ok := r.capture(n); ok {
+				return out
+			}
+			args := []plan.Expr{plan.Simplify(r.truth(n.kids[0]).T), r.value(n.kids[1]), r.value(n.kids[2])}
+			if out, ok := truncated(args, span); ok {
+				return out
+			}
+			if out, ok := timeBetween(args, span); ok {
+				return out
+			}
+			return call(plan.FnIf, n.name, span, args...)
 		}
 	case "case":
 		if len(n.kids) >= 2 && len(n.kids)%2 == 0 {
@@ -83,6 +101,14 @@ func (r *reader) function(n *node) plan.Expr {
 	args := make([]plan.Expr, len(n.kids))
 	for i, k := range n.kids {
 		args[i] = r.value(k)
+	}
+	switch {
+	case name == "json_object" && len(args) > 0 && len(args)%2 == 0:
+		return call(plan.FnBag, n.name, span, args...)
+	case name == "strptime" && len(args) == 2:
+		if out, ok := momentOf(args, span); ok {
+			return out
+		}
 	}
 	switch name {
 	case "true", "false":
@@ -106,6 +132,14 @@ func (r *reader) function(n *node) plan.Expr {
 			if key, ok := args[1].(*plan.Lit); ok && key.Kind == plan.String {
 				object := call(plan.FnParseJSON, n.name, span, args[0])
 				return &plan.Index{Span: span, X: object, Key: key}
+			}
+		}
+	case "json_extract", "spath":
+		if len(args) == 2 {
+			if path, ok := stringLit(args[1]); ok {
+				if out, ok := jsonMembers(call(plan.FnParseJSON, n.name, span, args[0]), path, span); ok {
+					return out
+				}
 			}
 		}
 	case "mvindex":

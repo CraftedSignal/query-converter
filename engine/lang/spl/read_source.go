@@ -1,7 +1,10 @@
 package spl
 
 import (
+	"encoding/csv"
+	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -39,6 +42,7 @@ func (c *command) generating() bool {
 	switch {
 	case c.name == "loadjob" || c.name == "savedsearch":
 		c.opaqueSource(plan.External, c.name)
+	case c.name == "makeresults" && c.data():
 	case stored[c.name]:
 		c.opaqueSource(plan.DataSource, c.name)
 	case generators[c.name]:
@@ -97,4 +101,110 @@ func (c *command) from() {
 	default:
 		c.p.Source = c.namedSource(quoteMarks.Replace(m[2]), c.text())
 	}
+}
+
+// data reads makeresults with the rows written as its data. Other arguments
+// make rows of their own.
+func (c *command) data() bool {
+	opts, toks := options(c.toks, "format", "data")
+	text, ok := opts["data"]
+	if !ok || len(toks) != 0 || len(opts) != 2 {
+		return false
+	}
+	read := jsonRows
+	switch strings.ToLower(opts["format"].value) {
+	case "json":
+	case "csv":
+		read = csvRows
+	default:
+		return false
+	}
+	names, rows, ok := read(text.value)
+	if !ok || len(names) == 0 || len(rows) == 0 {
+		return false
+	}
+	for _, row := range rows {
+		for _, v := range row {
+			v.(*plan.Lit).Span = c.span
+		}
+	}
+	c.p.Source = &plan.Source{Span: c.span, Kind: plan.SourceRows, Names: names, Rows: rows}
+	return true
+}
+
+// jsonRows reads an array of objects that all name the same columns, in the
+// order of the first.
+func jsonRows(text string) ([]string, [][]plan.Expr, bool) {
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	open := func(want json.Delim) bool {
+		t, err := dec.Token()
+		return err == nil && t == want
+	}
+	if !open('[') {
+		return nil, nil, false
+	}
+	var names []string
+	var rows [][]plan.Expr
+	for dec.More() {
+		if !open('{') {
+			return nil, nil, false
+		}
+		var row []plan.Expr
+		for dec.More() {
+			key, err := dec.Token()
+			name, isName := key.(string)
+			if err != nil || !isName {
+				return nil, nil, false
+			}
+			if rows == nil {
+				names = append(names, name)
+			} else if len(row) >= len(names) || names[len(row)] != name {
+				return nil, nil, false
+			}
+			value, err := dec.Token()
+			if err != nil {
+				return nil, nil, false
+			}
+			cell := &plan.Lit{}
+			switch v := value.(type) {
+			case nil:
+				cell.Kind = plan.Null
+			case string:
+				cell.Kind, cell.Text = plan.String, v
+			case bool:
+				cell.Kind, cell.Text = plan.Bool, strconv.FormatBool(v)
+			case json.Number:
+				cell.Kind, cell.Text = plan.Int, v.String()
+				if strings.ContainsAny(cell.Text, ".eE") {
+					cell.Kind = plan.Float
+				}
+			default:
+				return nil, nil, false
+			}
+			row = append(row, cell)
+		}
+		if !open('}') || len(row) != len(names) {
+			return nil, nil, false
+		}
+		rows = append(rows, row)
+	}
+	_, err := dec.Token()
+	return names, rows, err == nil
+}
+
+func csvRows(text string) ([]string, [][]plan.Expr, bool) {
+	records, err := csv.NewReader(strings.NewReader(text)).ReadAll()
+	if err != nil || len(records) < 2 {
+		return nil, nil, false
+	}
+	var rows [][]plan.Expr
+	for _, record := range records[1:] {
+		row := make([]plan.Expr, len(record))
+		for i, v := range record {
+			row[i] = literal(v, false, plan.Span{})
+		}
+		rows = append(rows, row)
+	}
+	return records[0], rows, true
 }

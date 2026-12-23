@@ -101,14 +101,23 @@ func (r *reader) truth(n *node) plan.Truth {
 			break
 		}
 		switch name {
-		case "isnull":
-			return plan.Known(&plan.IsNull{Span: span, X: r.value(n.kids[0])})
-		case "isnotnull":
-			return plan.TNot(plan.Known(&plan.IsNull{Span: span, X: r.value(n.kids[0])}))
+		case "isnull", "isnotnull":
+			x := r.value(n.kids[0])
+			test := plan.TNot(plan.Known(&plan.IsNull{Span: span, X: x}))
+			if has, ok := found(x); ok {
+				test = plan.Known(has)
+			}
+			if name == "isnull" {
+				return plan.TNot(test)
+			}
+			return test
 		case "like":
 			return r.like(n, n.kids[0], n.kids[1])
 		case "match":
 			x, re := r.value(n.kids[0]), r.value(n.kids[1])
+			if test, value, ok := valueMatch(x, re, span); ok {
+				return known(test, span, x, value)
+			}
 			return known(&plan.Match{Span: span, Kind: plan.Regex, X: x, Pattern: re, Flavor: plan.SPL}, span, x, re)
 		case "cidrmatch":
 			network, x := r.value(n.kids[0]), r.value(n.kids[1])
@@ -243,7 +252,14 @@ func (r *reader) value(n *node) plan.Expr {
 		}
 		return call(plan.FnConcat, ".", span, args...)
 	case "-", "*", "/", "%":
-		return &plan.Arith{Span: span, Op: n.op, L: r.value(n.kids[0]), R: r.value(n.kids[1])}
+		a := &plan.Arith{Span: span, Op: n.op, L: r.value(n.kids[0]), R: r.value(n.kids[1])}
+		if out, ok := multipleBelow(a); ok {
+			return out
+		}
+		if out, ok := pieces(a); ok {
+			return out
+		}
+		return a
 	case "call":
 		return r.function(n)
 	}

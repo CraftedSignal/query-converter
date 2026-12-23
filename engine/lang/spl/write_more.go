@@ -152,7 +152,7 @@ func (p *printer) iplocation(prefix string, address plan.Expr) (string, *emit.Ca
 
 // lookedUp writes, before a step that asks where an address is, the command
 // that looks it up, and gives the step reading the command's fields.
-func (p *printer) lookedUp(st plan.Stage) (plan.Stage, []string, *emit.Cannot) {
+func (p *printer) lookedUp(st plan.Stage) (plan.Stage, []string, []string, *emit.Cannot) {
 	asked := false
 	for _, e := range plan.StageExprs(st) {
 		plan.Walk(e, func(n plan.Expr) {
@@ -161,9 +161,9 @@ func (p *printer) lookedUp(st plan.Stage) (plan.Stage, []string, *emit.Cannot) {
 		})
 	}
 	if !asked {
-		return st, nil, nil
+		return st, nil, nil, nil
 	}
-	var steps []string
+	var steps, globs []string
 	var failed *emit.Cannot
 	prefixes := map[string]string{}
 	lookUp := func(address plan.Expr) (string, bool) {
@@ -182,6 +182,7 @@ func (p *printer) lookedUp(st plan.Stage) (plan.Stage, []string, *emit.Cannot) {
 			return "", false
 		}
 		steps = append(steps, step)
+		globs = append(globs, column(prefix+"*"))
 		prefixes[name] = prefix
 		return prefix, true
 	}
@@ -213,7 +214,7 @@ func (p *printer) lookedUp(st plan.Stage) (plan.Stage, []string, *emit.Cannot) {
 		return c
 	}
 	out := plan.MapStage(plan.MapStage(st, member), whole)
-	return out, steps, failed
+	return out, steps, globs, failed
 }
 
 // object writes an object literal.

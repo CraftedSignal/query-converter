@@ -21,6 +21,8 @@ var spelled = map[string]string{
 	plan.FnFormatTime: "strftime", plan.FnParseTime: "strptime", plan.FnURLDecode: "urldecode",
 	plan.FnArrayLen: "mvcount", plan.FnArrayJoin: "mvjoin", plan.FnArrayDistinct: "mvdedup",
 	plan.FnArraySort: "mvsort", plan.FnArrayConcat: "mvappend",
+	plan.FnSin: "sin", plan.FnCos: "cos", plan.FnTan: "tan", plan.FnAsin: "asin", plan.FnAcos: "acos",
+	plan.FnAtan: "atan", plan.FnAtan2: "atan2", plan.FnPi: "pi",
 	plan.FnMD5: "md5", plan.FnSHA1: "sha1", plan.FnSHA256: "sha256", plan.FnSHA512: "sha512",
 }
 
@@ -185,8 +187,12 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 			}
 		}
 	case plan.FnToInt:
-		p.note(c.Span, "function-nuance", "tonumber keeps a fraction that the source's conversion to a whole number drops.")
-		return form("tonumber", c.Args...)
+		if len(c.Args) == 1 {
+			// Rounding toward zero drops the fraction, as the conversion does.
+			v, cannot := p.value(c.Args[0])
+			number := "tonumber(" + v.text + ")"
+			return atomic("if(" + number + "<0, ceiling(" + number + "), floor(" + number + "))"), cannot
+		}
 	case plan.FnLog2:
 		if len(c.Args) == 1 {
 			return form("log", c.Args[0], whole("2"))
@@ -212,9 +218,15 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 	case plan.FnTimeDiff:
 		if len(c.Args) == 3 {
 			if unit, ok := c.Args[0].(*plan.Lit); ok && timeDiffSeconds[unit.Text] > 0 {
-				diff := &plan.Arith{Op: "-", L: c.Args[1], R: c.Args[2]}
+				later, earlier := c.Args[1], c.Args[2]
+				size := whole(itoa(timeDiffSeconds[unit.Text]))
+				units := func(from, to plan.Expr) plan.Expr {
+					return call(plan.FnFloor, "floor", c.Span, &plan.Arith{Op: "/", L: &plan.Arith{Op: "-", L: from, R: to}, R: size})
+				}
 				p.note(c.Span, "function-nuance", "The difference counts complete units, not crossed unit boundaries.")
-				return form("floor", &plan.Arith{Op: "/", L: diff, R: whole(itoa(timeDiffSeconds[unit.Text]))})
+				// Whole units are counted toward zero in both directions.
+				return p.value(call(plan.FnIf, "if", c.Span, &plan.Cmp{Op: plan.Lt, L: later, R: earlier},
+					&plan.Neg{X: units(earlier, later)}, units(later, earlier)))
 			}
 		}
 	case plan.FnBin:

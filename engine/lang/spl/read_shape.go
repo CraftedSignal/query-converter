@@ -213,7 +213,7 @@ func (c *command) rex() ([]plan.Stage, error) {
 	if f, ok := opts["field"]; ok {
 		from = f.value
 	}
-	out := &plan.Extract{Span: c.span, From: &plan.Field{Span: c.span, Name: from}, Regex: evalString(toks[0].inner())}
+	out := &plan.Extract{Span: c.span, From: event(from, c.span), Regex: evalString(toks[0].inner())}
 	for _, m := range namedGroup.FindAllStringSubmatch(out.Regex, -1) {
 		out.Names = append(out.Names, m[1])
 	}
@@ -239,7 +239,7 @@ func (c *command) regex() ([]plan.Stage, error) {
 	if value.kind != tString {
 		return nil, errSyntax
 	}
-	var cond plan.Expr = &plan.Match{Span: c.span, Kind: plan.Regex, X: &plan.Field{Span: c.span, Name: subject},
+	var cond plan.Expr = &plan.Match{Span: c.span, Kind: plan.Regex, X: event(subject, c.span),
 		Pattern: &plan.Lit{Span: span(value), Kind: plan.String, Text: evalString(value.inner())}, Flavor: plan.SPL}
 	if op == "!=" {
 		// Events that lack the field do not match and are retained.
@@ -385,7 +385,7 @@ func (c *command) spath() ([]plan.Stage, error) {
 	if len(toks) == 1 && isName(toks[0]) && path == "" {
 		path, toks = toks[0].name(), nil
 	}
-	if path == "" || len(toks) != 0 || strings.ContainsAny(path, "@/*") || strings.ContainsAny(elementStep.ReplaceAllString(path, ""), "{}") {
+	if len(toks) != 0 {
 		return nil, errNotMapped
 	}
 	input, output := "_raw", path
@@ -395,21 +395,9 @@ func (c *command) spath() ([]plan.Stage, error) {
 	if o, ok := opts["output"]; ok {
 		output = o.value
 	}
-	var value plan.Expr = call(plan.FnParseJSON, "spath", c.span, &plan.Field{Span: c.span, Name: input})
-	for _, part := range strings.Split(path, ".") {
-		if part == "" {
-			return nil, errSyntax
-		}
-		name := elementStep.ReplaceAllString(part, "")
-		if name != "" {
-			if !strings.HasPrefix(part, name) {
-				return nil, errNotMapped
-			}
-			value = &plan.Index{Span: c.span, X: value, Key: &plan.Lit{Span: c.span, Kind: plan.String, Text: name}}
-		}
-		for _, m := range elementStep.FindAllStringSubmatch(part, -1) {
-			value = &plan.Index{Span: c.span, X: value, Key: &plan.Lit{Span: c.span, Kind: plan.Int, Text: m[1]}}
-		}
+	value, ok := jsonMembers(call(plan.FnParseJSON, "spath", c.span, &plan.Field{Span: c.span, Name: input}), path, c.span)
+	if !ok {
+		return nil, errNotMapped
 	}
 	c.r.assume(c.span, "spath reads JSON or XML; it is read as JSON.")
 	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: output, Value: value}}}}, nil
