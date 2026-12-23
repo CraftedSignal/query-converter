@@ -156,40 +156,116 @@ func wholeUnread(q *plan.Query) bool {
 // judge is shown with the note "not-checked".
 //
 // A text that holds several queries (plan.WhatStatement) gives one translated
-// query each, in order, with an empty line between them.
+// query each, in order, with an empty line between them. A further query has
+// the comments right above it and sees the bindings before it.
 func Translate(source, target, query string, accepts Check) Outcome {
+	return translateFrom(source, target, query, 0, accepts)
+}
+
+// translateFrom is Translate for a text whose queries start after from: what
+// is before that place is blank but for the bindings of the queries before.
+func translateFrom(source, target, query string, from int, accepts Check) Outcome {
 	q := Read(source, query)
 	if q.Draft {
 		return Outcome{Draft: true}
 	}
-	rest := further(q)
+	rest := further(q, from)
 	if len(rest) == 0 {
 		return translateOne(q, target, accepts)
 	}
+	starts := make([]int, len(rest))
+	for i, part := range rest {
+		starts[i] = max(above(q, part.Span.Start), from)
+	}
 	// Read the first query again on its own, so that its plan and everything
 	// carried from it cover its own text only.
-	out := Translate(source, target, query[:rest[0].Span.Start], accepts)
-	for _, part := range rest {
-		next := Translate(source, target, part.Text, accepts)
+	out := translateFrom(source, target, query[:starts[0]], from, accepts)
+	for i, part := range rest {
+		before, offset := bindings(q, starts[i])
+		next := translateFrom(source, target, before+query[starts[i]:part.Span.End], len(before), accepts)
 		if out.Draft || next.Draft {
 			return Outcome{Draft: true}
 		}
-		out = join(out, next, part.Span.Start)
+		out = join(out, next, offset)
 	}
 	return out
 }
 
 // further returns the blocks of q that hold a further query, in source
-// order. A block at the very start is not one: something must come first.
-func further(q *plan.Query) []*plan.Opaque {
+// order. A block that does not start after from is not one: something must
+// come first.
+func further(q *plan.Query, from int) []*plan.Opaque {
 	var rest []*plan.Opaque
 	for _, block := range q.Blocks {
-		if block.What == plan.WhatStatement && block.Lang == q.Lang && !block.Carrier && block.Span.Start > 0 {
+		if block.What == plan.WhatStatement && block.Lang == q.Lang && !block.Carrier && block.Span.Start > from {
 			rest = append(rest, block)
 		}
 	}
 	return rest
 }
+
+// above returns where the comment lines right above a further query begin, or
+// start, the place of the query itself, when no such line is there. They say
+// something about the query they stand above.
+func above(q *plan.Query, start int) int {
+	for moved := true; moved; {
+		moved = false
+		for _, block := range q.Blocks {
+			if block.Reason != plan.Comment || block.Span.Empty() || block.Span.End > start {
+				continue
+			}
+			line := strings.LastIndexByte(q.Text[:block.Span.Start], '\n') + 1
+			if strings.TrimSpace(q.Text[block.Span.End:start]) == "" && strings.TrimSpace(q.Text[line:block.Span.Start]) == "" {
+				start, moved = line, true
+			}
+		}
+	}
+	return start
+}
+
+// bindings returns the text of q before start with only its bindings left and
+// everything else blank, so that every place in it is the place in the whole
+// text; a further query that starts there reads the names they bind. offset
+// is where the text that follows it starts in the whole text: 0 after the
+// blanked text, and start when q has no bindings and nothing is put before.
+func bindings(q *plan.Query, start int) (before string, offset int) {
+	out := []byte(q.Text[:start])
+	keep := make([]bool, start)
+	any := false
+	for _, let := range q.Lets {
+		if let.Span.Empty() || let.Span.End >= start {
+			continue
+		}
+		any = true
+		end := let.Span.End
+		for end < start && strings.IndexByte(" \t\r\n", out[end]) >= 0 {
+			end++
+		}
+		if end < start && out[end] == statementEnd {
+			end++
+		} else {
+			// The statement ends where the next one starts.
+			end = let.Span.End
+			out[end] = statementEnd
+			end++
+		}
+		for i := let.Span.Start; i < end; i++ {
+			keep[i] = true
+		}
+	}
+	if !any {
+		return "", start
+	}
+	for i := range out {
+		if !keep[i] && out[i] != '\n' {
+			out[i] = ' '
+		}
+	}
+	return string(out), 0
+}
+
+// statementEnd ends a binding in the one language that has them (Kusto).
+const statementEnd = ';'
 
 // join appends the outcome of a further query that starts at offset in the
 // source text.

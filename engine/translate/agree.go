@@ -151,12 +151,14 @@ func copied(q *plan.Query) *plan.Query {
 }
 
 // without returns a copy of q without the parts that are carried as text: a
-// binding (and with it the data of a query that starts from it), a step, one
-// condition of a filter, a data source the model does not describe.
+// binding nothing could put in place (and with it the data of a query that
+// starts from it), a step, one condition of a filter, a data source the model
+// does not describe.
 func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 	// A binding kept as text is not the steps of a query that has them in
 	// place: a language without bindings gets them written where they are
-	// read, and each step there is written or carried by itself.
+	// read (plan.InlineLets, as every writer does), and each step there is
+	// written or carried by itself.
 	bound := map[plan.Span]bool{}
 	for _, let := range q.Lets {
 		bound[let.Span] = true
@@ -186,7 +188,7 @@ func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 		return false
 	}
 	held := func(span plan.Span) bool { return at(span, false, false) }
-	out := copied(q)
+	out := copied(plan.InlineLets(q).Query)
 	var lets []*plan.Let
 	gone := map[string]bool{}
 	for _, let := range out.Lets {

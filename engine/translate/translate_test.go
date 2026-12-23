@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -40,6 +41,11 @@ import (
 //     none, a result column the language names itself (declared in a note).
 //     Or it hides one: another field under that name, a place the source
 //     does name, another name without the note.
+// 12. A text with several queries: a further query is read without the
+//     bindings before it, so a name it reads is taken for a field and the
+//     steps of a table it starts from are gone. Or it gets more than the
+//     bindings: a comment or a step of the query before it comes out twice.
+//     Or what it carries points into another text than the whole one.
 
 func TestNoTextIsNotExact(t *testing.T) {
 	cases := []struct{ source, target, query string }{
@@ -163,8 +169,10 @@ func TestCompare(t *testing.T) {
 	whole := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("a.+b"), Full: true}
 	part := &plan.Match{Kind: plan.Regex, X: plan.F("a"), Pattern: plan.Str("^a.+b$")}
 
-	// A query that reads a binding. Carried, the binding is the data the
-	// query starts from, which the result names with its placeholder.
+	// A query that reads a binding whose steps the reader could read. A
+	// language without bindings gets those steps written into the place that
+	// reads them, also when the binding stays as text for another kept part
+	// that names it.
 	bound := func() *plan.Query {
 		q := query(keep(at(40, 48), eq(at(40, 48), "a", "x")))
 		q.Root.Source = &plan.Source{Span: at(33, 37), Kind: plan.SourceLet, Names: []string{"Base"}}
@@ -173,6 +181,15 @@ func TestCompare(t *testing.T) {
 		return q
 	}
 	binding := plan.Carried{Lang: plan.KQL, Text: "let Base = T | where b == 'y'", Reason: plan.NotMapped, What: "let", Span: at(0, 30)}
+	// A query that reads a binding nobody could read. Carried, the binding is
+	// the data the query starts from, which the result names with its
+	// placeholder.
+	unreadable := func() *plan.Query {
+		q := bound()
+		q.Lets = []*plan.Let{{Span: at(0, 30), Name: "Base",
+			Opaque: &plan.Opaque{Span: at(0, 30), Lang: plan.KQL, Text: binding.Text, Reason: plan.NotMapped, What: "let"}}}
+		return q
+	}
 	// The same binding with its step in the query that reads it: a language
 	// without bindings gets them written into the place that reads them, and
 	// the binding stays as text only for another kept part that names it. A
@@ -209,8 +226,15 @@ func TestCompare(t *testing.T) {
 	}{
 		// 7.
 		{"the same test", query(keep(at(0, 14), a)), read(keep(plan.Span{}, a)), nil, nil, Same},
-		{"a binding kept as text is the data the query starts from", bound(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
-		{"a binding that is in no text", bound(), read(keep(plan.Span{}, a)), nil, nil, Differs},
+		{"a binding nobody could read, kept as text, is the data the query starts from",
+			unreadable(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
+		{"a binding nobody could read that is in no text", unreadable(), read(keep(plan.Span{}, a)), nil, nil, Differs},
+		{"a binding kept as text and read by the query, its step written where the query reads it",
+			bound(), read(keep(plan.Span{}, b), keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
+		{"a binding kept as text and read by the query, its step gone",
+			bound(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Differs},
+		{"a binding in no text, its step written where the query reads it",
+			bound(), read(keep(plan.Span{}, b), keep(plan.Span{}, a)), nil, nil, Same},
 		{"a binding kept as text, its step written where the query reads it",
 			inPlace(), read(keep(plan.Span{}, b), keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Same},
 		{"a binding kept as text, its step in the query gone",
@@ -279,6 +303,37 @@ func TestCompare(t *testing.T) {
 		}
 		if after := plan.Dump(c.q); after != before {
 			t.Errorf("%s: the comparison changed the plan it compares", c.name)
+		}
+	}
+}
+
+// 12. A further query means what it means as a text of its own with the
+// bindings before it: that text is written here by hand.
+func TestFurtherQuerySeesBindings(t *testing.T) {
+	bindings := "let Bad = dynamic([\"a.example\", \"b.example\"]);\nlet Recent = T | where n > 1;\n"
+	first := "// one\n" + bindings + "Events\n| where Url has_any (Bad)\n| take 3"
+	second := "// two\nRecent\n| where Url has_any (Bad)\n| take 5"
+	text := first + "\n\n" + second
+	for _, target := range []string{plan.SPL, plan.LEQL} {
+		alone := Translate(plan.KQL, target, first, nil)
+		own := Translate(plan.KQL, target, bindings+second, nil)
+		out := Translate(plan.KQL, target, text, nil)
+		if want := alone.Text + "\n\n" + own.Text; out.Text != want {
+			t.Errorf("%s:\n got\n%s\n want\n%s", target, out.Text, want)
+		}
+		if out.Agreement != Same || own.Agreement != Same {
+			t.Errorf("%s: agreement %q (%s), of the second query alone %q", target, out.Agreement, out.Difference, own.Agreement)
+		}
+		if len(out.Carried) != len(alone.Carried)+len(own.Carried) {
+			t.Errorf("%s: %d parts carried, want %d and %d", target, len(out.Carried), len(alone.Carried), len(own.Carried))
+		}
+		for _, c := range out.Carried {
+			if c.Span.Empty() {
+				continue
+			}
+			if c.Span.End > len(text) || !strings.Contains(text[c.Span.Start:c.Span.End], strings.TrimSpace(c.Text)) {
+				t.Errorf("%s: carried %q is not at %d-%d of the whole text", target, c.Text, c.Span.Start, c.Span.End)
+			}
 		}
 	}
 }
