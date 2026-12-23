@@ -720,3 +720,17 @@ where(NOT a/ OR a != "")
 leql
 source none
 filter (not (eq $a ""))
+
+@@ case: the guarded test for text is read inside a longer choice
+where(x=1 OR NOT a/ OR a != "")
+@@ plan
+leql
+source none
+filter (or (eq $x 1) (not (eq $a "")))
+
+@@ case: a truth value is its text
+where(active=true AND locked!=false)
+@@ plan
+leql
+source none
+filter (and (eq $active "true") (not! (eq $locked "false")))

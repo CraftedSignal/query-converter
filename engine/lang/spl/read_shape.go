@@ -4,6 +4,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -467,11 +468,22 @@ func (c *command) returned() ([]plan.Stage, error) {
 // are.
 func (c *command) everyMatch(x *plan.Extract) ([]plan.Stage, error) {
 	groups := captureGroups(x.Regex)
-	if len(x.Names) != 1 || groups != 1 {
+	if len(x.Names) != 1 || groups < 1 {
 		return nil, errNotMapped
 	}
 	pattern := &plan.Lit{Span: c.span, Kind: plan.String, Text: namedGroup.ReplaceAllString(x.Regex, "(")}
-	value := &plan.Call{Span: c.span, Native: "extract_all", Lang: plan.KQL, Args: []plan.Expr{pattern, x.From}}
+	args := []plan.Expr{pattern, x.From}
+	if groups > 1 {
+		// The one named group of several is selected by its number.
+		at := namedGroup.FindStringIndex(x.Regex)
+		if at == nil {
+			return nil, errNotMapped
+		}
+		number := captureGroups(x.Regex[:at[0]]) + 1
+		list := &plan.Call{Span: c.span, Fn: plan.FnArray, Args: []plan.Expr{&plan.Lit{Span: c.span, Kind: plan.Int, Text: strconv.Itoa(number)}}}
+		args = []plan.Expr{pattern, list, x.From}
+	}
+	value := &plan.Call{Span: c.span, Native: "extract_all", Lang: plan.KQL, Args: args}
 	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: x.Names[0], Value: value}}}}, nil
 }
 

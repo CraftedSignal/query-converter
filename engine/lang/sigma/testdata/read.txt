@@ -692,7 +692,8 @@ detection:
 sigma
 source none
 filter (eq $a 1)
-opaque not-mapped sigma near "detection:\n    a:\n        a: 1\n    b:\n        b: 1\n    condition: a | near b"
+opaque not-mapped sigma near "| near b"
+opaque not-mapped sigma near "b:\n        b: 1"
 
 @@ case: an aggregation outside the syntax is kept
 detection:
@@ -703,7 +704,60 @@ detection:
 sigma
 source none
 filter (eq $a 1)
-opaque unreadable sigma aggregation "detection:\n    s:\n        a: 1\n    condition: s | group_by(u) | where count(distinct(ip)) > 1"
+opaque unreadable sigma aggregation "| group_by(u) | where count(distinct(ip)) > 1"
+
+@@ case: count of distinct values written out
+detection:
+    s:
+        a: 1
+    condition: s | count(distinct ip) by u > 1
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [u] [count=dcount($ip)]
+filter (gt $count 1)
+
+@@ case: the time frame of an aggregation nobody read is kept beside it
+detection:
+    s:
+        a: 1
+    timeframe: 1h
+    condition: s | group_by(u) | where
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| group_by(u) | where"
+opaque unreadable sigma timeframe "timeframe: 1h"
+
+@@ case: an unread aggregation in a quoted condition
+detection:
+    s:
+        a: 1
+    condition: 's | count(1) >= 4 and t'   # why
+    t:
+        b: 2
+@@ plan
+sigma
+block comment sigma " why"
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| count(1) >= 4 and t"
+opaque unreadable sigma aggregation "t:\n        b: 2"
+
+@@ case: an unread aggregation in a block condition
+detection:
+    s:
+        a: 1
+    condition: |
+        s | group_by(u)
+        | where x
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| group_by(u)\n        | where x"
 
 @@ case: an ordered temporal correlation over one data source is a sequence
 title: A

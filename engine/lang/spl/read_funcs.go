@@ -29,6 +29,8 @@ var functions = map[string]signature{
 	"sin": {plan.FnSin, 1, 1}, "cos": {plan.FnCos, 1, 1}, "tan": {plan.FnTan, 1, 1},
 	"asin": {plan.FnAsin, 1, 1}, "acos": {plan.FnAcos, 1, 1}, "atan": {plan.FnAtan, 1, 1},
 	"atan2": {plan.FnAtan2, 2, 2}, "pi": {plan.FnPi, 0, 0},
+	"bit_and": {plan.FnBitAnd, 2, 2}, "bit_or": {plan.FnBitOr, 2, 2}, "bit_xor": {plan.FnBitXor, 2, 2},
+	"bit_not": {plan.FnBitNot, 1, 1}, "bit_shift_left": {plan.FnShiftLeft, 2, 2}, "bit_shift_right": {plan.FnShiftRight, 2, 2},
 	"md5": {plan.FnMD5, 1, 1}, "sha1": {plan.FnSHA1, 1, 1}, "sha256": {plan.FnSHA256, 1, 1}, "sha512": {plan.FnSHA512, 1, 1},
 }
 
@@ -122,8 +124,8 @@ func (r *reader) function(n *node) plan.Expr {
 	case "substr":
 		// SPL counts from 1; the model from 0.
 		if len(args) == 2 || len(args) == 3 {
-			if start, ok := intValue(args[1]); ok && start > 0 {
-				args[1] = &plan.Lit{Span: args[1].Pos(), Kind: plan.Int, Text: strconv.Itoa(start - 1)}
+			if start, ok := intValue(args[1]); !ok || start > 0 {
+				args[1] = fromZero(args[1])
 				return call(plan.FnSubstr, n.name, span, args...)
 			}
 		}
@@ -143,16 +145,14 @@ func (r *reader) function(n *node) plan.Expr {
 			}
 		}
 	case "mvindex":
-		if len(args) == 2 || len(args) == 3 {
-			start, ok := intValue(args[1])
-			if ok && start >= 0 {
-				if len(args) == 2 {
-					return &plan.Index{Span: span, X: args[0], Key: args[1]}
-				}
-				if end, ok := intValue(args[2]); ok && end >= 0 {
-					return call(plan.FnArraySlice, n.name, span, args...)
-				}
+		// Both SPL and the model count a negative position from the end.
+		if len(args) == 2 {
+			if _, text := stringLit(args[1]); !text {
+				return &plan.Index{Span: span, X: args[0], Key: args[1]}
 			}
+		}
+		if len(args) == 3 {
+			return call(plan.FnArraySlice, n.name, span, args...)
 		}
 	case "log":
 		if len(args) == 1 {
@@ -188,4 +188,17 @@ func always(n *node) bool {
 		return strings.EqualFold(n.name, "true") && len(n.kids) == 0
 	}
 	return n.op == "cmp" && (n.name == "=" || n.name == "==") && n.kids[0].op == "num" && n.kids[1].op == "num" && n.kids[0].name == n.kids[1].name
+}
+
+// fromZero gives a position counted from 1 as one counted from 0.
+func fromZero(start plan.Expr) plan.Expr {
+	if n, ok := intValue(start); ok {
+		return &plan.Lit{Span: start.Pos(), Kind: plan.Int, Text: strconv.Itoa(n - 1)}
+	}
+	if sum, ok := start.(*plan.Arith); ok && sum.Op == "+" {
+		if n, ok := intValue(sum.R); ok && n == 1 {
+			return sum.L
+		}
+	}
+	return &plan.Arith{Span: start.Pos(), Op: "-", L: start, R: &plan.Lit{Span: start.Pos(), Kind: plan.Int, Text: "1"}}
 }

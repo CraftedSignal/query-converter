@@ -411,6 +411,16 @@ func (w *writer) cmp(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
 	if !ok {
 		return "", emit.No(plan.NotMapped, "comparison")
 	}
+	// A missing-value test compared with true or false is the test or its
+	// negation; it is never unknown.
+	if lit, ok := c.R.(*plan.Lit); ok && lit.Kind == plan.Bool && c.Op == plan.Eq && isMissingTest(c.L) {
+		test := c.L
+		if (lit.Text == "false") != negated {
+			test = &plan.Not{Span: c.Span, X: test}
+		}
+		text, level, no := w.test(test)
+		return wrap(text, level, levelTest), no
+	}
 	if timeBound(c) {
 		return "", emit.No(plan.NoEquivalent, whatTimeWindow)
 	}
@@ -452,6 +462,14 @@ func (w *writer) cmp(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
 		return left + " != " + right, nil
 	}
 	return not(left + " " + operator + " " + right), nil
+}
+
+func isMissingTest(e plan.Expr) bool {
+	switch e.(type) {
+	case *plan.IsNull, *plan.IsEmpty:
+		return true
+	}
+	return false
 }
 
 func isNull(e plan.Expr) bool {

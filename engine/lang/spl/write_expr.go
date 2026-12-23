@@ -765,9 +765,12 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 			}
 		}
 	}
-	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.Int {
-		v, no := p.value(x.X)
-		return atomic("mvindex(" + v.text + ", " + key.Text + ")"), no
+	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.Int || position(x.Key) {
+		items, no := p.args([]plan.Expr{x.X, x.Key})
+		if no != nil {
+			return piece{}, no
+		}
+		return atomic("mvindex(" + items[0] + ", " + items[1] + ")"), nil
 	}
 	return piece{}, emit.No(plan.NotMapped, "index")
 }
@@ -787,6 +790,18 @@ func jsonText(e plan.Expr) bool {
 		return true
 	case *plan.Call:
 		return x.Fn == plan.FnParseJSON
+	}
+	return false
+}
+
+// position reports a computed member key that is a position in a list: a
+// member of an object is named by text.
+func position(key plan.Expr) bool {
+	switch x := key.(type) {
+	case *plan.Arith:
+		return true
+	case *plan.Call:
+		return x.Fn == plan.FnToInt || x.Fn == plan.FnArrayLen
 	}
 	return false
 }

@@ -137,7 +137,7 @@ func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
 		if call := eventBin(k.Value); call != nil {
 			size, ok := sliceSize(call.Args[1])
 			if !ok || slice != "" {
-				return emit.No(plan.NotMapped, clTimeslice)
+				return refuse(clTimeslice)
 			}
 			slice = size
 			if k.Name != plan.TimeName {

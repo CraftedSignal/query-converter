@@ -23,6 +23,8 @@ var spelled = map[string]string{
 	plan.FnArraySort: "mvsort", plan.FnArrayConcat: "mvappend",
 	plan.FnSin: "sin", plan.FnCos: "cos", plan.FnTan: "tan", plan.FnAsin: "asin", plan.FnAcos: "acos",
 	plan.FnAtan: "atan", plan.FnAtan2: "atan2", plan.FnPi: "pi",
+	plan.FnBitAnd: "bit_and", plan.FnBitOr: "bit_or", plan.FnBitXor: "bit_xor", plan.FnBitNot: "bit_not",
+	plan.FnShiftLeft: "bit_shift_left", plan.FnShiftRight: "bit_shift_right",
 	plan.FnMD5: "md5", plan.FnSHA1: "sha1", plan.FnSHA256: "sha256", plan.FnSHA512: "sha512",
 }
 
@@ -277,6 +279,9 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 			if c.Fn == plan.FnArraySort {
 				p.note(c.Span, "function-nuance", "mvsort orders the values as text.")
 			}
+			if strings.HasPrefix(name, "bit_") {
+				p.note(c.Span, "function-nuance", bitNuance)
+			}
 			return form(name, c.Args...)
 		}
 	}
@@ -359,3 +364,5 @@ func (p *printer) networks(networks []string, address plan.Expr) (piece, *emit.C
 	}
 	return alternatives(parts), no
 }
+
+const bitNuance = "The bit functions of eval need a current Splunk version."

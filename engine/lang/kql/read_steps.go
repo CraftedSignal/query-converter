@@ -152,6 +152,11 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 		n := p.count()
 		p.expect("by")
 		return one(&plan.Top{Span: span, N: n, Keys: p.sortKeys()})
+	case "serialize":
+		if p.done() {
+			return one(p.noEffect(span, "serialize"))
+		}
+		return one(p.extend(span))
 	case "take", "limit":
 		return one(&plan.Limit{Span: span, N: p.count()})
 	case "join":
@@ -159,7 +164,7 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	case "lookup":
 		return one(p.lookup(span))
 	case "union":
-		return one(&plan.Union{Span: span, Branches: p.union()})
+		return one(&plan.Union{Span: span, Branches: p.union(true)})
 	case "mv-expand", "mvexpand":
 		return p.expand(span)
 	case "parse", "parse-where":
@@ -190,6 +195,11 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 // count reads the row count of take and top.
 func (p *parser) count() string {
 	t := p.next()
+	if let := p.r.lets[t.text]; t.kind == tIdent && let != nil && let.Params == nil {
+		if lit, ok := let.Value.(*plan.Lit); ok && lit.Kind == plan.Int {
+			t.kind, t.text = tNumber, lit.Text
+		}
+	}
 	if t.kind == tNumber {
 		if _, err := strconv.ParseUint(t.text, 10, 64); err == nil {
 			return t.text
@@ -255,7 +265,7 @@ func (p *parser) filter(span plan.Span, cond plan.Expr) []plan.Stage {
 	}
 	cond = withoutTrue(cond)
 	if truth(cond) {
-		return []plan.Stage{&plan.Opaque{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.NoEffect, What: "where"}}
+		return []plan.Stage{p.noEffect(span, "where")}
 	}
 	return []plan.Stage{&plan.Filter{Span: span, Cond: cond}}
 }
@@ -724,6 +734,9 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 func (p *parser) searchStep(span plan.Span) []plan.Stage {
 	opts := p.options()
 	p.hints(opts, span, "kind")
+	if p.everything() {
+		return []plan.Stage{p.noEffect(span, "search")}
+	}
 	p.search = true
 	p.searchCS = opts["kind"] == "case_sensitive"
 	if p.done() || p.is("in") {
@@ -734,6 +747,16 @@ func (p *parser) searchStep(span plan.Span) []plan.Stage {
 		p.notMapped()
 	}
 	return p.filter(span, plan.Simplify(cond))
+}
+
+// everything consumes "*" standing alone, the search that keeps every row.
+func (p *parser) everything() bool {
+	return p.pos+1 == p.end && p.accept("*")
+}
+
+// noEffect keeps the text of a step that changes nothing.
+func (p *parser) noEffect(span plan.Span, what string) *plan.Opaque {
+	return &plan.Opaque{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.NoEffect, What: what}
 }
 
 // hasTest reports whether a search predicate is made of tests.

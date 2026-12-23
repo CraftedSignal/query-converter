@@ -1,6 +1,7 @@
 package leql
 
 import (
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -102,6 +103,11 @@ func (out *writer) captured(extracts []plan.Stage, f *plan.Filter) *emit.Cannot 
 	return nil
 }
 
+// isTrue is the test a field means where it stands as a condition.
+func isTrue(f *plan.Field) *plan.Cmp {
+	return &plan.Cmp{Span: f.Span, Op: plan.Eq, L: f, R: &plan.Lit{Span: f.Span, Kind: plan.Bool, Text: "true"}}
+}
+
 // noValue says why a value that is not a field or a literal cannot be written.
 func noValue(e plan.Expr) *emit.Cannot {
 	switch x := e.(type) {
@@ -148,7 +154,14 @@ func (out *writer) expr(e plan.Expr) (string, *emit.Cannot) {
 	case *plan.Or:
 		return out.join(x.Items, " OR ")
 	case *plan.Not:
+		if f, ok := x.X.(*plan.Field); ok {
+			negated := *x
+			negated.X = isTrue(f)
+			return out.not(&negated)
+		}
 		return out.not(x)
+	case *plan.Field:
+		return out.compare(isTrue(x), false)
 	case *plan.Cmp:
 		return out.compare(x, false)
 	case *plan.In:
@@ -172,7 +185,7 @@ func (out *writer) expr(e plan.Expr) (string, *emit.Cannot) {
 		}
 		return "", noValue(x)
 	case *plan.Lit:
-		return "", emit.No(plan.NotMapped, "constant")
+		return "", refuse("constant")
 	}
 	return "", noValue(e)
 }
@@ -204,6 +217,13 @@ func (out *writer) missing(n *plan.Not) []string {
 			names = append(names, name)
 		}
 	}
+	// Of two keys, both guards are written: only so does the text read back
+	// as the plain negation.
+	if cmp, ok := n.X.(*plan.Cmp); ok && len(names) > 0 {
+		if _, keys := cmp.R.(*plan.Field); keys {
+			return plan.Reads(n.X)
+		}
+	}
 	return names
 }
 
@@ -213,6 +233,11 @@ func (out *writer) disjunction(e plan.Expr) bool {
 	case *plan.Or, *plan.IsEmpty:
 		return true
 	case *plan.Not:
+		if f, ok := x.X.(*plan.Field); ok {
+			negated := *x
+			negated.X = isTrue(f)
+			return len(out.missing(&negated)) > 0
+		}
 		return len(out.missing(x)) > 0
 	}
 	return false
@@ -267,18 +292,24 @@ func operand(e plan.Expr, ci bool) (string, *emit.Cannot) {
 	var no *emit.Cannot
 	switch lit.Kind {
 	case plan.String:
-		text, no = quote(lit.Text)
+		// A truth value is its text and is written bare, so both stay one.
+		if lit.Text == "true" || lit.Text == "false" {
+			text = lit.Text
+		} else {
+			text, no = quote(lit.Text)
+		}
 	case plan.Int, plan.Float:
 		text = lit.Text
 		if !numberRe.MatchString(text) {
 			return "", emit.No(plan.NotMapped, "number")
 		}
 	case plan.Bool:
-		return "", emit.No(plan.NotMapped, "boolean-literal")
+		// LEQL has no truth values: the pair of an entry holds their text.
+		return strings.ToLower(lit.Text), nil
 	case plan.Null:
 		return "", refuse("missing-value-test")
 	default:
-		return "", emit.No(plan.NotMapped, "time-literal")
+		return "", refuse("time-literal")
 	}
 	// Letter case does not apply to empty text, and != NOCASE("") reads as
 	// != "".
@@ -289,6 +320,18 @@ func operand(e plan.Expr, ci bool) (string, *emit.Cannot) {
 }
 
 func (out *writer) compare(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
+	// A test compared with true or false is the test or its negation.
+	if lit, ok := c.R.(*plan.Lit); ok && lit.Kind == plan.Bool && c.Op == plan.Eq && isTest(c.L) {
+		test := c.L
+		if strings.EqualFold(lit.Text, "false") != negated {
+			test = &plan.Not{Span: c.Span, X: test}
+		}
+		text, no := out.expr(test)
+		if _, and := test.(*plan.And); and || out.disjunction(test) {
+			text = "(" + text + ")"
+		}
+		return text, no
+	}
 	left, ok := c.L.(*plan.Field)
 	if !ok {
 		return "", noValue(c.L)
@@ -302,7 +345,10 @@ func (out *writer) compare(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
 	switch r := c.R.(type) {
 	case *plan.Field:
 		if c.CI {
-			return "", emit.No(plan.NotMapped, "key-comparison")
+			if c.Op != plan.Eq {
+				return "", refuse("key-comparison")
+			}
+			out.w.Note(c.Pos(), "case-sensitivity", "LEQL compares two keys with their letter case.")
 		}
 		if c.Op == plan.Eq {
 			op = "=="
@@ -314,7 +360,7 @@ func (out *writer) compare(c *plan.Cmp, negated bool) (string, *emit.Cannot) {
 		}
 	default:
 		if lit, ok := c.R.(*plan.Lit); ok && c.Op != plan.Eq && lit.Kind == plan.String && out.q.Lang != plan.LEQL {
-			return "", emit.No(plan.NotMapped, "string-ordering")
+			return "", refuse("string-ordering")
 		}
 		right, no = operand(c.R, c.CI && c.Op == plan.Eq)
 	}
@@ -404,14 +450,21 @@ func (out *writer) match(m *plan.Match, negated bool) (string, *emit.Cannot) {
 				b.WriteString(literalRegex(tok.Lit))
 			}
 		}
+		pattern := b.String() + "$"
 		if whole {
-			return "", emit.No(plan.NotMapped, "wildcard")
+			// A search of the entry finds the pattern anywhere: "any text"
+			// at an end of it says nothing.
+			pattern = "(?s)" + strings.TrimSuffix(strings.TrimPrefix(b.String()+"$", "(?s)^"), "$")
+			pattern = anchored(m.Glob, pattern)
 		}
-		return test(regexValue(b.String()+"$", m.CI)), nil
+		return test(regexValue(pattern, m.CI)), nil
 	}
 	lit, ok := m.Pattern.(*plan.Lit)
 	if !ok {
-		return "", emit.No(plan.NotMapped, "field-reference")
+		if _, field := m.Pattern.(*plan.Field); field {
+			return "", refuse("field-reference")
+		}
+		return "", noValue(m.Pattern)
 	}
 	switch m.Kind {
 	case plan.Contains, plan.Prefix, plan.Suffix:
@@ -467,10 +520,14 @@ func (out *writer) match(m *plan.Match, negated bool) (string, *emit.Cannot) {
 		}
 		return test(regexValue(pattern, m.CI)), nil
 	case plan.CIDR:
-		if whole || !strings.Contains(lit.Text, "/") {
+		value := lit.Text
+		// One address is the block of its full length.
+		if addr, err := netip.ParseAddr(value); err == nil && addr.Zone() == "" {
+			value = netip.PrefixFrom(addr, addr.BitLen()).String()
+		}
+		if whole || !strings.Contains(value, "/") {
 			return "", emit.No(plan.NotMapped, wrapIP)
 		}
-		value := lit.Text
 		if !ipv4Network.MatchString(value) {
 			var no *emit.Cannot
 			if value, no = quote(value); no != nil {
@@ -505,4 +562,29 @@ func fieldName(e plan.Expr) (string, bool) {
 		return plan.TimeName, true
 	}
 	return "", false
+}
+
+// anchored keeps the ends of a glob that does not start or end with any text.
+func anchored(glob []plan.GlobTok, pattern string) string {
+	body := strings.TrimPrefix(pattern, "(?s)")
+	if len(glob) > 0 && glob[0].Any {
+		body = strings.TrimPrefix(body, ".*")
+	} else {
+		body = "^" + body
+	}
+	if n := len(glob); n > 0 && glob[n-1].Any {
+		body = strings.TrimSuffix(body, ".*")
+	} else {
+		body += "$"
+	}
+	return "(?s)" + body
+}
+
+// isTest reports whether e is a condition by its form.
+func isTest(e plan.Expr) bool {
+	switch e.(type) {
+	case *plan.And, *plan.Or, *plan.Not, *plan.Cmp, *plan.In, *plan.Match, *plan.IsNull, *plan.IsEmpty:
+		return true
+	}
+	return false
 }

@@ -44,7 +44,10 @@ type printer struct {
 	// stages and at locate the stage being written in its pipeline, for
 	// plan.Present. stages is nil for a stage made up here.
 	stages []plan.Stage
-	at     int
+	// source holds the same stages as the query has them: what is known of a
+	// field without what writing them fills.
+	came []plan.Stage
+	at   int
 	// nested counts the subsearches being written; they stand on one line.
 	nested int
 }
@@ -93,7 +96,7 @@ func (p *printer) locate(st plan.Stage) {
 	find(p.w.Query().Root, func(pipe *plan.Pipeline) bool {
 		for i, s := range pipe.Stages {
 			if s == st {
-				p.stages, p.at = asWritten(pipe.Stages), i
+				p.stages, p.came, p.at = asWritten(pipe.Stages), pipe.Stages, i
 				return true
 			}
 		}
@@ -108,6 +111,24 @@ func asWritten(stages []plan.Stage) []plan.Stage {
 	for i, st := range out {
 		if f, ok := st.(*plan.Filter); ok && has(f.Cond, func(e plan.Expr) bool { _, network := networksOf(e); return network }) {
 			out[i] = &plan.Filter{Span: f.Span, Cond: prepared(f.Cond)}
+		}
+		// A grouping that keeps the rows without a key is written with those
+		// keys filled: from there on they have a value.
+		if a, ok := st.(*plan.Aggregate); ok && a.KeepMissing {
+			filled := *a
+			filled.KeepMissing = false
+			out[i] = &filled
+		}
+		// The rows a union adds are written the same way.
+		if u, ok := st.(*plan.Union); ok {
+			copied := *u
+			copied.Branches = nil
+			for _, branch := range u.Branches {
+				b := *branch
+				b.Stages = asWritten(b.Stages)
+				copied.Branches = append(copied.Branches, &b)
+			}
+			out[i] = &copied
 		}
 	}
 	return out

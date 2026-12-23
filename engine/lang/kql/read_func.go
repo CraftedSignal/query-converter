@@ -42,6 +42,10 @@ var functions = map[string]function{
 	"asin": {plan.FnAsin, 1, 1}, "acos": {plan.FnAcos, 1, 1}, "atan": {plan.FnAtan, 1, 1},
 	"atan2": {plan.FnAtan2, 2, 2}, "pi": {plan.FnPi, 0, 0},
 
+	"binary_and": {plan.FnBitAnd, 2, 2}, "binary_or": {plan.FnBitOr, 2, 2},
+	"binary_xor": {plan.FnBitXor, 2, 2}, "binary_not": {plan.FnBitNot, 1, 1},
+	"binary_shift_left": {plan.FnShiftLeft, 2, 2}, "binary_shift_right": {plan.FnShiftRight, 2, 2},
+
 	"now": {plan.FnNow, 0, 0}, "ago": {plan.FnAgo, 1, 1},
 	"unixtime_seconds_todatetime": {plan.FnFromUnix, 1, 1},
 	"startofday":                  {plan.FnStartOfDay, 1, 1}, "startofweek": {plan.FnStartOfWeek, 1, 1},
@@ -290,10 +294,30 @@ next:
 var privateNetworks = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 
 // testCall reads the functions that are tests in the plan.
+// collection reports whether e is a list or a bag written in the query.
+func (p *parser) collection(e plan.Expr, depth int) bool {
+	switch x := e.(type) {
+	case *plan.Call:
+		return x.Fn == plan.FnArray || x.Fn == plan.FnBag && x.Native == "dynamic"
+	case *plan.Field:
+		if let := p.r.lets[x.Name]; let != nil && let.Value != nil && let.Params == nil && depth < maxTableDepth {
+			return p.collection(let.Value, depth+1)
+		}
+	}
+	return false
+}
+
 func (p *parser) testCall(span plan.Span, name string, args []node, vals []plan.Expr) (node, bool) {
 	n := len(vals)
 	cidr := func(x, network plan.Expr) plan.Truth {
 		return plan.Strict(&plan.Match{Span: span, Kind: plan.CIDR, X: x, Pattern: network})
+	}
+	if (name == "isempty" || name == "isnotempty" || name == "notempty") && n == 1 && p.collection(vals[0], 0) {
+		// A list or a bag is never empty to isempty, also one without items.
+		if name == "isempty" {
+			return test(nothing(span)), true
+		}
+		return test(plan.TNot(nothing(span))), true
 	}
 	switch {
 	case name == "ipv4_is_private" && n == 1:

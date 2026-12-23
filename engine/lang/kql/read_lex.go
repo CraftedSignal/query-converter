@@ -263,6 +263,9 @@ func expectsOperand(toks []token, text string) bool {
 				return false
 			}
 			prev := toks[n-2]
+			if n >= 3 && toks[n-3].text == ":" {
+				return false // the wildcard after a typed column of parse
+			}
 			if prev.kind == tNumber || prev.text == ")" {
 				return true
 			}

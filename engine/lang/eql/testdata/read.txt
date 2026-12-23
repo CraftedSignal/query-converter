@@ -547,3 +547,10 @@ any where ?a == null or a != "" or ?b == null
 eql
 source none
 filter (or (not (eq $a "")) (isnull $b))
+
+@@ case: a backslash before a letter is that letter in a Lucene regex, a control character stays
+any where a regex "\\t\\n[^\\s\\d]" and b regex "x\ty"
+@@ plan
+eql
+source none
+filter (and (fullregex $a "tn[^\\s\\d]") (fullregex $b "x\ty"))

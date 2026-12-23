@@ -62,7 +62,7 @@ var urlParts = map[string]string{
 func (p *printer) urlMember(x *plan.Index) (piece, bool, *emit.Cannot) {
 	c, ok := x.X.(*plan.Call)
 	key, lit := x.Key.(*plan.Lit)
-	if !ok || !lit || !kqlNamed(c, "parse_url", 1) || urlParts[key.Text] == "" {
+	if !ok || !lit || !urlCall(c) || urlParts[key.Text] == "" {
 		return piece{}, false, nil
 	}
 	p.note(x.Span, "function-nuance", "The "+key.Text+" is read from an address written with a scheme (scheme://host/path); one without gives nothing.")
@@ -70,6 +70,9 @@ func (p *printer) urlMember(x *plan.Index) (piece, bool, *emit.Cannot) {
 	v, no := p.value(c.Args[0])
 	return atomic("if(match(" + v.text + ", " + quote(pattern) + "), replace(" + v.text + ", " + quote(pattern+`[\s\S]*$`) + ", " + quote(`\1`) + "), null())"), true, no
 }
+
+// urlCall reports parse_url under either of its names.
+func urlCall(c *plan.Call) bool { return kqlNamed(c, "parse_url", 1) || kqlNamed(c, "parseurl", 1) }
 
 func kqlNamed(c *plan.Call, name string, args int) bool {
 	return c.Fn == "" && c.Lang == plan.KQL && strings.EqualFold(c.Native, name) && len(c.Args) == args
@@ -339,7 +342,7 @@ func shift(x *plan.Arith) (*plan.Arith, bool) {
 
 // urlObject writes a whole parsed address as an object of its members.
 func (p *printer) urlObject(c *plan.Call) (piece, bool, *emit.Cannot) {
-	if !kqlNamed(c, "parse_url", 1) {
+	if !urlCall(c) {
 		return piece{}, false, nil
 	}
 	var parts []string

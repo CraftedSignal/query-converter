@@ -14,6 +14,7 @@ const (
 	reSkip     = ".*?"
 	reCapture  = "(.*?)"
 	reCaptureR = "(.*)"
+	reWhole    = `(-?\d+)`
 )
 
 // parse reads "parse value with * "text" name * …" as an Extract: in simple
@@ -49,6 +50,7 @@ func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 	var re, anchor strings.Builder
 	anchor.WriteString(reDotAll)
 	var types []plan.Assign
+	wholeNumber := false // the open column is of a whole number type
 	for !p.done() {
 		switch t := p.peek(); {
 		case t.kind == tString:
@@ -77,12 +79,19 @@ func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 			literals++
 		case t.text == "*":
 			p.pos++
+			// A whole number ends with its digits; any other column that a
+			// "*" follows has no end a pattern can state.
+			if open && wholeNumber {
+				re.WriteString(reWhole)
+				open = false
+			}
 			if open {
 				p.notMapped()
 			}
 			skip = true
 		default:
 			name := p.name()
+			wholeNumber = false
 			// A column must follow text directly, or start the value.
 			if open || skip || literals == 0 && len(out.Names) > 0 {
 				p.notMapped()
@@ -96,6 +105,7 @@ func (p *parser) parse(span plan.Span, matched bool) []plan.Stage {
 				if !ok {
 					p.notMapped()
 				}
+				wholeNumber = fn == plan.FnToInt
 				if typ != "string" && fn != "" {
 					call := &plan.Call{Span: span, Fn: fn, Native: typ, Lang: plan.KQL, Args: []plan.Expr{plan.F(name)}}
 					types = append(types, plan.Assign{Span: span, Name: name, Value: call})

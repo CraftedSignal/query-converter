@@ -227,6 +227,8 @@ func (w *writer) call(c *plan.Call) (string, *emit.Cannot) {
 		return "", emit.No(plan.NoEquivalent, "fn:"+c.Native)
 	case c.Lang == plan.EQL:
 		name = c.Native
+	case noFunction[c.Lang][c.Native]:
+		return "", emit.No(plan.NoEquivalent, "fn:"+c.Native)
 	default:
 		return "", emit.No(plan.NotMapped, "fn:"+c.Native)
 	}
@@ -258,6 +260,14 @@ func substringArgs(args []plan.Expr) ([]plan.Expr, bool) {
 	return nil, false
 }
 
+// noFunction are functions of other languages that none of EQL's functions
+// can say: it has no version type, no multivalue fields and no test for a
+// field in the schema.
+var noFunction = map[string]map[string]bool{
+	plan.KQL: set("parse_version", "version_less_than", "column_ifexists"),
+	plan.SPL: set("mvfind"),
+}
+
 // noForm are the commands of other languages that EQL has no step for: they
 // aggregate, compute, reshape, order or combine result rows.
 var noForm = map[string]map[string]bool{
@@ -265,14 +275,16 @@ var noForm = map[string]map[string]bool{
 		"join", "lookup", "union", "sort", "order", "top", "top-nested", "distinct", "count", "mv-expand", "mv-apply",
 		"parse", "parse-where", "parse-kv", "make-series", "evaluate", "invoke", "serialize", "partition", "sample",
 		"sample-distinct", "getschema", "search", "externaldata", "datatable", "print", "range", "as", "fork", "facet",
-		"reduce", "scan", "consume"),
+		"reduce", "scan", "consume",
+		"mvexpand", "rows", "declare", "graph-match", "make-graph"),
 	plan.SPL: set("stats", "eventstats", "streamstats", "tstats", "chart", "timechart", "top", "rare", "eval", "rex",
 		"extract", "spath", "xmlkv", "rename", "table", "fields", "sort", "dedup", "join", "lookup", "inputlookup",
 		"outputlookup", "append", "appendcols", "appendpipe", "union", "multisearch", "transaction", "bin", "bucket",
 		"fillnull", "filldown", "mvexpand", "mvcombine", "makemv", "nomv", "foreach", "map", "rest", "makeresults",
 		"addtotals", "addcoltotals", "xyseries", "untable", "convert", "fieldformat", "replace", "accum", "delta",
 		"autoregress", "trendline", "predict", "anomalydetection", "cluster", "iplocation", "collect", "sendalert",
-		"outlier", "reverse", "regex", "return", "format", "strcat", "rangemap", "tags", "from", "datamodel", "pivot"),
+		"outlier", "reverse", "regex", "return", "format", "strcat", "rangemap", "tags", "from", "datamodel", "pivot",
+		"inputcsv", "outputcsv", "mstats", "transpose", "gentimes", "kmeans", "subsearch", "term-wildcard"),
 	plan.LEQL: set("sort", "groupby", "calculate", "timeslice"),
 }
 

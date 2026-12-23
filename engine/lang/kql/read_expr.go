@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -80,6 +81,9 @@ var stringOps = func() map[string]stringOp {
 	return out
 }()
 
+// oldNegations are the obsolete spellings of negated string operators.
+var oldNegations = map[string]string{"notcontains": "contains", "notcontains_cs": "contains_cs"}
+
 var comparisons = map[string]plan.CmpOp{"<": plan.Lt, "<=": plan.Le, ">": plan.Gt, ">=": plan.Ge}
 
 var mirrored = map[plan.CmpOp]plan.CmpOp{plan.Eq: plan.Eq, plan.Lt: plan.Gt, plan.Le: plan.Ge, plan.Gt: plan.Lt, plan.Ge: plan.Le}
@@ -145,6 +149,9 @@ func (p *parser) operator(start int, left node) node {
 	negated := false
 	if t.kind == tIdent && strings.HasPrefix(op, "!") {
 		op, negated = op[1:], true
+	}
+	if old, ok := oldNegations[op]; ok && t.kind == tIdent {
+		op, negated = old, true
 	}
 	sign := func(truth plan.Truth) node {
 		if negated {
@@ -597,6 +604,33 @@ func duration(text string) (string, bool) {
 	return text[:i] + unit, true
 }
 
+// clockUnits are the units a clock timespan is given in, largest first.
+var clockUnits = []struct {
+	seconds int
+	unit    string
+}{{86400, "d"}, {3600, "h"}, {60, "m"}, {1, "s"}}
+
+var clockPattern = regexp.MustCompile(`^(?:(\d{1,5})\.)?(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$`)
+
+// clockSpan reads a timespan written as [days.]hours:minutes[:seconds].
+func clockSpan(text string) (string, bool) {
+	m := clockPattern.FindStringSubmatch(text)
+	if m == nil {
+		return "", false
+	}
+	total := 0
+	for i, each := range []int{86400, 3600, 60, 1} {
+		n, _ := strconv.Atoi(m[i+1]) // an absent part is zero
+		total += n * each
+	}
+	for _, u := range clockUnits {
+		if total != 0 && total%u.seconds == 0 {
+			return strconv.Itoa(total/u.seconds) + u.unit, true
+		}
+	}
+	return "0s", true
+}
+
 func number(span plan.Span, text string) *plan.Lit {
 	kind := plan.Int
 	if !strings.HasPrefix(text, "0x") && !strings.HasPrefix(text, "0X") && strings.ContainsAny(text, ".eE") {
@@ -696,6 +730,9 @@ func (p *parser) rawLiteral() node {
 		lit.Kind = plan.String
 	default:
 		text, ok := duration(raw)
+		if !ok {
+			text, ok = clockSpan(raw)
+		}
 		if !ok {
 			return value(&plan.OpaqueExpr{Span: span, Lang: plan.KQL, Text: p.src[span.Start:span.End], Reason: plan.NotMapped, What: "timespan"})
 		}

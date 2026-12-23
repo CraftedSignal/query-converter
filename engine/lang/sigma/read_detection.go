@@ -1,6 +1,7 @@
 package sigma
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -35,12 +36,14 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 	d := &detector{reader: r, byName: map[string]*selection{}}
 	var condition *yaml.Node
 	var timeframe *entry
+	var conditionSpan plan.Span
 	doubled := false
 	for _, item := range r.entries(m, e.span) {
 		switch item.name {
 		case keyCondition:
 			doubled = doubled || condition != nil
 			condition = resolve(item.value)
+			conditionSpan = item.span
 		case keyTimeframe:
 			doubled = doubled || timeframe != nil
 			timeframe = &item
@@ -70,17 +73,25 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 		return []plan.Stage{r.opaque(e.span, plan.Unreadable, keyCondition)}, true
 	}
 	stages := []plan.Stage{&plan.Filter{Span: e.span, Cond: plan.Simplify(truth.T)}}
+	var unread *plan.Opaque
 	if aggregation != "" {
-		stages = append(stages, d.aggregate(e.span, aggregation)...)
-		// A selection the aggregation names is part of its text.
-		for _, word := range words(aggregation) {
-			if s := d.byName[word]; s != nil {
-				s.used = true
-			}
-		}
+		span := d.aggregationSpan(e, conditionSpan, condition)
+		var steps []plan.Stage
+		steps, unread = d.aggregate(span, aggregation)
+		stages = append(stages, steps...)
 	}
 	if timeframe != nil {
-		stages = d.window(e.span, timeframe, stages, aggregation != "")
+		stages = d.window(*timeframe, stages, unread)
+	}
+	if unread != nil {
+		// A selection only the aggregation names is part of what is not read.
+		named := words(aggregation)
+		for _, s := range d.selections {
+			if !s.used && slices.Contains(named, s.name) {
+				s.used = true
+				stages = append(stages, d.opaque(s.span, unread.Reason, unread.What))
+			}
+		}
 	}
 	for _, s := range d.selections {
 		if !s.used {
@@ -180,13 +191,38 @@ func (d *detector) search(n *yaml.Node, span plan.Span, top bool) plan.Truth {
 	return d.kept(span, plan.Unreadable, whatNested)
 }
 
+// aggregationSpan is the part of the condition from its "|" on. Where the "|"
+// is not written as itself it is the whole detection.
+func (d *detector) aggregationSpan(e *entry, item plan.Span, condition *yaml.Node) plan.Span {
+	if condition.Kind != yaml.ScalarNode {
+		return e.span
+	}
+	from := d.afterProperties(d.offset(condition))
+	to := item.End
+	switch {
+	case condition.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0:
+		// The header of a block scalar holds a "|" of its own.
+		from = d.lineEnd(from)
+	case condition.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0:
+		to = closingQuote(d.text, from, d.text[from]) - 1
+	}
+	if from < item.Start || from > to || to > item.End {
+		return e.span
+	}
+	pipe := strings.IndexByte(d.text[from:to], '|')
+	if pipe < 0 {
+		return e.span
+	}
+	start := from + pipe
+	return plan.Span{Start: start, End: d.contentEnd(start, to)}
+}
+
 // window applies a time frame. It is the time bucket of an aggregation; with
-// no aggregation it changes no event match and is metadata. A near condition
-// or an aggregation that stays text already holds it.
-func (d *detector) window(span plan.Span, timeframe *entry, stages []plan.Stage, aggregated bool) []plan.Stage {
-	if !aggregated {
-		d.block(timeframe.span, plan.Metadata, keyTimeframe)
-		return stages
+// no aggregation it changes no event match and is metadata. Beside an
+// aggregation nobody read it is kept as that is.
+func (d *detector) window(timeframe entry, stages []plan.Stage, unread *plan.Opaque) []plan.Stage {
+	if unread != nil {
+		return append(stages, d.opaque(timeframe.span, unread.Reason, keyTimeframe))
 	}
 	for _, st := range stages {
 		agg, ok := st.(*plan.Aggregate)
@@ -195,10 +231,12 @@ func (d *detector) window(span plan.Span, timeframe *entry, stages []plan.Stage,
 		}
 		value := resolve(timeframe.value)
 		if !timespan.MatchString(value.Value) {
-			return append(stages, d.opaque(span, plan.NotMapped, keyTimeframe))
+			return append(stages, d.opaque(timeframe.span, plan.NotMapped, keyTimeframe))
 		}
 		agg.Keys = append(agg.Keys, d.bucket(timeframe.span, value.Value))
+		return stages
 	}
+	d.block(timeframe.span, plan.Metadata, keyTimeframe)
 	return stages
 }
 

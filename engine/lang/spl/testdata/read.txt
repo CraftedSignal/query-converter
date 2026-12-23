@@ -1450,3 +1450,38 @@ index=a | eval s=sin(x), t=atan2(y, x), p=pi()
 spl
 source named [] origin source spl "index=a"
 extend sequential s=sin($x), t=atan2($y $x), p=pi()
+
+@@ case: the writer's form of trim_end is that function
+index=a | eval c=replace(x, "(?:/)+$", "")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend c=?kql:trim_end("/" $x)
+
+@@ case: the writer's form of a member of an address is that member
+index=a | eval h=if(match(u, "^[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)"), replace(u, "^[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)[\s\S]*$", "\1"), null())
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend h=(index ?kql:parse_url($u) "Host")
+
+@@ case: a replacement that is not the writer's stays itself
+index=a | eval c=replace(x, "(?:/)+$", "-")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend c=replace_re($x "(?:/)+$" "-")
+
+@@ case: a key of presence before the field puts the rows without it first
+index=a | eval sort_key=if(isnull(f), 0, 1) | sort 0 sort_key, f | fields - sort_key
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$f asc nulls-first]
+
+@@ case: every match of the one named group among several
+index=a | rex field=v max_match=0 "(a|b)=(?<k>\w+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend k=?kql:extract_all("(a|b)=(\\w+)" array(2) $v)

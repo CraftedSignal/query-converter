@@ -572,9 +572,13 @@ func luceneRegex(pattern string) (string, bool) {
 		c := pattern[i]
 		switch {
 		case c == '\\' && i+1 < len(pattern):
-			b.WriteByte(c)
 			i++
 			c = pattern[i]
+			// A backslash makes the next character literal; only the
+			// predefined classes are more than that.
+			if !isLetter(c) || strings.IndexByte("dDsSwW", c) >= 0 {
+				b.WriteByte('\\')
+			}
 		case class:
 			class = c != ']'
 		case c == '[':
@@ -589,3 +593,5 @@ func luceneRegex(pattern string) (string, bool) {
 	}
 	return b.String(), true
 }
+
+func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }

@@ -177,23 +177,41 @@ func anyText(e plan.Expr) plan.Expr {
 		for i := range x.Items {
 			x.Items[i] = anyText(x.Items[i])
 		}
-		if len(x.Items) != 2 {
-			return x
+		items := make([]plan.Expr, 0, len(x.Items))
+		for i := 0; i < len(x.Items); i++ {
+			if i+1 < len(x.Items) {
+				if test, ok := nonEmpty(x.Items[i], x.Items[i+1]); ok {
+					items = append(items, test)
+					i++
+					continue
+				}
+			}
+			items = append(items, x.Items[i])
 		}
-		null, a := x.Items[0].(*plan.IsNull)
-		text, b := x.Items[1].(*plan.Not)
-		if !a || !b {
-			return x
+		if len(items) == 1 {
+			return items[0]
 		}
-		empty, ok := text.X.(*plan.IsEmpty)
-		if !ok {
-			return x
-		}
-		if f, ok := null.X.(*plan.Field); ok && plan.DumpExpr(f) == plan.DumpExpr(empty.X) {
-			return &plan.Not{Span: x.Span, X: &plan.Cmp{Span: x.Span, Op: plan.Eq, L: empty.X, R: &plan.Lit{Span: x.Span, Kind: plan.String}}}
-		}
+		x.Items = items
 	}
 	return e
+}
+
+// nonEmpty reads the two tests "no key" and "a text that is not empty".
+func nonEmpty(missing, text plan.Expr) (plan.Expr, bool) {
+	null, a := missing.(*plan.IsNull)
+	not, b := text.(*plan.Not)
+	if !a || !b {
+		return nil, false
+	}
+	empty, ok := not.X.(*plan.IsEmpty)
+	if !ok {
+		return nil, false
+	}
+	f, ok := null.X.(*plan.Field)
+	if !ok || plan.DumpExpr(f) != plan.DumpExpr(empty.X) {
+		return nil, false
+	}
+	return &plan.Not{Span: not.Span, X: &plan.Cmp{Span: not.Span, Op: plan.Eq, L: empty.X, R: &plan.Lit{Span: not.Span, Kind: plan.String}}}, true
 }
 
 func combine(items []plan.Truth, join func(...plan.Truth) plan.Truth) plan.Truth {

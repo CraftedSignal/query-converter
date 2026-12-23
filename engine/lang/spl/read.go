@@ -26,7 +26,10 @@ type reader struct {
 }
 
 // Read reads an SPL query. It returns a plan for every input.
-func Read(text string) *plan.Query {
+func Read(text string) *plan.Query { return read(text, true) }
+
+// read is Read; the forms of emulated functions are made with emulated off.
+func read(text string, withEmulated bool) *plan.Query {
 	q := &plan.Query{Lang: plan.SPL, Text: text}
 	r := &reader{text: text, q: q}
 	scan := r.scan()
@@ -41,6 +44,9 @@ func Read(text string) *plan.Query {
 		namedRenames(p.Stages)
 	}
 	idioms(q)
+	if withEmulated {
+		emulated(q)
+	}
 	return plan.Finish(q, timeField)
 }
 

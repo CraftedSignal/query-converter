@@ -10,6 +10,7 @@ import (
 const (
 	whatAggregation = "aggregation"
 	whatNear        = "near"
+	distinctWord    = "distinct"
 )
 
 var aggregationWords = regexp.MustCompile(`>=|<=|==|!=|[(),<>=]|[^\s(),<>=!]+|\S`)
@@ -20,13 +21,17 @@ var aggregationName = regexp.MustCompile(`^[\pL_@][\pL\pN_.\-@]*$`)
 
 // aggregate reads "function(field) [by fields] operator number", the
 // aggregation of the first Sigma condition syntax. A count of a field counts
-// its distinct values.
-func (d *detector) aggregate(span plan.Span, text string) []plan.Stage {
+// its distinct values. What it cannot read it keeps, and returns as unread too.
+func (d *detector) aggregate(span plan.Span, text string) (steps []plan.Stage, unread *plan.Opaque) {
 	words := aggregationWords.FindAllString(text, -1)
 	if len(words) > 0 && strings.EqualFold(words[0], whatNear) {
-		return []plan.Stage{d.opaque(span, plan.NotMapped, whatNear)}
+		unread = d.opaque(span, plan.NotMapped, whatNear)
+		return []plan.Stage{unread}, unread
 	}
-	unread := []plan.Stage{d.opaque(span, plan.Unreadable, whatAggregation)}
+	fail := func() ([]plan.Stage, *plan.Opaque) {
+		o := d.opaque(span, plan.Unreadable, whatAggregation)
+		return []plan.Stage{o}, o
+	}
 	at := 0
 	next := func() string {
 		if at >= len(words) {
@@ -50,26 +55,30 @@ func (d *detector) aggregate(span plan.Span, text string) []plan.Stage {
 	switch fn {
 	case plan.AggCount, plan.AggMin, plan.AggMax, plan.AggAvg, plan.AggSum:
 	default:
-		return unread
+		return fail()
 	}
 	agg := plan.Agg{Span: span, Name: fn, Fn: fn, Native: fn}
 	if next() != "(" {
-		return unread
+		return fail()
 	}
 	if peek() != ")" {
+		// "count(distinct x)" says what "count(x)" says.
+		if fn == plan.AggCount && strings.EqualFold(peek(), distinctWord) && at+1 < len(words) && words[at+1] != ")" {
+			next()
+		}
 		field, ok := name()
 		if !ok {
-			return unread
+			return fail()
 		}
 		agg.Args = []plan.Expr{&plan.Field{Name: field}}
 		if fn == plan.AggCount {
 			agg.Fn = plan.AggDCount
 		}
 	} else if fn != plan.AggCount {
-		return unread
+		return fail()
 	}
 	if next() != ")" {
-		return unread
+		return fail()
 	}
 	var keys []plan.Key
 	by := func() bool {
@@ -90,11 +99,11 @@ func (d *detector) aggregate(span plan.Span, text string) []plan.Stage {
 		}
 	}
 	if !by() {
-		return unread
+		return fail()
 	}
 	op, ok := aggregationOps[next()]
 	if !ok {
-		return unread
+		return fail()
 	}
 	number := next()
 	value := &plan.Lit{Kind: plan.Int, Text: number}
@@ -103,14 +112,14 @@ func (d *detector) aggregate(span plan.Span, text string) []plan.Stage {
 	case decimalFloat.MatchString(number):
 		value.Kind = plan.Float
 	default:
-		return unread
+		return fail()
 	}
 	// Some rules put the groups after the threshold.
 	if len(keys) == 0 && !by() || at != len(words) {
-		return unread
+		return fail()
 	}
 	return []plan.Stage{
 		&plan.Aggregate{Span: span, Keys: keys, Aggs: []plan.Agg{agg}},
 		&plan.Filter{Span: span, Cond: &plan.Cmp{Op: op, L: &plan.Field{Name: agg.Name}, R: value}},
-	}
+	}, nil
 }

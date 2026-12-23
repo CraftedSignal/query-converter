@@ -15,6 +15,9 @@ func Write(q *plan.Query) plan.Result {
 	if q.Lang == plan.KQL {
 		q, around = forRewrite(q)
 	}
+	// A step that could not be written says nothing about which rows are left
+	// for the steps after it.
+	lost := false
 	return emit.WritePipe(emit.Dialect{
 		Lang: plan.KQL,
 		Rows: true,
@@ -22,7 +25,11 @@ func Write(q *plan.Query) plan.Result {
 			return writeSource(s, w)
 		},
 		Placeholder: placeholderName,
-		Step:        writeStep,
+		Step: func(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
+			text, no := writeStep(group, w, lost)
+			lost = lost || no != nil
+			return text, no
+		},
 		Let: func(let *plan.Let, w *emit.Writer) (string, *emit.Cannot) {
 			text, no := writeLet(let, w)
 			if no != nil {

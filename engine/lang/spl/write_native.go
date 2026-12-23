@@ -311,13 +311,6 @@ func (p *printer) kqlNative(c *plan.Call) (piece, bool, *emit.Cannot) {
 		if n == 1 {
 			return p.boolean(c.Args[0])
 		}
-	case "binary_and", "binary_or", "binary_xor":
-		if n == 2 {
-			p.note(c.Span, "function-nuance", "The bit functions of eval need a current Splunk version.")
-			return p.eval(func(a []string) string {
-				return "bit_" + strings.TrimPrefix(name, "binary_") + "(" + a[0] + ", " + a[1] + ")"
-			}, c.Args...)
-		}
 	case "rand":
 		if n == 1 {
 			out, no := p.value(&plan.Arith{Span: c.Span, Op: "%", L: &plan.Call{Span: c.Span, Native: "random", Lang: plan.SPL}, R: c.Args[0]})
@@ -601,16 +594,21 @@ func (p *printer) allMatches(x *plan.Extend) (string, bool, *emit.Cannot) {
 	var rest []plan.Assign
 	for _, set := range x.Sets {
 		c, ok := set.Value.(*plan.Call)
-		if !ok || !kqlNamed(c, "extract_all", 2) {
+		if !ok || !kqlNamed(c, "extract_all", 2) && !kqlNamed(c, "extract_all", 3) {
 			rest = append(rest, set)
 			continue
 		}
 		pattern, lit := stringLit(c.Args[0])
-		from, field := fieldName(c.Args[1])
-		if !lit || !field || captureGroups(pattern) != 1 || !groupName.MatchString(set.Name) {
+		from, field := fieldName(c.Args[len(c.Args)-1])
+		group, one := 1, captureGroups(pattern) == 1
+		if len(c.Args) == 3 {
+			group, one = oneGroup(c.Args[1])
+		}
+		if !lit || !field || !one || group < 1 || group > captureGroups(pattern) || !groupName.MatchString(set.Name) {
 			return "", false, nil
 		}
-		named, ok := nameGroup(pattern, set.Name, 1)
+		// rex keeps only the named group.
+		named, ok := nameGroup(pattern, set.Name, group)
 		if !ok {
 			return "", false, nil
 		}
@@ -629,4 +627,13 @@ func (p *printer) allMatches(x *plan.Extend) (string, bool, *emit.Cannot) {
 		lines = append(lines, text)
 	}
 	return strings.Join(lines, p.br()), true, nil
+}
+
+// oneGroup gives the group of a list that selects a single one by number.
+func oneGroup(e plan.Expr) (int, bool) {
+	c, ok := e.(*plan.Call)
+	if !ok || c.Fn != plan.FnArray || len(c.Args) != 1 {
+		return 0, false
+	}
+	return intValue(c.Args[0])
 }

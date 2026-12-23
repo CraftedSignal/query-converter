@@ -110,7 +110,9 @@ var canonicalNames = map[string]string{
 	plan.FnBase64Encode: "base64_encode_tostring", plan.FnURLDecode: "url_decode",
 	plan.FnURLEncode: "url_encode", plan.FnMD5: "hash_md5", plan.FnSHA1: "hash_sha1",
 	plan.FnSHA256: "hash_sha256",
-	plan.FnSin:    "sin", plan.FnCos: "cos", plan.FnTan: "tan", plan.FnAsin: "asin",
+	plan.FnBitAnd: "binary_and", plan.FnBitOr: "binary_or", plan.FnBitXor: "binary_xor",
+	plan.FnBitNot: "binary_not", plan.FnShiftLeft: "binary_shift_left", plan.FnShiftRight: "binary_shift_right",
+	plan.FnSin: "sin", plan.FnCos: "cos", plan.FnTan: "tan", plan.FnAsin: "asin",
 	plan.FnAcos: "acos", plan.FnAtan: "atan", plan.FnAtan2: "atan2", plan.FnPi: "pi",
 }
 

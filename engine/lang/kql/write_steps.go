@@ -12,7 +12,7 @@ import (
 const lineBreak = "\n| "
 
 // writeStep writes the stages of one source step, one line each.
-func writeStep(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
+func writeStep(group []plan.Stage, w *emit.Writer, lost bool) (string, *emit.Cannot) {
 	// A parse step of KQL is written back as it was, once for all its stages.
 	if at := group[0].Pos(); w.Query().Lang == plan.KQL && isParse(w.Query().Text, at) && sameSpan(group) {
 		return w.Text(at), nil
@@ -20,6 +20,7 @@ func writeStep(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
 	var lines []string
 	for _, st := range group {
 		c := newSpeller(w)
+		c.lost = lost
 		out, no := c.stage(st)
 		if no == nil {
 			no = c.no
@@ -233,27 +234,6 @@ func (c *speller) presentAt(st plan.Stage, name string) bool {
 	return false
 }
 
-// readsWholeRow reports whether a step takes a value out of the text of the
-// whole row, which KQL has no column for.
-func readsWholeRow(st plan.Stage) bool {
-	if x, ok := st.(*plan.Extract); ok {
-		_, row := x.From.(*plan.AnyField)
-		return row
-	}
-	x, ok := st.(*plan.Extend)
-	if !ok {
-		return false
-	}
-	for _, set := range x.Sets {
-		if c, ok := set.Value.(*plan.Call); ok && c.Fn == plan.FnExtract && len(c.Args) > 0 {
-			if _, row := c.Args[0].(*plan.AnyField); row {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // keyGuards drops the rows without a key, for a step of another language that
 // does so: KQL keeps them as a group of their own.
 func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
@@ -264,13 +244,10 @@ func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
 	}
 	var lines []string
 	stages := c.w.Query().Root.Stages
-	// A step that is not written says nothing about which rows are left.
-	unwritten := false
 	for i, have := range stages {
-		if have == st && !unwritten && plan.KeysPresent(stages, i) {
+		if have == st && !c.lost && plan.KeysPresent(stages, i) {
 			return nil
 		}
-		unwritten = unwritten || readsWholeRow(have)
 	}
 	for _, key := range keys {
 		value := key.Value
@@ -278,7 +255,7 @@ func (c *speller) keyGuards(st plan.Stage, keys []plan.Key) []string {
 			value = plan.F(key.Name)
 		}
 		reads := plan.Reads(value)
-		known := len(reads) > 0 && !unwritten
+		known := len(reads) > 0 && !c.lost
 		for _, name := range reads {
 			known = known && c.presentAt(st, name)
 		}
@@ -786,9 +763,6 @@ func unnamed(pattern string) string {
 }
 
 func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
-	if _, row := x.From.(*plan.AnyField); row {
-		return nil, emit.No(plan.NotMapped, "extract")
-	}
 	pattern, outside := re2(x.Regex)
 	if outside {
 		return nil, emit.No(plan.NoEquivalent, "regex")

@@ -328,6 +328,9 @@ func (p *parser) searchFilter(opts map[string]string, from int) []plan.Stage {
 		p.fail()
 	}
 	span := p.span(from, p.end)
+	if p.everything() {
+		return []plan.Stage{p.noEffect(span, "search")}
+	}
 	p.search, p.searchCS = true, opts["kind"] == "case_sensitive"
 	cond := p.expr().truth().T
 	if !p.done() || !hasTest(cond) {
@@ -350,7 +353,7 @@ func (p *parser) table() *plan.Source {
 		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: []*plan.Pipeline{sub}}
 	case first.kind == tIdent && first.text == "union":
 		p.pos++
-		branches := p.union()
+		branches := p.union(false)
 		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: branches}
 	case first.kind == tIdent && rowSources[first.text] && p.r.lets[first.text] == nil && (first.text != "range" || p.peekAt(1).kind == tIdent):
 		if out := p.rows(); out != nil {
@@ -525,7 +528,7 @@ func (p *parser) hintOptions(at plan.Span) {
 
 // optionNames are the parameters of the commands that are read here; hint.*
 // parameters only tune how a command runs.
-var optionNames = words("kind isfuzzy withsource flags bagexpansion with_itemindex")
+var optionNames = words("kind isfuzzy withsource with_source flags bagexpansion with_itemindex")
 
 const hintPrefix = "hint."
 
@@ -552,7 +555,7 @@ func (p *parser) hints(opts map[string]string, at plan.Span, known ...string) {
 }
 
 // union reads the options and operands of union.
-func (p *parser) union() []*plan.Pipeline {
+func (p *parser) union(piped bool) []*plan.Pipeline {
 	at := p.span(p.pos-1, p.end)
 	opts := p.options()
 	if kind, ok := opts["kind"]; ok && kind != "outer" {
@@ -561,7 +564,13 @@ func (p *parser) union() []*plan.Pipeline {
 	if fuzzy, ok := opts["isfuzzy"]; ok && fuzzy == "true" {
 		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(at, "assumed-definition", "union isfuzzy=true only tolerates missing tables; the plan reads all the tables named."))
 	}
-	p.hints(opts, at, "kind", "isfuzzy")
+	// withsource names a column that holds the table each row comes from. A
+	// plan can say that only when every operand is a table named here.
+	column := opts["withsource"] + opts["with_source"]
+	if column != "" && piped {
+		p.notMapped()
+	}
+	p.hints(opts, at, "kind", "isfuzzy", "withsource", "with_source")
 	if p.done() {
 		p.fail()
 	}
@@ -572,6 +581,9 @@ func (p *parser) union() []*plan.Pipeline {
 			p.fail()
 		}
 		if item.peek().text == "(" && item.match[item.pos] == item.end-1 {
+			if column != "" {
+				p.notMapped()
+			}
 			item = item.group()
 			if item.done() {
 				p.fail()
@@ -583,7 +595,15 @@ func (p *parser) union() []*plan.Pipeline {
 		if !item.done() {
 			item.fail()
 		}
-		out = append(out, &plan.Pipeline{Span: source.Span, Source: source})
+		branch := &plan.Pipeline{Span: source.Span, Source: source}
+		if column != "" {
+			if source.Kind != plan.SourceNamed || len(source.Names) != 1 || strings.Contains(source.Names[0], "*") {
+				p.notMapped()
+			}
+			table := &plan.Lit{Span: source.Span, Kind: plan.String, Text: source.Names[0]}
+			branch.Stages = []plan.Stage{&plan.Extend{Span: at, Sets: []plan.Assign{{Span: source.Span, Name: column, Value: table}}}}
+		}
+		out = append(out, branch)
 	}
 	p.pos = p.end
 	return out

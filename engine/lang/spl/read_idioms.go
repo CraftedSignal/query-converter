@@ -365,7 +365,7 @@ func rowsSet(p *plan.Pipeline) {
 func idioms(q *plan.Query) {
 	for _, p := range plan.Pipelines(q) {
 		rowsSet(p)
-		p.Stages = helpers(lookups(listLimits(unmatched(p.Stages))))
+		p.Stages = placedSorts(helpers(lookups(listLimits(unmatched(p.Stages)))))
 	}
 	// Mapping copies the sub-queries, which a writer then no longer finds in
 	// the query, so it is done only where the raw event is named.
@@ -834,4 +834,50 @@ func wholePlace(e plan.Expr) plan.Expr {
 		place = x.X
 	}
 	return place
+}
+
+// placedSorts reads a key that says whether a field is there, before the field
+// itself, as the place of the rows without it.
+func placedSorts(stages []plan.Stage) []plan.Stage {
+	for i, st := range stages {
+		sorted, ok := st.(*plan.Sort)
+		if !ok {
+			continue
+		}
+		var keys []plan.SortKey
+		for j := 0; j < len(sorted.Keys); j++ {
+			k := sorted.Keys[j]
+			if j+1 < len(sorted.Keys) && placeOf(k, sorted.Keys[j+1]) {
+				k = sorted.Keys[j+1]
+				k.Nulls = plan.NullsFirst
+				j++
+			}
+			keys = append(keys, k)
+		}
+		if len(keys) < len(sorted.Keys) {
+			copied := *sorted
+			copied.Keys = keys
+			stages[i] = &copied
+		}
+	}
+	return stages
+}
+
+// placeOf reports whether the first key puts the rows without the field of the
+// second before the others.
+func placeOf(place, k plan.SortKey) bool {
+	call, ok := place.Value.(*plan.Call)
+	if !ok || call.Fn != plan.FnIf || len(call.Args) != 3 || place.Desc != k.Desc {
+		return false
+	}
+	test, ok := call.Args[0].(*plan.IsNull)
+	if !ok {
+		return false
+	}
+	missing, a := intValue(call.Args[1])
+	there, b := intValue(call.Args[2])
+	if k.Desc {
+		missing, there = there, missing
+	}
+	return a && b && missing == 0 && there == 1 && plan.DumpExpr(test.X) == plan.DumpExpr(k.Value)
 }

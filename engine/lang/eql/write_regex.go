@@ -2,8 +2,10 @@ package eql
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -254,6 +256,16 @@ func (w *writer) branch(m *plan.Match, pattern string) (string, bool) {
 			if strings.IndexByte("bBAZzG", next) >= 0 || (next >= '1' && next <= '9') {
 				return "", false
 			}
+			// Lucene reads a backslash and a letter as the letter, so an
+			// escape that names a character is written as that character.
+			if char, length, ok := character(pattern[i:]); ok {
+				if char < utf8.RuneSelf && unicode.IsPunct(char) || unicode.IsSymbol(char) {
+					b.WriteByte('\\')
+				}
+				b.WriteRune(char)
+				i += length - 1
+				continue
+			}
 			if isLetterOrDigit(next) {
 				classes = true
 			}
@@ -333,4 +345,31 @@ func escaped(s string, i int) bool {
 
 func isLetterOrDigit(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// controls are the characters that an escape names by a letter.
+var controls = map[byte]rune{'n': '\n', 't': '\t', 'r': '\r', 'f': '\f', 'v': '\v'}
+
+// character reads an escape that stands for one character at the start of s:
+// "\n", "\x41", "\x{263a}" or "\u0041". length is that of the escape.
+func character(s string) (char rune, length int, ok bool) {
+	if c, found := controls[s[1]]; found {
+		return c, 2, true
+	}
+	digits, length := "", 0
+	switch {
+	case strings.HasPrefix(s, `\x{`):
+		if end := strings.IndexByte(s, '}'); end > 0 {
+			digits, length = s[3:end], end+1
+		}
+	case s[1] == 'x' && len(s) >= 4:
+		digits, length = s[2:4], 4
+	case s[1] == 'u' && len(s) >= 6:
+		digits, length = s[2:6], 6
+	}
+	n, err := strconv.ParseUint(digits, 16, 32)
+	if err != nil || !utf8.ValidRune(rune(n)) {
+		return 0, 0, false
+	}
+	return rune(n), length, true
 }

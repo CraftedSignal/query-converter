@@ -407,7 +407,13 @@ func (p *printer) window(x *plan.Cmp) (term, bool) {
 	default:
 		return term{}, false
 	}
-	if spec, ok := relative(x.R); ok {
+	spec, isRelative := relative(x.R)
+	if x.Op == plan.Le && !(isRelative && (spec == "" || spec == "now")) {
+		// latest= leaves out the bound, which the source keeps: the test
+		// says it.
+		return term{}, false
+	}
+	if isRelative {
 		if spec == "" {
 			spec = "now"
 		}
@@ -446,7 +452,5 @@ func (p *printer) boundary(x *plan.Cmp) {
 	case !p.foreign():
 	case x.Op == plan.Gt:
 		p.note(x.Span, "function-nuance", "earliest also keeps an event at exactly this time, which the source leaves out.")
-	case x.Op == plan.Le:
-		p.note(x.Span, "function-nuance", "latest leaves out an event at exactly this time, which the source keeps.")
 	}
 }

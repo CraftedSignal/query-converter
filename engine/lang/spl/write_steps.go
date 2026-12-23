@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -84,7 +85,7 @@ func (p *printer) sortKeys(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		switch x := k.Value.(type) {
 		case *plan.Field:
 			name = column(x.Name)
-			if k.Nulls == plan.NullsFirst && !p.present(x.Name) {
+			if p.unplaced(k) {
 				p.note(span, plan.NoteRowOrder, "SPL puts rows without the sort field last.")
 			}
 		case *plan.EventTime:
@@ -106,10 +107,38 @@ func (p *printer) sortKeys(span plan.Span, keys []plan.SortKey) (string, *emit.C
 	return strings.Join(out, ", "), nil
 }
 
+// unplaced reports whether a sort key asks for the rows without the value to
+// come first: SPL sorts them last, so a key before it says whether the value
+// is there.
+func (p *printer) unplaced(k plan.SortKey) bool {
+	f, ok := k.Value.(*plan.Field)
+	// A field filled on the way has no rows without it, which a reading of
+	// the text cannot know: the place is said all the same.
+	return ok && k.Nulls == plan.NullsFirst && (p.stages == nil || p.at >= len(p.came) || !plan.Present(p.came, p.at, f.Name) || filledBefore(p.came[:p.at], f.Name))
+}
+
+// placed puts before each such key the key of its place.
+func (p *printer) placed(span plan.Span, keys []plan.SortKey) []plan.SortKey {
+	var out []plan.SortKey
+	for _, k := range keys {
+		if p.unplaced(k) {
+			there := []plan.Expr{&plan.IsNull{Span: span, X: k.Value},
+				&plan.Lit{Span: span, Kind: plan.Int, Text: "0"}, &plan.Lit{Span: span, Kind: plan.Int, Text: "1"}}
+			if k.Desc {
+				there[1], there[2] = there[2], there[1]
+			}
+			out = append(out, plan.SortKey{Value: &plan.Call{Span: span, Fn: plan.FnIf, Args: there}, Desc: k.Desc, Nulls: plan.NullsLast})
+			k.Nulls = plan.NullsLast
+		}
+		out = append(out, k)
+	}
+	return out
+}
+
 // ordered writes sort, computing first the keys that are not fields.
 func (p *printer) ordered(span plan.Span, keys []plan.SortKey, count string) (string, *emit.Cannot) {
 	var before, names []string
-	keys = append([]plan.SortKey(nil), keys...)
+	keys = p.placed(span, keys)
 	for i, k := range keys {
 		switch x := k.Value.(type) {
 		case *plan.Field, *plan.EventTime:
@@ -736,6 +765,26 @@ func (p *printer) consumed(st plan.Stage) bool {
 			}
 		case *plan.Project:
 			if x.Mode == plan.Keep {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// filledBefore reports a field that an earlier step filled for the rows
+// without it, as its fillnull reads back.
+func filledBefore(stages []plan.Stage, name string) bool {
+	for _, st := range stages {
+		switch x := st.(type) {
+		case *plan.Aggregate:
+			for _, k := range x.Keys {
+				if _, ok := filled(k); ok && k.Name == name {
+					return true
+				}
+			}
+		case *plan.Extend:
+			if _, names, ok := fillValue(x); ok && slices.Contains(names, column(name)) {
 				return true
 			}
 		}

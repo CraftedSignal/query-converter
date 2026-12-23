@@ -32,7 +32,7 @@ var absent = map[string]bool{
 	whatExpand: true, "mvexpand": true, "mv-expand": true, "mv-apply": true, "makemv": true, "eval": true,
 	whatExtend: true, whatRename: true, "project-rename": true, "project-away": true, "project-reorder": true,
 	"rex": true, "parse": true, whatExtract: true, "fillnull": true, "eventstats": true, "streamstats": true,
-	whatSequence: true, whatDedup: true, "rest": true, "subsearch": true,
+	whatSequence: true, whatDedup: true, "rest": true, "subsearch": true, "rows": true,
 }
 
 func declare(_, what string) plan.Reason {

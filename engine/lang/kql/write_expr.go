@@ -76,7 +76,9 @@ func combine(level int, items []frag) frag {
 type speller struct {
 	w   *emit.Writer
 	own bool // the plan was read from KQL
-	no  *emit.Cannot
+	// lost: an earlier step was not written.
+	lost bool
+	no   *emit.Cannot
 }
 
 func newSpeller(w *emit.Writer) *speller {
@@ -248,9 +250,16 @@ func (c *speller) expr(e plan.Expr) frag {
 		}
 		return c.cannot(x.Reason, x.What)
 	case *plan.AnyField:
-		return c.cannot(plan.NotMapped, "any-field")
+		return atom(c.eventText(x.Span))
 	}
 	return c.cannot(plan.NotMapped, "expression")
+}
+
+// eventText is the text of the event as a value. No KQL table has a column
+// for it, so a name stands for it that the note asks to replace.
+func (c *speller) eventText(span plan.Span) string {
+	c.w.Note(span, plan.NoteEventText, "%s stands for the text of the event: replace it with the column that holds it.", plan.RawName)
+	return plan.RawName
 }
 
 // withoutImplied drops "one of the two fields has a value" beside a != b: KQL

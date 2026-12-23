@@ -41,7 +41,8 @@ func spelledName(name string) string {
 // column writes a field name as a command argument.
 func column(name string) string {
 	name = spelledName(name)
-	if bareColumn.MatchString(name) && !keywords[name] {
+	// The pinned SPL parser does not read a name that starts with the wildcard.
+	if bareColumn.MatchString(name) && !keywords[name] && (name == "*" || !strings.HasPrefix(name, "*")) {
 		return name
 	}
 	return quote(name)

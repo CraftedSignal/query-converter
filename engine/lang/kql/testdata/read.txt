@@ -497,7 +497,7 @@ T | serialize | as X | getschema | evaluate bag_unpack(d) | mv-apply x on (where
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql serialize "serialize"
+opaque no-effect kql serialize "serialize"
 opaque not-mapped kql as "as X"
 opaque not-mapped kql getschema "getschema"
 opaque not-mapped kql evaluate "evaluate bag_unpack(d)"
@@ -1263,3 +1263,84 @@ T | where a !contains "" or b !endswith_cs ""
 kql
 source named [T] origin source kql "T"
 filter false
+
+@@ case: isempty of a literal list is false
+let L = dynamic([]); T | where isempty(L) or u has_any (L)
+@@ plan
+kql
+let L = array()
+source named [T] origin source kql "T"
+filter false
+
+@@ case: isnotempty of a literal list or bag is true
+T | where isnotempty(dynamic([])) and isnotempty(dynamic({})) and a == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $a 1)
+
+@@ case: bit operations
+T | extend a=binary_and(x, 1), b=binary_or(x, 2), c=binary_xor(x, 3), d=binary_not(x), e=binary_shift_left(x, 4), f=binary_shift_right(x, 5)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=bit_and($x 1), b=bit_or($x 2), c=bit_xor($x 3), d=bit_not($x), e=shift_left($x 4), f=shift_right($x 5)
+
+@@ case: timespan written as days and clock time
+T | where d == time(1.00:00:00) and e == timespan(01:30:00)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $d span(1d)) (eq $e span(90m)))
+
+@@ case: notcontains is the old spelling of !contains
+T | where p notcontains "x" and q notcontains_cs "y"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (contains~ $p "x")) (not (contains $q "y")))
+
+@@ case: top with a row count bound by let
+let N = 10; T | top N by a
+@@ plan
+kql
+let N = 10
+source named [T] origin source kql "T"
+top 10 [$a desc nulls-last]
+
+@@ case: union withsource adds the table name of each row
+union withsource=S A, B
+@@ plan
+kql
+source union {source named [A] origin source kql "A" | extend S="A"} {source named [B] origin source kql "B" | extend S="B"}
+
+@@ case: serialize alone changes nothing
+T | serialize | where a == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque no-effect kql serialize "serialize"
+filter (eq $a 1)
+
+@@ case: arg_max over all columns named as the column it maximises
+T | summarize TimeGenerated = arg_max(TimeGenerated, *) by a
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [a] [@time=argmax($@time *)]
+
+@@ case: search for everything keeps every row
+search * | where a == 1
+@@ plan
+kql
+source none
+opaque no-effect kql search "search *"
+filter (eq $a 1)
+
+@@ case: parse of a column before any text, with a number before *
+T | parse Msg with Proto " from " Port:int *
+@@ plan
+kql
+source named [T] origin source kql "T"
+extract $Msg "(?s)^(.*?) from (-?\\d+)" [Proto, Port]
+extend Port=toint($Port)
