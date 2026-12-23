@@ -52,36 +52,105 @@ func TestEnterpriseMalformedOrUnavailableFailsClosed(t *testing.T) {
 		t.Fatal("remote error accepted or reflected")
 	}
 }
-func TestStructuredLoggingUsesPrivateLogAndNoURLPayload(t *testing.T) {
+func TestReportObjectIsCreatedBeforeMetadataLog(t *testing.T) {
 	var stored map[string]any
+	var object StoredReport
+	var calls []string
+	report := StoredReport{Report: validReport(), ID: strings.Repeat("a", 32), Fingerprint: "stable-fingerprint", ReceivedAt: time.Now().UTC()}
+	report.Query = strings.Repeat("<é", 200_000)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.URL.Path != "/v2/entries:write" || r.URL.RawQuery != "" {
-			t.Error("unexpected log endpoint")
+		calls = append(calls, r.URL.Path)
+		if r.Method != "POST" {
+			t.Error("unexpected method")
 		}
-		if err := json.NewDecoder(r.Body).Decode(&stored); err != nil {
-			t.Error(err)
+		switch r.URL.Path {
+		case "/upload/storage/v1/b/test-project-reports/o":
+			if r.URL.Query().Get("uploadType") != "media" || r.URL.Query().Get("ifGenerationMatch") != "0" || r.URL.Query().Get("name") != "reports/v1/"+report.ID+".json" || len(r.URL.Query()) != 3 {
+				t.Error("object creation must use server ID and create-only generation precondition")
+			}
+			if err := json.NewDecoder(r.Body).Decode(&object); err != nil {
+				t.Error(err)
+			}
+		case "/v2/entries:write":
+			if len(calls) != 2 || object.Query != report.Query {
+				t.Error("log preceded complete object storage")
+			}
+			if err := json.NewDecoder(r.Body).Decode(&stored); err != nil {
+				t.Error(err)
+			}
+		default:
+			t.Error("unexpected endpoint")
 		}
-		w.WriteHeader(200)
 		fmt.Fprint(w, `{}`)
 	}))
 	defer server.Close()
-	writer := CloudLogWriter{Client: server.Client(), Project: "test-project", endpoint: server.URL}
-	report := StoredReport{Report: validReport(), ID: "server-id", Fingerprint: "stable-fingerprint", ReceivedAt: time.Now().UTC()}
+	writer := CloudLogWriter{Client: server.Client(), Project: "test-project", Bucket: "test-project-reports", endpoint: server.URL, storageEndpoint: server.URL}
 	if err := writer.Write(context.Background(), report); err != nil {
 		t.Fatal(err)
 	}
+	if len(calls) != 2 || object.Query != report.Query || object.RequestID != report.RequestID {
+		t.Fatal("full report object was not stored exactly")
+	}
 	if stored["logName"] != "projects/test-project/logs/query-converter-reports" {
-		t.Fatal(stored["logName"])
+		t.Fatal("wrong log")
 	}
 	entry := stored["entries"].([]any)[0].(map[string]any)
-	if entry["insertId"] != "stable-fingerprint" {
-		t.Fatal(entry)
-	}
 	payload := entry["jsonPayload"].(map[string]any)
-	if payload["query"] != report.Query || payload["id"] != "server-id" || payload["requestId"] != report.RequestID {
-		t.Fatal("structured report missing")
+	if payload["reportObject"] != "gs://test-project-reports/reports/v1/"+report.ID+".json" || payload["id"] != report.ID || payload["requestId"] != report.RequestID || payload["source"] != report.Source {
+		t.Fatal("metadata missing")
 	}
-	if _, ok := entry["httpRequest"]; ok {
-		t.Fatal("payload copied to access log")
+	for _, key := range []string{"query", "diagnostics", "httpRequest"} {
+		if _, ok := payload[key]; ok {
+			t.Fatalf("raw report entered log: %s", key)
+		}
+	}
+	body, _ := json.Marshal(stored)
+	if len(body) > 4096 || strings.Contains(string(body), report.Query[:50]) {
+		t.Fatal("metadata log carries raw content")
+	}
+}
+
+func TestReportStorageFailuresDoNotLeakOrContinue(t *testing.T) {
+	for _, stage := range []string{"object", "metadata"} {
+		t.Run(stage, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if stage == "object" || calls == 2 {
+					w.WriteHeader(503)
+					fmt.Fprint(w, "sensitive error and token")
+					return
+				}
+				fmt.Fprint(w, `{}`)
+			}))
+			defer server.Close()
+			writer := CloudLogWriter{Client: server.Client(), Project: "test-project", Bucket: "test-project-reports", endpoint: server.URL, storageEndpoint: server.URL}
+			err := writer.Write(context.Background(), StoredReport{Report: validReport(), ID: strings.Repeat("b", 32)})
+			if err == nil || strings.Contains(err.Error(), "sensitive") || strings.Contains(err.Error(), "token") {
+				t.Fatal("failure accepted or reflected")
+			}
+			expected := 1
+			if stage == "metadata" {
+				expected = 2
+			}
+			if calls != expected {
+				t.Fatal("unexpected retry or log after storage failure")
+			}
+		})
+	}
+}
+
+func TestReportObjectNameRejectsUntrustedIdentity(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; fmt.Fprint(w, `{}`) }))
+	defer server.Close()
+	writer := CloudLogWriter{Client: server.Client(), Project: "test-project", Bucket: "test-project-reports", endpoint: server.URL, storageEndpoint: server.URL}
+	for _, id := range []string{"", "../query", "a?query=secret", strings.Repeat("a", 33)} {
+		if writer.Write(context.Background(), StoredReport{ID: id}) == nil {
+			t.Fatal("untrusted object name accepted")
+		}
+	}
+	if calls != 0 {
+		t.Fatal("invalid identity reached cloud")
 	}
 }

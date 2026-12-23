@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ConverterClient } from '../src/worker-client.ts';
+import { limits } from '../src/limits.ts';
 import type { Port, Timers } from '../src/worker-client.ts';
 import type { Request, Result } from '../src/types.ts';
 
 class Clock implements Timers {
-  jobs = new Map<number, () => void>(); next = 0;
-  set(callback: () => void) { const id = ++this.next; this.jobs.set(id, callback); return id; }
+  jobs = new Map<number, () => void>(); delays: number[] = []; next = 0;
+  set(callback: () => void, delay: number) { this.delays.push(delay); const id = ++this.next; this.jobs.set(id, callback); return id; }
   clear(id: number) { this.jobs.delete(id); }
   expire() { const jobs = [...this.jobs.values()]; this.jobs.clear(); jobs.forEach(callback => callback()); }
 }
@@ -84,4 +85,11 @@ test('a timed-out obsolete query cannot discard or mislabel the latest queued qu
   assert.deepEqual(ports[1].sent.at(-1), { type: 'convert', request: request(2) });
   ports[1].result(2);
   assert.deepEqual(received.map(result => result.id), [1, 2]);
+});
+
+test('initialization and conversion budgets match the shared parser resource contract', () => {
+  const port = new FakePort(), clock = new Clock();
+  const client = new ConverterClient(() => {}, () => port, '/', clock);
+  client.run(request(1)); port.ready();
+  assert.deepEqual(clock.delays, [limits.initializationTimeoutMs, limits.conversionTimeoutMs]);
 });

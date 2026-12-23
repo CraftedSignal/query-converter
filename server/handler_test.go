@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	converter "github.com/craftedsignal/query-converter/engine"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -143,7 +144,7 @@ func TestCORSPreflight(t *testing.T) {
 }
 func TestInvalidReportsStayLocal(t *testing.T) {
 	cases := map[string]func(*Report){
-		"schema": func(r *Report) { r.SchemaVersion = 2 }, "language": func(r *Report) { r.Source = "sql" }, "status": func(r *Report) { r.Status = "success" }, "consent": func(r *Report) { r.Consent = false }, "completion": func(r *Report) { r.Completed = false }, "blank": func(r *Report) { r.Query = " " }, "query bytes": func(r *Report) { r.Query = strings.Repeat("é", 8193) }, "diagnostics": func(r *Report) { r.Diagnostics = make([]Diagnostic, 17) }, "diagnostic severity": func(r *Report) { r.Diagnostics[0].Severity = "fatal" }, "diagnostic text": func(r *Report) { r.Diagnostics[0].Message = strings.Repeat("x", 1025) }, "diagnostic position": func(r *Report) { r.Diagnostics[0].Line = -1 }, "version keys": func(r *Report) { r.Versions["attacker"] = "v1" }, "version text": func(r *Report) { r.Versions["kql"] = strings.Repeat("x", 129) }, "request id": func(r *Report) { r.RequestID = "\nlog injection" },
+		"schema": func(r *Report) { r.SchemaVersion = 2 }, "language": func(r *Report) { r.Source = "sql" }, "status": func(r *Report) { r.Status = "success" }, "consent": func(r *Report) { r.Consent = false }, "completion": func(r *Report) { r.Completed = false }, "blank": func(r *Report) { r.Query = " " }, "query bytes": func(r *Report) { r.Query = strings.Repeat("é", converter.SourceByteLimit(r.Source)/2+1) }, "diagnostics": func(r *Report) { r.Diagnostics = make([]Diagnostic, 17) }, "diagnostic severity": func(r *Report) { r.Diagnostics[0].Severity = "fatal" }, "diagnostic text": func(r *Report) { r.Diagnostics[0].Message = strings.Repeat("x", 1025) }, "diagnostic position": func(r *Report) { r.Diagnostics[0].Line = -1 }, "version keys": func(r *Report) { r.Versions["attacker"] = "v1" }, "version text": func(r *Report) { r.Versions["kql"] = strings.Repeat("x", 129) }, "request id": func(r *Report) { r.RequestID = "\nlog injection" },
 		"open quote": func(r *Report) { r.Query = `event.code == "4624` }, "open group": func(r *Report) { r.Query = `(SecurityEvent | where EventID == 4624 | take 1` }, "dangling op": func(r *Report) { r.Query = `SecurityEvent | where EventID == 4624 | take 1 and` }, "dangling pipeline": func(r *Report) { r.Query = `SecurityEvent | where EventID == 4624 | take 1 |` }, "dangling comparison": func(r *Report) { r.Query = `event.code ==` }, "unknown completeness": func(r *Report) { r.Query = `hello unfinished draft` }, "open comment": func(r *Report) { r.Query = `event.code == 1 /* more` },
 	}
 	for name, mutate := range cases {
@@ -229,8 +230,10 @@ func TestLogFailureDoesNotAcknowledgeOrLeak(t *testing.T) {
 func TestUTF8QueryBoundaryAllowsJSONEscapingOverhead(t *testing.T) {
 	h, w, _ := fixture(t)
 	r := validReport()
-	r.Query = `SecurityEvent | where Field == "` + strings.Repeat("a", 16384-len(`SecurityEvent | where Field == ""`)) + `"`
-	if len(r.Query) != 16384 {
+	limit := converter.SourceByteLimit(r.Source)
+	base := `SecurityEvent | where Field == "x"`
+	r.Query = strings.Repeat("\t", limit-len(base)) + base
+	if len(r.Query) != limit {
 		t.Fatal(len(r.Query))
 	}
 	if res := request(h, r); res.Code != 202 || len(w.reports) != 1 {
@@ -255,10 +258,29 @@ func TestJSONKeysAreExactAndRequired(t *testing.T) {
 	}
 }
 
+func TestSelectedSourceLimitIsEnforcedBeforeCloudCalls(t *testing.T) {
+	for _, source := range []string{"kql", "spl", "fql", "leql", "eql", "sigma"} {
+		t.Run(source, func(t *testing.T) {
+			h, w, bot := fixture(t)
+			r := validReport()
+			r.Source = source
+			r.Query = strings.Repeat("x", converter.SourceByteLimit(source)+1)
+			if validateReport(r) {
+				t.Fatal("selected native byte ceiling ignored")
+			}
+			if res := request(h, r); res.Code != 400 || len(w.reports) != 0 || bot.calls != 0 {
+				t.Fatal("oversized source reached cloud services")
+			}
+		})
+	}
+}
+
 func TestEscapedQueryAtByteLimitFitsWireEnvelope(t *testing.T) {
 	h, w, _ := fixture(t)
 	r := validReport()
-	r.Query = `SecurityEvent | where Field == "` + strings.Repeat("<", MaxQueryBytes-len(`SecurityEvent | where Field == ""`)) + `"`
+	r.Source = "eql"
+	base := `any where Field == "x"`
+	r.Query = "//" + strings.Repeat("<", MaxQueryBytes-len(base)-3) + "\n" + base
 	body, _ := json.Marshal(r)
 	if len(body) < 6*MaxQueryBytes-2048 || len(body) > MaxBodyBytes {
 		t.Fatal("fixture does not exercise JSON escaping")

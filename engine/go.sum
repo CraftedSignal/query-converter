@@ -12,6 +12,8 @@ github.com/craftedsignal/sigma-parser v0.9.2-0.20261213074006-d34e2d836cc5 h1:J/
 github.com/craftedsignal/sigma-parser v0.9.2-0.20261213074006-d34e2d836cc5/go.mod h1:rUEle6AMnl4C7zeF7jlzwzL1sd+ZBMEby2mNSdo/3mU=
 github.com/craftedsignal/spl-parser v0.19.1-0.20261213051517-2b89b0b2316b h1:ZTD+uAST72gLBFbeQ5pbY712HXPJJ8ChaH4/6BO12os=
 github.com/craftedsignal/spl-parser v0.19.1-0.20261213051517-2b89b0b2316b/go.mod h1:xhP/+o21yDSuYxMDxxkRMMde2+K5fezyisZSKbBmBno=
+github.com/craftedsignal/spl-parser v0.19.1-0.20261218094834-f1ed4849ba8b h1:g1FtA5siIQIPmtQZ2l+X2yx7JZOjAR4urRTbiW6iRg0=
+github.com/craftedsignal/spl-parser v0.19.1-0.20261218094834-f1ed4849ba8b/go.mod h1:xhP/+o21yDSuYxMDxxkRMMde2+K5fezyisZSKbBmBno=
 golang.org/x/exp v0.0.0-20260709172345-9ea1abe57597 h1:qLvzZeaANDgyVOA8pyHCOStGlXn0rseXma+GQjeuv2g=
 golang.org/x/exp v0.0.0-20260709172345-9ea1abe57597/go.mod h1:EdfpwwqSu+0Li0mzskwHU6FWDV3t9Q+RZDo3QMUtL3Q=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405 h1:yhCVgyC4o1eVCa2tZl7eS0r+SDo693bJlVdllGtEeKM=

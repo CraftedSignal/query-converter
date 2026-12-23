@@ -16,7 +16,7 @@ test('production Pages path, strict CSP and compressed WASM work without automat
   await page.goto('/query-converter/');
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625');
   await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText(/4625/, { timeout: 20_000 });
-  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID > 4625');
+  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
   await expect(page.locator('#status')).toHaveText('Unsupported');
   if (await page.getByRole('button', { name: 'Report issue', exact: true }).isDisabled()) {
     await expect(page.locator('#report-unavailable')).toBeVisible();

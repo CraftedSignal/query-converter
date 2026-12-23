@@ -5,6 +5,7 @@ const localChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrom
 
 export default defineConfig({
   testDir: './tests/browser',
+  outputDir: './test-results/browser',
   fullyParallel: true,
   workers: 2,
   forbidOnly: !!process.env.CI,
