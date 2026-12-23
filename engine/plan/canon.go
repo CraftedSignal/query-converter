@@ -1710,6 +1710,8 @@ func (c *canon) node(e Expr) Expr {
 			return &IsEmpty{X: x.X}
 		}
 	case *IsEmpty:
+		// A value has text exactly when it is there and is not empty text.
+		x.X = readAsText(x.X)
 		if lit, ok := x.X.(*Lit); ok {
 			return boolean(lit.Kind == Null || lit.Kind == String && lit.Text == "")
 		}
@@ -2284,7 +2286,7 @@ func (c *canon) logic(e Expr) Expr {
 	e = Simplify(settled(e))
 	for {
 		// Taking a test out can show another one that says the same.
-		after := Simplify(settled(absorbed(e)))
+		after := Simplify(settled(absorbed(e, c.loose.Empty)))
 		if DumpExpr(after) == DumpExpr(e) {
 			return inOrder(after)
 		}
@@ -2304,7 +2306,10 @@ func (c *canon) logic(e Expr) Expr {
 //
 //	(and (eq f "x") (not (isempty f)))   is  (eq f "x")
 //	(or (isempty f) (not (eq f "x")))    is  (not (eq f "x"))
-func absorbed(e Expr) Expr {
+//
+// empty says that empty text is no value: a comparison of two fields then
+// holds only where both have text.
+func absorbed(e Expr, empty bool) Expr {
 	var items []Expr
 	and := false
 	switch x := e.(type) {
@@ -2317,7 +2322,7 @@ func absorbed(e Expr) Expr {
 	}
 	said := map[string]bool{}
 	for i, item := range items {
-		items[i] = absorbed(item)
+		items[i] = absorbed(item, empty)
 		said[DumpExpr(items[i])] = true
 	}
 	// opposite is the text of the plain negation of a test.
@@ -2380,9 +2385,9 @@ func absorbed(e Expr) Expr {
 	// once beside them stays and what repeats it inside them goes.
 	fact := func(item Expr) [2]map[string]int {
 		if and {
-			return [2]map[string]int{required(item, true), required(item, false)}
+			return [2]map[string]int{required(item, true, empty), required(item, false, empty)}
 		}
-		lacks := lacking(item)
+		lacks := lacking(item, empty)
 		return [2]map[string]int{lacks, lacks}
 	}
 	facts, known := make([][2]map[string]int, len(out)), false
@@ -2449,16 +2454,16 @@ func raise(facts, more map[string]int) {
 // can hold only for text, through "and" (any item says it) and "or" (every
 // item must). With strict set, a negation "for the rows that have the field"
 // counts too.
-func required(e Expr, strict bool) map[string]int {
+func required(e Expr, strict, empty bool) map[string]int {
 	switch x := e.(type) {
 	case *And:
 		out := map[string]int{}
 		for _, item := range x.Items {
-			raise(out, required(item, strict))
+			raise(out, required(item, strict, empty))
 		}
 		return out
 	case *Or:
-		return shared(x.Items, func(item Expr) map[string]int { return required(item, strict) })
+		return shared(x.Items, func(item Expr) map[string]int { return required(item, strict, empty) })
 	case *Not:
 		if empty, ok := x.X.(*IsEmpty); ok {
 			// "Is not empty": the field has text.
@@ -2475,11 +2480,12 @@ func required(e Expr, strict bool) map[string]int {
 		}
 		return out
 	}
-	return leaf(e)
+	return leaf(e, empty)
 }
 
-// leaf returns what a single test says about its field.
-func leaf(e Expr) map[string]int {
+// leaf returns what a single test says about its field. Two fields compared
+// need a value both, and text where empty text is no value.
+func leaf(e Expr, empty bool) map[string]int {
 	if name, ok := needsText(e); ok {
 		return map[string]int{name: texted}
 	}
@@ -2492,7 +2498,11 @@ func leaf(e Expr) map[string]int {
 		left, isLeft := testedField(cmp.L)
 		right, isRight := testedField(cmp.R)
 		if isLeft && isRight {
-			return map[string]int{left: valued, right: valued}
+			level := valued
+			if empty {
+				level = texted
+			}
+			return map[string]int{left: level, right: level}
 		}
 	}
 	return nil
@@ -2502,7 +2512,7 @@ func leaf(e Expr) map[string]int {
 // plain negation of a test and of a test that the field has no value, through
 // "or" (any item) and "and" (every item). The level says which rows the
 // condition takes: those without a value, or those with empty text as well.
-func lacking(e Expr) map[string]int {
+func lacking(e Expr, empty bool) map[string]int {
 	switch x := e.(type) {
 	case *IsNull:
 		if f, ok := x.X.(*Field); ok {
@@ -2515,14 +2525,14 @@ func lacking(e Expr) map[string]int {
 	case *Or:
 		out := map[string]int{}
 		for _, item := range x.Items {
-			raise(out, lacking(item))
+			raise(out, lacking(item, empty))
 		}
 		return out
 	case *And:
-		return shared(x.Items, lacking)
+		return shared(x.Items, func(item Expr) map[string]int { return lacking(item, empty) })
 	case *Not:
 		if !x.Strict {
-			return leaf(x.X)
+			return leaf(x.X, empty)
 		}
 	}
 	return nil
