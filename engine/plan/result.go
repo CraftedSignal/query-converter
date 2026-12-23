@@ -80,6 +80,9 @@ const (
 	NoteEventText        = "event-text"
 	NoteFunctionNuance   = "function-nuance"
 	NoteFlatLists        = "flat-lists"
+	// NoteNotConfirmed: the result, read back by the target's own reader, did
+	// not compare as the same query as the source. It is never graded exact.
+	NoteNotConfirmed = "not-confirmed"
 )
 
 // Notef builds a note.

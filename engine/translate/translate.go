@@ -304,6 +304,9 @@ func join(first, next Outcome, offset int) Outcome {
 		out.Text = first.Text + "\n\n" + next.Text
 	}
 	for _, note := range next.Notes {
+		if note.Code == plan.NoteNotConfirmed && noted(out.Notes, plan.NoteNotConfirmed) {
+			continue // said once for the whole text
+		}
 		note.Span = shift(note.Span)
 		out.Notes = append(out.Notes, note)
 	}
@@ -327,6 +330,19 @@ func join(first, next Outcome, offset int) Outcome {
 	}
 	out.Fidelity = worse(first.Fidelity, next.Fidelity)
 	return out
+}
+
+// notConfirmed is what a result says that reads back as another query.
+const notConfirmed = "Read back, this result did not compare as the same query as the source. Review it before use."
+
+// noted reports whether notes hold one with the code.
+func noted(notes []plan.Note, code string) bool {
+	for _, note := range notes {
+		if note.Code == code {
+			return true
+		}
+	}
+	return false
 }
 
 // worse returns the lower of two grades. One part that could not be read
@@ -383,6 +399,11 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 	problem, back := check(q, target, text, res)
 	if problem == "" && back != nil {
 		out.Agreement, out.Difference = compare(q, back, res.Carried, out.Notes)
+		if out.Agreement == Differs {
+			// The check that would confirm the result did not: say so, and
+			// the result is not graded exact.
+			out.Notes = append(out.Notes, plan.Notef(plan.Span{}, plan.NoteNotConfirmed, notConfirmed))
+		}
 	}
 	if problem == "" && text != "" && accepts != nil {
 		switch err := accepts(target, text); {

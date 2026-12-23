@@ -48,6 +48,9 @@ import (
 //     Or what it carries points into another text than the whole one. Or a
 //     name it binds itself is taken from the query before, or the binding
 //     before is kept beside its own.
+// 13. A result whose text, read back, is another query than its source is
+//     graded exact and says nothing about it. Or a result that reads back as
+//     its source gets the caution too.
 
 func TestNoTextIsNotExact(t *testing.T) {
 	cases := []struct{ source, target, query string }{
@@ -74,6 +77,40 @@ func TestNoTextIsNotExact(t *testing.T) {
 			t.Errorf("%s -> %s of %q: no text, graded %s with %d lossy part(s) that hold the query (self-check %q); want partial with one",
 				c.source, c.target, c.query, out.Fidelity, lossy, out.SelfCheck)
 		}
+	}
+}
+
+func TestReadBackThatDiffersIsDeclared(t *testing.T) {
+	// A language that writes the same text for every query and reads it as
+	// the test "a is 1".
+	const fake = "zz"
+	languages[fake] = Language{
+		Read: func(text string) *plan.Query {
+			all := plan.Span{Start: 0, End: len(text)}
+			return &plan.Query{Lang: fake, Text: text, Root: &plan.Pipeline{Span: all, Source: &plan.Source{Kind: plan.SourceNone},
+				Stages: []plan.Stage{&plan.Filter{Span: all, Cond: &plan.Cmp{Span: all, Op: plan.Eq, L: plan.F("a"), R: &plan.Lit{Kind: plan.Int, Text: "1"}}}}}}
+		},
+		Write: func(*plan.Query) plan.Result { return plan.Result{Text: "a is 1"} },
+	}
+	t.Cleanup(func() { delete(languages, fake) })
+	declared := func(out Outcome) bool {
+		for _, note := range out.Notes {
+			if note.Code == plan.NoteNotConfirmed {
+				return true
+			}
+		}
+		return false
+	}
+	other := Translate(plan.KQL, fake, "Source\n| where a == 2", nil)
+	if other.Text == "" || other.Agreement != Differs {
+		t.Fatalf("another query: text %q, agreement %q (self-check %q); want a text that differs", other.Text, other.Agreement, other.SelfCheck)
+	}
+	if !declared(other) || other.Fidelity == Exact {
+		t.Errorf("another query: graded %s, declared %v; want the note %s and a grade below exact", other.Fidelity, declared(other), plan.NoteNotConfirmed)
+	}
+	same := Translate(plan.KQL, fake, "Source\n| where a == 1", nil)
+	if same.Agreement != Same || declared(same) {
+		t.Errorf("the same query: agreement %q, declared %v; want same and no note", same.Agreement, declared(same))
 	}
 }
 
