@@ -149,7 +149,10 @@ func (p *parser) call() node {
 		return value(out)
 	}
 	p.canonical(out, args)
-	return value(out)
+	if out.Fn != "" {
+		return value(dayNumber(out))
+	}
+	return value(p.lower(out))
 }
 
 // canonical gives the call its canonical name when the meanings agree.

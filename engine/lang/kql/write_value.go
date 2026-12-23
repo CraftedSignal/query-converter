@@ -159,6 +159,12 @@ func (c *speller) call(x *plan.Call) frag {
 			return atom("dynamic(" + c.dynamic(x) + ")")
 		}
 	}
+	if out, ok := c.optionalColumn(x); ok {
+		return out
+	}
+	if out, ok := c.splitPart(x); ok {
+		return out
+	}
 	switch x.Fn {
 	case plan.FnIf, plan.FnCase:
 		return c.choice(x)

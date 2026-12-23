@@ -17,6 +17,11 @@ func writeStep(group []plan.Stage, w *emit.Writer, lost bool) (string, *emit.Can
 	if at := group[0].Pos(); w.Query().Lang == plan.KQL && isParse(w.Query().Text, at) && sameSpan(group) {
 		return w.Text(at), nil
 	}
+	// So is the step of a window function: the plan does not keep how it
+	// was spelled.
+	if at := group[0].Pos(); w.Query().Lang == plan.KQL && hasRunning(group) && sameSpan(group) {
+		return w.Text(at), nil
+	}
 	var lines []string
 	plain := plainTimeNames(w.Query())
 	for _, st := range group {
@@ -284,6 +289,8 @@ func (c *speller) aggregate(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	case plan.PerGroup:
 	case plan.PerRow:
 		return c.perRow(x)
+	case plan.Running:
+		return c.running(x)
 	default:
 		return nil, emit.No(plan.NotMapped, "aggregate")
 	}
@@ -749,48 +756,69 @@ func unnamed(pattern string) string {
 	return b.String()
 }
 
+// captured returns the distinct names of an extraction, in the order of their
+// first groups, and the groups of each: the groups of the regular expression
+// that have the name, else by position. It returns no name where the groups
+// cannot be told.
+func captured(re *regexp.Regexp, names []string) ([]string, map[string][]int) {
+	var distinct []string
+	groups := map[string][]int{}
+	for _, name := range names {
+		if _, seen := groups[name]; seen {
+			continue
+		}
+		distinct, groups[name] = append(distinct, name), nil
+		for i, group := range re.SubexpNames() {
+			if i > 0 && group == name {
+				groups[name] = append(groups[name], i)
+			}
+		}
+	}
+	for _, name := range distinct {
+		if len(groups[name]) > 0 {
+			continue
+		}
+		if re.NumSubexp() != len(names) {
+			return nil, nil
+		}
+		clear(groups)
+		for i, name := range names {
+			groups[name] = append(groups[name], i+1)
+		}
+		break
+	}
+	return distinct, groups
+}
+
 func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
 	pattern, outside := re2(x.Regex)
 	if outside {
 		return nil, emit.No(plan.NoEquivalent, "regex")
 	}
 	re := regexp.MustCompile(pattern)
-	var groups []int
-	for _, name := range x.Names {
-		// Of groups with one name, the last one gives the column its value.
-		for i := re.NumSubexp(); i > 0; i-- {
-			if re.SubexpNames()[i] == name {
-				groups = append(groups, i)
-				break
-			}
-		}
-	}
-	if len(groups) != len(x.Names) {
-		if re.NumSubexp() != len(x.Names) {
-			return nil, emit.No(plan.NotMapped, "extract")
-		}
-		groups = groups[:0]
-		for i := range x.Names {
-			groups = append(groups, i+1)
-		}
+	names, groups := captured(re, x.Names)
+	if len(names) == 0 {
+		return nil, emit.No(plan.NotMapped, "extract")
 	}
 	if !c.own {
 		// The groups are read by number, and RE2 takes no name twice.
 		pattern = unnamed(pattern)
 	}
 	from := c.value(x.From)
-	last := map[string]int{}
-	for i, name := range x.Names {
-		last[name] = i
-	}
 	var items []string
-	for i, name := range x.Names {
-		if last[name] == i {
-			items = append(items, c.column(name, x.Span)+" = extract("+quote(pattern)+", "+strconv.Itoa(groups[i])+", "+from+")")
+	for _, name := range names {
+		var values []string
+		for _, group := range groups[name] {
+			values = append(values, "extract("+quote(pattern)+", "+strconv.Itoa(group)+", "+from+")")
 		}
-	}
-	if len(items) == 0 {
-		return nil, emit.No(plan.NotMapped, "extract")
+		value := values[0]
+		// A name of several groups has the text of the first that took
+		// part: extract gives empty text for the others, which coalesce
+		// passes over.
+		if len(values) > 1 {
+			value = "coalesce(" + strings.Join(values, ", ") + ")"
+		}
+		items = append(items, c.column(name, x.Span)+" = "+value)
 	}
 	return line("extend " + strings.Join(items, ", "))
 }

@@ -333,7 +333,7 @@ func (r *reader) placeComments() {
 var (
 	startLet     = regexp.MustCompile(`^let\s+([\p{L}_$][\p{L}\p{N}_]*|\['[^'\n]*'\]|\["[^"\n]*"\])?\s*(=|$)`)
 	startSet     = regexp.MustCompile(`^(set\s+[\w.]+\s*(=[^;\n]*)?;|declare\s+(query_parameters|pattern)\b|(alias|restrict)\s+(database|access)\b)`)
-	startPipe    = regexp.MustCompile(`^\|\s*(where|filter|extend|project|summarize|sort|order|top|take|limit|distinct|count|join|union|lookup|mv-expand|mvexpand|mv-apply|parse|search|render|serialize|as|getschema|evaluate|make-series|invoke)\b`)
+	startPipe    = regexp.MustCompile(`^\|\s*(where|filter|extend|project|summarize|sort|order|top|take|limit|distinct|count|join|union|lookup|mv-expand|mvexpand|mv-apply|parse|search|render|serialize|as|getschema|evaluate|make-series|invoke|partition)\b`)
 	startKeyword = regexp.MustCompile(`^((union|search|find|print)(\s|\(|$)|range\s+\w+\s+from\b|(datatable|externaldata|materialize)\s*(\(|$))`)
 	startOther   = regexp.MustCompile(`^(\(|\[['"]|(database|cluster|workspace|app|table)\s*\()`)
 	startName    = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}_]*\s*`)

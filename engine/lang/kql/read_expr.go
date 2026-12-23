@@ -98,6 +98,26 @@ func compare(span plan.Span, op plan.CmpOp, l, r plan.Expr, ci bool) *plan.Cmp {
 	return &plan.Cmp{Span: span, Op: op, L: l, R: r, CI: ci}
 }
 
+// textOf returns the field whose value or text e is: a function that gives a
+// text for a value and none for none keeps what is missing missing.
+func textOf(e plan.Expr) (*plan.Field, bool) {
+	for {
+		switch x := e.(type) {
+		case *plan.Field:
+			return x, true
+		case *plan.Call:
+			switch x.Fn {
+			case plan.FnToString, plan.FnLower, plan.FnUpper, plan.FnTrim:
+				if len(x.Args) == 1 {
+					e = x.Args[0]
+					continue
+				}
+			}
+		}
+		return nil, false
+	}
+}
+
 // equality gives the truth of l == r.
 func equality(span plan.Span, l, r node, ci bool) plan.Truth {
 	// A test compared with true or false is the test or its negation.
@@ -117,8 +137,8 @@ func equality(span plan.Span, l, r node, ci bool) plan.Truth {
 		}
 	}
 	out := plan.Known(eq)
-	a, aok := eq.L.(*plan.Field)
-	b, bok := eq.R.(*plan.Field)
+	a, aok := textOf(eq.L)
+	b, bok := textOf(eq.R)
 	if aok && bok {
 		// Two fields without a value are neither equal nor different.
 		out.F = plan.AndOf(out.F, plan.OrOf(
@@ -577,6 +597,10 @@ func (p *parser) postfix() node {
 		}
 		if steps > maxDepth {
 			p.notMapped()
+		}
+		if part, ok := onlyPart(out.value(), key); ok {
+			out = value(&plan.Index{Span: p.since(start), X: part.X, Key: part.Key})
+			continue
 		}
 		out = value(&plan.Index{Span: p.since(start), X: out.value(), Key: key})
 	}

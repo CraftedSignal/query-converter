@@ -229,6 +229,12 @@ func (c *speller) expr(e plan.Expr) frag {
 		default:
 			return c.cannot(plan.NotMapped, "arithmetic")
 		}
+		if out, ok := c.binAt(x); ok {
+			return out
+		}
+		if out, ok := c.weekSpan(x); ok {
+			return out
+		}
 		return leveled(c.operand(x.L, level)+" "+x.Op+" "+c.operand(x.R, level+1), level)
 	case *plan.Neg:
 		return leveled("-"+c.operand(x.X, lvlUnary), lvlUnary)
@@ -676,7 +682,7 @@ func (c *speller) inQuery(x *plan.InQuery, negated bool) frag {
 func (c *speller) index(x *plan.Index) frag {
 	base := c.expr(x.X).at(lvlAtom)
 	if lit, ok := x.Key.(*plan.Lit); ok && lit.Kind == plan.String {
-		if f, isField := x.X.(*plan.Field); isField && lit.Text != "" && !strings.ContainsAny(lit.Text, ". ") {
+		if f, isField := x.X.(*plan.Field); isField && identifier(lit.Text) {
 			return atom(c.field(f.Name + "." + lit.Text))
 		}
 		if identifier(lit.Text) {

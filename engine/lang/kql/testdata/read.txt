@@ -263,7 +263,7 @@ T | extend a=ipv4_is_private(ip), b=datetime_diff("day", a, b), c=trim("\"", s),
 @@ plan
 kql
 source named [T] origin source kql "T"
-extend a=(or (cidr $ip "10.0.0.0/8") (cidr $ip "172.16.0.0/12") (cidr $ip "192.168.0.0/16")), b=time_diff("day" $a $b), c=?kql:trim("\"" $s), d=?kql:dayofweek($t), e=trim($s)
+extend a=(or (cidr $ip "10.0.0.0/8") (cidr $ip "172.16.0.0/12") (cidr $ip "192.168.0.0/16")), b=time_diff("day" $a $b), c=?kql:trim("\"" $s), d=(* day_of_week($t) span(1d)), e=trim($s)
 
 @@ case: dynamic object and scalar subquery
 T | extend a = dynamic({"k": [1, 'x'], "n": null}), b = toscalar(U | count)
@@ -501,7 +501,8 @@ opaque no-effect kql serialize "serialize"
 opaque not-mapped kql as "as X"
 opaque not-mapped kql getschema "getschema"
 opaque not-mapped kql evaluate "evaluate bag_unpack(d)"
-opaque not-mapped kql mv-apply "mv-apply x on (where x > 1)"
+expand x
+filter (gt $x 1)
 opaque external kql fn:f "invoke F()"
 opaque display kql render "render timechart"
 
@@ -1366,3 +1367,127 @@ kql
 let nets = array("10.0.0.0/8" "192.168.0.0/16")
 source named [T] origin source kql "T"
 filter (or (cidr $ip "10.0.0.0/8") (cidr $ip "192.168.0.0/16"))
+
+@@ case: column_ifexists is the optional column, else the default (learn.microsoft.com/kusto/query/column-ifexists-function)
+T | where column_ifexists("u", "n/a") == "x"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq coalesce($?u "n/a") "x")
+
+@@ case: split with an index gives a list of that part, empty when there is none (learn.microsoft.com/kusto/query/split-function)
+T | extend a=split(s, "/", 1), b=split(s, "/", 1)[0]
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=array_slice(split($s "/") 1 1), b=(index split($s "/") 1)
+
+@@ case: strcat_delim is strcat with the delimiter between (learn.microsoft.com/kusto/query/strcat-delim-function)
+T | extend a=strcat_delim("-", x, y, z)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=concat($x "-" $y "-" $z)
+
+@@ case: datetime_add is the time plus so many units (learn.microsoft.com/kusto/query/datetime-add-function)
+T | extend a=datetime_add("hour", -8, t), b=datetime_add("week", 1, t), c=datetime_add("minute", n, t), d=datetime_add("month", 1, t)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=(- $t span(8h)), b=(+ $t span(7d)), c=(+ $t (* $n span(1m))), d=?kql:datetime_add("month" 1 $t)
+
+@@ case: bin_at rounds down to bins that start at the fixed point (learn.microsoft.com/kusto/query/bin-at-function)
+T | extend a=bin_at(t, 1h, datetime(2024-01-01 00:30:00))
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=(+ bin((- $t time(2024-01-01 00:30:00)) span(1h)) time(2024-01-01 00:30:00))
+
+@@ case: dayofweek is the whole days since Sunday as a timespan (learn.microsoft.com/kusto/query/day-of-week-function)
+T | extend a=dayofweek(t), b=tolong(dayofweek(t) / 1d)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=(* day_of_week($t) span(1d)), b=day_of_week($t)
+
+@@ case: parseurl is parse_url (learn.microsoft.com/kusto/query/parse-url-function)
+T | extend a=parseurl(u)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=?kql:parse_url($u)
+
+@@ case: extractjson of a member path is the member as text (learn.microsoft.com/kusto/query/extract-json-function)
+T | extend a=extractjson("$.x.y[0]", s), b=extract_json("$.n", s, typeof(long)), c=extractjson("$..n", s)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a=tostring((index (index (index parse_json($s) "x") "y") 0)), b=toint((index parse_json($s) "n")), c=?kql:extractjson("$..n" $s)
+
+@@ case: a difference of two texts of fields holds for two missing values no more than != does
+T | where tostring(a) != tostring(b)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (not (eq tostring($a) tostring($b))) (or (not (isnull $a)) (not (isnull $b))))
+
+@@ case: the written form of a name of two groups: coalesce takes the first text (learn.microsoft.com/kusto/query/coalesce-function, extract-function)
+T | extend g = coalesce(extract("(a)|(b)", 1, cmd), extract("(a)|(b)", 2, cmd))
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend g=coalesce(extract($cmd "(a)|(b)" 1) extract($cmd "(a)|(b)" 2))
+
+@@ case: prev is the last value of the one row before (learn.microsoft.com/kusto/query/prev-function)
+T | sort by t asc | extend pt=prev(t), pu=prev(u, 1)
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$t asc nulls-first]
+aggregate running window=1 before by [] [pt=last($t), pu=last($u)]
+
+@@ case: row_number and row_cumsum count and add the rows so far (learn.microsoft.com/kusto/query/row-number-function, row-cumsum-function)
+T | serialize n=row_number() | extend s=row_cumsum(x)
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate running by [] [n=count()]
+aggregate running by [] [s=sum($x)]
+
+@@ case: prev where the key of the row before is the same takes that row among the rows of the key (learn.microsoft.com/kusto/query/prev-function)
+T | extend p=iff(prev(k) == k, prev(x), dynamic(null))
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate running window=1 across-keys before keep-missing by [k] [p=last($x)]
+
+@@ case: a window function inside a larger expression stays a call
+T | extend d=t - prev(t)
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend d=(- $t ?kql:prev($t))
+
+@@ case: mv-apply with row-by-row steps only is mv-expand and then those steps (learn.microsoft.com/kusto/query/mv-apply-operator)
+T | mv-apply r = parse_json(P) on (where tostring(r.a) == "x" | extend v = tostring(r.b))
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend r=parse_json($P)
+expand r
+filter (eq tostring((index $r "a")) "x")
+extend v=tostring((index $r "b"))
+
+@@ case: mv-apply that summarizes each row's items is not that
+T | mv-apply k on (summarize n=count())
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql mv-apply "mv-apply k on (summarize n=count())"
+
+@@ case: partition that keeps the top row of each key is the row with the greatest value by that key (learn.microsoft.com/kusto/query/partition-operator, top-operator)
+T | partition hint.strategy=native by id (top 1 by m)
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate keep-missing by [id] [m=argmax($m *)]

@@ -132,7 +132,7 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	case "where", "filter":
 		return p.where(span)
 	case "extend":
-		return one(p.extend(span))
+		return p.extend(span)
 	case "project", "project-keep", "project-away", "project-rename", "project-reorder":
 		return one(p.project(name, span))
 	case "summarize":
@@ -156,7 +156,7 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 		if p.done() {
 			return one(p.noEffect(span, "serialize"))
 		}
-		return one(p.extend(span))
+		return p.extend(span)
 	case "take", "limit":
 		return one(&plan.Limit{Span: span, N: p.count()})
 	case "join":
@@ -167,6 +167,10 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 		return one(&plan.Union{Span: span, Branches: p.union(true)})
 	case "mv-expand", "mvexpand":
 		return p.expand(span)
+	case "mv-apply":
+		return p.apply(span)
+	case "partition":
+		return one(p.partition(span))
 	case "parse", "parse-where":
 		return p.parse(span, name == "parse-where")
 	case "search":
@@ -398,14 +402,14 @@ func (p *parser) dynamicValue(e plan.Expr) bool {
 	return false
 }
 
-func (p *parser) extend(span plan.Span) plan.Stage {
-	out := &plan.Extend{Span: span}
+func (p *parser) extend(span plan.Span) []plan.Stage {
+	var sets []plan.Assign
 	unnamed := 0
 	for _, item := range p.items() {
 		name, value, _, at := item.assignment(&unnamed)
-		out.Sets = append(out.Sets, plan.Assign{Span: at, Name: name, Value: value})
+		sets = append(sets, plan.Assign{Span: at, Name: name, Value: value})
 	}
-	return out
+	return running(span, sets)
 }
 
 func (p *parser) project(command string, span plan.Span) plan.Stage {
