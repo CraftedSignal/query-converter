@@ -546,7 +546,7 @@ func (c *canon) firstRow(x *Aggregate) []Stage {
 				read = append(read, Reads(other.Value)...)
 			}
 		}
-		if slices.Contains(read, set.Name) {
+		if slices.ContainsFunc(read, func(name string) bool { return Under(name, set.Name) }) {
 			return nil
 		}
 	}
@@ -720,7 +720,7 @@ func (c *canon) assignments(x *Extend) []Stage {
 	dependent, set := false, map[string]bool{}
 	for _, s := range x.Sets {
 		for _, name := range Reads(s.Value) {
-			if set[name] {
+			if underAny(name, set) {
 				dependent = true
 			}
 		}
@@ -858,6 +858,11 @@ func (c *canon) columns(stages []Stage, x *Project) []Stage {
 		MapStage(st, func(e Expr) Expr {
 			for _, name := range Reads(e) {
 				used[name] = true
+				for i := range len(name) {
+					if name[i] == '.' {
+						used[name[:i]] = true // a member of a result reads the result
+					}
+				}
 			}
 			return e
 		})
@@ -1007,7 +1012,7 @@ func fields(x *Extract) []Stage {
 	read := Reads(x.From)
 	for _, name := range x.Names {
 		for _, r := range read {
-			if r == name {
+			if Under(r, name) {
 				return []Stage{x}
 			}
 		}
@@ -1250,8 +1255,10 @@ func apart(st Stage, names map[string]bool) bool {
 	case *Filter, *Sort:
 	case *Extend:
 		for _, set := range x.Sets {
-			if names[set.Name] {
-				return false
+			for name := range names {
+				if Under(name, set.Name) {
+					return false
+				}
 			}
 		}
 	default:
@@ -1260,7 +1267,7 @@ func apart(st Stage, names map[string]bool) bool {
 	free := true
 	MapStage(st, func(e Expr) Expr {
 		for _, name := range Reads(e) {
-			free = free && !names[name]
+			free = free && !underAny(name, names)
 		}
 		return e
 	})

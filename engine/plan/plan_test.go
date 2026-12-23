@@ -21,7 +21,11 @@ import (
 //  5. Coverage: a byte no node owns is an error unless it is white space or a
 //     step separator.
 //  6. Commutes: a filter moves across a step only when the step is row by row
-//     and defines nothing the filter reads.
+//     and defines nothing the filter reads. Reading a member of a column
+//     (user.name) reads the column (user): a test of the member moves before
+//     the step that makes, renames, drops or expands the column, and tests a
+//     field that is not there yet. Or a name that only starts like the column
+//     (username, user_name) is taken for a member of it.
 //  7. Groups: stages that share a span are one source step.
 //  8. Finish, event time: the language's name for the time of the event must
 //     become EventTime where it is read and TimeName where it is named, at
@@ -383,6 +387,26 @@ func TestCommutesAndGroups(t *testing.T) {
 	for _, c := range cases {
 		if got := Commutes(f, c.skipped); got != c.want {
 			t.Errorf("filter across %s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	members := []struct {
+		name, reads string
+		skipped     Stage
+		want        bool
+	}{
+		{"a member across an extend of its column", "user.name", extendUser, false},
+		{"a member of a member across an extend of its column", "user.id.domain", extendUser, false},
+		{"a member across an expand of its column", "user.name", &Expand{Field: "user"}, false},
+		{"a member across a rename of its column", "user.name", &Project{Mode: Rename, Cols: []Col{{Name: "account", From: F("user")}}}, false},
+		{"a member across a drop of its column", "user.name", &Project{Mode: Drop, Cols: []Col{{Name: "user"}}}, false},
+		{"a member across an extend of another column", "user.name", extendOther, true},
+		{"a name that starts like the column, without the dot", "username", extendUser, true},
+		{"a name that starts like the column, with another sign", "user_name", extendUser, true},
+		{"a member of a column whose name starts like the one set", "users.name", extendUser, true},
+	}
+	for _, c := range members {
+		if got := Commutes(&Filter{Cond: eq(c.reads, "a")}, []Stage{c.skipped}); got != c.want {
+			t.Errorf("filter of %s: %s: got %v, want %v", c.reads, c.name, got, c.want)
 		}
 	}
 	if Commutes(&Filter{Cond: &Match{Kind: Contains, X: &AnyField{}, Pattern: Str("x")}}, []Stage{extendOther}) {

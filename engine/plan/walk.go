@@ -508,10 +508,31 @@ func Defines(st Stage) (names []string, all bool) {
 	return nil, true
 }
 
+// Under reports whether reading the field named read reads the column named
+// column: the column itself, or a member of it (user.name of user). A step
+// that makes the column decides what the member is. A name that only starts
+// alike (username, user_name) is another field.
+func Under(read, column string) bool {
+	return read == column || len(read) > len(column) && read[len(column)] == '.' && read[:len(column)] == column
+}
+
+// underAny reports whether read is under one of the columns.
+func underAny(read string, columns map[string]bool) bool {
+	if columns[read] {
+		return true
+	}
+	for i := range len(read) {
+		if read[i] == '.' && columns[read[:i]] {
+			return true
+		}
+	}
+	return false
+}
+
 // Commutes reports whether a filter that follows the skipped stages keeps the
 // same rows when it runs before them: none of them may change the set of rows
-// beyond row-by-row effects, and none may define a field the filter reads.
-// A skipped Filter always commutes.
+// beyond row-by-row effects, and none may define a field the filter reads, or
+// the column of a member it reads (Under). A skipped Filter always commutes.
 func Commutes(f *Filter, skipped []Stage) bool {
 	reads := map[string]bool{}
 	for _, name := range Reads(f.Cond) {
@@ -549,8 +570,10 @@ func Commutes(f *Filter, skipped []Stage) bool {
 			return false
 		}
 		for _, name := range names {
-			if reads[name] {
-				return false
+			for read := range reads {
+				if Under(read, name) {
+					return false
+				}
 			}
 		}
 	}

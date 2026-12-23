@@ -63,6 +63,9 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 					// could change what the value reads.
 					return !st.Sequential && valueFrom(from, stages, j, st.Sets[k].Value)
 				}
+				if Under(name, st.Sets[k].Name) {
+					return false // a member of a column the step makes
+				}
 			}
 		case *Project:
 			if st.Mode == Keep && keeps(st, name) {
@@ -183,7 +186,7 @@ func untouched(st Stage, name string) bool {
 		return false
 	}
 	for _, defined := range names {
-		if defined == name {
+		if Under(name, defined) {
 			return false
 		}
 	}
