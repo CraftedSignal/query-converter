@@ -1,5 +1,7 @@
 package plan
 
+import "strings"
+
 // Canonical scalar functions for Call.Fn. The comment gives the argument
 // order every reader produces and every writer expects. A reader maps a
 // native function only when its meaning matches the line here, including the
@@ -148,3 +150,23 @@ const (
 	AggMode       = "mode"       // mode(x): most frequent value
 	AggRange      = "range"      // range(x): max minus min
 )
+
+// nearly lists the functions of one language that a canonical function stands
+// for but for a detail: the language, a colon and the name in small letters.
+var nearly = map[string]struct{ fn, detail string }{
+	KQL + ":string_size": {FnLen, "the source counts the bytes of the text in UTF-8, this counts its characters"},
+	KQL + ":todecimal":   {FnToNumber, "the source keeps 34 digits, a floating-point number about 15"},
+}
+
+// Nearly returns the canonical function that stands for a function of one
+// language but for a detail, and that detail. A writer whose language lacks
+// the function writes the canonical one and declares the detail with the
+// note NoteFunctionNuance; a translation that carries the note is compared
+// without it (Loose.Nuance).
+func Nearly(c *Call) (fn, detail string, ok bool) {
+	if c.Fn != "" || c.Native == "" {
+		return "", "", false
+	}
+	entry, ok := nearly[c.Lang+":"+strings.ToLower(c.Native)]
+	return entry.fn, entry.detail, ok
+}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Loose names the details a comparison with Canon leaves out. A translation
@@ -50,6 +51,10 @@ type Loose struct {
 	// "event-text"): a language without a field for that text is written
 	// with this name.
 	EventText bool
+	// Nuance: a function of one language and the canonical function that
+	// stands for it but for a named detail are one function (note
+	// "function-nuance", see Nearly).
+	Nuance bool
 }
 
 // Canon renders what q means: two plans that are the same query by the rules
@@ -729,6 +734,12 @@ func (c *canon) columns(stages []Stage, x *Project) []Stage {
 	for _, col := range x.Cols {
 		plain = plain && col.From == nil && !col.Glob
 	}
+	// A list of columns after a list that holds them all is the list alone.
+	if n := len(stages); n > 0 && plain && x.Mode == Keep {
+		if before, ok := stages[n-1].(*Project); ok && before.Mode == Keep && holdsAll(before, x) {
+			stages = stages[: n-1 : n-1]
+		}
+	}
 	if n := len(x.Cols); x.Mode == Keep && n > 1 && x.Cols[n-1].Glob && x.Cols[n-1].Name == "*" {
 		front := &Project{Mode: Reorder, Cols: x.Cols[:n-1]}
 		for _, col := range front.Cols {
@@ -851,6 +862,24 @@ func (c *canon) place(stages []Stage, item Expr) []Stage {
 	out = append(out, stages[:i]...)
 	out = append(out, probe)
 	return append(out, stages[i:]...)
+}
+
+// holdsAll reports whether a list of plain columns holds every column of
+// another one.
+func holdsAll(list, of *Project) bool {
+	names := map[string]bool{}
+	for _, col := range list.Cols {
+		if col.From != nil || col.Glob {
+			return false
+		}
+		names[col.Name] = true
+	}
+	for _, col := range of.Cols {
+		if !names[col.Name] {
+			return false
+		}
+	}
+	return true
 }
 
 // rowByRow reports whether a step gives every row the value it would give it
@@ -1279,7 +1308,15 @@ func (c *canon) node(e Expr) Expr {
 		if sum, ok := computed(x); ok {
 			return sum
 		}
+		if lit, ok := x.R.(*Lit); ok && (x.Op == "+" || x.Op == "-") && number(lit) && strings.HasPrefix(lit.Text, "-") {
+			// Adding a negative number is subtracting the number.
+			x.Op = map[string]string{"+": "-", "-": "+"}[x.Op]
+			x.R = &Lit{Kind: lit.Kind, Text: lit.Text[1:]}
+		}
 	case *Cmp:
+		if value, ok := decided(x); ok {
+			return boolean(value)
+		}
 		if l, ok := x.L.(*Call); ok && x.Op == Eq && !x.CI && len(l.Args) == 1 && (l.Fn == FnLower || l.Fn == FnUpper) {
 			// Both sides in one letter case: compared without letter case.
 			if r, ok := x.R.(*Call); ok && r.Fn == l.Fn && len(r.Args) == 1 {
@@ -1335,6 +1372,7 @@ func (c *canon) node(e Expr) Expr {
 		}
 		return bound(ordered(x))
 	case *Match:
+		x.X = readAsText(x.X)
 		if x.Kind == Regex {
 			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
 				form := readRegex(lit.Text, x.Full, c.loose.Dialect)
@@ -1390,6 +1428,12 @@ func (c *canon) node(e Expr) Expr {
 			return c.pattern(x)
 		}
 	case *Call:
+		if fn, _, ok := Nearly(x); ok && c.loose.Nuance {
+			return c.node(&Call{Span: x.Span, Fn: fn, Args: x.Args})
+		}
+		if readsText[x.Fn] && len(x.Args) > 0 {
+			x.Args[0] = readAsText(x.Args[0])
+		}
 		switch x.Fn {
 		case FnExtract:
 			extraction(x)
@@ -1433,9 +1477,54 @@ func (c *canon) node(e Expr) Expr {
 			if len(x.Args) == 1 {
 				return x.Args[0]
 			}
+		case FnArrayLen:
+			// A list that is written out has the number of items it shows, and
+			// no value has none to count.
+			if len(x.Args) == 1 {
+				if list, ok := x.Args[0].(*Call); ok && list.Fn == FnArray && literals(list.Args) && !holdsNull(list.Args) {
+					return &Lit{Kind: Int, Text: strconv.Itoa(len(list.Args))}
+				}
+				if c.nothing(x.Args[0]) {
+					return x.Args[0]
+				}
+			}
+		case FnCoalesce:
+			// No value is passed over, and a value that is written out is
+			// the first one there is. Empty text stays where it stands: it
+			// is a value in one language and none in another. Where the
+			// two are not told apart it is passed over as well, but not at
+			// the end: there it is what the rows without a value get, and
+			// a step that groups keeps such rows.
+			var rest []Expr
+			for i, arg := range x.Args {
+				lit, isLit := arg.(*Lit)
+				if isLit && lit.Kind == Null || i < len(x.Args)-1 && c.nothing(arg) {
+					continue
+				}
+				rest = append(rest, arg)
+				if isLit && (lit.Kind != String || lit.Text != "") {
+					break
+				}
+			}
+			switch {
+			case len(rest) == 1:
+				// The first of one value is that value.
+				return rest[0]
+			case len(rest) > 1:
+				x.Args = rest
+			}
 		case FnIf:
 			if len(x.Args) > 0 {
 				x.Args[0] = test(x.Args[0])
+			}
+			// A test that is written out chooses its value here.
+			if len(x.Args) == 3 {
+				if value, ok := truth(x.Args[0]); ok {
+					if value {
+						return x.Args[1]
+					}
+					return x.Args[2]
+				}
 			}
 			// "true" where a test holds and "false" where not is the test.
 			if len(x.Args) == 3 && says(x.Args[1], true) && says(x.Args[2], false) {
@@ -1856,6 +1945,85 @@ func computed(x *Arith) (Expr, bool) {
 	return &Lit{Kind: Int, Text: a.String()}, true
 }
 
+// readsText lists the functions that read their first argument as text.
+var readsText = map[string]bool{FnExtract: true, FnLower: true, FnUpper: true, FnSubstr: true, FnReplace: true, FnReplaceRe: true,
+	FnTrim: true, FnLTrim: true, FnRTrim: true, FnSplit: true, FnLen: true}
+
+// readAsText is a value as a text test or a text function reads it: the
+// value as text is the value there.
+func readAsText(e Expr) Expr {
+	for {
+		call, ok := e.(*Call)
+		if !ok || call.Fn != FnToString || len(call.Args) != 1 {
+			return e
+		}
+		e = call.Args[0]
+	}
+}
+
+// number reports whether a literal is a number.
+func number(lit *Lit) bool { return lit.Kind == Int || lit.Kind == Float }
+
+// holdsNull reports whether one of the literals is no value.
+func holdsNull(items []Expr) bool {
+	for _, item := range items {
+		if lit, ok := item.(*Lit); ok && lit.Kind == Null {
+			return true
+		}
+	}
+	return false
+}
+
+// decided returns what a comparison of two values that are written out says,
+// where every language says the same: two texts are equal or not, and two
+// numbers stand in one order. A number beside a text is left as it is (the
+// languages do not agree on whether "1" is 1), and so is the order of two
+// texts.
+func decided(x *Cmp) (value, ok bool) {
+	l, lok := x.L.(*Lit)
+	r, rok := x.R.(*Lit)
+	switch {
+	case !lok || !rok:
+		return false, false
+	case l.Kind == String && r.Kind == String && x.Op == Eq:
+		if l.Text == r.Text {
+			return true, true
+		}
+		if !x.CI {
+			return false, true
+		}
+		// Without letter case, the letters of the first alphabet only: the
+		// languages do not fold the others alike.
+		for _, text := range []string{l.Text, r.Text} {
+			for i := 0; i < len(text); i++ {
+				if text[i] >= utf8.RuneSelf {
+					return false, false
+				}
+			}
+		}
+		return strings.EqualFold(l.Text, r.Text), true
+	case number(l) && number(r):
+		a, aok := new(big.Rat).SetString(l.Text)
+		b, bok := new(big.Rat).SetString(r.Text)
+		if !aok || !bok {
+			return false, false
+		}
+		switch order := a.Cmp(b); x.Op {
+		case Eq:
+			return order == 0, true
+		case Lt:
+			return order < 0, true
+		case Le:
+			return order <= 0, true
+		case Gt:
+			return order > 0, true
+		case Ge:
+			return order >= 0, true
+		}
+	}
+	return false, false
+}
+
 // textFns are the functions whose result is text.
 var textFns = map[string]bool{FnLower: true, FnUpper: true, FnSubstr: true, FnConcat: true, FnReplace: true, FnReplaceRe: true,
 	FnTrim: true, FnLTrim: true, FnRTrim: true, FnToString: true, FnFormatTime: true, FnArrayJoin: true}
@@ -2113,34 +2281,61 @@ func absorbed(e Expr) Expr {
 	// item. A negation "for the rows that have the field" says so too; it
 	// makes such a negation plain where that one stands deeper, and stays as
 	// it is beside one of its own depth: one of the two has to say it.
-	facts := make([][2]map[string]int, len(out))
-	for i, item := range out {
+	//
+	// The items are taken one after the other, each with what the others say
+	// as they stand by then: two items must not each drop what only the other
+	// says. Those that hold several tests come first, so that a test said
+	// once beside them stays and what repeats it inside them goes.
+	fact := func(item Expr) [2]map[string]int {
 		if and {
-			facts[i] = [2]map[string]int{required(item, true), required(item, false)}
-		} else {
-			facts[i][0] = lacking(item)
-			facts[i][1] = facts[i][0]
+			return [2]map[string]int{required(item, true), required(item, false)}
 		}
+		lacks := lacking(item)
+		return [2]map[string]int{lacks, lacks}
 	}
-	rewritten := make([]Expr, len(out))
+	facts, known := make([][2]map[string]int, len(out)), false
 	for i, item := range out {
-		has, sure := map[string]int{}, map[string]int{}
-		for j := range out {
-			if j != i {
-				raise(has, facts[j][0])
-				raise(sure, facts[j][1])
+		facts[i] = fact(item)
+		known = known || len(facts[i][0]) > 0
+	}
+	if known {
+		order, keys := make([]int, len(out)), make([]string, len(out))
+		for i, item := range out {
+			order[i], keys[i] = i, DumpExpr(item)
+		}
+		sort.SliceStable(order, func(a, b int) bool {
+			if first, second := several(out[order[a]]), several(out[order[b]]); first != second {
+				return first
+			}
+			return keys[order[a]] < keys[order[b]]
+		})
+		for _, i := range order {
+			has, sure := map[string]int{}, map[string]int{}
+			for j := range out {
+				if j != i {
+					raise(has, facts[j][0])
+					raise(sure, facts[j][1])
+				}
+			}
+			if len(has) > 0 {
+				out[i] = given(out[i], has, sure)
+				facts[i] = fact(out[i])
 			}
 		}
-		rewritten[i] = item
-		if len(has) > 0 {
-			rewritten[i] = given(item, has, sure)
-		}
 	}
-	out = rewritten
 	if and {
 		return AndOf(out...)
 	}
 	return OrOf(out...)
+}
+
+// several reports whether a condition holds several tests.
+func several(e Expr) bool {
+	switch e.(type) {
+	case *And, *Or:
+		return true
+	}
+	return false
 }
 
 // What a condition says about a field: that it has a value, or that it has
@@ -2199,15 +2394,32 @@ func leaf(e Expr) map[string]int {
 	if name, ok := needsValue(e); ok {
 		return map[string]int{name: valued}
 	}
+	if cmp, ok := e.(*Cmp); ok {
+		// Two fields compared: the test does not hold for a row without
+		// one of them.
+		left, isLeft := testedField(cmp.L)
+		right, isRight := testedField(cmp.R)
+		if isLeft && isRight {
+			return map[string]int{left: valued, right: valued}
+		}
+	}
 	return nil
 }
 
 // lacking returns the fields without which a condition holds: the field of a
-// plain negation of a test, through "or" (any item) and "and" (every item).
-// The level says which rows the negation takes: those without a value, or
-// those with empty text as well.
+// plain negation of a test and of a test that the field has no value, through
+// "or" (any item) and "and" (every item). The level says which rows the
+// condition takes: those without a value, or those with empty text as well.
 func lacking(e Expr) map[string]int {
 	switch x := e.(type) {
+	case *IsNull:
+		if f, ok := x.X.(*Field); ok {
+			return map[string]int{f.Name: valued}
+		}
+	case *IsEmpty:
+		if f, ok := x.X.(*Field); ok {
+			return map[string]int{f.Name: texted}
+		}
 	case *Or:
 		out := map[string]int{}
 		for _, item := range x.Items {

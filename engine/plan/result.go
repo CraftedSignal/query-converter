@@ -78,6 +78,7 @@ const (
 	NoteTimeRange        = "time-range"
 	NoteNotChecked       = "not-checked"
 	NoteEventText        = "event-text"
+	NoteFunctionNuance   = "function-nuance"
 )
 
 // Notef builds a note.
