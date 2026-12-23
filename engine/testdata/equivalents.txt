@@ -830,11 +830,11 @@ any where User : "admin"
 search index=YOUR_INDEX User="admin"
 | transaction host maxspan=5m
 | where eventcount > 3
-@@ kql target from=spl partial=not-mapped:transaction
+@@ kql target from=spl partial=no-equivalent:transaction
 // PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
 Source
 | where User =~ "admin"
-// NOT TRANSLATED (spl, not-mapped, transaction): no translation rule for this step yet.
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
 // > transaction host maxspan=5m
 | where eventcount > 3
 
