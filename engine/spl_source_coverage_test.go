@@ -25,14 +25,14 @@ func TestSPLSearchCoverageWithholdsUnrepresentedTimeBounds(t *testing.T) {
 			if ok, d := CheckCompleteness("spl", source); !ok {
 				t.Fatalf("valid original source relabeled incomplete: %+v", d)
 			}
-			r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 			if r.Output != "" || r.Status != "unsupported" {
 				t.Fatalf("unrepresented SEARCH time bound was lost: %+v", r)
 			}
 			if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "unsupported-semantics" || !strings.Contains(r.Diagnostics[0].Message, "SEARCH") {
 				t.Fatalf("missing SEARCH coverage diagnostic: %+v", r)
 			}
-			native := Convert(Request{Source: "spl", Target: "spl", Query: source})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: source})
 			if native.Status != "success" || native.Output != source {
 				t.Fatalf("native source bytes changed: %+v", native)
 			}
@@ -54,7 +54,7 @@ func TestSPLSearchCoverageKeepsAuthoredPredicates(t *testing.T) {
 		{"search index=alpha ``` latest=now ``` code=1 | table code", `Source | where code == 1 | project code`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want || r.Reportable {
 				t.Fatalf("covered SEARCH changed: %+v; want %q", r, tc.want)
 			}

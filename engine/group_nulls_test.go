@@ -32,7 +32,7 @@ func TestGroupedNullPolicyHasExplicitTargetSemantics(t *testing.T) {
 		{"spl", "kql", groupedCountSPL, `Source | summarize n=count() by host`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Output != f.want || r.Status != "warning" {
 				t.Fatalf("group null policy: %+v; want %q", r, f.want)
 			}
@@ -52,7 +52,7 @@ func TestGroupingMatchesMissingNullEmptyZeroAndSentinelRows(t *testing.T) {
 		{"kql", "spl", `T | summarize n=count() by host`, []planRow{{"host": nil, "n": float64(2)}, {"host": "", "n": float64(1)}, {"host": float64(0), "n": float64(1)}, {"host": "__qc_null__", "n": float64(1)}, {"host": "a", "n": float64(2)}}},
 		{"spl", "kql", `search index=a | stats count AS n by host`, []planRow{{"host": "", "n": float64(1)}, {"host": float64(0), "n": float64(1)}, {"host": "__qc_null__", "n": float64(1)}, {"host": "a", "n": float64(2)}}},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Output == "" {
 			t.Fatalf("missing group conversion: %+v", r)
 		}
@@ -66,7 +66,7 @@ func TestGroupingMatchesMissingNullEmptyZeroAndSentinelRows(t *testing.T) {
 	}
 }
 func TestGroupingHelpersPreserveMetricsAndAvoidAllReferencedFields(t *testing.T) {
-	r := Convert(Request{Source: "kql", Target: "spl", Query: `T | summarize n=count(), lo=min(host) by host`})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: `T | summarize n=count(), lo=min(host) by host`})
 	if r.Output == "" {
 		t.Fatalf("no grouped metric output: %+v", r)
 	}
@@ -77,7 +77,7 @@ func TestGroupingHelpersPreserveMetricsAndAvoidAllReferencedFields(t *testing.T)
 		}
 	}
 	assertGroupRows(t, got, []planRow{{"host": nil, "lo": nil, "n": float64(2)}, {"host": float64(0), "lo": float64(0), "n": float64(1)}, {"host": float64(1), "lo": float64(1), "n": float64(1)}})
-	r = Convert(Request{Source: "kql", Target: "spl", Query: `T | summarize n=count(), total=sum(x) by host`})
+	r = convertProven(Request{Source: "kql", Target: "spl", Query: `T | summarize n=count(), total=sum(x) by host`})
 	if r.Output == "" {
 		t.Fatalf("no null-group sum output: %+v", r)
 	}
@@ -88,7 +88,7 @@ func TestGroupingHelpersPreserveMetricsAndAvoidAllReferencedFields(t *testing.T)
 		}
 	}
 	assertGroupRows(t, got, []planRow{{"host": nil, "n": float64(2), "total": float64(0)}, {"host": "", "n": float64(1), "total": float64(2)}})
-	r = Convert(Request{Source: "kql", Target: "spl", Query: `T | summarize __qc_group_null_1=count(), total=sum(__qc_group_key_2) by host,__qc_group_key_1`})
+	r = convertProven(Request{Source: "kql", Target: "spl", Query: `T | summarize __qc_group_null_1=count(), total=sum(__qc_group_key_2) by host,__qc_group_key_1`})
 	if r.Output == "" || !strings.Contains(r.Output, `eval __qc_group_null_3=if(isnull(host)`) || !strings.Contains(r.Output, `eval __qc_group_null_4=if(isnull(__qc_group_key_1)`) {
 		t.Fatalf("helper collision: %+v", r)
 	}
@@ -108,7 +108,7 @@ func TestGroupingPoliciesCannotVerifyAsEquivalentWithoutEncoding(t *testing.T) {
 		t.Fatal("retained and dropped null groups verified as equal")
 	}
 	query := `T | where isnotnull(host) or x>0 | summarize n=count() by host`
-	r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 	if r.Output == "" {
 		t.Fatalf("OR guard query lost support: %+v", r)
 	}
@@ -129,7 +129,7 @@ func TestGroupingMultipleKeysAndEmptyInput(t *testing.T) {
 		{"kql", "spl", `T | summarize n=count() by host,region`, []planRow{{"host": nil, "region": "x", "n": float64(1)}, {"host": "", "region": "x", "n": float64(1)}, {"host": float64(0), "region": "", "n": float64(1)}, {"host": float64(0), "region": nil, "n": float64(2)}}},
 		{"spl", "kql", `search index=a | stats count AS n by host,region`, []planRow{{"host": "", "region": "x", "n": float64(1)}, {"host": float64(0), "region": "", "n": float64(1)}}},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Output == "" {
 			t.Fatalf("missing multikey conversion: %+v", r)
 		}
@@ -158,7 +158,7 @@ func TestIncompleteGroupingWrapperCannotLoseAuthoredStages(t *testing.T) {
 		strings.Replace(groupedCountSPL, `count AS n`, `count AS host`, 1),
 		strings.Replace(groupedCountSPL, `fields - __qc_group_null_1 __qc_group_key_1`, `fields - __qc_group_null_1`, 1),
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if r.Output != "" {
 			t.Fatalf("partial grouping wrapper collapsed: %q: %+v", query, r)
 		}

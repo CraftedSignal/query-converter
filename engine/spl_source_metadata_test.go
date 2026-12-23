@@ -23,14 +23,14 @@ func TestSPLIntrinsicIndexHasOriginalSourceIdentity(t *testing.T) {
 		{`index=alpha | eval original=lower(index),suffix=index+"x" | table original suffix`, `Source | extend index="alpha" | extend original=tolower(index) | extend suffix=strcat(index, "x") | project original, suffix`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want || r.Reportable {
 				t.Fatalf("intrinsic source metadata lost: %+v; want %q", r, tc.want)
 			}
 			if ok, d := CheckCompleteness("spl", tc.source); !ok {
 				t.Fatalf("valid source was relabeled incomplete: %+v", d)
 			}
-			native := Convert(Request{Source: "spl", Target: "spl", Query: tc.source})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source})
 			if native.Status != "success" || native.Output != tc.source {
 				t.Fatalf("native source bytes changed: %+v", native)
 			}
@@ -64,7 +64,7 @@ func TestSPLIntrinsicIndexMatchesIndependentRowBags(t *testing.T) {
 		{`index=alpha | stats count AS n by index`, map[string][]planRow{"Source": {}}, []planRow{}},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Output == "" {
 				t.Fatalf("expected translated query: %+v", r)
 			}
@@ -131,7 +131,7 @@ func splMetadataScalarRow(t *testing.T, x *scalarExpr, row planRow) any {
 
 func TestSPLIntrinsicMetadataRequiresOwnedPhysicalProfile(t *testing.T) {
 	for _, source := range []string{`search code=1 | table index`, `index=alpha | table sourcetype`, `index=alpha | eval original=sourcetype | table original`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" || r.Status != "unsupported" {
 			t.Fatalf("unknown intrinsic metadata guessed: %+v", r)
 		}
@@ -144,7 +144,7 @@ func TestSPLIntrinsicMetadataRequiresOwnedPhysicalProfile(t *testing.T) {
 	// An overwrite can establish an ordinary field value without any source
 	// metadata profile. It must not be mistaken for an original intrinsic read.
 	for _, source := range []string{`search code=1 | eval index="known" | table index`, `index=alpha | eval sourcetype="known" | table sourcetype`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output == "" || strings.Contains(r.Output, `index="alpha"`) {
 			t.Fatalf("source metadata required after its value was overwritten: %+v", r)
 		}
@@ -153,7 +153,7 @@ func TestSPLIntrinsicMetadataRequiresOwnedPhysicalProfile(t *testing.T) {
 
 func TestSPLIntrinsicMetadataNeverRevivesMissingOrUnknownWrites(t *testing.T) {
 	for _, source := range []string{`index=alpha | fields - index | eval b=lower(index) | table b`, `index=alpha | eval index=unknown,b=lower(index) | table b`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" {
 			t.Fatalf("stale intrinsic string proof survived an overwrite/drop: %+v", r)
 		}
@@ -191,7 +191,7 @@ func TestSPLIntrinsicMetadataFlowsThroughOwnedStages(t *testing.T) {
 		{`index=alpha | union [search index=beta | fields - index] | eval b=lower(index) | table b`, ""},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Output != tc.want {
 				t.Fatalf("stage-local metadata dependency/fact lost: %+v; want %q", r, tc.want)
 			}
@@ -201,7 +201,7 @@ func TestSPLIntrinsicMetadataFlowsThroughOwnedStages(t *testing.T) {
 
 func TestSPLIntrinsicMetadataDoesNotGuessJoinOwnership(t *testing.T) {
 	source := `index=alpha | table key index | join type=inner max=0 key [search index=beta | sort 0 +key | head 1 | table key b] | table index`
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Output != "" || r.Status != "unsupported" {
 		t.Fatalf("joined intrinsic metadata was flattened: %+v", r)
 	}

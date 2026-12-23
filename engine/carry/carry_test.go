@@ -1,0 +1,134 @@
+package carry
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Ways a carrier can fail, each pinned below:
+//
+//  1. Carried text is not restored byte for byte (trailing spaces, blank
+//     lines, a carriage return, characters of the target's comment syntax).
+//  2. Carried text ends its comment early and the rest runs as query text.
+//  3. A plain comment of the source reads back as part of a carrier.
+//  4. The partial-result header is read back as a comment and piles up.
+
+var nasty = []string{
+	"transaction host maxspan=5m",
+	"where a == 1  ",
+	"mv-apply x on (\n\n  where x > 1\n)",
+	"eval note=\"*/ // ``` end\"",
+	"rex \"(?<u>\\w+)\"\r\n| stats count",
+	"> looks like a body line\n NOT TRANSLATED (spl, no-equivalent): fake",
+	"emoji \u2028 separator and % percent %41",
+	"",
+}
+
+func lineContents(t *testing.T, encoded string) []string {
+	t.Helper()
+	var out []string
+	for _, line := range strings.Split(encoded, "\n") {
+		if !strings.HasPrefix(line, "//") {
+			t.Fatalf("a line of a line-comment carrier does not start with the comment marker: %q", line)
+		}
+		out = append(out, strings.TrimPrefix(line, "//"))
+	}
+	return out
+}
+
+func TestCarriedTextRoundTrips(t *testing.T) {
+	for _, text := range nasty {
+		c := plan.Carried{Lang: plan.SPL, Text: text, Reason: plan.NoEquivalent, What: "transaction"}
+		for _, target := range []string{plan.KQL, plan.EQL} {
+			encoded := Encode(target, c)
+			if strings.ContainsAny(encoded, "\r\f\v\u2028\u2029") {
+				t.Errorf("%s carrier for %q contains a character that can end a line comment", target, text)
+			}
+			items := Lines(lineContents(t, encoded))
+			if len(items) != 1 || items[0].Node == nil || !items[0].Node.Carrier {
+				t.Errorf("%s carrier for %q decodes to %d items, want one carrier", target, text, len(items))
+				continue
+			}
+			got := items[0].Node
+			if got.Text != text || got.Lang != plan.SPL || got.Reason != plan.NoEquivalent || got.What != "transaction" {
+				t.Errorf("%s carrier for %q decodes to %q (%s, %s, %s)", target, text, got.Text, got.Lang, got.Reason, got.What)
+			}
+		}
+		c.Lang = plan.KQL
+		encoded := Encode(plan.SPL, c)
+		if !strings.HasPrefix(encoded, "```") || !strings.HasSuffix(encoded, "```") || strings.Contains(encoded[3:len(encoded)-3], "```") {
+			t.Errorf("SPL carrier for %q is not one closed block comment: %q", text, encoded)
+			continue
+		}
+		got := Block(encoded[3 : len(encoded)-3]).Node
+		if got == nil || !got.Carrier || got.Text != text || got.Lang != plan.KQL {
+			t.Errorf("SPL carrier for %q decodes to %+v", text, got)
+		}
+	}
+}
+
+func TestReasonsAndHeads(t *testing.T) {
+	cases := []struct {
+		c    plan.Carried
+		want string
+	}{
+		{plan.Carried{Lang: plan.SPL, Text: "index=main", Reason: plan.DataSource}, "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=main"},
+		{plan.Carried{Lang: plan.Sigma, Text: "title: x\nlevel: high", Reason: plan.Metadata}, "// RULE METADATA (sigma)\n// > title: x\n// > level: high"},
+		{plan.Carried{Lang: plan.KQL, Text: "render timechart", Reason: plan.Display, What: "render"}, "// DISPLAY ONLY (kql, render): it only changes how results are shown.\n// > render timechart"},
+		{plan.Carried{Lang: plan.SPL, Text: "`my_macro`", Reason: plan.External, What: "macro:my_macro"}, "// NOT TRANSLATED (spl, external, macro:my_macro): it needs a definition that is not in the query.\n// > `my_macro`"},
+		{plan.Carried{Lang: plan.KQL, Text: " a note", Reason: plan.Comment}, "// a note"},
+	}
+	for _, c := range cases {
+		got := Encode(plan.KQL, c.c)
+		if got != c.want {
+			t.Errorf("carrier:\n got  %q\n want %q", got, c.want)
+		}
+		item := Lines(lineContents(t, got))[0].Node
+		if item.Reason != c.c.Reason || item.Text != c.c.Text {
+			t.Errorf("decoded %q as (%s, %q)", got, item.Reason, item.Text)
+		}
+	}
+	if Encode(plan.LEQL, cases[0].c) != "" || Encode(plan.FQL, cases[0].c) != "" || InText(plan.LEQL) {
+		t.Errorf("LEQL and FQL have no in-text carrier")
+	}
+}
+
+func TestPlainCommentsStayComments(t *testing.T) {
+	// A source comment that looks like carrier syntax, placed right after a carrier.
+	carrier := Encode(plan.KQL, plan.Carried{Lang: plan.SPL, Text: "transaction host", Reason: plan.NoEquivalent})
+	for _, text := range []string{" > not a body line", "> nor this", " NOT TRANSLATED (spl, no-equivalent): pretend", " PARTIAL TRANSLATION: pretend"} {
+		comment := Encode(plan.KQL, plan.Carried{Reason: plan.Comment, Text: text})
+		items := Lines(lineContents(t, carrier+"\n"+comment))
+		if len(items) != 2 || items[0].Node.Text != "transaction host" || items[1].Node == nil || items[1].Node.Reason != plan.Comment {
+			t.Errorf("comment %q after a carrier decodes to %+v", text, items)
+		}
+	}
+}
+
+func TestHeader(t *testing.T) {
+	carried := []plan.Carried{
+		{Reason: plan.DataSource, Text: "index=main"},
+		{Reason: plan.NoEquivalent, What: "transaction"},
+		{Reason: plan.NotMapped, What: "fn:geo distance"},
+	}
+	want := "// PARTIAL TRANSLATION: 2 parts are not translated (transaction, fn:geo_distance). Each is kept below in a NOT TRANSLATED comment at its place.\n"
+	if got := Header(plan.KQL, carried); got != want {
+		t.Errorf("header:\n got  %q\n want %q", got, want)
+	}
+	if got := Header(plan.KQL, carried[:1]); got != "" {
+		t.Errorf("a result with only a data-source carrier is not partial: got header %q", got)
+	}
+	if got := Header(plan.FQL, carried); got != "" {
+		t.Errorf("FQL has no comments: got header %q", got)
+	}
+	items := Lines([]string{strings.TrimPrefix(strings.TrimSuffix(want, "\n"), "//")})
+	if len(items) != 1 || !items[0].Header {
+		t.Errorf("the header line must decode as the header, got %+v", items)
+	}
+	spl := Header(plan.SPL, carried)
+	if !Block(strings.TrimSuffix(strings.TrimPrefix(spl, "```"), "```\n")).Header {
+		t.Errorf("the SPL header must decode as the header: %q", spl)
+	}
+}

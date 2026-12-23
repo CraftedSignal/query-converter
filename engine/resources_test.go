@@ -35,7 +35,7 @@ func TestNullProofDoesNotIntroduceAFlatPredicateCountLimit(t *testing.T) {
 	for i := range parts {
 		parts[i] = fmt.Sprintf("field%d == %d", i, i)
 	}
-	r := Convert(Request{Source: "kql", Target: "spl", Query: "T | where " + strings.Join(parts, " and ")})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: "T | where " + strings.Join(parts, " and ")})
 	if r.Status != "warning" || !strings.Contains(r.Output, "field128 = 128") || r.Reportable {
 		t.Fatalf("linear predicate proof was capped: %+v", r)
 	}
@@ -45,7 +45,7 @@ func TestTruthProofBudgetFailureIsLocalAndNonreportable(t *testing.T) {
 	budget := limits.SemanticProofNodes
 	limits.SemanticProofNodes = 2
 	defer func() { limits.SemanticProofNodes = budget }()
-	r := Convert(Request{Source: "kql", Target: "spl", Query: `T | where x != 1`})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: `T | where x != 1`})
 	if r.Status != "error" || r.Output != "" || r.Reportable || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "resource-limit" {
 		t.Fatalf("proof budget failure was exposed as a reportable conversion: %+v", r)
 	}
@@ -57,7 +57,7 @@ func TestConverterDoesNotAddSmallQueryLeafOrNestingLimits(t *testing.T) {
 		`any where ` + strings.Repeat(`user == "Alice" and `, 128) + `user == "Alice"`,
 		`any where ` + strings.Repeat("(", 13) + `user == "Alice"` + strings.Repeat(")", 13),
 	} {
-		r := Convert(Request{Source: "eql", Target: "fql", Query: query})
+		r := convertProven(Request{Source: "eql", Target: "fql", Query: query})
 		if r.Status != "warning" || r.Output == "" || r.Reportable {
 			t.Fatalf("converter invented a smaller budget: status=%s diagnostics=%+v", r.Status, r.Diagnostics)
 		}
@@ -70,13 +70,13 @@ func TestConverterDoesNotAddSmallQueryLeafOrNestingLimits(t *testing.T) {
 func TestResourceFailuresUseSelectedSourceAndTargetNativeByteBudgets(t *testing.T) {
 	for _, source := range []string{"kql", "spl", "fql", "leql", "eql", "sigma"} {
 		query := strings.Repeat(" ", SourceByteLimit(source)+1) + "x"
-		r := Convert(Request{Source: source, Target: "eql", Query: query})
+		r := convertProven(Request{Source: source, Target: "eql", Query: query})
 		if r.Status != "error" || r.Reportable || len(r.Diagnostics) == 0 || r.Diagnostics[0].Code != "resource-limit" {
 			t.Fatalf("source %s resource: %+v", source, r)
 		}
 	}
 	query := `any where user == "` + strings.Repeat("a", 131072) + `"`
-	r := Convert(Request{Source: "eql", Target: "fql", Query: query})
+	r := convertProven(Request{Source: "eql", Target: "fql", Query: query})
 	if r.Status != "error" || r.Reportable || len(r.Diagnostics) == 0 || r.Diagnostics[0].Code != "resource-limit" {
 		t.Fatalf("target resource: status=%s diagnostics=%+v", r.Status, r.Diagnostics)
 	}

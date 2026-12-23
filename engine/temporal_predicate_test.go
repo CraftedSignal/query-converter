@@ -9,7 +9,7 @@ func TestUnmodeledTemporalPredicateCannotDisappearFromBooleanBranches(t *testing
 		`union (Events | where code==1 and TimeGenerated>ago(30d)),(Other | where code==2)`,
 		`let a=Events | where code==1 and TimeGenerated>ago(30d); a | project code`,
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output != "" {
 			t.Fatalf("an unmodeled temporal atom must never become only the other predicate: %q: %+v", query, r)
 		}

@@ -1,0 +1,451 @@
+// Package plan is the shared model of a query for the total translation tier.
+//
+// A reader turns source text into a *Query in which every part of the text is
+// owned by a node. A writer renders a *Query in its language and carries what
+// that language cannot say. Nothing in between drops text: a part that is not
+// fully understood becomes an Opaque node that holds its exact text.
+//
+// Meaning rules that every reader and writer shares:
+//
+//   - Tests are two-valued. On a missing or null operand every positive test
+//     (Cmp, Match, In) is false. Not is plain negation, so Not(Cmp) is true on
+//     a missing operand. Not with Strict set is true only when every field the
+//     test reads is present and the test is false. Readers use Truth (truth.go)
+//     to turn their language's null rules into this form.
+//   - String tests are case-sensitive unless CI is set.
+//   - Field names are kept exactly as written. A dotted path is one name.
+//   - A source step that reads into several stages gives all of them the same
+//     Span; a writer writes all of them or carries the step once (see Groups).
+package plan
+
+// Span is a half-open byte range [Start, End) in Query.Text. The zero Span
+// marks a node a reader made up while rewriting (for example an expanded
+// has_any); such a node lives inside a stage that has a real span.
+type Span struct{ Start, End int }
+
+// Pos returns the span itself; embedding Span gives every node this method.
+func (s Span) Pos() Span { return s }
+
+// Empty reports whether the span covers no bytes.
+func (s Span) Empty() bool { return s.End <= s.Start }
+
+// Language names used in Query.Lang, Opaque.Lang and the registry.
+const (
+	KQL   = "kql"
+	SPL   = "spl"
+	Sigma = "sigma"
+	EQL   = "eql"
+	LEQL  = "leql"
+	FQL   = "fql"
+)
+
+// Reason says why a part is kept as text instead of native target syntax.
+type Reason string
+
+const (
+	// NoEquivalent: the target language cannot say this.
+	NoEquivalent Reason = "no-equivalent"
+	// NotMapped: no rule is written for this yet. Work to do.
+	NotMapped Reason = "not-mapped"
+	// Unreadable: the reader could not parse this part.
+	Unreadable Reason = "unreadable"
+	// External: it needs a definition that is not in the query (a macro, a
+	// saved function, a lookup definition).
+	External Reason = "external"
+	// Metadata: rule metadata. It has no place in a query language and is
+	// kept beside the query. No effect on the grade.
+	Metadata Reason = "metadata"
+	// Comment: a comment of the source. Text is the comment without its
+	// delimiters. No effect on the grade.
+	Comment Reason = "comment"
+	// DataSource: the data-source selector as written. The target gets a
+	// placeholder. No effect on the grade.
+	DataSource Reason = "source"
+	// Display: a step that only changes presentation (KQL render). No effect
+	// on the grade.
+	Display Reason = "display"
+)
+
+// Lossy reports whether a part carried for this reason makes the result partial.
+func (r Reason) Lossy() bool {
+	switch r {
+	case NoEquivalent, NotMapped, Unreadable, External:
+		return true
+	}
+	return false
+}
+
+// Query is one source query.
+type Query struct {
+	Lang string
+	Text string
+	// Draft is set when the text ends inside a string, a comment, a bracket
+	// or an unfinished final step: the user is still typing.
+	Draft bool
+	// Blocks are the parts that are not steps: rule metadata, comments and
+	// decoded carriers with reason Metadata or Comment, in source order.
+	Blocks []*Opaque
+	Lets   []*Let
+	// Root is never nil. An input in which nothing can be read is a Root with
+	// a single Opaque stage that holds the whole text with reason Unreadable.
+	Root *Pipeline
+}
+
+// Pipeline is a data source followed by ordered stages.
+type Pipeline struct {
+	Span
+	Source *Source // never nil in a top-level pipeline
+	Stages []Stage
+}
+
+// SourceKind says what a pipeline reads from.
+type SourceKind int
+
+const (
+	// SourceNone: nothing selects the data (LEQL, FQL, EQL "any"), or the
+	// text uses this language's own placeholder.
+	SourceNone SourceKind = iota
+	// SourceNamed: one or more named datasets as written (KQL tables, SPL
+	// index and sourcetype terms, Sigma logsource). Several names mean their
+	// union.
+	SourceNamed
+	// SourceUnion: the union of the sub-pipelines in Sub.
+	SourceUnion
+	// SourceLet: Names[0] is a let binding of this query.
+	SourceLet
+	// SourceOpaque: a row source the model does not describe (externaldata,
+	// datatable, makeresults, an unknown macro). Origin holds it with a
+	// lossy reason.
+	SourceOpaque
+)
+
+// Source is where a pipeline's rows come from.
+type Source struct {
+	Span
+	Kind  SourceKind
+	Names []string
+	// Args are the arguments when the source is a call (a function binding or
+	// a saved function used as a table).
+	Args []Expr
+	Sub  []*Pipeline
+	// Origin is the selector exactly as written in its language. A writer for
+	// that language writes Origin.Text back; every other writer emits its
+	// placeholder and carries Origin. Nil for SourceNone and SourceUnion.
+	Origin *Opaque
+}
+
+// Let is a named binding (KQL let).
+type Let struct {
+	Span
+	Name string
+	// Params is set for a function binding.
+	Params []Param
+	// Exactly one of Value, Table and Opaque is set.
+	Value  Expr      // scalar value or scalar function body
+	Table  *Pipeline // tabular value or tabular function body
+	Opaque *Opaque   // the binding could not be read; Text is the whole statement
+}
+
+// Param is one parameter of a function binding.
+type Param struct {
+	Name, Type string
+	Default    Expr
+}
+
+// Stage is one step of a pipeline.
+type Stage interface {
+	Pos() Span
+	stage()
+}
+
+// Filter keeps the rows for which Cond is true.
+type Filter struct {
+	Span
+	Cond Expr
+}
+
+// Extend adds or replaces fields. With Sequential set, each value sees the
+// fields set to its left (SPL eval); otherwise every value sees the input row
+// (KQL extend).
+type Extend struct {
+	Span
+	Sets       []Assign
+	Sequential bool
+}
+
+// Assign sets one field.
+type Assign struct {
+	Span
+	Name  string
+	Value Expr
+}
+
+// ProjectMode says what a Project does with the fields it names.
+type ProjectMode int
+
+const (
+	// Keep: only these fields remain, in this order (KQL project, SPL table
+	// and fields). A Col with From set is computed or renamed on the way.
+	Keep ProjectMode = iota
+	// Drop: these fields are removed (project-away, fields -).
+	Drop
+	// Rename: Col.From is renamed to Col.Name; other fields stay.
+	Rename
+	// Reorder: these fields come first; other fields stay (project-reorder).
+	Reorder
+)
+
+// Project keeps, drops, renames or reorders fields.
+type Project struct {
+	Span
+	Mode ProjectMode
+	Cols []Col
+}
+
+// Col is one field of a Project or a Lookup output.
+type Col struct {
+	Span
+	// Name is the field as later steps see it. With Glob set, Name is a
+	// wildcard pattern over field names ("Processes.*").
+	Name string
+	// From is the value: nil means the field of the same name. For Rename it
+	// is a *Field. With Glob set in a Rename, From is a *Field whose Name is
+	// the source pattern.
+	From Expr
+	Glob bool
+}
+
+// AggScope says which rows an Aggregate returns.
+type AggScope int
+
+const (
+	// PerGroup: one row per group (KQL summarize, SPL stats, LEQL calculate).
+	PerGroup AggScope = iota
+	// PerRow: every input row is kept and gets the group's values (SPL eventstats).
+	PerRow
+	// Running: every input row gets the values over the rows so far (SPL streamstats).
+	Running
+)
+
+// Aggregate groups rows by Keys and computes Aggs. With no Keys it is one
+// group over all rows. With no Aggs it returns the distinct key rows.
+//
+// Rows whose key is missing: the reader records the source behaviour in
+// KeepMissing (KQL and LEQL keep them as their own group, SPL stats drops
+// them). A writer that cannot match it adds the note "missing-values".
+type Aggregate struct {
+	Span
+	Scope       AggScope
+	Keys        []Key
+	Aggs        []Agg
+	KeepMissing bool
+}
+
+// Key is one group-by key.
+type Key struct {
+	Span
+	// Name is the output field as later steps see it.
+	Name string
+	// Value is nil for the field of the same name, otherwise the grouping
+	// expression (for a time bin: Call{Fn: FnBin, Args: [field, span]}).
+	Value Expr
+}
+
+// Agg is one aggregate.
+type Agg struct {
+	Span
+	// Name is the output field exactly as later steps of the source refer to
+	// it (SPL "count", "dc(user)"; KQL "count_", "dcount_user"). Writers emit
+	// an explicit alias so that later steps keep working.
+	Name string
+	// Fn is a canonical aggregate name from funcs.go, or "" when the reader
+	// has no mapping; Native is always the name as written.
+	Fn, Native string
+	Args       []Expr
+	// Cond restricts the rows that count (countif, count(eval(...))).
+	Cond Expr
+}
+
+// Sort orders rows.
+type Sort struct {
+	Span
+	Keys []SortKey
+}
+
+// NullOrder says where rows with a missing sort key go.
+type NullOrder int
+
+const (
+	// NullsDefault: the source did not say; the language default applies and
+	// the reader records it in SortKey.Nulls as First or Last when the
+	// language defines it.
+	NullsDefault NullOrder = iota
+	NullsFirst
+	NullsLast
+)
+
+// SortKey is one sort key.
+type SortKey struct {
+	Value Expr
+	Desc  bool
+	Nulls NullOrder
+}
+
+// Limit keeps the first N rows, or the last N with Tail set.
+type Limit struct {
+	Span
+	N    string // decimal digits as written
+	Tail bool
+}
+
+// Top keeps the first N rows in the order of Keys (KQL top, SPL sort + head
+// written as one step).
+type Top struct {
+	Span
+	N    string
+	Keys []SortKey
+}
+
+// Dedup keeps the first N rows for every distinct combination of Keys, in the
+// current row order.
+type Dedup struct {
+	Span
+	Keys []Expr
+	N    string // "" means 1
+	// KeepMissing: rows in which a key is missing are kept (SPL keepempty=true).
+	KeepMissing bool
+}
+
+// JoinKind names a join flavour with KQL's names.
+type JoinKind string
+
+const (
+	JoinInner       JoinKind = "inner"
+	JoinInnerUnique JoinKind = "innerunique" // KQL default: left side deduplicated on the keys
+	JoinLeftOuter   JoinKind = "leftouter"
+	JoinRightOuter  JoinKind = "rightouter"
+	JoinFullOuter   JoinKind = "fullouter"
+	JoinLeftAnti    JoinKind = "leftanti"
+	JoinLeftSemi    JoinKind = "leftsemi"
+	JoinRightAnti   JoinKind = "rightanti"
+	JoinRightSemi   JoinKind = "rightsemi"
+)
+
+// Join combines the rows with the rows of Right.
+type Join struct {
+	Span
+	Kind  JoinKind
+	Keys  []JoinKey
+	Right *Pipeline
+	// FirstMatch: only the first matching right row is used for each left row
+	// (SPL join default, max=1).
+	FirstMatch bool
+}
+
+// JoinKey equates a field of the left rows with a field of the right rows.
+type JoinKey struct{ Left, Right string }
+
+// Union adds the rows of every branch to the rows so far (KQL union as a
+// step, SPL append).
+type Union struct {
+	Span
+	Branches []*Pipeline
+}
+
+// Lookup enriches rows from a named table. Rows without a match are kept.
+type Lookup struct {
+	Span
+	Table string    // the lookup or table name as written
+	Right *Pipeline // set instead of Table when the lookup side is a sub-query
+	Keys  []JoinKey // Left: field of the rows, Right: field of the table
+	Out   []Col     // fields taken from the table; nil means all of them
+}
+
+// Extract runs a regular expression over From and puts its capture groups
+// into Names, in group order (SPL rex, KQL extract and parse with regex).
+// Rows that do not match are kept; their Names stay missing.
+type Extract struct {
+	Span
+	From  Expr
+	Regex string
+	Names []string
+}
+
+// Expand turns a multi-value field into one row per value (mv-expand, mvexpand).
+type Expand struct {
+	Span
+	Field string
+}
+
+// Sequence matches several event tests in one group (EQL sequence and sample,
+// Sigma temporal correlation).
+type Sequence struct {
+	Span
+	Ordered bool     // the steps must happen in this order
+	By      []string // fields that all steps share
+	MaxSpan *Lit     // nil when the source gives no time bound
+	Steps   []SeqStep
+	Until   *SeqStep
+}
+
+// SeqStep is one event test of a Sequence.
+type SeqStep struct {
+	Span
+	By   []string // this step's own join fields, positionally matched across steps
+	Cond Expr
+	// Missing: the step matches when no such event exists (EQL ![ ... ]).
+	Missing bool
+	// Runs: the step must match this many times in a row ("" means once).
+	Runs string
+}
+
+// Opaque is a part of the query kept as text. As a Stage it is a step that no
+// rule models; in Query.Blocks it is metadata or a comment; in Source.Origin
+// it is the data-source selector.
+type Opaque struct {
+	Span
+	Lang string // language of Text
+	Text string // exact text; for a step, without the leading pipe
+	// Reason as the reader knows it. A writer may turn NotMapped into
+	// NoEquivalent for a construct it declares its language cannot say.
+	Reason Reason
+	// What names the construct for the scoreboard: a command or operator name
+	// ("transaction", "mv-apply"), "fn:<name>", "macro:<name>".
+	What string
+	// Carrier is set when the reader decoded this node from a carrier comment
+	// that an earlier translation wrote.
+	Carrier bool
+}
+
+func (*Filter) stage()    {}
+func (*Extend) stage()    {}
+func (*Project) stage()   {}
+func (*Aggregate) stage() {}
+func (*Sort) stage()      {}
+func (*Limit) stage()     {}
+func (*Top) stage()       {}
+func (*Dedup) stage()     {}
+func (*Join) stage()      {}
+func (*Union) stage()     {}
+func (*Lookup) stage()    {}
+func (*Extract) stage()   {}
+func (*Expand) stage()    {}
+func (*Sequence) stage()  {}
+func (*Opaque) stage()    {}
+
+// Groups returns the stages of one pipeline grouped by source step: stages
+// that follow each other and share a non-empty Span came from one step.
+func Groups(stages []Stage) [][]Stage {
+	var out [][]Stage
+	for _, st := range stages {
+		if n := len(out); n > 0 {
+			last := out[n-1][0].Pos()
+			if !last.Empty() && last == st.Pos() {
+				out[n-1] = append(out[n-1], st)
+				continue
+			}
+		}
+		out = append(out, []Stage{st})
+	}
+	return out
+}

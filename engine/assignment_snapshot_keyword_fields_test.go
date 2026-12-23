@@ -18,7 +18,7 @@ func TestSnapshotKeywordFieldQuotingKeepsAcyclicRowsAndNativeIdentity(t *testing
 		{`Events | extend ["and"]=1 | project-away ["and"] | project id`, `search index=YOUR_INDEX | eval 'and'=1 | fields - 'and' | table id`, planRow{"id": float64(17)}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: tc.query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("acyclic field identity refused: %+v want %s", r, tc.want)
 			}
@@ -39,7 +39,7 @@ func TestSnapshotKeywordFieldQuotingKeepsAcyclicRowsAndNativeIdentity(t *testing
 			initial := []planRow{{"id": float64(17)}}
 			assertPlanRows(t, snapshotSyntaxRows(t, "kql", tc.query, initial), []planRow{tc.row})
 			assertPlanRows(t, snapshotSyntaxRows(t, "spl", r.Output, initial), []planRow{tc.row})
-			same := Convert(Request{Source: "spl", Target: "spl", Query: r.Output})
+			same := convertProven(Request{Source: "spl", Target: "spl", Query: r.Output})
 			if same.Status != "success" || same.Output != r.Output {
 				t.Fatalf("native quoted-field bytes changed %+v", same)
 			}
@@ -48,7 +48,7 @@ func TestSnapshotKeywordFieldQuotingKeepsAcyclicRowsAndNativeIdentity(t *testing
 }
 func TestSnapshotKeywordJoinKeyOwnedLiteralIdentity(t *testing.T) {
 	query := `Alpha | project ["and"],x | join kind=inner (Beta | sort by id asc nulls last | take 1 | project ["and"],y) on ["and"]`
-	r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 	if r.Status != "warning" {
 		t.Fatalf("literal keyword join key refused %+v", r)
 	}

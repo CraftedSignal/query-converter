@@ -14,8 +14,8 @@ func TestSPLCommonRenameSourceCompletenessEvidence(t *testing.T) {
 	const source = `search index=a | eval v="001" | union [search index=b | table code] | rename v AS w | where w=1 | table code`
 	q := spl.AnalyzeQuery(source)
 	complete, d := CheckCompleteness("spl", source)
-	target := Convert(Request{Source: "spl", Target: "kql", Query: source})
-	same := Convert(Request{Source: "spl", Target: "spl", Query: source})
+	target := convertProven(Request{Source: "spl", Target: "kql", Query: source})
+	same := convertProven(Request{Source: "spl", Target: "spl", Query: source})
 	evidence, _ := json.Marshal(map[string]any{"source": source, "native": q, "complete": complete, "diagnostics": d, "target": target, "same_native": same})
 	t.Logf("RENAME_COMPLETENESS_EVIDENCE %s", evidence)
 	if q == nil || len(q.Errors) != 0 || q.Dataflow == nil || !q.ExpressionIncomplete || q.Dataflow.Complete {
@@ -68,7 +68,7 @@ func TestSPLCommonRenameSourceCompletenessEvidence(t *testing.T) {
 	}
 	for _, bad := range []string{`search index=a | eval v="001" | union [search index=b | table code] | rename v AS w | where w=`, `search index=a | rename v AS w | where w=)`} {
 		c, _ := CheckCompleteness("spl", bad)
-		r := Convert(Request{Source: "spl", Target: "kql", Query: bad})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: bad})
 		if c || r.Output != "" || r.Reportable {
 			t.Fatalf("draft/error became reportable: %+v", r)
 		}

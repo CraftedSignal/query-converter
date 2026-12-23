@@ -1,0 +1,496 @@
+// Package emit holds the parts every writer shares: the rule for what happens
+// to a step the target cannot say, the placement of carried parts, data-source
+// placeholders and notes. A language supplies only how to spell a source, a
+// step and an expression.
+//
+// Two skeletons:
+//
+//   - WritePipe for pipeline languages (KQL, SPL). A step that cannot be
+//     written becomes a carrier at its place and the later steps stay.
+//   - WriteShape for languages with a fixed shape (Sigma, EQL, LEQL, FQL).
+//     Steps are taken while they fit the shape; after the first step that
+//     does not fit, only a filter that provably does not depend on the
+//     carried steps is still taken.
+package emit
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/carry"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Cannot says that a node cannot be written in the target language.
+type Cannot struct {
+	// Reason is plan.NoEquivalent when the language cannot say it and
+	// plan.NotMapped when only the rule is missing.
+	Reason plan.Reason
+	// What names the construct: "join", "fn:geo_distance", "aggregate".
+	What string
+}
+
+// No builds a Cannot.
+func No(reason plan.Reason, what string) *Cannot { return &Cannot{Reason: reason, What: what} }
+
+// Writer is the state of one translation that a language's functions use.
+type Writer struct {
+	q      *plan.Query
+	source func(*plan.Source, *plan.Filter, *Writer) (string, bool, *Cannot)
+	step   func([]plan.Stage, *Writer) (string, *Cannot)
+	lang   string
+	notes  []plan.Note
+	extra  []plan.Carried
+	slots  map[string]int
+	order  []string
+}
+
+// Note records an assumption. See plan.Note for the codes.
+func (w *Writer) Note(span plan.Span, code, format string, args ...any) {
+	w.notes = append(w.notes, plan.Notef(span, code, format, args...))
+}
+
+// Text returns the source text of a span, "" for an empty or invalid span.
+func (w *Writer) Text(span plan.Span) string {
+	if span.Empty() || span.Start < 0 || span.End > len(w.q.Text) {
+		return ""
+	}
+	return w.q.Text[span.Start:span.End]
+}
+
+// Query returns the query being written (after let inlining where the
+// language has no bindings).
+func (w *Writer) Query() *plan.Query { return w.q }
+
+func slotKeys(s *plan.Source) []string {
+	if s == nil {
+		return []string{""}
+	}
+	switch s.Kind {
+	case plan.SourceNamed:
+		if len(s.Names) > 0 {
+			lang := ""
+			if s.Origin != nil {
+				lang = s.Origin.Lang
+			}
+			keys := make([]string, len(s.Names))
+			for i, name := range s.Names {
+				keys[i] = lang + ":" + name
+			}
+			return keys
+		}
+		if s.Origin != nil {
+			return []string{s.Origin.Lang + ":" + s.Origin.Text}
+		}
+	case plan.SourceOpaque, plan.SourceLet:
+		if s.Origin != nil {
+			return []string{s.Origin.Lang + ":" + s.Origin.Text}
+		}
+		return []string{"let:" + strings.Join(s.Names, ",")}
+	}
+	return []string{""}
+}
+
+// Slots returns the placeholder numbers for a data source that this language
+// cannot name (it comes from another language, or the source has none), and
+// the number of distinct placeholders in the whole query. A language writes
+// its single placeholder when total is 1 and numbered ones otherwise. The
+// same dataset gets the same number everywhere in the query.
+func (w *Writer) Slots(s *plan.Source) (slots []int, total int) {
+	for _, key := range slotKeys(s) {
+		slots = append(slots, w.slots[key])
+	}
+	return slots, len(w.order)
+}
+
+func (w *Writer) reserve(p *plan.Pipeline) {
+	if p == nil {
+		return
+	}
+	if s := p.Source; s != nil {
+		own := s.Origin != nil && s.Origin.Lang == w.lang
+		if s.Kind == plan.SourceUnion {
+			for _, sub := range s.Sub {
+				w.reserve(sub)
+			}
+		} else if !own {
+			for _, key := range slotKeys(s) {
+				if _, ok := w.slots[key]; !ok {
+					w.order = append(w.order, key)
+					w.slots[key] = len(w.order)
+				}
+			}
+		}
+	}
+	for _, st := range p.Stages {
+		for _, sub := range plan.SubPipelines(st) {
+			w.reserve(sub)
+		}
+	}
+}
+
+// lead returns the filter that starts a pipeline, when its first step is one.
+func lead(p *plan.Pipeline) *plan.Filter {
+	groups := plan.Groups(p.Stages)
+	if len(groups) == 0 || len(groups[0]) != 1 {
+		return nil
+	}
+	f, _ := groups[0][0].(*plan.Filter)
+	return f
+}
+
+// Sub writes a nested pipeline (a join side, a union branch, a sub-query) on
+// one line. It fails when any of its parts cannot be written: the caller then
+// returns that Cannot for its own step.
+func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
+	if p == nil || p.Source == nil {
+		return "", No(plan.NotMapped, "sub-query")
+	}
+	text, usedLead, no := w.source(p.Source, lead(p), w)
+	if no != nil {
+		return "", no
+	}
+	if o := p.Source.Origin; o != nil && o.Lang != w.lang {
+		w.extra = append(w.extra, plan.CarriedOf(o))
+	}
+	groups := plan.Groups(p.Stages)
+	if usedLead {
+		groups = groups[1:]
+	}
+	for _, group := range groups {
+		if o, ok := group[0].(*plan.Opaque); ok {
+			if o.Lang != w.lang {
+				return "", No(o.Reason, o.What)
+			}
+			text += " | " + o.Text
+			continue
+		}
+		part, no := w.step(group, w)
+		if no != nil {
+			return "", no
+		}
+		if part == "" {
+			return "", No(plan.NotMapped, "step")
+		}
+		text += " | " + part
+	}
+	return text, nil
+}
+
+// Dialect is what a pipeline language gives WritePipe.
+type Dialect struct {
+	Lang string
+	// Source writes the start of a pipeline. When the language joins a
+	// leading filter to its source (SPL search terms), it may write lead too
+	// and report that with usedLead; lead is nil when the pipeline does not
+	// start with a filter.
+	//
+	// A source whose Origin is in this language is written back as Origin.Text.
+	// Any other source is written as the placeholder(s) from Writer.Slots.
+	// Called with Kind SourceNone it must not fail.
+	Source func(s *plan.Source, lead *plan.Filter, w *Writer) (text string, usedLead bool, no *Cannot)
+	// Step writes one source step: the stages that share its span, in order.
+	// The text has no leading pipe.
+	Step func(group []plan.Stage, w *Writer) (string, *Cannot)
+	// Let writes one binding as a statement. Nil for a language without
+	// bindings: they are inlined before writing.
+	Let func(let *plan.Let, w *Writer) (string, *Cannot)
+	// Declare turns "no rule yet" into "this language cannot say it" for the
+	// constructs of other languages that the lane has decided have no
+	// equivalent. It returns the reason to report. May be nil.
+	Declare func(lang, what string) plan.Reason
+}
+
+type piece struct {
+	text string
+	at   int // source position used to place comment blocks
+}
+
+func carriedStep(q *plan.Query, group []plan.Stage, reason plan.Reason, what string) plan.Carried {
+	span := group[0].Pos()
+	text := ""
+	if !span.Empty() && span.End <= len(q.Text) {
+		text = q.Text[span.Start:span.End]
+	} else {
+		parts := make([]string, len(group))
+		for i, st := range group {
+			parts[i] = plan.DumpStage(st)
+		}
+		text = strings.Join(parts, " | ")
+	}
+	return plan.Carried{Lang: q.Lang, Text: text, Reason: reason, What: what, Span: span}
+}
+
+func declare(d func(string, string) plan.Reason, lang string, reason plan.Reason, what string) plan.Reason {
+	if d != nil && reason == plan.NotMapped {
+		if r := d(lang, what); r != "" {
+			return r
+		}
+	}
+	return reason
+}
+
+// whole returns q with a root pipeline and a source, so that the skeletons
+// need no nil checks. A query without them gets empty ones.
+func whole(q *plan.Query) *plan.Query {
+	if q.Root != nil && q.Root.Source != nil {
+		return q
+	}
+	c := *q
+	root := plan.Pipeline{}
+	if q.Root != nil {
+		root = *q.Root
+	}
+	root.Source = &plan.Source{Kind: plan.SourceNone}
+	c.Root = &root
+	return &c
+}
+
+// prepare inlines bindings for a language without them and returns the query
+// to write plus the carried entries for bindings that stay behind.
+func prepare(q *plan.Query, hasLets bool) (*plan.Query, []plan.Carried, map[string]bool) {
+	if hasLets || len(q.Lets) == 0 {
+		return q, nil, nil
+	}
+	in := plan.InlineLets(q)
+	var carried []plan.Carried
+	text := func(let *plan.Let) string {
+		if let.Span.Empty() || let.Span.End > len(q.Text) {
+			return "let " + let.Name
+		}
+		return q.Text[let.Span.Start:let.Span.End]
+	}
+	for _, let := range in.Unused {
+		carried = append(carried, plan.Carried{Lang: q.Lang, Text: text(let), Reason: plan.Comment, What: "unused-let", Span: let.Span})
+	}
+	for _, let := range in.Query.Lets {
+		reason := plan.NotMapped
+		if let.Opaque != nil {
+			reason = let.Opaque.Reason
+		}
+		carried = append(carried, plan.Carried{Lang: q.Lang, Text: text(let), Reason: reason, What: "let", Span: let.Span})
+	}
+	return in.Query, carried, plan.LetNames(in.Query)
+}
+
+// WritePipe writes q in a pipeline language.
+func WritePipe(d Dialect, q *plan.Query) plan.Result {
+	work, carried, kept := prepare(whole(q), d.Let != nil)
+	w := &Writer{q: work, source: d.Source, step: d.Step, lang: d.Lang, slots: map[string]int{}}
+	w.reserve(work.Root)
+	if d.Let != nil {
+		for _, let := range work.Lets {
+			w.reserve(let.Table)
+		}
+	}
+
+	var top, body []piece
+	carry1 := func(c plan.Carried) string {
+		carried = append(carried, c)
+		return carry.Encode(d.Lang, c)
+	}
+	for i := range carried {
+		top = append(top, piece{text: carry.Encode(d.Lang, carried[i]), at: carried[i].Span.Start})
+	}
+
+	// Bindings, for a language that has them.
+	if d.Let != nil {
+		for _, let := range work.Lets {
+			mark := len(w.notes)
+			text, no := "", (*Cannot)(nil)
+			if let.Opaque != nil {
+				if let.Opaque.Lang == d.Lang {
+					text = let.Opaque.Text
+				} else {
+					no = No(let.Opaque.Reason, "let")
+				}
+			} else {
+				text, no = d.Let(let, w)
+			}
+			if no != nil || text == "" {
+				w.notes = w.notes[:mark]
+				if no == nil {
+					no = No(plan.NotMapped, "let")
+				}
+				raw := w.Text(let.Span)
+				if raw == "" {
+					raw = "let " + let.Name
+				}
+				text = carry1(plan.Carried{Lang: work.Lang, Text: raw, Reason: no.Reason, What: no.What, Span: let.Span})
+				if kept == nil {
+					kept = map[string]bool{}
+				}
+				kept[let.Name] = true
+			}
+			top = append(top, piece{text: text, at: let.Span.Start})
+		}
+	}
+
+	// Data source, with a leading filter when the language joins them.
+	root := work.Root
+	groups := plan.Groups(root.Stages)
+	first := lead(root)
+	if first != nil && plan.UsesLet(first, kept) {
+		first = nil
+	}
+	mark := len(w.notes)
+	text, usedLead, no := d.Source(root.Source, first, w)
+	if no != nil || text == "" {
+		w.notes = w.notes[:mark]
+		if no == nil {
+			no = No(plan.NotMapped, "source")
+		}
+		raw := w.Text(root.Source.Span)
+		reason := declare(d.Declare, work.Lang, no.Reason, no.What)
+		top = append(top, piece{text: carry1(plan.Carried{Lang: work.Lang, Text: raw, Reason: reason, What: no.What, Span: root.Source.Span}), at: root.Source.Span.Start})
+		text, usedLead, _ = d.Source(&plan.Source{Kind: plan.SourceNone}, nil, w)
+	} else if o := root.Source.Origin; o != nil && o.Lang != d.Lang {
+		c := plan.CarriedOf(o)
+		c.Reason = declare(d.Declare, o.Lang, o.Reason, o.What)
+		top = append(top, piece{text: carry1(c), at: o.Span.Start})
+	}
+	sourceAt := root.Source.Span.Start
+	for _, c := range w.extra {
+		top = append(top, piece{text: carry1(c), at: c.Span.Start})
+	}
+	w.extra = nil
+	body = append(body, piece{text: text, at: sourceAt})
+	if usedLead {
+		groups = groups[1:]
+	}
+
+	// Steps: each is written, restored, or carried at its place.
+	for _, group := range groups {
+		span := group[0].Pos()
+		if o, ok := group[0].(*plan.Opaque); ok {
+			if o.Lang == d.Lang && o.Reason != plan.Unreadable {
+				body = append(body, piece{text: "| " + o.Text, at: span.Start})
+				continue
+			}
+			c := plan.CarriedOf(o)
+			c.Reason = declare(d.Declare, o.Lang, o.Reason, o.What)
+			body = append(body, piece{text: carry1(c), at: span.Start})
+			continue
+		}
+		uses := false
+		for _, st := range group {
+			uses = uses || plan.UsesLet(st, kept)
+		}
+		if uses {
+			body = append(body, piece{text: carry1(carriedStep(work, group, plan.NotMapped, "let")), at: span.Start})
+			continue
+		}
+		mark := len(w.notes)
+		part, no := d.Step(group, w)
+		if no == nil && part != "" {
+			for _, c := range w.extra {
+				body = append(body, piece{text: carry1(c), at: span.Start})
+			}
+			w.extra = nil
+			body = append(body, piece{text: "| " + part, at: span.Start})
+			continue
+		}
+		w.notes, w.extra = w.notes[:mark], nil
+		if no == nil {
+			no = No(plan.NotMapped, "step")
+		}
+		reason := declare(d.Declare, work.Lang, no.Reason, no.What)
+		body = append(body, piece{text: carry1(carriedStep(work, group, reason, no.What)), at: span.Start})
+		// A filter still narrows the rows with the tests that can be written.
+		// The whole step stays carried, so translating back restores it.
+		if part, ok := partialFilter(d, w, group); ok {
+			body = append(body, piece{text: "| " + part, at: span.Start})
+		}
+	}
+
+	// Comments and metadata go to the place they had in the source.
+	lines := place(d.Lang, work.Blocks, top, body, sourceAt, &carried)
+	sort.SliceStable(carried, func(i, j int) bool { return carried[i].Span.Start < carried[j].Span.Start })
+	return plan.Result{Text: strings.Join(lines, "\n"), Carried: carried, Notes: w.notes}
+}
+
+// partialFilter writes the tests of a top-level And that can be written, for
+// a filter step that cannot be written as a whole. ok is false when the step
+// is not such a filter or when none of its tests can be written.
+func partialFilter(d Dialect, w *Writer, group []plan.Stage) (text string, ok bool) {
+	if len(group) != 1 {
+		return "", false
+	}
+	f, isFilter := group[0].(*plan.Filter)
+	if !isFilter {
+		return "", false
+	}
+	and, isAnd := f.Cond.(*plan.And)
+	if !isAnd || len(and.Items) < 2 {
+		return "", false
+	}
+	var good []plan.Expr
+	for _, item := range and.Items {
+		mark := len(w.notes)
+		part, no := d.Step([]plan.Stage{&plan.Filter{Span: f.Span, Cond: item}}, w)
+		w.notes, w.extra = w.notes[:mark], nil
+		if no == nil && part != "" {
+			good = append(good, item)
+		}
+	}
+	if len(good) == 0 {
+		return "", false
+	}
+	mark := len(w.notes)
+	text, no := d.Step([]plan.Stage{&plan.Filter{Span: f.Span, Cond: plan.AndOf(good...)}}, w)
+	if no != nil || text == "" {
+		w.notes, w.extra = w.notes[:mark], nil
+		return "", false
+	}
+	w.Note(f.Span, "missing-condition", "%d of %d conditions of this filter are translated; the step is kept whole in the comment above it.", len(good), len(and.Items))
+	return text, true
+}
+
+// place merges the comment and metadata blocks into the output lines: a block
+// that stood before the data source goes to the top, any other block goes
+// before the first step that starts after it.
+func place(lang string, blocks []*plan.Opaque, top, body []piece, sourceAt int, carried *[]plan.Carried) []string {
+	var lines []string
+	sort.SliceStable(top, func(i, j int) bool { return top[i].at < top[j].at })
+	var head, rest []*plan.Opaque
+	for _, block := range blocks {
+		if block.Span.Start <= sourceAt {
+			head = append(head, block)
+		} else {
+			rest = append(rest, block)
+		}
+	}
+	emit := func(block *plan.Opaque) {
+		c := plan.CarriedOf(block)
+		*carried = append(*carried, c)
+		if text := carry.Encode(lang, c); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	for _, block := range head {
+		emit(block)
+	}
+	for _, p := range top {
+		if p.text != "" {
+			lines = append(lines, p.text)
+		}
+	}
+	next := 0
+	for i, p := range body {
+		// The source line is first; blocks after it wait for the step that
+		// follows them.
+		if i > 0 {
+			for next < len(rest) && rest[next].Span.Start < p.at {
+				emit(rest[next])
+				next++
+			}
+		}
+		if p.text != "" {
+			lines = append(lines, p.text)
+		}
+	}
+	for ; next < len(rest); next++ {
+		emit(rest[next])
+	}
+	return lines
+}

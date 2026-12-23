@@ -26,11 +26,11 @@ func TestAssignmentSnapshotOriginalPilotTwelve(t *testing.T) {
 		{"Events | extend a=-1,b=5 | extend c=(a-b) | extend b=(a*b),a=(b-2) | extend out=((a+(3*b))+(7*c)) | project out,a,b,id", "search index=YOUR_INDEX | eval a=(-1) | eval b=5 | eval c=(a - b) | eval b=json_array((a * b), (b - 2)) | eval a=json_extract(b, \"{1}\") | eval b=json_extract(b, \"{0}\") | eval out=((a + (3 * b)) + (7 * c)) | table out a b id", planRow{"out": float64(-54), "a": float64(3), "b": float64(-5), "id": float64(17)}},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			native := Convert(Request{Source: "kql", Target: "kql", Query: tc.source})
+			native := convertProven(Request{Source: "kql", Target: "kql", Query: tc.source})
 			if native.Status != "success" || native.Output != tc.source {
 				t.Fatalf("native bytes changed: %+v", native)
 			}
-			r := Convert(Request{Source: "kql", Target: "spl", Query: tc.source})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: tc.source})
 			if r.Status != "warning" || r.Output == "" {
 				t.Fatalf("original snapshot refused: %+v", r)
 			}

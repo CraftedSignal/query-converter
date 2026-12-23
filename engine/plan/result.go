@@ -1,0 +1,68 @@
+package plan
+
+import "fmt"
+
+// Result is what a writer returns. A writer never fails: what its language
+// cannot say comes back in Carried.
+type Result struct {
+	// Text is the query in the target language, without the partial-result
+	// header (the driver adds it). It is "" when nothing can be said natively.
+	// For KQL, SPL, EQL and Sigma the carried parts are also inside Text, as
+	// carriers at the place they belong (package carry).
+	Text string
+	// Carried lists every part that is not native target syntax, in source
+	// order: steps, metadata, comments, data-source selectors.
+	Carried []Carried
+	Notes   []Note
+}
+
+// Carried is one part of the source kept as text.
+type Carried struct {
+	Lang   string
+	Text   string
+	Reason Reason
+	What   string
+	Span   Span
+}
+
+// CarriedOf makes the Carried entry for an opaque node.
+func CarriedOf(o *Opaque) Carried {
+	return Carried{Lang: o.Lang, Text: o.Text, Reason: o.Reason, What: o.What, Span: o.Span}
+}
+
+// Note is one assumption the writer made where the query text cannot settle
+// the meaning. Codes in use:
+//
+//	missing-values      rows in which a field is missing may be kept or dropped differently
+//	term-match          a whole-term test was written as a substring test, or the reverse
+//	case-sensitivity    the target cannot match the source's letter-case rule here
+//	regex-dialect       the regular expression uses syntax the target dialect may read differently
+//	row-order           which rows a limit keeps depends on an order the query does not fix
+//	result-limit        the target caps this step (SPL subsearch, sort and list limits)
+//	approximate-distinct the distinct count is an estimate in one language and exact in the other
+//	assignment-order    values assigned in one step may see each other differently
+//	multi-value         a multi-value field is compared differently
+//	time-format         a time format or time zone rule differs
+//	assumed-definition  a well-known macro or function was read by its published definition
+//	function-nuance     a function differs in a named detail (rounding, indexing base, null result)
+//	missing-condition   only some conditions of a filter are translated; the whole step is carried beside them
+type Note struct {
+	Code    string
+	Message string
+	Span    Span
+}
+
+// Notef builds a note.
+func Notef(span Span, code, format string, args ...any) Note {
+	return Note{Code: code, Message: fmt.Sprintf(format, args...), Span: span}
+}
+
+// Lossy reports whether any carried part makes the result partial.
+func (r Result) Lossy() bool {
+	for _, c := range r.Carried {
+		if c.Reason.Lossy() {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,158 @@
+package emit
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/carry"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Shape is what a language with a fixed query shape gives WriteShape.
+type Shape struct {
+	Lang string
+	// Accept says whether the language can take a source step, given the
+	// steps taken so far (in order). It returns nil to take it. It looks at
+	// the kind and position of the step; Render reports a step whose
+	// expressions turn out not to be writable.
+	Accept func(group []plan.Stage, taken [][]plan.Stage) *Cannot
+	// Render writes the query for the taken steps, without comments.
+	//
+	// carried lists the parts that are not native. Only a language that keeps
+	// carried parts inside its own syntax (Sigma) uses it; the others ignore
+	// it, because WriteShape adds their comment carriers.
+	//
+	// When a taken step cannot be written after all, Render returns its index
+	// in taken and the reason; WriteShape carries that step and calls Render
+	// again. With nothing to write it returns "".
+	Render func(q *plan.Query, taken [][]plan.Stage, carried []plan.Carried, w *Writer) (text string, failed int, no *Cannot)
+	// Declare: see Dialect.Declare. May be nil.
+	Declare func(lang, what string) plan.Reason
+}
+
+// fit splits the steps of the root pipeline into taken and refused.
+func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot) (taken [][]plan.Stage, takenAt []int, refused []plan.Carried) {
+	groups := plan.Groups(q.Root.Stages)
+	var skipped []plan.Stage
+	onlyFilters := true
+	for i, group := range groups {
+		refuse := func(reason plan.Reason, what string) {
+			skipped = append(skipped, group...)
+			if o, ok := group[0].(*plan.Opaque); ok {
+				c := plan.CarriedOf(o)
+				c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
+				refused = append(refused, c)
+				return
+			}
+			refused = append(refused, carriedStep(q, group, declare(s.Declare, q.Lang, reason, what), what))
+		}
+		if no := failed[i]; no != nil {
+			refuse(no.Reason, no.What)
+			continue
+		}
+		uses := false
+		for _, st := range group {
+			uses = uses || plan.UsesLet(st, kept)
+		}
+		if uses {
+			refuse(plan.NotMapped, "let")
+			continue
+		}
+		filter, isFilter := group[0].(*plan.Filter)
+		isFilter = isFilter && len(group) == 1
+		if len(skipped) > 0 {
+			// After a carried step only an independent filter is still taken.
+			if !isFilter || !onlyFilters || !plan.Commutes(filter, skipped) {
+				what := "after-carried-step"
+				if o, ok := group[0].(*plan.Opaque); ok {
+					what = o.What
+				}
+				refuse(plan.NoEquivalent, what)
+				continue
+			}
+		}
+		if no := s.Accept(group, taken); no != nil {
+			refuse(no.Reason, no.What)
+			continue
+		}
+		taken = append(taken, group)
+		takenAt = append(takenAt, i)
+		onlyFilters = onlyFilters && isFilter
+	}
+	return taken, takenAt, refused
+}
+
+// WriteShape writes q in a language with a fixed shape.
+func WriteShape(s Shape, q *plan.Query) plan.Result {
+	work, carried, kept := prepare(whole(q), false)
+	w := &Writer{q: work, lang: s.Lang, slots: map[string]int{}}
+
+	own := func(o *plan.Opaque) bool { return o.Lang == s.Lang && o.Reason != plan.Unreadable }
+	for _, block := range work.Blocks {
+		if !own(block) || block.Reason == plan.Comment {
+			carried = append(carried, plan.CarriedOf(block))
+		}
+	}
+	if o := work.Root.Source.Origin; o != nil && !own(o) {
+		c := plan.CarriedOf(o)
+		c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
+		carried = append(carried, c)
+	}
+
+	failed := map[int]*Cannot{}
+	var text string
+	var refused []plan.Carried
+	for {
+		taken, takenAt, lost := fit(s, work, kept, failed)
+		all := append(append([]plan.Carried(nil), carried...), lost...)
+		sort.SliceStable(all, func(i, j int) bool { return all[i].Span.Start < all[j].Span.Start })
+		w.notes = nil
+		out, bad, no := s.Render(work, taken, all, w)
+		if no != nil && bad >= 0 && bad < len(taken) {
+			failed[takenAt[bad]] = no
+			continue
+		}
+		if no != nil {
+			// Render cannot say which step failed: carry every step.
+			for _, at := range takenAt {
+				failed[at] = no
+			}
+			if len(takenAt) > 0 {
+				continue
+			}
+			out = ""
+		}
+		text, refused = out, lost
+		break
+	}
+
+	var before, after []string
+	if carry.InText(s.Lang) {
+		for _, c := range carried {
+			if s.Lang == plan.Sigma && c.Reason != plan.Comment {
+				continue // Render put it under the Sigma key
+			}
+			if line := carry.Encode(s.Lang, c); line != "" {
+				before = append(before, line)
+			}
+		}
+		if s.Lang != plan.Sigma {
+			for _, c := range refused {
+				if line := carry.Encode(s.Lang, c); line != "" {
+					after = append(after, line)
+				}
+			}
+		}
+	}
+	carried = append(carried, refused...)
+	sort.SliceStable(carried, func(i, j int) bool { return carried[i].Span.Start < carried[j].Span.Start })
+	result := plan.Result{Carried: carried, Notes: w.notes}
+	if text == "" {
+		// Nothing can be said natively: comments alone are not a query.
+		result.Notes = nil
+		return result
+	}
+	lines := append(append(before, text), after...)
+	result.Text = strings.Join(lines, "\n")
+	return result
+}

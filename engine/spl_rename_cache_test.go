@@ -31,7 +31,7 @@ func TestSPLRenameSharedOriginalProofSupportsManyOwnedStages(t *testing.T) {
 		t.Fatalf("original many-rename fixture has no complete native authority: %+v", native)
 	}
 	original, _ := json.Marshal(native)
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	t.Logf("source=%s\nexpected=%s\nresponse=%+v", source, want, r)
 	if r.Status != "warning" || r.Output != want || r.Reportable {
 		t.Fatalf("bounded owned renames recharged whole original graph: %+v", r)
@@ -52,7 +52,7 @@ func TestSPLRenameSharedOriginalProofSupportsManyOwnedStages(t *testing.T) {
 	if !p.complete || p.resource || p.unsupported != "" {
 		t.Fatalf("bounded original consumer failed: %+v", p)
 	}
-	same := Convert(Request{Source: "spl", Target: "spl", Query: source})
+	same := convertProven(Request{Source: "spl", Target: "spl", Query: source})
 	if same.Status != "success" || same.Output != source || !strings.Contains(same.Output, "renamed_63") {
 		t.Fatal("many-rename native byte pass-through changed")
 	}

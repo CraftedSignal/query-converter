@@ -15,7 +15,7 @@ func TestNonSelectingLimitsPreserveEmptyAndSingletonRows(t *testing.T) {
 		{"kql", "spl", `Events | take 0 | summarize n=count() | take 1`, `search index=YOUR_INDEX | head 0 | stats count AS n | head 1`, []planRow{{"n": float64(0)}}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			r := Convert(Request{Source: tc.source, Target: tc.target, Query: tc.query})
+			r := convertProven(Request{Source: tc.source, Target: tc.target, Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("nonselecting limit changed rows: %+v; want %q", r, tc.want)
 			}
@@ -38,7 +38,7 @@ func TestSelectingLimitsStillNeedProvedOrder(t *testing.T) {
 		`Events | take 0 | union OtherEvents | take 1`,
 		`Events | summarize n=count() | union OtherEvents | take 1`,
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("limit may choose a different subset without a total order: %s: %+v", query, r)
 		}

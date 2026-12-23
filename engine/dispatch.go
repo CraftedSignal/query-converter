@@ -1,0 +1,140 @@
+package converter
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+	"github.com/craftedsignal/query-converter/engine/translate"
+)
+
+// Convert translates a query. The proven subset answers first and its output
+// is used unchanged. Everything it refuses goes to the total translation,
+// which writes what the target language can say and carries the rest as
+// named text, so a readable query always gets a result.
+func Convert(request Request) Response {
+	first := convertProven(request)
+	switch first.Status {
+	case "empty":
+		return first
+	case "success", "warning":
+		return gradeProven(first)
+	case "error":
+		if len(first.Diagnostics) > 0 {
+			switch first.Diagnostics[0].Code {
+			case "invalid-language", "invalid-utf8", "resource-limit":
+				return first
+			}
+		}
+	}
+	return convertTotal(request, first)
+}
+
+// gradeProven gives a first-tier result its fidelity: exact when it carries
+// only the generic schema and data-source caveats, notes when it names a
+// specific assumption.
+func gradeProven(response Response) Response {
+	response.Tier = 1
+	response.Fidelity = translate.Exact
+	for _, d := range response.Diagnostics {
+		switch d.Code {
+		case "row-order", "pipeline-types", "target-compatibility", "falcon-endpoint":
+			response.Fidelity = translate.Notes
+		}
+	}
+	return response
+}
+
+// accepts is the independent syntax check of tier-two output: the pinned
+// parser of the target language reads it completely.
+func accepts(language, text string) bool {
+	if len(text) > SourceByteLimit(language) {
+		return false
+	}
+	parsed := parseWithTimeout(language, text)
+	return parsed.complete && parsed.invalid == ""
+}
+
+func position(text string, offset int) (line, column int) {
+	if offset < 0 || offset > len(text) {
+		return 0, 0
+	}
+	before := text[:offset]
+	return strings.Count(before, "\n") + 1, offset - strings.LastIndex(before, "\n")
+}
+
+// convertTotal is the second tier.
+func convertTotal(request Request, first Response) (response Response) {
+	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions(), Tier: 2}
+	defer func() {
+		if recover() != nil {
+			response = Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
+				Diagnostics: diagnostic("engine-failure", "Conversion could not finish safely. Nothing was translated.")}
+		}
+	}()
+	out := translate.Translate(request.Source, request.Target, request.Query, accepts)
+	if out.Draft {
+		response.Status = "incomplete"
+		response.Diagnostics = diagnostic("incomplete-source", "The source looks unfinished. Close open quotes and brackets and complete the last step.")
+		return response
+	}
+	if request.Source == request.Target {
+		response.Status, response.Output, response.Fidelity = "success", request.Query, translate.Exact
+		return response
+	}
+	response.Output, response.Fidelity = out.Text, out.Fidelity
+	lossy, sources := 0, 0
+	for _, c := range out.Carried {
+		response.Carried = append(response.Carried, CarriedPart{Language: c.Lang, Text: c.Text, Reason: string(c.Reason), What: c.What, Start: c.Span.Start, End: c.Span.End})
+		if c.Reason.Lossy() {
+			lossy++
+		}
+		if c.Reason == plan.DataSource {
+			sources++
+		}
+	}
+	for _, n := range out.Notes {
+		response.Notes = append(response.Notes, Note{Code: n.Code, Message: n.Message, Start: n.Span.Start, End: n.Span.End})
+		line, column := position(request.Query, n.Span.Start)
+		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: n.Code, Message: n.Message, Line: line, Column: column})
+	}
+	switch out.Fidelity {
+	case translate.Exact:
+		response.Status = "success"
+	case translate.Notes:
+		response.Status = "warning"
+	default:
+		response.Status = "partial"
+		// Reporting keeps its existing gate: only a source the first tier
+		// accepted as complete can be reported.
+		response.Reportable = first.Reportable
+		message := fmt.Sprintf("%d part(s) of the source are not translated. Each is kept as text with its reason.", lossy)
+		if out.Text == "" {
+			message = "Nothing of this query can be written in the target language. The source is kept as text with the reason."
+		}
+		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "partial-translation", Message: message})
+	}
+	if out.SelfCheck != "" {
+		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "self-check", Message: translate.Explain(out.SelfCheck)})
+	}
+	if sources > 0 || out.Text != "" {
+		if mapping := placeholderAdvice(request.Target); mapping != "" {
+			response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "data-source-mapping", Message: mapping})
+		}
+	}
+	return response
+}
+
+// placeholderAdvice is the standing instruction for a target's data-source
+// placeholder, in the first tier's wording.
+func placeholderAdvice(target string) string {
+	switch target {
+	case "spl":
+		return "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+	case "kql":
+		return "Replace the placeholder table Source with the matching target table."
+	case "sigma":
+		return "Set the empty logsource to match your target data source; only the filter is translated."
+	}
+	return "Select the matching data source in your target SIEM; the source's data-source selector is not a target dataset mapping."
+}

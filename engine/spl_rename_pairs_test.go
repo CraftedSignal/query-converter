@@ -21,7 +21,7 @@ func TestSPLRenameAllPairsOverwriteAndIdentity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := spl.AnalyzeQuery(tc.source)
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			evidence, _ := json.Marshal(map[string]any{"source": tc.source, "native": native, "response": r, "expected_output": tc.want})
 			t.Logf("RENAME_PAIR_EXPANDED_EVIDENCE %s", evidence)
 			if native.ExpressionIncomplete || len(native.Errors) != 0 || native.Dataflow == nil || !native.Dataflow.Complete {
@@ -113,7 +113,7 @@ func TestSPLRenameAllPairsCompositeOriginalStages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := spl.AnalyzeQuery(tc.source)
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			evidence, _ := json.Marshal(map[string]any{"source": tc.source, "native": native, "response": r, "expected_output": tc.want})
 			t.Logf("RENAME_PAIR_COMPOSITE_EVIDENCE %s", evidence)
 			if len(native.Errors) > 0 {

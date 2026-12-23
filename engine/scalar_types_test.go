@@ -26,7 +26,7 @@ func TestScalarBackendTypeContracts(t *testing.T) {
 		{"kql", "spl", `T | extend s=strcat("x") | project s`, `search index=YOUR_INDEX | eval s="x" | table s`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Output != f.want || r.Status != "warning" {
 				t.Fatalf("backend scalar contract: %+v; want %q", r, f.want)
 			}
@@ -58,7 +58,7 @@ func TestScalarNeverGuessesBackendTypeOrFunctionPolicy(t *testing.T) {
 		{"kql", "spl", `T | extend s=strcat(` + strings.Repeat(`"x",`, 64) + `"x") | project s`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Output != "" {
 				t.Fatalf("unproved scalar typing was emitted: %+v", r)
 			}

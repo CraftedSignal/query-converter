@@ -11,7 +11,7 @@ func TestZeroRowLimitsDoNotNeedAnOrderingAssumption(t *testing.T) {
 		{"kql", "spl", `Events | take 0 | summarize n=count()`, `search index=YOUR_INDEX | head 0 | stats count AS n`},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			r := Convert(Request{Source: tc.source, Target: tc.target, Query: tc.query})
+			r := convertProven(Request{Source: tc.source, Target: tc.target, Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("empty rowset needed an ordering profile: %+v; want %q", r, tc.want)
 			}
@@ -37,7 +37,7 @@ func TestPositiveRowLimitsStillNeedAnOrderingAssumption(t *testing.T) {
 		{"kql", "spl", `Events | take 1`},
 		{"spl", "kql", `index=alpha | head 1`},
 	} {
-		r := Convert(Request{Source: tc.source, Target: tc.target, Query: tc.query})
+		r := convertProven(Request{Source: tc.source, Target: tc.target, Query: tc.query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("positive unsorted row selection lost ordering policy: %+v", r)
 		}

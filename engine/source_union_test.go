@@ -13,7 +13,7 @@ func TestMultiKeySortEmitsSPLCommaGrammar(t *testing.T) {
 		{"eql", `any where x == 1 | sort timestamp, -record_id | head 7`, `search index=YOUR_INDEX | where x = 1 | sort 0 +timestamp, -record_id | head 7`},
 	} {
 		t.Run(fixture.source, func(t *testing.T) {
-			response := Convert(Request{Source: fixture.source, Target: "spl", Query: fixture.query})
+			response := convertProven(Request{Source: fixture.source, Target: "spl", Query: fixture.query})
 			if response.Status != "warning" || response.Output != fixture.want || response.Reportable {
 				t.Fatalf("multi-key ordering lost: %+v; want %q", response, fixture.want)
 			}
@@ -31,7 +31,7 @@ func TestPlainKQLUnionMapsEverySourceToSPL(t *testing.T) {
 		{`union SecurityEvent, SigninLogs`, `search (index=YOUR_INDEX_1 OR index=YOUR_INDEX_2)`, []string{`"SecurityEvent" to YOUR_INDEX_1`, `"SigninLogs" to YOUR_INDEX_2`}},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			response := Convert(Request{Source: "kql", Target: "spl", Query: fixture.query})
+			response := convertProven(Request{Source: "kql", Target: "spl", Query: fixture.query})
 			if response.Status != "warning" || response.Output != fixture.want || response.Reportable {
 				t.Fatalf("union scope lost: %+v; want %q", response, fixture.want)
 			}
@@ -46,7 +46,7 @@ func TestKQLUnionPreservesOrderedOperations(t *testing.T) {
 		{`T1 | union T2 | sort by timestamp asc, record_id asc | take 7 | where score > 1 | project score, record_id`, `search (index=YOUR_INDEX_1 OR index=YOUR_INDEX_2) | sort 0 -timestamp, -record_id | reverse | head 7 | where score > 1 | table score record_id`},
 		{`union T1,T2 | project x,y | where x == 1`, `search (index=YOUR_INDEX_1 OR index=YOUR_INDEX_2) | table x y | where x = 1`},
 	} {
-		response := Convert(Request{Source: "kql", Target: "spl", Query: fixture.query})
+		response := convertProven(Request{Source: "kql", Target: "spl", Query: fixture.query})
 		if response.Status != "warning" || response.Output != fixture.want {
 			t.Fatalf("union stages changed: %q: %+v; want %q", fixture.query, response, fixture.want)
 		}
@@ -61,7 +61,7 @@ func TestPositiveSPLIndexUnionMapsToKQL(t *testing.T) {
 		{`search (index=security OR index=identity)`, `union Source_1, Source_2`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			response := Convert(Request{Source: "spl", Target: "kql", Query: fixture.query})
+			response := convertProven(Request{Source: "spl", Target: "kql", Query: fixture.query})
 			if response.Status != "warning" || response.Output != fixture.want || response.Reportable {
 				t.Fatalf("index union changed: %+v; want %q", response, fixture.want)
 			}
@@ -92,7 +92,7 @@ func TestUnionRetainsSourceSelectionInFilterTargets(t *testing.T) {
 		{"spl", `search (index=a OR index=b) | where x = 1`},
 	} {
 		for _, target := range []string{"eql", "sigma", "fql", "leql"} {
-			response := Convert(Request{Source: source.language, Target: target, Query: source.query})
+			response := convertProven(Request{Source: source.language, Target: target, Query: source.query})
 			if response.Status != "warning" || response.Output == "" || response.Reportable {
 				t.Fatalf("source union not translated for %s -> %s: %+v", source.language, target, response)
 			}
@@ -122,7 +122,7 @@ func TestKQLUnionRejectsUnrecoverableEnvelopes(t *testing.T) {
 		`let A=T1; union A,T2 | where x == 1`,
 		`union T1,T2 | join (T3) on x | where x == 1`,
 	} {
-		response := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		response := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if response.Output != "" || response.Status == "success" || response.Status == "warning" {
 			t.Fatalf("unsafe union envelope accepted: %s: %+v", query, response)
 		}
@@ -136,7 +136,7 @@ func TestSPLUnionRejectsMixedAndAmbiguousScopes(t *testing.T) {
 		`search (index=a* OR index=b) | where x=1`,
 		`search (index=a OR index=b) | sort 0 x | head 7 | search index=c`,
 	} {
-		response := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		response := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if response.Output != "" || response.Status == "success" || response.Status == "warning" {
 			t.Fatalf("unsafe index envelope accepted: %s: %+v", query, response)
 		}
@@ -155,7 +155,7 @@ func TestSPLPreviouslyRefusedFiniteScopesPreserveRows(t *testing.T) {
 		{`search index=a index=b | where x=1`, `Source | take 0 | where x == 1`, []planRow{}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.query})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("original finite source case is not represented: %+v; want %q", r, tc.want)
 			}
@@ -187,7 +187,7 @@ func TestUnionRecoveryRejectsUnrelatedDataflowDiagnostics(t *testing.T) {
 // SPL source selection is case-insensitive and OR does not duplicate its rows.
 func TestSPLSourceCaseAliasesInORSelectOnce(t *testing.T) {
 	q := `search (index=a OR index=A) | where x=1`
-	r := Convert(Request{Source: "spl", Target: "kql", Query: q})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: q})
 	if r.Status != "warning" || r.Output != `Source | where x == 1` || r.Reportable {
 		t.Fatalf("source identity changed: %+v", r)
 	}

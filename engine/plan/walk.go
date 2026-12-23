@@ -1,0 +1,540 @@
+package plan
+
+// Children returns the expressions directly inside e. Sub-pipelines (InQuery,
+// Scalar) are not entered.
+func Children(e Expr) []Expr {
+	switch x := e.(type) {
+	case *And:
+		return x.Items
+	case *Or:
+		return x.Items
+	case *Not:
+		return []Expr{x.X}
+	case *Cmp:
+		return []Expr{x.L, x.R}
+	case *Match:
+		if x.Pattern == nil {
+			return []Expr{x.X}
+		}
+		return []Expr{x.X, x.Pattern}
+	case *In:
+		return append([]Expr{x.X}, x.Items...)
+	case *InQuery:
+		return []Expr{x.X}
+	case *IsNull:
+		return []Expr{x.X}
+	case *IsEmpty:
+		return []Expr{x.X}
+	case *Arith:
+		return []Expr{x.L, x.R}
+	case *Neg:
+		return []Expr{x.X}
+	case *Call:
+		return x.Args
+	case *Index:
+		return []Expr{x.X, x.Key}
+	}
+	return nil
+}
+
+// Walk calls fn for e and for every expression inside it, parents first. It
+// does not enter sub-pipelines.
+func Walk(e Expr, fn func(Expr)) {
+	if e == nil {
+		return
+	}
+	fn(e)
+	for _, child := range Children(e) {
+		Walk(child, fn)
+	}
+}
+
+// Map rebuilds e bottom-up: every child is mapped first, then fn is applied
+// to the node. Nodes are copied, never changed in place. Sub-pipelines are
+// mapped with MapPipeline.
+func Map(e Expr, fn func(Expr) Expr) Expr {
+	if e == nil {
+		return nil
+	}
+	list := func(in []Expr) []Expr {
+		if in == nil {
+			return nil
+		}
+		out := make([]Expr, len(in))
+		for i, item := range in {
+			out[i] = Map(item, fn)
+		}
+		return out
+	}
+	switch x := e.(type) {
+	case *And:
+		c := *x
+		c.Items = list(x.Items)
+		return fn(&c)
+	case *Or:
+		c := *x
+		c.Items = list(x.Items)
+		return fn(&c)
+	case *Not:
+		c := *x
+		c.X = Map(x.X, fn)
+		return fn(&c)
+	case *Cmp:
+		c := *x
+		c.L, c.R = Map(x.L, fn), Map(x.R, fn)
+		return fn(&c)
+	case *Match:
+		c := *x
+		c.X, c.Pattern = Map(x.X, fn), Map(x.Pattern, fn)
+		return fn(&c)
+	case *In:
+		c := *x
+		c.X, c.Items = Map(x.X, fn), list(x.Items)
+		return fn(&c)
+	case *InQuery:
+		c := *x
+		c.X, c.Sub = Map(x.X, fn), MapPipeline(x.Sub, fn)
+		return fn(&c)
+	case *IsNull:
+		c := *x
+		c.X = Map(x.X, fn)
+		return fn(&c)
+	case *IsEmpty:
+		c := *x
+		c.X = Map(x.X, fn)
+		return fn(&c)
+	case *Arith:
+		c := *x
+		c.L, c.R = Map(x.L, fn), Map(x.R, fn)
+		return fn(&c)
+	case *Neg:
+		c := *x
+		c.X = Map(x.X, fn)
+		return fn(&c)
+	case *Call:
+		c := *x
+		c.Args = list(x.Args)
+		return fn(&c)
+	case *Index:
+		c := *x
+		c.X, c.Key = Map(x.X, fn), Map(x.Key, fn)
+		return fn(&c)
+	case *Scalar:
+		c := *x
+		c.Sub = MapPipeline(x.Sub, fn)
+		return fn(&c)
+	case *Field:
+		c := *x
+		return fn(&c)
+	case *Lit:
+		c := *x
+		return fn(&c)
+	case *AnyField:
+		c := *x
+		return fn(&c)
+	case *Star:
+		c := *x
+		return fn(&c)
+	case *OpaqueExpr:
+		c := *x
+		return fn(&c)
+	}
+	return fn(e)
+}
+
+// MapPipeline copies p with every expression in it, at any depth, mapped by fn.
+func MapPipeline(p *Pipeline, fn func(Expr) Expr) *Pipeline {
+	if p == nil {
+		return nil
+	}
+	c := *p
+	if p.Source != nil {
+		s := *p.Source
+		s.Names = append([]string(nil), p.Source.Names...)
+		s.Args = mapList(p.Source.Args, fn)
+		s.Sub = make([]*Pipeline, len(p.Source.Sub))
+		for i, sub := range p.Source.Sub {
+			s.Sub[i] = MapPipeline(sub, fn)
+		}
+		if len(s.Sub) == 0 {
+			s.Sub = nil
+		}
+		c.Source = &s
+	}
+	c.Stages = make([]Stage, len(p.Stages))
+	for i, st := range p.Stages {
+		c.Stages[i] = MapStage(st, fn)
+	}
+	return &c
+}
+
+func mapList(in []Expr, fn func(Expr) Expr) []Expr {
+	if in == nil {
+		return nil
+	}
+	out := make([]Expr, len(in))
+	for i, item := range in {
+		out[i] = Map(item, fn)
+	}
+	return out
+}
+
+func mapKeys(in []SortKey, fn func(Expr) Expr) []SortKey {
+	out := make([]SortKey, len(in))
+	for i, key := range in {
+		out[i] = key
+		out[i].Value = Map(key.Value, fn)
+	}
+	return out
+}
+
+func mapCols(in []Col, fn func(Expr) Expr) []Col {
+	if in == nil {
+		return nil
+	}
+	out := make([]Col, len(in))
+	for i, col := range in {
+		out[i] = col
+		out[i].From = Map(col.From, fn)
+	}
+	return out
+}
+
+// MapStage copies st with every expression in it mapped by fn, including the
+// expressions of sub-pipelines.
+func MapStage(st Stage, fn func(Expr) Expr) Stage {
+	switch x := st.(type) {
+	case *Filter:
+		c := *x
+		c.Cond = Map(x.Cond, fn)
+		return &c
+	case *Extend:
+		c := *x
+		c.Sets = make([]Assign, len(x.Sets))
+		for i, set := range x.Sets {
+			c.Sets[i] = set
+			c.Sets[i].Value = Map(set.Value, fn)
+		}
+		return &c
+	case *Project:
+		c := *x
+		c.Cols = mapCols(x.Cols, fn)
+		return &c
+	case *Aggregate:
+		c := *x
+		c.Keys = make([]Key, len(x.Keys))
+		for i, key := range x.Keys {
+			c.Keys[i] = key
+			c.Keys[i].Value = Map(key.Value, fn)
+		}
+		c.Aggs = make([]Agg, len(x.Aggs))
+		for i, agg := range x.Aggs {
+			c.Aggs[i] = agg
+			c.Aggs[i].Args = mapList(agg.Args, fn)
+			c.Aggs[i].Cond = Map(agg.Cond, fn)
+		}
+		return &c
+	case *Sort:
+		c := *x
+		c.Keys = mapKeys(x.Keys, fn)
+		return &c
+	case *Top:
+		c := *x
+		c.Keys = mapKeys(x.Keys, fn)
+		return &c
+	case *Dedup:
+		c := *x
+		c.Keys = mapList(x.Keys, fn)
+		return &c
+	case *Join:
+		c := *x
+		c.Right = MapPipeline(x.Right, fn)
+		return &c
+	case *Union:
+		c := *x
+		c.Branches = make([]*Pipeline, len(x.Branches))
+		for i, branch := range x.Branches {
+			c.Branches[i] = MapPipeline(branch, fn)
+		}
+		return &c
+	case *Lookup:
+		c := *x
+		c.Right = MapPipeline(x.Right, fn)
+		c.Out = mapCols(x.Out, fn)
+		return &c
+	case *Extract:
+		c := *x
+		c.From = Map(x.From, fn)
+		return &c
+	case *Sequence:
+		c := *x
+		c.Steps = make([]SeqStep, len(x.Steps))
+		for i, step := range x.Steps {
+			c.Steps[i] = step
+			c.Steps[i].Cond = Map(step.Cond, fn)
+		}
+		if x.Until != nil {
+			until := *x.Until
+			until.Cond = Map(x.Until.Cond, fn)
+			c.Until = &until
+		}
+		return &c
+	case *Limit:
+		c := *x
+		return &c
+	case *Expand:
+		c := *x
+		return &c
+	case *Opaque:
+		c := *x
+		return &c
+	}
+	return st
+}
+
+// StageExprs returns the expressions a stage holds directly. Sub-pipelines
+// are not entered; use SubPipelines for them.
+func StageExprs(st Stage) []Expr {
+	var out []Expr
+	add := func(items ...Expr) {
+		for _, item := range items {
+			if item != nil {
+				out = append(out, item)
+			}
+		}
+	}
+	switch x := st.(type) {
+	case *Filter:
+		add(x.Cond)
+	case *Extend:
+		for _, set := range x.Sets {
+			add(set.Value)
+		}
+	case *Project:
+		for _, col := range x.Cols {
+			add(col.From)
+		}
+	case *Aggregate:
+		for _, key := range x.Keys {
+			add(key.Value)
+		}
+		for _, agg := range x.Aggs {
+			add(agg.Args...)
+			add(agg.Cond)
+		}
+	case *Sort:
+		for _, key := range x.Keys {
+			add(key.Value)
+		}
+	case *Top:
+		for _, key := range x.Keys {
+			add(key.Value)
+		}
+	case *Dedup:
+		add(x.Keys...)
+	case *Lookup:
+		for _, col := range x.Out {
+			add(col.From)
+		}
+	case *Extract:
+		add(x.From)
+	case *Sequence:
+		for _, step := range x.Steps {
+			add(step.Cond)
+		}
+		if x.Until != nil {
+			add(x.Until.Cond)
+		}
+	}
+	return out
+}
+
+// SubPipelines returns the pipelines nested directly in a stage, including
+// the ones inside its expressions (InQuery, Scalar).
+func SubPipelines(st Stage) []*Pipeline {
+	var out []*Pipeline
+	switch x := st.(type) {
+	case *Join:
+		out = append(out, x.Right)
+	case *Union:
+		out = append(out, x.Branches...)
+	case *Lookup:
+		if x.Right != nil {
+			out = append(out, x.Right)
+		}
+	}
+	for _, e := range StageExprs(st) {
+		out = append(out, exprPipelines(e)...)
+	}
+	return out
+}
+
+func exprPipelines(e Expr) []*Pipeline {
+	var out []*Pipeline
+	Walk(e, func(n Expr) {
+		switch x := n.(type) {
+		case *InQuery:
+			out = append(out, x.Sub)
+		case *Scalar:
+			out = append(out, x.Sub)
+		}
+	})
+	return out
+}
+
+// Reads returns the distinct field names e reads, in first-use order. It does
+// not enter sub-pipelines.
+func Reads(e Expr) []string {
+	var out []string
+	seen := map[string]bool{}
+	Walk(e, func(n Expr) {
+		if f, ok := n.(*Field); ok && !seen[f.Name] {
+			seen[f.Name] = true
+			out = append(out, f.Name)
+		}
+	})
+	return out
+}
+
+// StageReads returns the distinct field names a stage reads directly.
+func StageReads(st Stage) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(names ...string) {
+		for _, name := range names {
+			if !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	for _, e := range StageExprs(st) {
+		add(Reads(e)...)
+	}
+	switch x := st.(type) {
+	case *Project:
+		for _, col := range x.Cols {
+			if col.From == nil {
+				add(col.Name)
+			}
+		}
+	case *Aggregate:
+		for _, key := range x.Keys {
+			if key.Value == nil {
+				add(key.Name)
+			}
+		}
+	case *Join:
+		for _, key := range x.Keys {
+			add(key.Left)
+		}
+	case *Lookup:
+		for _, key := range x.Keys {
+			add(key.Left)
+		}
+	case *Expand:
+		add(x.Field)
+	case *Sequence:
+		add(x.By...)
+		for _, step := range x.Steps {
+			add(step.By...)
+		}
+	}
+	return out
+}
+
+// Defines returns the field names a stage creates, replaces, renames or
+// removes. all is set when the stage may change any field or changes which
+// rows exist in a way that depends on more than one row (aggregate, limit,
+// dedup, join, union, sequence, opaque): nothing can be moved across it.
+func Defines(st Stage) (names []string, all bool) {
+	switch x := st.(type) {
+	case *Filter, *Sort:
+		return nil, false
+	case *Extend:
+		for _, set := range x.Sets {
+			names = append(names, set.Name)
+		}
+		return names, false
+	case *Project:
+		switch x.Mode {
+		case Keep:
+			// Fields that are not named disappear. Commutes looks closer.
+			return nil, true
+		case Reorder:
+			return nil, false
+		}
+		for _, col := range x.Cols {
+			if col.Glob {
+				return nil, true
+			}
+			names = append(names, col.Name)
+			if f, ok := col.From.(*Field); ok {
+				names = append(names, f.Name)
+			}
+		}
+		return names, false
+	case *Extract:
+		return x.Names, false
+	case *Expand:
+		return []string{x.Field}, false
+	case *Lookup:
+		if x.Out == nil {
+			return nil, true
+		}
+		for _, col := range x.Out {
+			names = append(names, col.Name)
+		}
+		return names, false
+	}
+	return nil, true
+}
+
+// Commutes reports whether a filter that follows the skipped stages keeps the
+// same rows when it runs before them: none of them may change the set of rows
+// beyond row-by-row effects, and none may define a field the filter reads.
+// A skipped Filter always commutes.
+func Commutes(f *Filter, skipped []Stage) bool {
+	reads := map[string]bool{}
+	for _, name := range Reads(f.Cond) {
+		reads[name] = true
+	}
+	free := true
+	Walk(f.Cond, func(n Expr) {
+		switch n.(type) {
+		case *AnyField, *InQuery, *Scalar, *OpaqueExpr:
+			free = false
+		}
+	})
+	if !free {
+		return false
+	}
+	for _, st := range skipped {
+		if p, ok := st.(*Project); ok && p.Mode == Keep {
+			// A plain keep list commutes when it keeps every field the filter reads.
+			kept := map[string]bool{}
+			for _, col := range p.Cols {
+				if col.From != nil || col.Glob {
+					return false
+				}
+				kept[col.Name] = true
+			}
+			for name := range reads {
+				if !kept[name] {
+					return false
+				}
+			}
+			continue
+		}
+		names, all := Defines(st)
+		if all {
+			return false
+		}
+		for _, name := range names {
+			if reads[name] {
+				return false
+			}
+		}
+	}
+	return true
+}

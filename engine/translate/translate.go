@@ -1,0 +1,287 @@
+// Package translate turns a query in one language into another language
+// without losing any part of it: what the target can say is written natively,
+// the rest is carried as text and named. It is the reusable core of the
+// converter; package converter (the parent) wraps it for the web tool.
+//
+//	out := translate.Translate(plan.SPL, plan.KQL, query, nil)
+//	out.Text      // the KQL query, with carried parts as comments
+//	out.Fidelity  // exact, notes, partial or unread
+//	out.Carried   // every part that is not native KQL, with its reason
+//
+// Read and Write give access to the plan itself.
+package translate
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/craftedsignal/query-converter/engine/carry"
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
+
+// Fidelity grades.
+const (
+	Exact   = "exact"   // everything native, same meaning
+	Notes   = "notes"   // everything native, with listed assumptions
+	Partial = "partial" // at least one part is carried as text
+	Unread  = "unread"  // the source could not be read at all
+)
+
+// Language is one supported language.
+type Language struct {
+	// Read never fails and never panics outward: a part it cannot read
+	// becomes an opaque node.
+	Read func(text string) *plan.Query
+	// Write never fails: a part its language cannot say comes back carried.
+	Write func(q *plan.Query) plan.Result
+}
+
+// Outcome is the result of one translation.
+type Outcome struct {
+	// Draft: the source is still being typed. Nothing else is set.
+	Draft    bool
+	Text     string
+	Fidelity string
+	Notes    []plan.Note
+	Carried  []plan.Carried
+	// Steps counts the steps of the source pipeline that affect results;
+	// Native of them are written natively.
+	Steps, Native int
+	// SelfCheck is "" when the output passed every check. Otherwise it names
+	// the check that failed; Text is then empty and the whole query is
+	// carried, so that no unchecked output reaches the user.
+	SelfCheck string
+}
+
+// Languages returns the names of the languages that have a reader and a
+// writer, sorted.
+func Languages() []string {
+	var out []string
+	for name, l := range languages {
+		if l.Read != nil && l.Write != nil {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// unread is the plan of a text nothing could be read from.
+func unread(lang, text string, reason plan.Reason, what string) *plan.Query {
+	span := plan.Span{Start: 0, End: len(text)}
+	return &plan.Query{Lang: lang, Text: text, Root: &plan.Pipeline{
+		Span:   span,
+		Source: &plan.Source{Kind: plan.SourceNone},
+		Stages: []plan.Stage{&plan.Opaque{Span: span, Lang: lang, Text: text, Reason: reason, What: what}},
+	}}
+}
+
+// Read returns the plan of a query. For a language without a reader, and for
+// a reader that fails, the whole text is one opaque step.
+func Read(lang, text string) (q *plan.Query) {
+	l, ok := languages[lang]
+	if !ok || l.Read == nil {
+		return unread(lang, text, plan.NotMapped, "no-reader")
+	}
+	defer func() {
+		if recover() != nil {
+			q = unread(lang, text, plan.Unreadable, "reader-failure")
+		}
+	}()
+	q = l.Read(text)
+	if q == nil || q.Root == nil {
+		return unread(lang, text, plan.Unreadable, "reader-failure")
+	}
+	if q.Root.Source == nil {
+		q.Root.Source = &plan.Source{Kind: plan.SourceNone}
+	}
+	if !q.Draft && plan.Coverage(q) != nil {
+		// The reader lost track of a part of the text: trust none of it.
+		return unread(lang, text, plan.Unreadable, "reader-coverage")
+	}
+	return q
+}
+
+// whole carries the entire source as one part.
+func whole(q *plan.Query, reason plan.Reason, what string) plan.Result {
+	return plan.Result{Carried: []plan.Carried{{Lang: q.Lang, Text: q.Text, Reason: reason, What: what, Span: plan.Span{Start: 0, End: len(q.Text)}}}}
+}
+
+// Write renders a plan in a language. For a language without a writer, and
+// for a writer that fails, everything is carried.
+func Write(lang string, q *plan.Query) (res plan.Result) {
+	l, ok := languages[lang]
+	if !ok || l.Write == nil {
+		return whole(q, plan.NotMapped, "no-writer")
+	}
+	defer func() {
+		if recover() != nil {
+			res = whole(q, plan.NotMapped, "writer-failure")
+		}
+	}()
+	return l.Write(q)
+}
+
+func wholeUnread(q *plan.Query) bool {
+	if len(q.Root.Stages) != 1 {
+		return false
+	}
+	o, ok := q.Root.Stages[0].(*plan.Opaque)
+	return ok && o.Reason == plan.Unreadable && o.Lang == q.Lang && o.Text == q.Text
+}
+
+// Translate reads query in source and writes it in target. accepts is an
+// independent syntax check of the target language (the pinned parser); nil
+// skips that check.
+func Translate(source, target, query string, accepts func(lang, text string) bool) Outcome {
+	q := Read(source, query)
+	if q.Draft {
+		return Outcome{Draft: true}
+	}
+	res := Write(target, q)
+	text := res.Text
+	if text != "" {
+		text = carry.Header(target, res.Carried) + text
+	}
+	out := Outcome{Text: text, Notes: res.Notes, Carried: res.Carried}
+	if problem := check(q, target, text, res, accepts); problem != "" {
+		res = whole(q, plan.NotMapped, "self-check")
+		out = Outcome{Carried: res.Carried, SelfCheck: problem}
+	}
+	out.Steps, out.Native = count(q, res)
+	switch {
+	case wholeUnread(q):
+		out.Fidelity = Unread
+	case res.Lossy():
+		out.Fidelity = Partial
+	case len(out.Notes) > 0:
+		out.Fidelity = Notes
+	default:
+		out.Fidelity = Exact
+	}
+	return out
+}
+
+// count returns the number of source steps that affect results and how many
+// of them are written natively.
+func count(q *plan.Query, res plan.Result) (steps, native int) {
+	lost := map[plan.Span]bool{}
+	whole := false
+	for _, c := range res.Carried {
+		if c.Reason.Lossy() {
+			lost[c.Span] = true
+			whole = whole || (c.Span.Start == 0 && c.Span.End == len(q.Text))
+		}
+	}
+	for _, group := range plan.Groups(q.Root.Stages) {
+		if o, ok := group[0].(*plan.Opaque); ok && !o.Reason.Lossy() {
+			continue // display only
+		}
+		steps++
+		if !whole && !lost[group[0].Pos()] {
+			native++
+		}
+	}
+	return steps, native
+}
+
+type carriedKey struct {
+	lang   string
+	reason plan.Reason
+	text   string
+}
+
+// carriers lists the carried parts a reader decoded from target text.
+func carriers(q *plan.Query) map[carriedKey]int {
+	out := map[carriedKey]int{}
+	for _, o := range plan.Opaques(q) {
+		if o.Carrier {
+			out[carriedKey{o.Lang, o.Reason, o.Text}]++
+		}
+	}
+	return out
+}
+
+// check is the self-check of one translation. It returns "" when the output
+// is sound and the name of the failed check otherwise.
+func check(q *plan.Query, target, text string, res plan.Result, accepts func(lang, text string) bool) string {
+	// Nothing of the source may vanish: every opaque part is carried, or
+	// written back verbatim in its own language.
+	have := map[carriedKey]int{}
+	everything := false
+	for _, c := range res.Carried {
+		have[carriedKey{c.Lang, "", c.Text}]++
+		everything = everything || (c.Lang == q.Lang && c.Text == q.Text)
+	}
+	for _, o := range plan.Opaques(q) {
+		if everything {
+			break // the whole source is carried as one part
+		}
+		key := carriedKey{o.Lang, "", o.Text}
+		if have[key] > 0 {
+			have[key]--
+			continue
+		}
+		if o.Lang == target && strings.Contains(text, o.Text) {
+			continue
+		}
+		return "dropped-part"
+	}
+	if text == "" {
+		return ""
+	}
+	if _, ok := languages[target]; !ok {
+		return ""
+	}
+	// The target's own reader must read the output completely.
+	back := Read(target, text)
+	if back.Draft {
+		return "output-unfinished"
+	}
+	spliced := map[string]bool{}
+	for _, o := range plan.Opaques(q) {
+		if o.Lang == target {
+			spliced[o.Text] = true
+		}
+	}
+	for _, o := range plan.Opaques(back) {
+		if !o.Carrier && o.Reason.Lossy() && !spliced[o.Text] {
+			return "output-unread"
+		}
+	}
+	// Every carried part that belongs in the text is there, exactly.
+	if carry.InText(target) {
+		want := map[carriedKey]int{}
+		for _, c := range res.Carried {
+			if c.Reason != plan.Comment {
+				want[carriedKey{c.Lang, c.Reason, c.Text}]++
+			}
+		}
+		got := carriers(back)
+		for key, n := range want {
+			if got[key] != n {
+				return "carrier-mismatch"
+			}
+		}
+		for key, n := range got {
+			if key.reason != plan.Comment && want[key] != n {
+				return "carrier-mismatch"
+			}
+		}
+	}
+	// Writing the reading again gives the same text.
+	again := Write(target, back)
+	if again.Text == "" || carry.Header(target, again.Carried)+again.Text != text {
+		return "not-a-fixed-point"
+	}
+	if accepts != nil && !accepts(target, text) {
+		return "target-parser"
+	}
+	return ""
+}
+
+// Explain turns a self-check name into a sentence for a diagnostic.
+func Explain(problem string) string {
+	return fmt.Sprintf("The translation did not pass its own check (%s), so no translated text is shown and the query is kept whole.", problem)
+}

@@ -25,7 +25,7 @@ func TestKQLScalarLiteralConcatenationPreservesExactValues(t *testing.T) {
 		{`T | extend s=@"\n" | project s`, `search index=YOUR_INDEX | eval s="\\n" | table s`, `\n`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: f.query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: f.query})
 			if r.Output != f.want || r.Status != "warning" {
 				t.Fatalf("literal value changed: %+v; want %q", r, f.want)
 			}
@@ -53,7 +53,7 @@ func TestKQLTouchingEmptyLiteralsUseOrdinaryOrVerbatimQuotePolicy(t *testing.T) 
 }
 func TestKQLUnrepresentedLiteralFormsNeverPartiallyTranslate(t *testing.T) {
 	for _, query := range []string{`T | extend s=h"secret" | project s`, `T | extend s="prefix" h"secret" | project s`, `T | extend s="prefix" ` + "```raw```" + ` | project s`} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output != "" {
 			t.Fatalf("literal security/raw policy lost: %+v", r)
 		}
