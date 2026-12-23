@@ -62,6 +62,14 @@ const (
 	FnPi    = "pi"     // pi()
 	FnBin   = "bin"    // bin(value, size): value rounded down to a multiple of size; size a Duration literal for times
 
+	// Whole numbers bit by bit.
+	FnBitAnd     = "bit_and"     // bit_and(a, b)
+	FnBitOr      = "bit_or"      // bit_or(a, b)
+	FnBitXor     = "bit_xor"     // bit_xor(a, b)
+	FnBitNot     = "bit_not"     // bit_not(a)
+	FnShiftLeft  = "shift_left"  // shift_left(a, n): a times 2 to the power n
+	FnShiftRight = "shift_right" // shift_right(a, n)
+
 	// Time.
 	FnNow         = "now"           // now()
 	FnAgo         = "ago"           // ago(duration): now minus duration
