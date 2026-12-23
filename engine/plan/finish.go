@@ -8,6 +8,14 @@ package plan
 // _time in SPL, and a later step that reads it still finds it.
 const TimeName = "@time"
 
+// RawName is the field a writer uses for the text of the event (AnyField)
+// where a value is read from it and its language has no field for that text:
+// a function argument, the text a regular expression takes groups from. The
+// writer adds the note NoteEventText, which says the name stands for that
+// text and is to be replaced by the column that holds it. A test of the whole
+// event stays the language's own search over every field.
+const RawName = "_raw"
+
 // Finish puts a plan that a reader has built into the form all readers share.
 // A reader calls it once, as its last step.
 //

@@ -183,6 +183,11 @@ func TestCompare(t *testing.T) {
 		return q
 	}
 	b := eq(plan.Span{}, "b", "y")
+	// Text taken from the text of the event, and from the field a language
+	// without one for it is written with.
+	taken0 := func(from plan.Expr) plan.Stage {
+		return &plan.Extend{Sets: []plan.Assign{{Name: "d", Value: &plan.Call{Fn: plan.FnExtract, Args: []plan.Expr{from, plan.Str("ab+c"), &plan.Lit{Kind: plan.Int, Text: "0"}}}}}}
+	}
 	// The whole row with the greatest value of every group, and the rows by
 	// that value with the first of every group: the rows without the value
 	// are never the ones, wherever a sort puts them.
@@ -212,6 +217,8 @@ func TestCompare(t *testing.T) {
 			inPlace(), read(keep(plan.Span{}, a), carrier(binding)), []plan.Carried{binding}, nil, Differs},
 		{"the row with the greatest value, as the first of the rows with those without the value last", query(greatest), read(firstOf(plan.NullsLast)...), nil, nil, Same},
 		{"the row with the greatest value, as the first of the rows with those without the value anywhere", query(greatest), read(firstOf(plan.NullsDefault)...), nil, nil, Differs},
+		{"the text of the event as a declared field", query(taken0(&plan.AnyField{})), read(taken0(plan.F(plan.RawName))), nil, note(plan.NoteEventText), Same},
+		{"the text of the event as a field nobody declared", query(taken0(&plan.AnyField{})), read(taken0(plan.F(plan.RawName))), nil, nil, Differs},
 		{"the value of any row asked for, that of the first row taken", query(taken(plan.AggAny)), read(taken(plan.AggFirst)), nil, nil, Same},
 		{"the value of the first row asked for, that of any row taken", query(taken(plan.AggFirst)), read(taken(plan.AggAny)), nil, nil, Differs},
 		{"a negation that is gone", query(keep(at(0, 14), &plan.Not{X: a})), read(keep(plan.Span{}, a)), nil, nil, Differs},

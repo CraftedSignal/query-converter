@@ -45,6 +45,10 @@ type Loose struct {
 	// AnyRow: the value of the first or the last row of a group is the value
 	// of any row. The source asks for any row, so every row is right.
 	AnyRow bool
+	// EventText: the field RawName is the text of the event (note
+	// "event-text"): a language without a field for that text is written
+	// with this name.
+	EventText bool
 }
 
 // Canon renders what q means: two plans that are the same query by the rules
@@ -1090,6 +1094,9 @@ func (c *canon) node(e Expr) Expr {
 	switch x := e.(type) {
 	case *Field:
 		x.Optional = false
+		if c.loose.EventText && x.Name == RawName {
+			return &AnyField{Span: x.Span}
+		}
 	case *Lit:
 		if x.Kind == Duration {
 			return seconds(x.Text)

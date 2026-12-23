@@ -55,6 +55,7 @@ func CarriedOf(o *Opaque) Carried {
 //	not-checked         the result is larger than the independent syntax checker's limit
 //	time-range          a test on the time of the event is kept beside the query: set it as the search's time range
 //	repaired-input      the reader corrected a character that cannot be meant (typographic quotes)
+//	event-text          a value is read from the text of the event, written as the field _raw: replace it with the column that holds that text
 type Note struct {
 	Code    string
 	Message string
@@ -76,6 +77,7 @@ const (
 	NoteTimeFormat       = "time-format"
 	NoteTimeRange        = "time-range"
 	NoteNotChecked       = "not-checked"
+	NoteEventText        = "event-text"
 )
 
 // Notef builds a note.
