@@ -315,21 +315,17 @@ func (r *reader) assemble(segs []segment) {
 		}
 	}
 	tailStages := r.tail(tail)
-	// The entries a limit keeps are chosen before their columns are.
-	var latest []plan.Stage
-	if len(tailStages) > 0 {
-		if top, ok := tailStages[0].(*plan.Top); ok {
-			latest, tailStages = []plan.Stage{top}, tailStages[1:]
-		}
-	}
 	var selected []plan.Stage
 	for _, s := range selects {
 		selected = append(selected, r.selection(s, grouped))
 	}
 	stages := r.filterStages(filters)
-	stages = append(stages, latest...)
-	stages = append(stages, selected...)
+	// The other clauses have one meaning wherever they are written: tests,
+	// groups, tests of the groups, order, limit. select() names the columns of
+	// the result, so it comes last: the steps before it still see every key,
+	// the event time among them.
 	stages = append(stages, tailStages...)
+	stages = append(stages, selected...)
 	for _, j := range junk {
 		at := slices.IndexFunc(stages, func(st plan.Stage) bool { return st.Pos().Start > j.Pos().Start })
 		if at < 0 {
@@ -555,61 +551,54 @@ func (r *reader) assumptions(stages []plan.Stage, bin *plan.Key) {
 	}
 }
 
-// defaultGroups is the number of groups LEQL lists without a limit(): "By
-// default, LEQL limits each group to 40 results" (Rapid7, components page).
-const defaultGroups = "40"
+// defaultGroups says what LEQL lists without a limit(): "By default, LEQL
+// limits each group to 40 results" (Rapid7, components page). That is how the
+// result is shown and not something the query asks for (ruling R51), so the
+// plan keeps every group.
+const defaultGroups = "LEQL lists the 40 most common groups unless the query sets limit(); the translation returns every group."
 
 // listing adds what LEQL says about the rows it lists without the query saying
-// it (ruling R51). The order is part of the meaning as soon as a limit cuts the
-// list. complete says that every clause was read.
+// it. The order is part of the meaning where a limit() cuts the list (ruling
+// R51). complete says that every clause was read.
 func (r *reader) listing(stages []plan.Stage, segs []segment, complete bool) []plan.Stage {
 	written := func(name string) bool {
 		return slices.ContainsFunc(segs, func(s segment) bool { return s.name == name })
 	}
 	var agg *plan.Aggregate
-	for _, st := range stages {
-		if a, ok := st.(*plan.Aggregate); ok {
-			agg = a
+	var limit *plan.Limit
+	at := -1
+	for i, st := range stages {
+		switch x := st.(type) {
+		case *plan.Aggregate:
+			agg = x
+		case *plan.Limit:
+			limit, at = x, i
 		}
 	}
 	switch {
 	case agg == nil:
 		// "By default, Log Search sorts your query results by most recent event
 		// time first" (search your logs page), so a limit keeps the latest.
-		for i, st := range stages {
-			if l, ok := st.(*plan.Limit); ok && !written(clSort) {
-				at := plan.Span{Start: l.Start, End: l.End}
-				stages[i] = &plan.Top{Span: at, N: l.N, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: true, Nulls: plan.NullsLast}}}
-			}
+		if limit != nil && !written(clSort) {
+			span := limit.Pos()
+			stages[at] = &plan.Top{Span: span, N: limit.N, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: span}, Desc: true, Nulls: plan.NullsLast}}}
 		}
 	case !grouped(agg):
-	case len(agg.Keys) > 1:
-		// The page gives the order for one key, and limits each of several.
-		if !written(clLimit) {
-			r.q.Notes = append(r.q.Notes, plan.Notef(agg.Span, "assumed-definition",
-				"LEQL lists 40 groups for each key without limit() and does not say which; the translation lists all of them."))
+	case !written(clLimit):
+		r.q.Notes = append(r.q.Notes, plan.Notef(agg.Span, plan.NoteGroupLimit, defaultGroups))
+	case complete && limit != nil && len(agg.Keys) == 1 && !written(clSort):
+		// "The most common username is listed first, followed by the rest of
+		// the usernames in descending order from most common to least common"
+		// (components page, said of calculate(count)). The order takes the
+		// text of the limit() that makes it matter.
+		span := limit.Pos()
+		calc := agg.Aggs[0]
+		if calc.Fn != plan.AggCount || len(calc.Args) > 0 {
+			r.q.Notes = append(r.q.Notes, plan.Notef(span, "assumed-definition",
+				"LEQL is read as listing the groups with the largest calculated value first; Rapid7 says so for calculate(count) only."))
 		}
-	case complete:
-		at := agg.Span
-		if !written(clSort) {
-			// "The most common username is listed first, followed by the rest of
-			// the usernames in descending order from most common to least common"
-			// (components page, said of calculate(count)).
-			calc := agg.Aggs[0]
-			if calc.Fn != plan.AggCount || len(calc.Args) > 0 {
-				r.q.Notes = append(r.q.Notes, plan.Notef(at, "assumed-definition",
-					"LEQL is read as listing the groups with the largest calculated value first; Rapid7 says so for calculate(count) only."))
-			}
-			order := &plan.Sort{Span: at, Keys: []plan.SortKey{{Value: &plan.Field{Span: at, Name: calc.Name}, Desc: true}}}
-			end := len(stages)
-			if written(clLimit) {
-				end--
-			}
-			stages = slices.Insert(stages, end, plan.Stage(order))
-		}
-		if !written(clLimit) {
-			stages = append(stages, &plan.Limit{Span: at, N: defaultGroups})
-		}
+		order := &plan.Sort{Span: span, Keys: []plan.SortKey{{Value: &plan.Field{Span: span, Name: calc.Name}, Desc: true}}}
+		stages = slices.Insert(stages, at, plan.Stage(order))
 	}
 	return stages
 }

@@ -24,7 +24,7 @@ func grouped(a *plan.Aggregate) bool {
 const approximateGroups = "Above 10,000 groups LEQL returns a statistical approximation instead of literal counts, and possibly no groups."
 
 // keptRows is the number of rows a step after the first aggregation keeps, or
-// "".
+// "". What follows a second aggregation is about its groups.
 func keptRows(stages []plan.Stage) string {
 	at := slices.IndexFunc(stages, func(st plan.Stage) bool { _, ok := st.(*plan.Aggregate); return ok })
 	for _, st := range stages[at+1:] {
@@ -33,6 +33,8 @@ func keptRows(stages []plan.Stage) string {
 			return x.N
 		case *plan.Top:
 			return x.N
+		case *plan.Aggregate:
+			return ""
 		}
 	}
 	return ""
@@ -45,7 +47,9 @@ func (out *writer) allGroups() string {
 		return ""
 	}
 	if out.q.Lang == plan.LEQL {
-		if !slices.ContainsFunc(out.q.Notes, func(n plan.Note) bool { return n.Code == plan.NoteGroupLimit }) {
+		// The note of a written limit(10000) has that clause's text; the note
+		// of the 40 default has the grouping's, and then no limit() is written.
+		if !slices.ContainsFunc(out.q.Notes, func(n plan.Note) bool { return n.Code == plan.NoteGroupLimit && n.Span != out.agg.Span }) {
 			return ""
 		}
 		return allGroupsClause
@@ -310,7 +314,8 @@ func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		len(keys) == 2 && (!own || len(a.Keys) != 1) || len(a.Keys) > 1 && !own {
 		return "", refuse("sort")
 	}
-	if ownOrder(a, keys) {
+	// A sort() of LEQL's own text is written back as it is.
+	if out.q.Lang != plan.LEQL && ownOrder(a, keys) {
 		return "", nil
 	}
 	specs := make([]string, len(keys))
@@ -405,7 +410,7 @@ func eventSize(e plan.Expr) bool {
 // sort(): from the most common down (components page, said of
 // calculate(count)).
 func ownOrder(a *plan.Aggregate, keys []plan.SortKey) bool {
-	if len(a.Keys) != 1 || len(keys) != 1 || !keys[0].Desc {
+	if len(a.Keys) != 1 || !grouped(a) || len(keys) != 1 || !keys[0].Desc {
 		return false
 	}
 	calc := a.Aggs[0]

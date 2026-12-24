@@ -28,17 +28,16 @@ func TestReadNotes(t *testing.T) {
 		{`where(user=admin, loose)`, nil},
 		{`where(user IN ["adm", "root"])`, nil},
 		{`calculate(count)`, nil},
-		// The order of the groups is stated for calculate(count) (components
-		// page), so the 40 most common need no note.
-		{`groupby(a)`, nil},
-		{`groupby(a) calculate(count) sort(desc)`, nil},
+		// Without limit() the query asks for no number of groups: the 40 that
+		// Rapid7 lists are said in a note, for one key or several.
+		{`groupby(a)`, []string{plan.NoteGroupLimit}},
+		{`groupby(a) calculate(sum:b)`, []string{plan.NoteGroupLimit}},
+		{`groupby(a) calculate(sum:b) sort(desc)`, []string{plan.NoteGroupLimit}},
+		{`groupby(a, b)`, []string{plan.NoteGroupLimit}},
+		// A written limit() cuts an order, stated for calculate(count) only.
 		{`groupby(a) limit(5)`, nil},
-		// For another calculation the same order is assumed; with a sort()
-		// the query states it.
-		{`groupby(a) calculate(sum:b)`, []string{"assumed-definition"}},
-		{`groupby(a) calculate(sum:b) sort(desc)`, nil},
-		// Over several keys the page does not say which 40 per key.
-		{`groupby(a, b)`, []string{"assumed-definition"}},
+		{`groupby(a) calculate(sum:b) limit(5)`, []string{"assumed-definition"}},
+		{`groupby(a) calculate(sum:b) sort(desc) limit(5)`, nil},
 		// (a time slice has its own note).
 		{`calculate(count) timeslice(1h)`, []string{"assumed-definition"}},
 		// Over one key the number is one of rows; over several keys it is one
@@ -62,7 +61,10 @@ func TestOwnLimit(t *testing.T) {
 	for query, want := range map[string]string{
 		`where(a=1) limit(5)`:                         `where(a = 1) limit(5)`,
 		`groupby(a) calculate(count) limit(10000)`:    `groupby(a) calculate(count) limit(10000)`,
-		`groupby(a) calculate(count)`:                 `groupby(a) calculate(count) limit(40)`,
+		`groupby(a) calculate(count)`:                 `groupby(a) calculate(count)`,
+		`groupby(a, b) calculate(count)`:              `groupby(a, b) calculate(count)`,
+		`groupby(a) limit(5)`:                         `groupby(a) calculate(count) limit(5)`,
+		`groupby(a) calculate(sum:b) limit(5)`:        `groupby(a) calculate(sum:b) limit(5)`,
 		`groupby(a, b) calculate(count) limit(10000)`: `groupby(a, b) calculate(count) limit(10000)`,
 	} {
 		if got := Write(Read(query)).Text; got != want {

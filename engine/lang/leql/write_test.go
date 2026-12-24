@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
 
@@ -69,6 +70,18 @@ func TestWrite(t *testing.T) {
 		// Without an order in the source, none is written for another
 		// calculation either: LEQL's own stands.
 		{"kql", `T | summarize sum(b) by a`, `groupby(a) calculate(sum:b) limit(10000)`, []string{"group-limit"}},
+		// The entries are ordered and cut before the columns are chosen.
+		{"kql", `T | where x == 1 | sort by TimeGenerated asc | take 5 | project a`, `select(a) where(x = 1) sort(asc) limit(5)`, nil},
+		// Two cuts in one order of time are the smaller one.
+		{"kql", `T | where x == 1 | top 5 by TimeGenerated | top 10 by TimeGenerated`, `where(x = 1) sort(desc) limit(5)`, nil},
+		// Another order, a test of a column made in between, or a cut of no
+		// order first: the second step is not the first one's.
+		{"kql", `T | where x == 1 | top 10 by TimeGenerated desc | top 5 by TimeGenerated asc`, `where(x = 1) sort(desc) limit(10)`, nil},
+		{"kql", `T | where x == 1 | top 10 by TimeGenerated | extend n = strlen(a) | where n > 1 | top 5 by TimeGenerated`, `where(x = 1) sort(desc) limit(10)`, nil},
+		{"kql", `T | where x == 1 | take 10 | top 5 by TimeGenerated`, `where(x = 1) limit(10)`, nil},
+		{"spl", `a=1 | head 10 | tail 5`, `where(a = 1) sort(desc) limit(10)`, nil},
+		// An order of time slices is not LEQL's own: it is kept, not dropped.
+		{"kql", `T | summarize count() by bin(TimeGenerated, 1h) | sort by count_ desc`, `calculate(count) timeslice(1h)`, nil},
 		// The same item of a key, in a grouping as in a test.
 		{"eql", `any where a[0] == "x"`, `where(a.0 = "x")`, nil},
 		{"kql", `T | summarize count() by a | take 10`, `groupby(a) calculate(count) limit(10)`, nil},
@@ -109,6 +122,8 @@ func TestReadBack(t *testing.T) {
 		// Array items are key.0, key.1 (components page).
 		{"kql", `T | summarize count() by a | take 10000`},
 		{"spl", `index=a | stats count by h | sort - count`},
+		{"kql", `T | where x == 1 | sort by TimeGenerated asc | take 5 | project a`},
+		{"kql", `T | summarize count() by a | sort by count_ desc`},
 		{"eql", `any where a == 1 | tail 5`},
 		{"eql", `any where a == 1 | tail 25 | head 5`},
 		{"eql", `any where a == 1 | tail 25 | head 427`},
@@ -145,6 +160,8 @@ func TestGroupLimitNote(t *testing.T) {
 	for query, want := range map[string][]string{
 		`T | summarize count() by a`:             {"the source lists them all", "approximat"},
 		`T | summarize count() by a, b | take 5`: {"the source keeps 5", "approximat"},
+		// The number of a later grouping is not one of this one.
+		`T | summarize count() by a, b | summarize count() by a | take 5`: {"the source lists them all"},
 	} {
 		got := translate.Translate("kql", "leql", query, nil)
 		said := ""
@@ -169,14 +186,50 @@ func TestItemIsOneThing(t *testing.T) {
 	}
 }
 
-// LEQL lists a distinct by the count it adds. The comparison keeps that count
-// because the listing order reads it, so these do not compare as the same: a
-// gap of engine/plan.
+// A distinct is written as a count of each value, which the source does not
+// ask for; the text reads back as the same query all the same.
 func TestReadBackDistinct(t *testing.T) {
 	for _, query := range []string{`T | distinct a`, `T | where x == 1 | distinct a | take 88`} {
 		got := translate.Translate("kql", "leql", query, nil)
 		if got.Agreement != translate.Same {
 			t.Errorf("%s: text %q, agreement %q", query, got.Text, got.Agreement)
 		}
+	}
+}
+
+// The 40 groups of a query without limit() are not part of it (ruling R51): no
+// target gets an order or a limit, and a note says what LEQL itself lists. A
+// written limit() is carried under its own text where a target cannot say it.
+func TestDefaultGroups(t *testing.T) {
+	for _, target := range []string{"kql", "spl", "sigma", "eql", "fql"} {
+		got := translate.Translate("leql", target, `where(x=1) groupby(a) having(count > 5)`, nil)
+		said := ""
+		for _, n := range got.Notes {
+			if n.Code == "group-limit" {
+				said += n.Message
+			}
+		}
+		if !strings.Contains(said, "40") {
+			t.Errorf("%s: no note of the 40 groups: %v", target, got.Notes)
+		}
+		for _, c := range got.Carried {
+			if c.What == "sort" || c.What == "limit" {
+				t.Errorf("%s: carried %s %q, which the query does not say", target, c.What, c.Text)
+			}
+		}
+	}
+	got := translate.Translate("leql", "sigma", `where(x=1) groupby(a) having(count > 5) limit(5)`, nil)
+	if !slices.ContainsFunc(got.Carried, func(c plan.Carried) bool { return strings.Contains(c.Text, "limit(5)") }) {
+		t.Errorf("the written limit is not what is carried: %v", got.Carried)
+	}
+}
+
+// select() names the columns a result shows, so it comes after the order and
+// the limit of the entries.
+func TestSelectLast(t *testing.T) {
+	got := translate.Translate("leql", "spl", `where(a=1) select(x) sort(asc) limit(5)`, nil)
+	sorted, listed := strings.Index(got.Text, "sort"), strings.Index(got.Text, "table x")
+	if sorted < 0 || listed < sorted || !strings.Contains(got.Text, "head 5") {
+		t.Errorf("the order does not see the event time:\n%s", got.Text)
 	}
 }

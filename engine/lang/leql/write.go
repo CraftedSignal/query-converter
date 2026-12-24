@@ -215,6 +215,14 @@ func passes(cols *plan.Project, cond plan.Expr) bool {
 	return true
 }
 
+// limitsAt reports a limit step with that text.
+func limitsAt(stages []plan.Stage, span plan.Span) bool {
+	return slices.ContainsFunc(stages, func(st plan.Stage) bool {
+		_, ok := st.(*plan.Limit)
+		return ok && st.Pos() == span
+	})
+}
+
 // clauses collects the text of each clause, in the order LEQL writes them.
 type clauses struct {
 	selects, where, group, calculate, having, sort, limit, rest, timeslice []string
@@ -273,8 +281,8 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 					out.w.Note(st.Span, plan.NoteListOrder, "LEQL lists the entries it keeps in the order they were chosen in; the source orders them by time again.")
 					break
 				}
-				// The order the reader added to a grouping is LEQL's own.
-				if out.q.Lang == plan.LEQL && out.agg != nil && st.Span == out.agg.Span {
+				// The order the reader added for a limit() is LEQL's own.
+				if out.q.Lang == plan.LEQL && out.agg != nil && limitsAt(q.Root.Stages, st.Span) {
 					break
 				}
 				var text string
