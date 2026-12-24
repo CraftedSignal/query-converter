@@ -26,6 +26,17 @@ var commands = map[string]bool{
 	"parse": true, "rest": true, "rex": true, "spath": true, "streamstats": true,
 	"subsearch": true, "summarize": true, "timechart": true, "top-nested": true,
 	"transaction": true, "tstats": true,
+	// Commands that compute over rows, rename them or bring others in.
+	"accum": true, "anomalydetection": true, "appendpipe": true, "as": true,
+	"autoregress": true, "bucket": true, "cluster": true, "declare": true,
+	"foreach": true, "format": true, "from": true, "gentimes": true,
+	"graph-match": true, "having": true, "inputcsv": true, "kmeans": true, "make-graph": true,
+	"mstats": true, "outputcsv": true, "outputlookup": true, "partition": true,
+	"predict": true, "print": true, "reduce": true, "select": true, "stats": true,
+	"timeslice": true, "top": true, "transpose": true, "trendline": true,
+	"untable": true, "xyseries": true,
+	// A filter tests one record: it cannot relate an event to other events.
+	"child_of": true, "descendant_of": true, "event_of": true,
 }
 
 // Write renders a plan as one line of FQL: the filter, then the pipes.
