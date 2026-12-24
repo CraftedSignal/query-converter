@@ -97,11 +97,13 @@ func (w *writer) join(items []plan.Expr, operator string, level int) (string, in
 // when the field is not in the index mapping.
 func (w *writer) null(x plan.Expr, test string) (string, *emit.Cannot) {
 	if f, ok := x.(*plan.Field); ok {
-		return "?" + fieldName(f.Name) + test, nil
+		text, no := w.optional(f.Name)
+		return text + test, no
 	}
 	if at, ok := x.(*plan.Index); ok {
 		if name, ok := indexName(at); ok {
-			return "?" + fieldName(name) + test, nil
+			text, no := w.optional(name)
+			return text + test, no
 		}
 	}
 	text, _, no := w.value(x)

@@ -17,6 +17,11 @@ var countColumns = map[string][]string{
 	"unique_count": {"percent"},
 }
 
+// filtersOnly reports whether the query so far only selects events.
+func (r *reader) filtersOnly() bool {
+	return filtersOnly(r.q.Root.Stages)
+}
+
 // pipe reads one pipe; later are the segments after it.
 func (r *reader) pipe(toks []token, later [][]token) {
 	if len(toks) == 0 {
@@ -32,6 +37,12 @@ func (r *reader) pipe(toks []token, later [][]token) {
 	switch name {
 	case "head", "tail":
 		if len(args) == 1 && args[0].kind == tNumber && strings.Trim(args[0].text, "0123456789") == "" {
+			// "tail" keeps the most recent matches: on the events of a query
+			// those are the newest rows by the time of the event.
+			if name == "tail" && r.filtersOnly() {
+				r.add(&plan.Top{Span: at, N: args[0].text, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: true, Nulls: plan.NullsLast}}})
+				return
+			}
 			r.add(&plan.Limit{Span: at, N: args[0].text, Tail: name == "tail"})
 			return
 		}

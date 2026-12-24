@@ -1,6 +1,7 @@
 package eql
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,7 +35,7 @@ func Write(q *plan.Query) plan.Result {
 	return emit.WriteShape(emit.Shape{
 		Lang: plan.EQL,
 		Accept: func(group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
-			return accept(own, group, taken)
+			return accept(own, q.Root.Stages, group, taken)
 		},
 		Render:  render,
 		Declare: declare,
@@ -70,9 +71,49 @@ func stepName(st plan.Stage) string {
 	return "step"
 }
 
+// newest names the pipe that keeps the rows a sort by these keys puts first:
+// "tail" keeps the most recent events and "head" the earliest, and no pipe
+// orders by anything but the time of the event.
+func newest(keys []plan.SortKey) (string, bool) {
+	if len(keys) != 1 {
+		return "", false
+	}
+	if _, ok := keys[0].Value.(*plan.EventTime); !ok {
+		return "", false
+	}
+	if keys[0].Desc {
+		return whatTail, true
+	}
+	return whatHead, true
+}
+
+// rows reports whether s is a number of rows head and tail take.
+func rows(s string) bool {
+	n, err := strconv.ParseInt(s, 10, 64)
+	return err == nil && n >= 0 && n <= maxRows
+}
+
+// orderedLimit returns the pipe for a limit that the sort by time before it
+// picks the rows of.
+func orderedLimit(stages []plan.Stage, limit plan.Stage) (string, bool) {
+	l, ok := limit.(*plan.Limit)
+	if !ok || l.Tail || !rows(l.N) {
+		return "", false
+	}
+	i := slices.Index(stages, limit)
+	if i < 1 {
+		return "", false
+	}
+	s, ok := stages[i-1].(*plan.Sort)
+	if !ok {
+		return "", false
+	}
+	return newest(s.Keys)
+}
+
 // accept takes a source step only when every stage it reads into can be
 // written: a step is written or carried as a whole.
-func accept(own bool, group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
+func accept(own bool, stages, group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
 	// Whether the query so far is nothing but filters, which join into one
 	// event query.
 	onlyFilters := true
@@ -90,11 +131,24 @@ func accept(own bool, group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
 				return emit.No(plan.NotMapped, whatSequence)
 			}
 		case *plan.Limit:
+		case *plan.Top:
+			if _, ok := newest(st.Keys); !ok || !rows(st.N) {
+				return emit.No(plan.NoEquivalent, stepName(st))
+			}
 		case *plan.Opaque:
 			if st.Lang != plan.EQL || st.Reason == plan.Unreadable {
 				return emit.No(st.Reason, st.What)
 			}
 		case *plan.Sort, *plan.Dedup, *plan.Aggregate:
+			// A sort by time that a limit follows is written with the limit.
+			if s, sorted := st.(*plan.Sort); sorted && !own {
+				if at := slices.Index(stages, stage); at >= 0 && at+1 < len(stages) {
+					if _, ok := orderedLimit(stages, stages[at+1]); ok {
+						continue
+					}
+				}
+				return emit.No(plan.NoEquivalent, stepName(s))
+			}
 			if !own {
 				return emit.No(plan.NoEquivalent, stepName(st))
 			}
@@ -173,7 +227,9 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 			if no != nil {
 				return "", next, no
 			}
-			lines = append(lines, "| "+text)
+			if text != "" {
+				lines = append(lines, "| "+text)
+			}
 			group = group[used:]
 		}
 	}
@@ -282,7 +338,11 @@ func (w *writer) sequence(s *plan.Sequence, own bool) (string, *emit.Cannot) {
 		return "", emit.No(plan.NoEquivalent, what)
 	}
 	if len(s.By) > 0 {
-		head += " by " + names(s.By)
+		keys, no := w.paths(s.By)
+		if no != nil {
+			return "", no
+		}
+		head += " by " + keys
 	}
 	if s.MaxSpan != nil {
 		span, ok := maxSpan(s.MaxSpan)
@@ -306,7 +366,11 @@ func (w *writer) sequence(s *plan.Sequence, own bool) (string, *emit.Cannot) {
 			line = "![" + text + "]"
 		}
 		if len(step.By) > 0 {
-			line += " by " + names(step.By)
+			keys, no := w.paths(step.By)
+			if no != nil {
+				return "", no
+			}
+			line += " by " + keys
 		}
 		if step.Runs != "" {
 			line += " with runs=" + step.Runs
@@ -352,8 +416,14 @@ func (w *writer) pipe(group []plan.Stage) (string, int, *emit.Cannot) {
 		if st.Tail {
 			name = whatTail
 		}
-		if n, err := strconv.ParseInt(st.N, 10, 64); err != nil || n < 0 || n > maxRows {
+		if !rows(st.N) {
 			return one("", emit.No(plan.NotMapped, name))
+		}
+		if kind, ok := orderedLimit(w.stages, st); ok && w.lang != plan.EQL {
+			if kind == whatHead {
+				w.note(st.Span, plan.NoteRowOrder, "EQL lists events oldest first, so head keeps the oldest ones.")
+			}
+			return one(kind+" "+st.N, nil)
 		}
 		if w.lang == plan.SPL {
 			w.note(st.Span, "row-order", "SPL lists events newest first and EQL oldest first, so %s keeps other events.", name)
@@ -362,7 +432,16 @@ func (w *writer) pipe(group []plan.Stage) (string, int, *emit.Cannot) {
 	case *plan.Filter:
 		text, _, no := w.test(regroup(st.Cond))
 		return one(whatFilter+" "+text, no)
+	case *plan.Top:
+		name, _ := newest(st.Keys)
+		if name == whatHead {
+			w.note(st.Span, plan.NoteRowOrder, "EQL lists events oldest first, so head keeps the oldest ones.")
+		}
+		return one(name+" "+st.N, nil)
 	case *plan.Sort:
+		if w.lang != plan.EQL {
+			return one("", nil) // said by the limit after it
+		}
 		return one(w.sortPipe(st))
 	case *plan.Dedup:
 		if st.N != "" || !st.KeepMissing {

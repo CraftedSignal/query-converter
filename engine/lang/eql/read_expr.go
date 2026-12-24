@@ -327,8 +327,12 @@ func (r *reader) pattern(n *node, x *eqlparser.PatternExpr) plan.Truth {
 			}
 		}
 		return r.anyOf(n, patterns, func(i int, at plan.Span) plan.Expr {
-			return &plan.Match{Span: n.at, Kind: plan.Regex, X: left, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: texts[i]},
-				CI: ci, Full: true, Flavor: plan.EQL}
+			pattern, full := texts[i], true
+			if edged, ok := reanchor(pattern); ok {
+				pattern, full = edged, false
+			}
+			return &plan.Match{Span: n.at, Kind: plan.Regex, X: left, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: pattern},
+				CI: ci, Full: full, Flavor: plan.EQL}
 		})
 	}
 	return r.wildcards(n, left, patterns, texts, ci, listed)

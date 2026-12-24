@@ -343,6 +343,22 @@ filter (eq $a 1)
 limit 10
 limit tail 5
 
+@@ case: tail on an event query is the newest rows by the time of the event
+any where a == 1
+| tail 5
+@@ plan
+eql
+source none
+filter (eq $a 1)
+top 5 [$@time desc nulls-last]
+
+@@ case: a whole-value pattern that only spells what may stand at an edge is that edge
+any where a regex """.*\.c((\s).*)?""" and b regex """(.*[^0-9A-Za-z_])?foo([^0-9A-Za-z_].*)?""" and c regex """.*Create[^0-9A-Za-z_](.*[^0-9A-Za-z_])?System.*""" and d regex """(.*(\&))?r=x.*""" and e regex """.*u(\#.*)?"""
+@@ plan
+eql
+source none
+filter (and (regex $a "\\.c(\\s|$)") (regex $b "\\bfoo\\b") (regex $c "Create\\b.*\\bSystem") (regex $d "(^|\\&)r=x") (fullregex $e ".*u(\\#.*)?"))
+
 @@ case: count without and with fields
 any where a == 1 | count user, host.name
 @@ plan

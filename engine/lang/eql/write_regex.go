@@ -1,6 +1,7 @@
 package eql
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,6 +54,7 @@ func (w *writer) regex(m *plan.Match, pattern string) (out string, caseless, ok 
 	}
 	// An anchor beside a top-level "|" holds for one branch only, so then every
 	// branch is written on its own.
+	pattern = unanchored(pattern, m.Full)
 	branches := topBranches(pattern)
 	if len(branches) == 1 || !slices.ContainsFunc(branches, anchored) {
 		branches = []string{pattern}
@@ -70,6 +72,435 @@ func (w *writer) regex(m *plan.Match, pattern string) (out string, caseless, ok 
 	}
 	return strings.Join(branches, "|"), caseless, true
 }
+
+// word and other are the characters "\b" stands between: those of a word,
+// and every other.
+const (
+	other = "[^0-9A-Za-z_]"
+	edge  = `\b`
+)
+
+// unanchored writes the anchors and word boundaries that stand beside plain
+// text as the characters that may stand there, which Lucene can say. What it
+// cannot rewrite stays, and branch refuses it. full is set for a pattern of
+// the whole value.
+func unanchored(pattern string, full bool) string {
+	// One group around every branch is the branches.
+	if inner, ok := group(pattern); ok && len(topBranches(pattern)) == 1 && slices.ContainsFunc(topBranches(inner), anchored) {
+		pattern = inner
+	}
+	branches := topBranches(pattern)
+	for i, branch := range branches {
+		branches[i] = between(atEnd(atStart(branch, full), full))
+	}
+	return strings.Join(branches, "|")
+}
+
+// group returns the inside of a pattern that is one group.
+func group(pattern string) (string, bool) {
+	if !strings.HasPrefix(pattern, "(") || closingGroup(pattern) != len(pattern)-1 {
+		return "", false
+	}
+	inner := pattern[1 : len(pattern)-1]
+	if strings.HasPrefix(inner, "?") {
+		return strings.CutPrefix(inner, "?:")
+	}
+	return inner, true
+}
+
+// ends splits the alternatives of a group at an edge of a pattern: whether
+// the text may end there (anchor), at a word boundary, or go on with one of
+// the others. ok is false for a group that has no anchor and no boundary.
+func ends(inner, anchor string) (others []string, at, boundary, ok bool) {
+	for _, branch := range topBranches(inner) {
+		switch branch {
+		case anchor:
+			at = true
+		case `\r?$`:
+			if anchor != "$" {
+				return nil, false, false, false
+			}
+			at, others = true, append(others, `\r`)
+		case edge:
+			boundary = true
+		default:
+			if strings.ContainsAny(branch, "^$") && !strings.Contains(branch, "[") {
+				return nil, false, false, false
+			}
+			others = append(others, branch)
+		}
+	}
+	return others, at, boundary, at || boundary
+}
+
+// apart is the alternatives beside an edge as one item, in parentheses of its
+// own unless it is the class that stands for a boundary: that tells an edge
+// from an optional tail the source wrote itself, and reanchor reads it back.
+func apart(others []string) string {
+	if len(others) == 1 && others[0] == other {
+		return other
+	}
+	return "(" + strings.Join(others, "|") + ")"
+}
+
+// nonWordFirst reports whether every text the pattern matches starts with a
+// character that is no word's.
+func nonWordFirst(pattern string) bool {
+	switch {
+	case pattern == "":
+		return false
+	case pattern[0] == '\\':
+		if len(pattern) < 2 || isWord(pattern[1]) && pattern[1] != 's' && pattern[1] != 'W' {
+			return false
+		}
+		return !quantifies(pattern[2:]) || pattern[2] == '+'
+	case pattern[0] == '(':
+		close := closingGroup(pattern)
+		if close < 0 || quantifies(pattern[close+1:]) && pattern[close+1] != '+' {
+			return false
+		}
+		inner, ok := group(pattern[:close+1])
+		return ok && !slices.ContainsFunc(topBranches(inner), func(b string) bool { return !nonWordFirst(b) })
+	case isWord(pattern[0]) || strings.IndexByte(".[^$|)*+?{", pattern[0]) >= 0:
+		return false
+	}
+	return !quantifies(pattern[1:]) || pattern[1] == '+'
+}
+
+// nonWordLast is nonWordFirst for the last character, of which it knows a
+// plain or an escaped one.
+func nonWordLast(pattern string) bool {
+	n := len(pattern)
+	if n == 0 {
+		return false
+	}
+	c := pattern[n-1]
+	if escaped(pattern, n-1) {
+		return !isWord(c) || c == 's' || c == 'W'
+	}
+	return !isWord(c) && strings.IndexByte(".]^$|()*+?{}\\", c) < 0
+}
+
+// atStart rewrites what a branch starts with.
+func atStart(branch string, full bool) string {
+	rest, anchoredHere := strings.CutPrefix(branch, "^")
+	if after, ok := strings.CutPrefix(rest, edge); ok && wordFirst(after) {
+		if anchoredHere || full {
+			return branch[:len(branch)-len(rest)] + after
+		}
+		return "^(.*" + other + ")?" + after
+	}
+	if anchoredHere || !strings.HasPrefix(rest, "(") {
+		return branch
+	}
+	close := closingGroup(rest)
+	if close < 0 || quantifies(rest[close+1:]) {
+		return branch
+	}
+	inner, ok := group(rest[:close+1])
+	if !ok {
+		return branch
+	}
+	others, _, boundary, ok := ends(inner, "^")
+	if !ok || boundary && !wordFirst(rest[close+1:]) {
+		return branch
+	}
+	if boundary {
+		others = append([]string{other}, others...)
+	}
+	after := rest[close+1:]
+	switch {
+	case len(others) == 0:
+		return "^" + after
+	case full:
+		return apart(others) + "?" + after
+	}
+	return "^(.*" + apart(others) + ")?" + after
+}
+
+// atEnd rewrites what a branch ends with.
+func atEnd(branch string, full bool) string {
+	rest, anchoredHere := branch, false
+	if strings.HasSuffix(branch, "$") && !escaped(branch, len(branch)-1) {
+		rest, anchoredHere = branch[:len(branch)-1], true
+	}
+	closed := func(before, tail string) string {
+		if full {
+			return before + tail
+		}
+		return before + tail + "$"
+	}
+	if before, ok := strings.CutSuffix(rest, edge); ok && !escaped(rest, len(rest)-len(edge)) && wordLast(before) {
+		if anchoredHere || full {
+			return before + branch[len(rest):]
+		}
+		return closed(before, "("+other+".*)?")
+	}
+	if anchoredHere || !strings.HasSuffix(rest, ")") {
+		return branch
+	}
+	open := opening(rest)
+	if open < 0 {
+		return branch
+	}
+	inner, ok := group(rest[open:])
+	if !ok {
+		return branch
+	}
+	others, at, boundary, ok := ends(inner, "$")
+	before := rest[:open]
+	if !ok || boundary && !wordLast(before) {
+		return branch
+	}
+	if boundary {
+		others = append([]string{other}, others...)
+	}
+	switch {
+	case len(others) == 0 && at:
+		return closed(before, "")
+	case full:
+		return before + apart(others) + "?"
+	}
+	return closed(before, "("+apart(others)+".*)?")
+}
+
+// between rewrites "\\b.*" and ".*\\b" inside a pattern. Where both sides of
+// the ".*" can be empty, a character of the far side gives the boundary; else
+// one character that is no word's has to stand beside the word. What it cannot
+// tell stays.
+func between(branch string) string {
+	const gap = edge + ".*" + edge
+	for from := 0; ; {
+		i := strings.Index(branch[from:], edge)
+		if i < 0 {
+			return branch
+		}
+		i += from
+		before, after := branch[:i], branch[i:]
+		from = i + len(edge)
+		if escaped(branch, i) {
+			continue
+		}
+		rest, dotted := strings.CutPrefix(after, edge+".*")
+		switch {
+		case strings.HasPrefix(after, gap) && wordLast(before) && wordFirst(after[len(gap):]):
+			return between(before + other + "(.*" + other + ")?" + after[len(gap):])
+		case dotted && wordLast(before) && !strings.HasPrefix(rest, edge):
+			switch {
+			case rest == "" || nonWordFirst(rest):
+				return between(before + "(" + other + ".*)?" + rest)
+			case wordFirst(rest):
+				return between(before + other + ".*" + rest)
+			}
+		case strings.HasSuffix(before, ".*") && !escaped(before, len(before)-2) && wordFirst(after[len(edge):]):
+			head := before[:len(before)-2]
+			switch {
+			case head == "" || head == "^" || nonWordLast(head):
+				return between(head + "(.*" + other + ")?" + after[len(edge):])
+			case wordLast(head):
+				return between(head + ".*" + other + after[len(edge):])
+			}
+		}
+	}
+}
+
+// reanchor is the inverse of unanchored: a whole-value pattern that spells
+// what may stand at an edge as a pattern, for a part of the value, with that
+// edge. ok is false for a pattern that spells none.
+func reanchor(pattern string) (out string, ok bool) {
+	if len(topBranches(pattern)) > 1 || anchored(pattern) {
+		return "", false
+	}
+	out, start := startEdge(pattern)
+	out, end := endEdge(out)
+	const gap = other + "(.*" + other + ")?"
+	middle := false
+	for i := strings.Index(out, gap); i >= 0; i = strings.Index(out, gap) {
+		if !wordLast(out[:i]) || !wordFirst(out[i+len(gap):]) {
+			break
+		}
+		out, middle = out[:i]+edge+".*"+edge+out[i+len(gap):], true
+	}
+	for _, gap := range []struct {
+		spelled string
+		beside  func(before, after string) bool
+		read    string
+	}{
+		{"(" + other + ".*)?", func(b, a string) bool { return wordLast(b) && (a == "" || nonWordFirst(a)) }, edge + ".*"},
+		{other + ".*", func(b, a string) bool { return wordLast(b) && wordFirst(a) }, edge + ".*"},
+		{".*" + other, func(b, a string) bool { return wordLast(b) && wordFirst(a) }, ".*" + edge},
+	} {
+		for i := strings.Index(out, gap.spelled); i >= 0; i = strings.Index(out, gap.spelled) {
+			if !gap.beside(out[:i], out[i+len(gap.spelled):]) {
+				break
+			}
+			out, middle = out[:i]+gap.read+out[i+len(gap.spelled):], true
+		}
+	}
+	if !start && !end && !middle {
+		return "", false
+	}
+	if !start {
+		if after, found := strings.CutPrefix(out, anything); found {
+			out = after
+		} else {
+			out = "^" + out
+		}
+	}
+	if !end {
+		if before, found := strings.CutSuffix(out, anything); found && !escaped(out, len(before)) {
+			out = before
+		} else {
+			out += "$"
+		}
+	}
+	return out, true
+}
+
+// startEdge reads "(.*x)?" at the start as "(^|x)" or "\b".
+func startEdge(pattern string) (string, bool) {
+	close := closingGroup(pattern)
+	if close < 0 || !strings.HasPrefix(pattern, "("+anything) || !strings.HasPrefix(pattern[close+1:], "?") {
+		return pattern, false
+	}
+	x, after := pattern[1+len(anything):close], pattern[close+2:]
+	switch {
+	case x == other:
+		if wordFirst(after) {
+			return edge + after, true
+		}
+		return pattern, false
+	}
+	inner, own := group(x)
+	if !own {
+		return pattern, false
+	}
+	alternatives := topBranches(inner)
+	out := []string{"^"}
+	for _, a := range alternatives {
+		if a == other {
+			if !wordFirst(after) {
+				return pattern, false
+			}
+			a = edge
+		}
+		out = append(out, a)
+	}
+	return "(" + strings.Join(out, "|") + ")" + after, true
+}
+
+// endEdge reads "(x.*)?" at the end as "(x|$)" or "\b".
+func endEdge(pattern string) (string, bool) {
+	rest, found := strings.CutSuffix(pattern, "?")
+	if !found || !strings.HasSuffix(rest, anything+")") {
+		return pattern, false
+	}
+	open := opening(rest)
+	if open < 0 {
+		return pattern, false
+	}
+	before, x := rest[:open], rest[open+1:len(rest)-len(anything)-1]
+	switch {
+	case x == other:
+		if wordLast(before) {
+			return before + edge, true
+		}
+		return pattern, false
+	}
+	inner, own := group(x)
+	if !own {
+		return pattern, false
+	}
+	alternatives := topBranches(inner)
+	out := []string{}
+	boundary := false
+	for _, a := range alternatives {
+		if a == other {
+			if !wordLast(before) {
+				return pattern, false
+			}
+			a, boundary = edge, true
+		}
+		out = append(out, a)
+	}
+	if !boundary {
+		out = append(out, "$")
+	}
+	return before + "(" + strings.Join(out, "|") + ")", true
+}
+
+// opening returns the index of the "(" that the last ")" closes, or -1.
+func opening(pattern string) int {
+	var open []int
+	at := -1
+	outside(pattern, func(i int, c byte, _ int) {
+		switch c {
+		case '(':
+			open = append(open, i)
+		case ')':
+			if len(open) == 0 {
+				return
+			}
+			if i == len(pattern)-1 {
+				at = open[len(open)-1]
+			}
+			open = open[:len(open)-1]
+		}
+	})
+	return at
+}
+
+// quantifies reports whether s starts with a quantifier.
+func quantifies(s string) bool { return s != "" && strings.IndexByte("*+?{", s[0]) >= 0 }
+
+func isWord(c byte) bool { return c == '_' || isLetterOrDigit(c) }
+
+// wordFirst reports whether every text the pattern matches starts with a
+// character of a word.
+func wordFirst(pattern string) bool {
+	switch {
+	case pattern == "":
+		return false
+	case isWord(pattern[0]):
+		return !quantifies(pattern[1:]) || pattern[1] == '+'
+	case strings.HasPrefix(pattern, `\w`), strings.HasPrefix(pattern, `\d`):
+		return !quantifies(pattern[2:]) || pattern[2] == '+'
+	case pattern[0] == '(':
+		close := closingGroup(pattern)
+		if close < 0 || quantifies(pattern[close+1:]) && pattern[close+1] != '+' {
+			return false
+		}
+		inner, ok := group(pattern[:close+1])
+		return ok && !slices.ContainsFunc(topBranches(inner), func(b string) bool { return !wordFirst(b) })
+	}
+	return false
+}
+
+// wordLast is wordFirst for the last character.
+func wordLast(pattern string) bool {
+	if n := len(pattern); n > 0 && pattern[n-1] == '+' && !escaped(pattern, n-1) {
+		pattern = pattern[:n-1]
+	}
+	n := len(pattern)
+	switch {
+	case n == 0:
+		return false
+	case pattern[n-1] == ')' && !escaped(pattern, n-1):
+		open := opening(pattern)
+		if open < 0 {
+			return false
+		}
+		inner, ok := group(pattern[open:])
+		return ok && !slices.ContainsFunc(topBranches(inner), func(b string) bool { return !wordLast(b) })
+	case isWord(pattern[n-1]):
+		// A letter after a backslash is a class or a character of its own.
+		return !escaped(pattern, n-1) || pattern[n-1] == 'w' || pattern[n-1] == 'd'
+	}
+	return false
+}
+
+// repetition is a counted quantifier at the start of a pattern.
+var repetition = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
 
 // flagsOf returns the letters of the flag groups a pattern starts with.
 func flagsOf(m *plan.Match) string {
@@ -306,7 +737,17 @@ func (w *writer) branch(m *plan.Match, pattern string) (string, bool) {
 			return "", false
 		case c == '?' && wasQuantifier:
 			continue // lazy or greedy makes no difference to a yes or no
-		case c == '*' || c == '+' || c == '?' || c == '}':
+		case c == '{':
+			// Only "{n}", "{n,}" and "{n,m}" repeat; else it is a brace.
+			if repeat := repetition.FindString(pattern[i:]); repeat != "" {
+				b.WriteString(repeat)
+				i, quantified = i+len(repeat)-1, true
+				continue
+			}
+			b.WriteByte('\\')
+		case c == '}':
+			b.WriteByte('\\')
+		case c == '*' || c == '+' || c == '?':
 			quantified = true
 		case m.Flavor != plan.EQL && strings.IndexByte(operators, c) >= 0:
 			b.WriteByte('\\')

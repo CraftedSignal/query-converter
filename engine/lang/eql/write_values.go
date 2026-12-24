@@ -2,6 +2,7 @@ package eql
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -70,12 +71,38 @@ func fieldName(name string) string {
 
 func backticks(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
 
-func names(list []string) string {
+// indexed reports whether a name has an array index in its path, which
+// Elasticsearch EQL rejects ("Array indexes are not supported").
+func indexed(name string) bool { return arrayIndex.MatchString(name) }
+
+var arrayIndex = regexp.MustCompile(`\[[0-9]+\](\.|$)`)
+
+// path spells a field. An array index is written only back into EQL text,
+// which had it.
+func (w *writer) path(name string) (string, *emit.Cannot) {
+	if w.lang != plan.EQL && indexed(name) {
+		return "", emit.No(plan.NoEquivalent, "index")
+	}
+	return fieldName(name), nil
+}
+
+// optional spells a field with "?".
+func (w *writer) optional(name string) (string, *emit.Cannot) {
+	text, no := w.path(name)
+	return "?" + text, no
+}
+
+// paths spells a list of join keys.
+func (w *writer) paths(list []string) (string, *emit.Cannot) {
 	out := make([]string, len(list))
 	for i, name := range list {
-		out[i] = fieldName(name)
+		text, no := w.path(name)
+		if no != nil {
+			return "", no
+		}
+		out[i] = text
 	}
-	return strings.Join(out, ", ")
+	return strings.Join(out, ", "), nil
 }
 
 // quote writes a string literal.
@@ -145,10 +172,12 @@ func (w *writer) values(items []plan.Expr) (string, *emit.Cannot) {
 func (w *writer) value(e plan.Expr) (string, int, *emit.Cannot) {
 	switch x := e.(type) {
 	case *plan.Field:
+		spell := w.path
 		if x.Optional {
-			return "?" + fieldName(x.Name), levelValue, nil
+			spell = w.optional
 		}
-		return fieldName(x.Name), levelValue, nil
+		text, no := spell(x.Name)
+		return text, levelValue, no
 	case *plan.EventTime:
 		return eventTimeField, levelValue, nil
 	case *plan.Lit:
@@ -164,10 +193,12 @@ func (w *writer) value(e plan.Expr) (string, int, *emit.Cannot) {
 		return "-" + wrap(text, level, levelValue), levelValue, no
 	case *plan.Index:
 		if name, ok := indexName(x); ok {
+			spell := w.path
 			if x.X.(*plan.Field).Optional {
-				return "?" + fieldName(name), levelValue, nil
+				spell = w.optional
 			}
-			return fieldName(name), levelValue, nil
+			text, no := spell(name)
+			return text, levelValue, no
 		}
 		return "", 0, emit.No(plan.NoEquivalent, "index")
 	case *plan.Call:
