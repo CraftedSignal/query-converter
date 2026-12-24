@@ -110,7 +110,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		for _, st := range group {
 			switch x := st.(type) {
 			case *plan.Filter:
-				rest, windows := splitWindows(x.Cond, own)
+				rest, windows := splitWindows(prepared(x.Cond, w), own)
 				// A window after a limit is only kept where the source
 				// wrote it as a pipe.
 				if limited && (rest != nil || !own) {
@@ -166,4 +166,89 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		text += "| " + pipe
 	}
 	return text, -1, nil
+}
+
+// prepared gives the condition in the terms the writer spells, done before
+// writing so that the rest of the writer sees them: a tested member of the
+// JSON of a stored field as that field (ruling R44, emit.Writer.StoredMember),
+// "now - d" as the span ago, and a test with the current moment on the left
+// turned round.
+func prepared(e plan.Expr, w *emit.Writer) plan.Expr {
+	all := func(items []plan.Expr) []plan.Expr {
+		out := make([]plan.Expr, len(items))
+		for i, item := range items {
+			out[i] = prepared(item, w)
+		}
+		return out
+	}
+	field := func(value plan.Expr) plan.Expr {
+		if member, ok := value.(*plan.Index); ok {
+			if f, ok := w.StoredMember(member); ok {
+				return f
+			}
+		}
+		return value
+	}
+	switch x := e.(type) {
+	case *plan.And:
+		c := *x
+		c.Items = all(x.Items)
+		return &c
+	case *plan.Or:
+		c := *x
+		c.Items = all(x.Items)
+		return &c
+	case *plan.Not:
+		c := *x
+		c.X = prepared(x.X, w)
+		return &c
+	case *plan.Cmp:
+		c := *x
+		c.L, c.R = ago(x.L), ago(x.R)
+		if turned, ok := mirrored[c.Op]; ok && momentOf(c.L) && !momentOf(c.R) {
+			c.L, c.R, c.Op = c.R, c.L, turned
+		}
+		c.L = field(c.L)
+		return &c
+	case *plan.Match:
+		c := *x
+		c.X = field(x.X)
+		return &c
+	case *plan.In:
+		c := *x
+		c.X = field(x.X)
+		return &c
+	case *plan.IsNull:
+		c := *x
+		c.X = field(x.X)
+		return &c
+	case *plan.IsEmpty:
+		c := *x
+		c.X = field(x.X)
+		return &c
+	}
+	return field(e)
+}
+
+// mirrored is the operator of a comparison with its sides swapped.
+var mirrored = map[plan.CmpOp]plan.CmpOp{plan.Eq: plan.Eq, plan.Gt: plan.Lt, plan.Lt: plan.Gt, plan.Ge: plan.Le, plan.Le: plan.Ge}
+
+// ago reads "now - span" as the span ago; anything else is left.
+func ago(e plan.Expr) plan.Expr {
+	x, ok := e.(*plan.Arith)
+	if !ok || x.Op != "-" || !momentOf(x.L) {
+		return e
+	}
+	now, isCall := x.L.(*plan.Call)
+	span, isLit := x.R.(*plan.Lit)
+	if !isCall || now.Fn != plan.FnNow || !isLit || span.Kind != plan.Duration {
+		return e
+	}
+	return &plan.Call{Span: x.Span, Fn: plan.FnAgo, Args: []plan.Expr{span}}
+}
+
+// momentOf reports whether e is the moment the query runs, or a span before it.
+func momentOf(e plan.Expr) bool {
+	call, ok := e.(*plan.Call)
+	return ok && (call.Fn == plan.FnNow && len(call.Args) == 0 || call.Fn == plan.FnAgo)
 }
