@@ -28,6 +28,9 @@ type Loose struct {
 	// Order: where rows without a sort key go, and whether the values a step
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
+	// GroupLimit: the target lists no more than MostGroups groups (note
+	// "group-limit"): a limit of that many groups or more is no limit.
+	GroupLimit bool
 	// Listed: the order in which the result lists its rows (note
 	// "list-order"): a sort that no later step reads is left out (see
 	// unlisted). Which rows there are still counts.
@@ -875,6 +878,15 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 				break
 			}
 			stages = stages[:len(stages)-1]
+		}
+		// A limit of as many groups as the target lists at most is no limit.
+		if c.loose.GroupLimit && !x.Tail && atLeast(x.N, MostGroups) && endsInGroups(stages) {
+			return stages
+		}
+		// A limit that keeps as many rows as an earlier one left keeps
+		// every row.
+		if keepsEveryRow(stages, x.N) {
+			return stages
 		}
 		// The first rows of the first rows are the smaller number of them,
 		// and so are the last of the last.
@@ -2442,6 +2454,49 @@ func unlisted(stages []Stage) []Stage {
 	return out
 }
 
+// MostGroups is the largest number of groups a language with a group limit
+// lists for a key (LEQL): a writer of such a language writes it for a
+// grouping without a limit and says so with NoteGroupLimit.
+const MostGroups = 10000
+
+// atLeast reports whether a row count written in digits is at least n.
+func atLeast(count string, n uint64) bool {
+	value, err := strconv.ParseUint(count, 10, 64)
+	return err == nil && value >= n
+}
+
+// endsInGroups reports whether the rows after the steps are the groups of an
+// aggregation, in whatever order.
+func endsInGroups(stages []Stage) bool {
+	for i := len(stages) - 1; i >= 0; i-- {
+		switch x := stages[i].(type) {
+		case *Sort:
+			continue
+		case *Aggregate:
+			return x.Scope == PerGroup
+		}
+		return false
+	}
+	return false
+}
+
+// keepsEveryRow reports whether a limit of count rows after the steps keeps
+// every row: an earlier limit left no more than that, and no step since
+// made rows.
+func keepsEveryRow(stages []Stage, count string) bool {
+	for i := len(stages) - 1; i >= 0; i-- {
+		switch x := stages[i].(type) {
+		case *Filter, *Sort, *Extend, *Project, *Dedup:
+			continue
+		case *Limit:
+			left, err := strconv.ParseUint(x.N, 10, 64)
+			return err == nil && atLeast(count, left)
+		}
+		return false
+	}
+	return false
+}
+
 // smallerCount returns the smaller of two row counts written in digits.
 func smallerCount(a, b string) (string, bool) {
 	x, errA := strconv.ParseUint(a, 10, 64)
@@ -2457,32 +2512,23 @@ func smallerCount(a, b string) (string, bool) {
 const wholeNumbers = 1e15
 
 // byValue writes a number that a value is compared with by its value: 2e2
-// and 200.0 are 200, and so is 0200 (a whole number in the plan is a decimal
-// one; a language that reads zeros before the digits another way reads no
-// such number). Only for an operand of a comparison: in arithmetic a number
-// with a fraction divides in another way than a whole one.
+// and 200.0 are 200. Only for an operand of a comparison: in arithmetic a
+// number with a fraction divides in another way than a whole one. A whole
+// number keeps its digits as written: where a language compares the text of
+// a field, 0200 is not 200.
 func byValue(e Expr) Expr {
 	lit, ok := e.(*Lit)
-	if !ok {
+	if !ok || lit.Kind != Float {
 		return e
 	}
-	switch lit.Kind {
-	case Int:
-		// The digits as they are where the number is too large to hold.
-		if value, err := strconv.ParseInt(lit.Text, 10, 64); err == nil {
-			return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(value, 10)}
-		}
-	case Float:
-		value, err := strconv.ParseFloat(lit.Text, 64)
-		if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
-			return e
-		}
-		if value == math.Trunc(value) && math.Abs(value) <= wholeNumbers {
-			return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(int64(value), 10)}
-		}
-		return &Lit{Span: lit.Span, Kind: Float, Text: strconv.FormatFloat(value, 'f', -1, 64)}
+	value, err := strconv.ParseFloat(lit.Text, 64)
+	if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
+		return e
 	}
-	return e
+	if value == math.Trunc(value) && math.Abs(value) <= wholeNumbers {
+		return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(int64(value), 10)}
+	}
+	return &Lit{Span: lit.Span, Kind: Float, Text: strconv.FormatFloat(value, 'f', -1, 64)}
 }
 
 // holdsNull reports whether one of the literals is no value.

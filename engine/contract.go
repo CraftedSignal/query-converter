@@ -1,7 +1,8 @@
 // Package converter translates queries between Sigma, KQL, SPL, EQL, LEQL and
-// FQL. Convert answers from a proven subset first and from the total
-// translation (package translate) for everything else, so that every query
-// gets a result and no part of it is lost.
+// FQL. Convert answers with the total translation (package translate), so
+// that every query gets a result and no part of it is lost: what the target
+// cannot say is kept as text at its place, with the reason. The older proven
+// subset is still reachable for measuring (ConvertWith with ProvenFirst).
 package converter
 
 type Request struct {
@@ -60,8 +61,9 @@ type Place struct {
 // partial (translated in part; Carried lists the rest), incomplete (the
 // source is still being typed), error.
 //
-// Fidelity grades a translation: exact, notes, partial or unread. Tier is 1
-// when the proven subset answered and 2 for the total translation.
+// Fidelity grades a translation: exact, notes, partial or unread. Tier is 2
+// for the total translation, which answers Convert, and 1 where the proven
+// subset answered a ConvertWith(request, ProvenFirst).
 type Response struct {
 	ID          int64             `json:"id"`
 	Status      string            `json:"status"`

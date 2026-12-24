@@ -93,6 +93,9 @@ const (
 	// together with the number of their rows, which the source did not ask
 	// for: the target cannot list them without a calculation.
 	NoteGroupCount = "group-count"
+	// NoteGroupLimit: the target lists no more than MostGroups groups, where
+	// the source lists every group or more of them.
+	NoteGroupLimit = "group-limit"
 	// NoteListOrder: the result holds the rows the source asks for and lists
 	// them in another order, because the target lists what it keeps in an
 	// order of its own (EQL tail lists the latest events oldest first).

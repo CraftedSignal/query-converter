@@ -51,6 +51,23 @@ type judgement struct {
 	problem    *Diagnostic
 }
 
+// declare puts what the parser says against the source into an answer and
+// reports whether there was something to say. What a query means whose own
+// names contradict each other is not defined: the answer says what the text
+// says, and is not exact.
+func (j judgement) declare(response *Response) bool {
+	p := j.problem
+	if p == nil {
+		return false
+	}
+	response.Notes = append(response.Notes, Note{Code: p.Code, Message: p.Message})
+	response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: p.Code, Message: p.Message})
+	if response.Fidelity == translate.Exact {
+		response.Fidelity = translate.Notes
+	}
+	return true
+}
+
 // judge reads the source with the completeness check. Only a contradiction
 // in the query itself is a problem of the query: that the pinned parser does
 // not read it whole says nothing against a query the translation reads.
@@ -156,6 +173,9 @@ func convertTotal(request Request, source judgement) (response Response, made *t
 	}
 	if request.Source == request.Target {
 		response.Status, response.Output, response.Fidelity = "success", request.Query, translate.Exact
+		if source.declare(&response) {
+			response.Status = "warning"
+		}
 		return response, &out
 	}
 	response.Output, response.Fidelity = out.Text, out.Fidelity
@@ -183,15 +203,7 @@ func convertTotal(request Request, source judgement) (response Response, made *t
 		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: n.Code, Message: n.Message, Line: line, Column: column})
 	}
 	response.Beside = carry.Beside(request.Target, out.Carried)
-	if p := source.problem; p != nil {
-		// What a query means whose own names contradict each other is not
-		// defined: its translation says what the text says, and is not exact.
-		response.Notes = append(response.Notes, Note{Code: p.Code, Message: p.Message})
-		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: p.Code, Message: p.Message})
-		if response.Fidelity == translate.Exact {
-			response.Fidelity = translate.Notes
-		}
-	}
+	source.declare(&response)
 	switch response.Fidelity {
 	case translate.Exact:
 		response.Status = "success"

@@ -790,6 +790,8 @@ func TestAgree(t *testing.T) {
 		{name: "a count the result adds, not declared", source: plan.KQL, query: `T | summarize by x`, target: plan.KQL, text: `T | summarize count() by x`, want: Differs},
 		{name: "a count the source asked for and the result lacks", source: plan.KQL, query: `T | summarize n = count() by x`, target: plan.KQL, text: `T | summarize by x`, declared: []string{plan.NoteGroupCount}, want: Differs},
 		{name: "any five rows, or the five earliest", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Same},
+		{name: "five events in search order are not any five", source: plan.SPL, query: `search a=1 | head 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
+		{name: "five entries in the log's order are not any five", source: plan.LEQL, query: `where(a = 1) limit(5)`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},
 		{name: "any five rows are not the five latest", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| tail 5", want: Differs},
 		{name: "the five first by a field are not the five earliest", source: plan.KQL, query: `T | where a == 1 | top 5 by x asc`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},

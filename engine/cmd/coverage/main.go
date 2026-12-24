@@ -3,7 +3,7 @@
 // is translated natively and what is carried as text instead.
 //
 //	GOWORK=off go run ./cmd/coverage [-corpora DIR | -corpus LANG=FILE ...] [-source LANG] [-target LANG]
-//	    [-sample N] [-one-target] [-engine both|total] [-read-proven] [-out FILE] [-differences FILE]
+//	    [-sample N] [-one-target] [-engine convert|both|total] [-read-proven] [-out FILE] [-differences FILE]
 //	    [-results FILE] [-workers N]
 //
 // It exits with 1 when a conversion panicked, timed out, failed in the engine

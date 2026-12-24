@@ -150,6 +150,26 @@ func TestInvalidSourceIsTranslatedAndSaysSo(t *testing.T) {
 		}
 	}
 
+	// The same language on both sides: the text comes back as it is, and
+	// what the parser says of it comes with it.
+	for _, query := range []string{`let n=1; let n=2; T | where x==n`, `Events | project a | extend b=c`} {
+		_, problems := CheckCompleteness("kql", query)
+		got := Convert(Request{Source: "kql", Target: "kql", Query: query})
+		if got.Status != "warning" || got.Fidelity != translate.Notes || got.Output != query || got.Reportable {
+			t.Errorf("same language, %q: status %q fidelity %q output %q reportable %v; want the text back, graded notes", query, got.Status, got.Fidelity, got.Output, got.Reportable)
+		}
+		if message, n := said(got, "invalid-source"); n != 1 || message != problems[0].Message {
+			t.Errorf("same language, %q: %d complaint(s) %q, want the check's own once", query, n, message)
+		}
+		if len(got.Notes) != 1 || got.Notes[0].Code != "invalid-source" {
+			t.Errorf("same language, %q: notes %+v, want the one complaint", query, got.Notes)
+		}
+	}
+	same := Convert(Request{Source: "kql", Target: "kql", Query: `T | where User == "admin"`})
+	if _, n := said(same, "invalid-source"); n != 0 || same.Status != "success" || same.Fidelity != translate.Exact || len(same.Notes) != 0 {
+		t.Errorf("same language, a valid source: status %q fidelity %q notes %+v", same.Status, same.Fidelity, same.Notes)
+	}
+
 	valid := Convert(Request{Source: "kql", Target: "spl", Query: `T | where User == "admin"`})
 	if _, n := said(valid, "invalid-source"); n != 0 || valid.Fidelity != translate.Exact {
 		t.Errorf("a valid source: %d complaints, fidelity %q", n, valid.Fidelity)

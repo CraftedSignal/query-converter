@@ -46,11 +46,13 @@ func inputRefusal(request Request) (response Response, refused bool) {
 	return response, false
 }
 
-// convertProven is the first tier: it never returns a best-effort or partial
+// convertProven is the proven subset, the engine that answered before the
+// total translation did: it never returns a best-effort or partial
 // translation. Success carries an explicit schema/domain caveat and is
 // therefore represented as a warning. A native-complete same-language request
-// preserves its exact source instead. What it refuses goes to the total
-// translation (see Convert in dispatch.go).
+// preserves its exact source instead. It answers only a ConvertWith with
+// ProvenFirst, where what it refuses goes to the total translation (see
+// dispatch.go).
 func convertProven(request Request) (response Response) {
 	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions()}
 	defer func() {

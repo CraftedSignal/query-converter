@@ -67,7 +67,7 @@ const differenceRunes = 400
 // its reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: takesAnyRows(source)}
+	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: unordered(q.Lang) && limitsOnly(source)}
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -102,6 +102,8 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.Counted = true
 		case plan.NoteListOrder:
 			loose.Listed = true
+		case plan.NoteGroupLimit:
+			loose.GroupLimit = true
 		}
 	}
 	// What the result may add is no leave to drop the same from the source.
@@ -160,9 +162,17 @@ func takesAnyRow(q *plan.Query) bool {
 	return false
 }
 
-// takesAnyRows reports whether a query limits its rows and states no order
-// anywhere: the rows it keeps are then any rows.
-func takesAnyRows(q *plan.Query) bool {
+// unordered reports whether the rows of a query in a language come in no
+// order until the query sorts them, so that a limit keeps any rows. KQL says
+// so of take: "There is no guarantee which records are returned, unless the
+// source data is sorted." The other languages list events in an order of
+// their own (SPL the latest first, EQL the earliest), and a limit there
+// keeps the first of that order.
+func unordered(lang string) bool { return lang == plan.KQL }
+
+// limitsOnly reports whether a query limits its rows and states no order
+// anywhere.
+func limitsOnly(q *plan.Query) bool {
 	limited := false
 	for _, p := range plan.Pipelines(q) {
 		for _, st := range p.Stages {
