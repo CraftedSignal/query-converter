@@ -1,6 +1,65 @@
 # CraftedSignal query converter
 
-A small public SIEM query conversion tool. Static files run on GitHub Pages; the existing Go parsers run locally in a WebAssembly worker. Cloud Run is used only for deliberately shared failure reports.
+A small public SIEM query translation tool at `convert.craftedsignal.io`. Static files run on GitHub Pages; the Go engine runs locally in a WebAssembly worker. Cloud Run is used only for deliberately shared reports.
+
+## What it does
+
+Paste a query, pick the source and target language, and read the translation. Every readable query gets a result: what the target language can say is written natively, and every other part is kept as the source's own text, with a reason. Nothing is sent anywhere.
+
+Each result has a grade:
+
+| Grade | Meaning | Shown on the page as |
+| --- | --- | --- |
+| `exact` | The same query. | Exact |
+| `notes` | The same query under assumptions that the notes name. | a note count |
+| `partial` | Some part is kept as text. The rest still runs, when the target has words for any of it. | parts kept as text |
+| `unread` | The source could not be read. All of it is kept as text. | Not read |
+
+The grade comes from the converter's own checks of the query text. It does not run a SIEM. Verify field names, types and the data source in your environment.
+
+A **carried part** is a piece of the source kept as text. Where the text goes depends on the target:
+
+| Target | Carried parts |
+| --- | --- |
+| KQL, EQL | `//` comment lines at their place |
+| SPL | a triple-backtick comment at its place |
+| Sigma | entries under the top-level key `x-untranslated` |
+| LEQL, FQL | no comment syntax: shown in a separate block beside the output, with its own copy button |
+
+Not every carried part makes a result partial. A data-source selector, a comment, rule metadata, a time range that the target takes beside the query, and a step that only shapes how results are shown are kept as text without lowering the grade to `partial`.
+
+The data source is never guessed. SPL output uses `index=YOUR_INDEX`, KQL output uses the table `Source` and Sigma output has an empty `logsource`. Field names pass through unchanged. If source and target language are the same, the source is returned unchanged.
+
+### Example
+
+SPL to KQL. The source:
+
+```
+index=windows EventCode=4625 | transaction host maxspan=5m | where eventcount > 3
+```
+
+The output (grade `partial`):
+
+```
+// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=windows
+Source
+| where EventCode == 4625
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
+// > transaction host maxspan=5m
+| where eventcount > 3
+```
+
+In a KQL or SPL result the steps after a carried step are still written. Check them: here `eventcount` is a column that only `transaction` creates.
+
+## Languages
+
+Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic CrowdStrike Falcon FQL and Rapid7 InsightIDR LEQL, each as source and as target.
+
+The six languages cannot say the same things. KQL and SPL take most constructs from each other, and a step one of them has no words for, such as SPL `transaction` in KQL, is carried. Sigma, EQL, FQL and LEQL are filter or correlation languages with less room. Joins, lookups, computed columns, regular-expression extraction and multivalue expansion have no form in them. Aggregation has no form in EQL or classic FQL; Sigma writes some count thresholds, and LEQL writes one grouping with a calculation. LEQL and FQL cannot say event sequences. Classic FQL has no CIDR test and no regular expressions. A Sigma rule has no row limit. Sigma, EQL, LEQL and FQL return events as they are, so a final sort or column selection is kept as text for display. Sigma, EQL and LEQL take the searched time range beside the query, not in it. A macro, saved function or other definition that is not in the query cannot be translated into another language. Carried parts can also come from a construct that has no translation rule yet (reason `not-mapped`) or that the reader cannot read (`unreadable`).
+
+<!-- measured-coverage -->
 
 ## Run locally
 
@@ -14,25 +73,9 @@ Open the displayed local URL. `make dev` installs locked npm dependencies when n
 
 Reporting is disabled unless `.env` contains the public configuration in `.env.example`. The site works without Google services or reporting credentials. No query is saved to browser storage or a URL.
 
-## What converts
-
-Six source/target selectors use the real, pinned Sigma, Kusto KQL, Elastic EQL, Splunk SPL, classic Falcon FQL and InsightIDR LEQL parsers. These are all six language-parser modules in the CraftedSignal workspace; parser-testkit supplies testing utilities rather than another language. Empty editors show valid examples for the selected language, including YAML for Sigma, without inserting or converting a draft.
-
-Conversions support typed comparisons, grouped AND/OR/NOT, membership, exact decimal spelling, field references and case-aware string patterns wherever the target can preserve them. KQL and SPL additionally use ordered plans for branch unions, computed assignments, renames, multiple aggregates, projections and supported joins. KQL literal bindings and complete linear tabular `let` invocations retain lexical scope and evaluation order. Filters retain their stage semantics; proved row filters can distribute across complete union inputs. Finite SPL index scopes support grouped Boolean predicates, bounded negation and inequality, and per-source filters. Sorts carry explicit null placement; limits that can select between rows require an explicit preceding sort with matching total order and tiebreakers. Empty cuts and limits retaining every possible input row need no ordering assumption. Modern Elasticsearch EQL does not inherit the permissive parser's legacy sort/filter pipes or field-to-field comparisons. Source-complete same-language queries pass through unchanged, including native constructs that have no cross-language equivalent.
-
-SPL output is a standalone `search index=YOUR_INDEX | where ...` query, with an explicit instruction to replace the index placeholder. KQL uses a `Source` table placeholder and Sigma an empty `logsource`. Multiple sources receive separate `YOUR_INDEX_1` / `Source_1` placeholders. Repeated branches over one source reuse its mapping and retain duplicate rows. SPL index identities are case-insensitive; KQL table names remain case-sensitive. Quoted KQL source names preserve Unicode, spaces, dots, dashes and leading zeroes, including inside supported LET bindings. Mapping warnings name every source and require matching fields and types; the converter never guesses an index, table or field mapping.
-
-Pure filter/UNION plans can also target Sigma, EQL, classic FQL and LEQL through explicit source metadata mappings. For example, `DeviceEvents | union Foo` becomes a predicate over `YOUR_SOURCE_FIELD` and separate `YOUR_SOURCE_1` / `YOUR_SOURCE_2` values. Replace them with an existing non-null scalar string field and values identifying exactly the disjoint datasets. All inputs and mapped events must share identical complete field schemas, presence, types and null/empty conventions; normalize heterogeneous inputs first. No field is added, and KQL outer-union filling/type suffixes are not supplied by an event filter. Branch-local/common filters remain owned. Repeated-source branches need a proof of disjoint event matches; overlapping branches retain their native-only duplicate-row requirement.
-
-Reads of an original SPL `index` materialize its canonical source value inside each mapped branch. Overwrites and removed fields retain their authored order. Missing and empty strings remain distinct: supported adjacent union filters run on complete branch inputs before KQL fills missing string cells. A string can remain in the output when those filters prove every input missing that field empty; otherwise a closed projection must remove the affected cells. Exposed missing-string outputs need a richer target schema profile. Known string-versus-number predicates and string aggregate inputs require a proved coercion policy; unknown table types cannot override facts established by the query. SEARCH time bounds and other omitted native atoms withhold output until their semantics are represented.
-
-LEQL SELECT preserves returned keys, aliases and order. Pure copies and closed projections can translate after proving which original input keys each filter reads. Dotted LEQL input keys require an explicit mapping for nested access; quoting does not make them flat column names.
-
-Unsupported constructs produce diagnostics and withhold output. Correlation, temporal logic, opaque functions, incompatible result types and endpoint-dependent Falcon text matching need a faithful target policy. Source-specific KQL/SPL/Sigma filter truth policies preserve known null and missing-value differences with explicit guards, including negation. Wildcard lists retain their source dialect's rules. CIDR SEARCH and ambiguous string escapes are refused across languages. Field types, numeric precision and backend behavior still need review against the target schema. See [the engine capability contract](engine/README.md); parser acceptance does not prove vendor execution equivalence or complete language coverage.
-
 ## Privacy and reporting
 
-Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. An eligible failure exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty, incomplete, stale, successful and resource-limited results are not reports.
+Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. A result that the engine marks reportable, which needs a partial result and a source that passes the completeness check, exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit or language change invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty, incomplete, stale, successful and resource-limited results are not reports. A source that its parser calls invalid is still translated, but cannot be reported.
 
 Bot checking loads only after the user presses **Send report** with affirmative consent. It uses score-only reCAPTCHA Enterprise: no visible CAPTCHA, floating badge or challenge overlay. A low score or unavailable check refuses reporting while local conversion remains usable. Sending also requires a host-only `Secure; HttpOnly; SameSite=Strict` CSRF cookie, a matching request token and an exact allowed origin. The cookie contains no identity or query. Revoking consent or replacing a preview cancels pending submission. Reports are private and deduplicated. Full consented reports are stored in private regional Cloud Storage objects; small metadata entries in the private log bucket reference those objects. Objects become eligible for deletion at age 30 days, without versioning or extra soft-delete retention; lifecycle execution is asynchronous. Metadata logs have 30-day retention. The collector can create objects but cannot read, list, overwrite or delete them; direct object-reader grants are limited to explicitly configured readers. No automatic retry occurs after an ambiguous connection failure.
 
@@ -40,9 +83,9 @@ For privacy-sensitive queries, use local conversion without sending a report.
 
 ## Performance and browser support
 
-The initial UI JavaScript is approximately 6 KiB gzip, with self-hosted fonts. The CraftedSignal CodeMirror editor loads separately (about 110 KiB gzip) and provides the same syntax colors, line numbers, bracket matching, undo and search. Its styles preserve the strict CSP. The six-parser engine is approximately 5 MiB gzip (26 MiB uncompressed), fetched only after nonempty input. Locked Binaryen optimization reduces the normal Go artifact without disabling Go inlining. The build ships a content-hashed, precompressed WASM payload; native streaming decompression feeds streaming compilation while the matching Go runtime loads concurrently. Returning conversions reuse the worker.
+The CodeMirror editor loads separately and provides syntax colors, line numbers, bracket matching, undo and search. Its styles preserve the strict CSP. The engine is fetched only after nonempty input. Locked Binaryen optimization reduces the Go artifact. The build ships a content-hashed, precompressed WASM payload; native streaming decompression feeds streaming compilation while the matching Go runtime loads. Returning conversions reuse the worker.
 
-A modern browser with WebAssembly, module workers, adopted stylesheets, streaming decompression and clipboard support is recommended; clipboard failure falls back to selecting the output. Input follows the pinned source parser’s UTF-8 ceiling: 128 KiB for KQL, SPL, FQL and LEQL, and 1 MiB for EQL and Sigma. Native depth, token, node and cumulative work budgets still apply, so some shapes reach a resource limit sooner. Input is debounced 250 ms. Source and target parsing each have their own five-second context; a 15-second worker deadline also terminates non-cooperative work. Oversized pastes remain intact and are rejected. Superseded results cannot replace current output. A 60-second initialization limit bounds failed downloads. The build enforces 6 MiB compressed WASM and 130 KiB gzip application JavaScript budgets.
+A modern browser with WebAssembly, module workers, adopted stylesheets, streaming decompression and clipboard support is recommended; clipboard failure falls back to selecting the output. Input follows the pinned source parser's UTF-8 ceiling: 128 KiB for KQL, SPL, FQL and LEQL, and 1 MiB for EQL and Sigma. The pinned parsers also keep their own work budgets, so some shapes reach a resource limit sooner. Input is debounced 250 ms. A 15-second worker deadline terminates non-cooperative work. Oversized pastes remain intact and are rejected. Superseded results cannot replace current output. A 60-second initialization limit bounds failed downloads. The build enforces 7.5 MiB compressed WASM and 130 KiB gzip application JavaScript budgets.
 
 ## Verify
 
@@ -56,19 +99,27 @@ make test-browser
 
 Browser tests intercept the reporting and bot endpoints; they never send test queries to a real collector. They exercise actual WASM for conversion.
 
-The normal engine tests include a deterministic 1,512-case semantic subset. Run the finite 1,376,256-case corpus locally with:
+The coverage tool converts a corpus of queries into the other languages and reports the grades, the carried parts and the read-back differences:
+
+```sh
+cd engine && GOWORK=off go run ./cmd/coverage -corpus kql=queries.jsonl
+```
+
+Each line of the file holds one object with the text under `query`. `make coverage` reads the default corpora directory, `docs/superpowers/evidence/corpora`, which git ignores, so it needs a local copy. See [the engine documentation](engine/README.md) for the exit codes.
+
+The normal engine tests include a deterministic 1,512-case semantic subset of the proven subset, an older engine that is kept for measuring. Run the finite 1,376,256-case corpus locally with:
 
 ```sh
 python3 scripts/run-semantic-corpus.py --shards 16 --jobs 4 --workers 2 --report-dir /tmp/query-corpus --resume
 ```
 
-The runner freezes the engine sources and executable, records their hashes, and resumes matching completed shards. Reports separate translations, exact native preservation, expected capability refusals and failures. Generated fixtures stay local. A passing million-case sample is not a claim of full vendor-language coverage; assignments, aggregates and joins also have separate authored regression and small-table semantic tests.
+The runner freezes the engine sources and executable, records their hashes, and resumes matching completed shards. Reports separate translations, exact native preservation, expected capability refusals and failures. Generated fixtures stay local. A passing run says nothing about full vendor-language coverage.
 
 ## Deployment
 
 Terraform in `CraftedSignal/infrastructure/terraform/environments/query-converter-github` owns the public repository, GitHub Pages at `convert.craftedsignal.io`, DNS and build variables. The adjacent `query-converter` root owns the dedicated reporting project, private report objects and metadata logs, score key and Cloud Run service with native domain mapping. No WAF, load balancer or reserved public IP is provisioned. The application workflow publishes only a verified static artifact and has no GCP credentials.
 
-Repository variables `REPORT_ENDPOINT` and `BOT_SITE_KEY` become public build configuration. Build the backend container from a reviewed app revision, then deploy its immutable digest through the infrastructure Terraform root. The final image uses `FROM scratch`, a statically linked Go binary, the pinned builder’s CA bundle and numeric nonroot user 65532; no shell or distribution runtime is included. The frontend remains useful before the reporting backend is enabled.
+Repository variables `REPORT_ENDPOINT` and `BOT_SITE_KEY` become public build configuration. Build the backend container from a reviewed app revision, then deploy its immutable digest through the infrastructure Terraform root. The final image uses `FROM scratch`, a statically linked Go binary, the pinned builder's CA bundle and numeric nonroot user 65532; no shell or distribution runtime is included. The frontend remains useful before the reporting backend is enabled.
 
 The reporting service scales to zero and avoids fixed edge charges. Cloud Run, storage, registry and bot assessments can still incur usage charges outside free tiers. Native Cloud Run mapping has platform availability/TLS limits documented in the infrastructure root. GitHub Pages remains subject to GitHub's free-service limits.
 
