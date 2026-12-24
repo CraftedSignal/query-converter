@@ -60,21 +60,18 @@ const differenceRunes = 400
 // Five things are the same on both sides without a note. A text field of
 // KQL is never missing, it is empty: a query from or to KQL cannot keep the
 // two apart. A source that does not say where the rows without a sort key go
-// leaves every place right, one that does not say in which order its result is
-// listed leaves every order right, and one that asks for the value of any row
-// of a group leaves every row right. And the field one side reads as the time of the
-// event is that field on the other side too: a language without a field of
-// its own for it is written with the source's name (Query.TimeField), which
-// its reader takes for any other field.
+// leaves every place right, and one that asks for the value of any row of a
+// group leaves every row right. An order that a query does not state is not
+// part of what it asks for (a reader states the order of its language
+// wherever a step reads it: a limit, a dedup, a running value), so the
+// result may sort rows that its source leaves in no order
+// (plan.CanonBoth). And the field one side reads as the time of the event
+// is that field on the other side too: a language without a field of its
+// own for it is written with the source's name (Query.TimeField), which its
+// reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
 	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
-	// An order that a query does not state is not part of what it asks for:
-	// a reader states the order of its language wherever a step reads it (a
-	// limit, a dedup, a running value). So a source that states no order of
-	// rows anywhere leaves every order of its result right, and the result
-	// may sort the rows it lists.
-	loose.Listed = !ordered(source)
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -116,7 +113,7 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 	// What the result may add is no leave to drop the same from the source.
 	asked := loose
 	asked.Counted = false
-	want, got := plan.Canon(source, asked), plan.Canon(result, loose)
+	want, got := plan.CanonBoth(source, result, asked, loose)
 	if want == got {
 		return Same, ""
 	}

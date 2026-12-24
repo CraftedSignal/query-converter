@@ -31,10 +31,10 @@ type Loose struct {
 	// GroupLimit: the target lists no more than MostGroups groups (note
 	// "group-limit"): a limit of that many groups or more is no limit.
 	GroupLimit bool
-	// Listed: the order in which the result lists its rows does not count:
-	// a sort that no later step reads is left out (see unlisted). Which
-	// rows there are still counts. Set under the note "list-order", and
-	// without a note where the source states no order of rows at all.
+	// Listed: the order in which the result lists its rows does not count
+	// (note "list-order"): a sort that no later step reads is left out of
+	// both (see unlisted). Which rows there are still counts. A result that
+	// sorts what its source lists in no order needs no note: see CanonBoth.
 	Listed bool
 	// Empty: a field without a value and a field with empty text are the
 	// same. One of the two languages cannot tell them apart: a text field of
@@ -138,7 +138,155 @@ type Loose struct {
 //
 // Equal texts mean the same query. Different texts are a difference to look
 // at: the form does not know every equivalence.
-func Canon(q *Query, loose Loose) string {
+func Canon(q *Query, loose Loose) string { return Dump(canonical(q, loose)) }
+
+// CanonBoth returns the canonical forms of a source and of a result that is
+// to be the same query: Canon of each, with one more thing the same. The
+// result may state an order of rows that its source does not ask for.
+//
+// A step that reads its rows in no stated order takes any of them: a reader
+// states the order of its language wherever a step reads it. So a result
+// that sorts its rows where no order is stated returns one of the answers
+// that the same result without the sort allows. Where the two forms differ,
+// such a sort of the result is left out, one at a time, and the form is made
+// again: if the source is the same query as what is left, the result returns
+// what the source asks for. The other way round stays a difference (a result
+// that does not sort where its source does), and so does a sort that
+// replaces an order stated before it.
+//
+// A sort directly before a limit is never left out. Which rows a limit keeps
+// is the one thing a reader must not leave open, and a source that limits
+// its rows in no order says so itself (Loose.Unordered).
+//
+// When the forms stay different, got is the form of the result as it stands.
+func CanonBoth(source, result *Query, asked, loose Loose) (want, got string) {
+	target, form := canonical(source, asked), canonical(result, loose)
+	want, got = Dump(target), Dump(form)
+	eased := got
+	for rounds := len(sorts(form)); want != eased && rounds > 0; rounds-- {
+		if !unasked(target, form) {
+			break
+		}
+		form = canonical(form, loose)
+		eased = Dump(form)
+	}
+	if want == eased {
+		return want, eased
+	}
+	return want, got
+}
+
+// sorts returns the sorts of every pipeline of q.
+func sorts(q *Query) []*Sort {
+	var out []*Sort
+	for _, p := range Pipelines(q) {
+		for _, st := range p.Stages {
+			if sort, ok := st.(*Sort); ok {
+				out = append(out, sort)
+			}
+		}
+	}
+	return out
+}
+
+// unasked leaves out of got, a canonical form, one sort that want, the
+// canonical form it is compared with, does not have at its place, and
+// reports whether it did. The pipelines inside a step come before the
+// pipeline of the step, so that a step differs only by what stands beside it.
+func unasked(want, got *Query) bool {
+	w, g := Pipelines(want), Pipelines(got)
+	if len(w) != len(g) {
+		return false
+	}
+	for n := len(g) - 1; n >= 0; n-- {
+		if unsorted(w[n], g[n]) {
+			return true
+		}
+	}
+	return false
+}
+
+// unsorted leaves out the first sort of got, from the step in which got
+// stops being want, that want does not have from there on. It leaves a sort
+// where an order stated before may still hold (the sort then replaces an
+// order, it does not add one) and directly before a limit.
+func unsorted(want, got *Pipeline) bool {
+	at := 0
+	for at < len(want.Stages) && at < len(got.Stages) && DumpStage(want.Stages[at]) == DumpStage(got.Stages[at]) {
+		at++
+	}
+	asked := map[string]bool{}
+	for _, st := range want.Stages[min(at, len(want.Stages)):] {
+		if _, ok := st.(*Sort); ok {
+			asked[DumpStage(st)] = true
+		}
+	}
+	for i := at; i < len(got.Stages); i++ {
+		if _, ok := got.Stages[i].(*Sort); !ok || asked[DumpStage(got.Stages[i])] {
+			continue
+		}
+		if orderedBefore(got, i) || limitedNext(got.Stages[i+1:]) {
+			continue
+		}
+		got.Stages = slices.Delete(slices.Clone(got.Stages), i, i+1)
+		return true
+	}
+	return false
+}
+
+// orderedBefore reports whether an order of rows may hold before step at of
+// p: a sort or the last rows of something, with no aggregation after it (the
+// groups of an aggregation come in no stated order), or rows that the
+// pipeline takes from other pipelines that sort.
+func orderedBefore(p *Pipeline, at int) bool {
+	for i := at - 1; i >= 0; i-- {
+		switch x := p.Stages[i].(type) {
+		case *Aggregate:
+			return false
+		case *Sort, *Top:
+			return true
+		case *Limit:
+			if x.Tail {
+				return true
+			}
+		}
+	}
+	if p.Source == nil {
+		return false
+	}
+	from := &Query{Root: &Pipeline{Source: p.Source}}
+	for _, sub := range Pipelines(from)[1:] {
+		for _, st := range sub.Stages {
+			switch x := st.(type) {
+			case *Sort, *Top:
+				return true
+			case *Limit:
+				if x.Tail {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// limitedNext reports whether the first of the steps that does more than
+// handle rows one by one is a limit.
+func limitedNext(stages []Stage) bool {
+	for _, st := range stages {
+		switch st.(type) {
+		case *Filter, *Extend, *Project:
+			continue
+		case *Limit:
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+// canonical returns the query that Canon dumps.
+func canonical(q *Query, loose Loose) *Query {
 	c := canon{loose: loose}
 	in := InlineLets(q).Query
 	out := &Query{Root: c.pipeline(in.Root)}
@@ -158,7 +306,7 @@ func Canon(q *Query, loose Loose) string {
 		l.Table = c.pipeline(let.Table)
 		out.Lets = append(out.Lets, &l)
 	}
-	return Dump(out)
+	return out
 }
 
 type canon struct {
