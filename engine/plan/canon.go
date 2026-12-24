@@ -482,6 +482,8 @@ func (c *canon) stage(st Stage) []Stage {
 			x.Steps[i].Cond = test(x.Steps[i].Cond)
 		}
 		x.Steps = inRuns(x.Steps, x.Ordered)
+		// The keys every step shares are a set: each named once, in one order.
+		x.By = slices.Compact(slices.Sorted(slices.Values(x.By)))
 	}
 	return []Stage{st}
 }
@@ -866,7 +868,7 @@ func listFirst(stages []Stage) []Stage {
 		kept[col.Name] = true
 	}
 	for _, key := range order.Keys {
-		if f, ok := key.Value.(*Field); !ok || !kept[f.Name] {
+		if name, ok := fieldName(key.Value); !ok || !kept[name] {
 			return stages
 		}
 	}

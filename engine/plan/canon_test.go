@@ -1245,6 +1245,14 @@ func TestCanonBetweenLanguages(t *testing.T) {
 			one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: b}, SeqStep{Cond: a})), one(inOrderOf(SeqStep{Cond: a, Runs: "2"}, SeqStep{Cond: b})), Loose{}, false},
 		{"a step twice with keys of its own that differ, and with two runs",
 			one(inOrderOf(SeqStep{Cond: a, By: []string{"u"}}, SeqStep{Cond: a, By: []string{"v"}})), one(inOrderOf(SeqStep{Cond: a, By: []string{"u"}, Runs: "2"})), Loose{}, false},
+		// The keys every step of a sequence shares.
+		{"a sequence by a key named twice, or once",
+			one(&Sequence{Ordered: true, By: []string{"k", "k"}, Steps: []SeqStep{{Cond: a}, {Cond: b}}}), one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: b})), Loose{}, true},
+		{"a sequence by two keys, in either order",
+			one(&Sequence{Ordered: true, By: []string{"k", "j"}, Steps: []SeqStep{{Cond: a}, {Cond: b}}}),
+			one(&Sequence{Ordered: true, By: []string{"j", "k"}, Steps: []SeqStep{{Cond: a}, {Cond: b}}}), Loose{}, true},
+		{"a sequence by two keys, and by one of them",
+			one(&Sequence{Ordered: true, By: []string{"k", "j"}, Steps: []SeqStep{{Cond: a}, {Cond: b}}}), one(inOrderOf(SeqStep{Cond: a}, SeqStep{Cond: b})), Loose{}, false},
 		// A step that takes the rows without its key away settles, for a test
 		// before it, that the key has a value.
 		{"one row for every key: a test before it says the key has a value inside an alternative, or not",
@@ -1279,6 +1287,12 @@ func TestCanonBetweenLanguages(t *testing.T) {
 		{"a sort and then a list that gives the sort key another value, and the list first",
 			one(sortBy(F("x"), true, NullsDefault), columns(Col{Name: "x", From: F("y")}, Col{Name: "y"})),
 			one(columns(Col{Name: "x", From: F("y")}, Col{Name: "y"}), sortBy(F("x"), true, NullsDefault)), Loose{}, false},
+		{"a sort by the time of the event and then a list of columns that holds the time, or the list first",
+			one(sortBy(&EventTime{}, true, NullsDefault), columns(Col{Name: TimeName}, Col{Name: "y"})),
+			one(columns(Col{Name: TimeName}, Col{Name: "y"}), sortBy(&EventTime{}, true, NullsDefault)), Loose{}, true},
+		{"a sort by the time of the event and then a list of columns without the time, and the list first",
+			one(sortBy(&EventTime{}, true, NullsDefault), columns(Col{Name: "y"})),
+			one(columns(Col{Name: "y"}), sortBy(&EventTime{}, true, NullsDefault)), Loose{}, false},
 		{"nulls: rows without the sort key", one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true}}}),
 			one(&Sort{Keys: []SortKey{{Value: F("x"), Desc: true, Nulls: NullsLast}}}), Loose{Nulls: true}, true},
 		{"nulls: up or down still counts", one(&Sort{Keys: []SortKey{{Value: F("x")}}}),
