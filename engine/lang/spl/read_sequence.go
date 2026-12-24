@@ -118,6 +118,9 @@ func (r *reader) afterSequence(stages []plan.Stage, end int, by []string) (out [
 		switch {
 		case counted:
 			out = append(out, st)
+		case kept && o.Reason == plan.Unreadable:
+			// A carrier once it is written: both are read alike.
+			out = append(out, st)
 		case kept && o.Carrier:
 			carried = true
 			out = append(out, st)
@@ -160,11 +163,10 @@ func (r *reader) kept(out []plan.Stage, st plan.Stage) []plan.Stage {
 	r.q.Notes = slices.DeleteFunc(r.q.Notes, func(n plan.Note) bool {
 		return n.Span.Start >= at.Start && n.Span.End <= at.End && !n.Span.Empty()
 	})
-	name, _, _ := strings.Cut(r.text[at.Start:at.End], " ")
 	if o, is := st.(*plan.Opaque); is {
 		return append(out, o)
 	}
-	return append(out, &plan.Opaque{Span: at, Lang: plan.SPL, Text: r.text[at.Start:at.End], Reason: plan.NotMapped, What: strings.ToLower(name)})
+	return append(out, &plan.Opaque{Span: at, Lang: plan.SPL, Text: r.text[at.Start:at.End], Reason: plan.NotMapped, What: strings.ToLower(strings.Fields(r.text[at.Start:at.End])[0])})
 }
 
 // lastEventLimits reads the limits behind a transaction as the writer spells

@@ -413,3 +413,136 @@ func TestWriteAfterSequenceCount(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteUnreadBehindTransaction checks a step that cannot be read behind a
+// transaction from an event to a later one: it is carried, and the steps behind
+// it are written as they are behind any other step that cannot be read.
+func TestWriteUnreadBehindTransaction(t *testing.T) {
+	const transaction = `index=a | transaction h startswith=eval(a=1) endswith=eval(a=2) | unknowncmd z`
+	for _, steps := range []string{
+		"", " | stats count", " | stats count | head 1", " | stats count | where count>1", " | stats count | sort count",
+		" | unknowncmd y | stats count | head 1", " | stats count | unknowncmd y | where count>1", " | head 2", " | where duration>1",
+	} {
+		out := translate.Translate(plan.SPL, plan.SPL, transaction+steps, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction h ") {
+			t.Errorf("%s: self-check %q\n%s", steps, out.SelfCheck, out.Text)
+		}
+		carried := false
+		for _, c := range out.Carried {
+			carried = carried || c.Text == "unknowncmd z" && c.Reason == plan.Unreadable
+		}
+		if !carried {
+			t.Errorf("%s: unknowncmd z is not carried: %v", steps, out.Carried)
+		}
+		if strings.HasPrefix(steps, " | stats count") {
+			_, want, _ := strings.Cut(spl.Write(spl.Read("index=a | unknowncmd z"+steps)).Text, "unknowncmd z")
+			if !strings.HasSuffix(out.Text, want) {
+				t.Errorf("%s: want at the end %s\n%s", steps, want, out.Text)
+			}
+		}
+	}
+	// The same step in the text of an earlier translation.
+	const sequence = "sequence by h [any where a == 1] [any where a == 2]\n" +
+		"// NOT TRANSLATED (spl, unreadable, unknown-command): this part could not be read.\n// > unknowncmd z\n"
+	for _, steps := range []string{"", "| head 2", "| count", "| count | head 2", "| filter a == 1", "| sort a | head 2"} {
+		if out := translate.Translate(plan.EQL, plan.SPL, sequence+steps, nil); out.SelfCheck != "" || out.Text == "" {
+			t.Errorf("EQL %s: self-check %q\n%s", steps, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteJoinKeyCopy checks the copy of the right side's key that a plan of a
+// Kusto join states where the query reads it: "All columns from both tables,
+// including the matching keys"
+// (https://learn.microsoft.com/en-us/kusto/query/join-operator). The leftouter
+// page names it Key1 and shows it empty in a row without a match: it is made in
+// the subsearch, once.
+func TestWriteJoinKeyCopy(t *testing.T) {
+	field := func(name string) plan.Expr { return &plan.Field{Name: name} }
+	keep := func(names ...string) plan.Stage {
+		x := &plan.Project{Mode: plan.Keep}
+		for _, name := range names {
+			x.Cols = append(x.Cols, plan.Col{Name: name})
+		}
+		return x
+	}
+	copied := func(names ...string) plan.Stage {
+		x := &plan.Extend{}
+		for _, name := range names {
+			x.Sets = append(x.Sets, plan.Assign{Name: name + "1", Value: field(name)})
+		}
+		return x
+	}
+	side := func(name string, stages ...plan.Stage) *plan.Pipeline {
+		return &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNamed, Names: []string{name}, Origin: &plan.Opaque{Lang: plan.KQL, Text: name, Reason: plan.DataSource}}, Stages: stages}
+	}
+	type sides struct {
+		kind        plan.JoinKind
+		keys        []string
+		left, right []plan.Stage
+	}
+	query := func(s sides) *plan.Query {
+		join := &plan.Join{Kind: s.kind, Right: side("U", s.right...)}
+		for _, k := range s.keys {
+			join.Keys = append(join.Keys, plan.JoinKey{Left: k, Right: k})
+		}
+		empty := &plan.Filter{Cond: &plan.IsEmpty{X: field("k1")}}
+		return &plan.Query{Lang: plan.KQL, Root: side("T", append(s.left, join, empty)...)}
+	}
+	k := []string{"k"}
+	for name, c := range map[string]struct {
+		sides
+		want []string
+	}{
+		// The columns of the left side are not known.
+		"bare left": {sides{plan.JoinLeftOuter, k, nil, []plan.Stage{keep("k", "v"), copied("k")}},
+			[]string{"| join type=left max=0 k [search index=YOUR_INDEX_2 | table k v | eval k1=k]\n"}},
+		"bare sides": {sides{plan.JoinInner, k, nil, []plan.Stage{copied("k")}},
+			[]string{"| join max=0 k [search index=YOUR_INDEX_2 | eval k1=k]\n"}},
+		// Both sides name their columns.
+		"named sides": {sides{plan.JoinLeftOuter, k, []plan.Stage{keep("k", "x")}, []plan.Stage{keep("k", "v"), copied("k")}},
+			[]string{"| join type=left max=0 k [search index=YOUR_INDEX_2 | table k v | eval k1=k]\n"}},
+		// Another column of both sides is still renamed.
+		"named sides, a column of both": {sides{plan.JoinLeftOuter, k, []plan.Stage{keep("k", "x")}, []plan.Stage{keep("k", "x"), copied("k")}},
+			[]string{"eval k1=k", "rename x AS x1"}},
+		// A key the plan does not copy is copied here.
+		"one key of two": {sides{plan.JoinInner, []string{"k", "j"}, []plan.Stage{keep("k", "j")}, []plan.Stage{keep("k", "j", "v"), copied("k")}},
+			[]string{"eval k1=k", "eval j1=j"}},
+		// The rows of a right join are the right side's; k is the left side's,
+		// without a value where that has no row.
+		"right join": {sides{plan.JoinRightOuter, k, []plan.Stage{keep("k", "x")}, []plan.Stage{keep("k", "v"), copied("k")}},
+			[]string{"| table k v\n| eval k1=k\n", "| join type=left max=0 k [search index=YOUR_INDEX_2 | table k x | eval matched=1]", "k=if(isnull(matched)"}},
+		// No copy in the plan: the text is what it was.
+		"no copy": {sides{plan.JoinLeftOuter, k, []plan.Stage{keep("k", "x")}, []plan.Stage{keep("k", "v")}},
+			[]string{"| join type=left max=0 k [search index=YOUR_INDEX_2 | table k v | eval k1=k]\n"}},
+	} {
+		text := translate.Write(plan.SPL, query(c.sides)).Text
+		for _, part := range c.want {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s: want %s\n%s", name, part, text)
+			}
+		}
+		if n := strings.Count(text, "k1=k"); n != 1 || strings.Contains(text, "k2") || strings.Contains(text, "k11") {
+			t.Errorf("%s: %d copies of the key\n%s", name, n, text)
+		}
+		if again := translate.Write(plan.SPL, translate.Read(plan.SPL, text)).Text; again != text {
+			t.Errorf("%s: written again:\n%s\nfirst:\n%s", name, again, text)
+		}
+	}
+}
+
+// TestWriteJoinRenameOrder checks where the right side's columns get their new
+// names beside a last step that copies its key: in front of the copy, but
+// behind a step that reads or makes a column to rename.
+func TestWriteJoinRenameOrder(t *testing.T) {
+	for q, want := range map[string]string{
+		`T | project k, x | join kind=inner (U | project k, x) on k | project k, x, k1, x1`:                          "| table k x | rename x AS x1 | eval k1=k]",
+		`T | project k, x | join kind=inner (U | project k, x | extend z = x) on k | project k, x, x1, z`:            "| table k x | eval z=x | rename x AS x1 | eval k1=k]",
+		`T | project k, k1, x | join kind=inner (U | project k, x | extend k1 = k) on k | project k, k1, k11, x, x1`: "| table k x | eval k1=k | rename x AS x1, k1 AS k11",
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, want) {
+			t.Errorf("%s: self-check %q, want %s\n%s", q, out.SelfCheck, want, out.Text)
+		}
+	}
+}

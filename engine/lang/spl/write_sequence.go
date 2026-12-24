@@ -100,11 +100,14 @@ func (p *printer) afterSequence() (writable, behind bool) {
 	if at < 0 {
 		return false, false
 	}
+	unread := false
 	for _, st := range p.came[at+1 : p.at+1] {
 		if countsRows(st) {
 			return true, true
 		}
-		if o, is := st.(*plan.Opaque); !isLimit(st) && !(is && o.Lang == plan.SPL) {
+		if o, is := st.(*plan.Opaque); is && o.Lang == plan.SPL {
+			unread = true
+		} else if !isLimit(st) || unread {
 			return false, true
 		}
 	}

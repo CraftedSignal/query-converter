@@ -20,8 +20,9 @@ type reader struct {
 	masked   string
 	q        *plan.Query
 	carriers []*plan.Opaque
-	// internal marks the column lists of fields, which keep the internal
-	// fields although they do not name them.
+	// internal has the column lists of fields, which keep the internal fields
+	// although they do not name them: true where the list does not name the
+	// time, false once it does.
 	internal map[*plan.Project]bool
 	// foreign are runs of lines written as comments of other languages.
 	foreign []plan.Span

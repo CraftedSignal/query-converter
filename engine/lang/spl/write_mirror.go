@@ -65,7 +65,7 @@ func turned(q *plan.Query) (*plan.Query, map[plan.Span]string) {
 			// has its own rule.
 			if note != "" && q.Lang == plan.KQL && lok && rok {
 				if renames, keys, ok := apart(join, left, other); ok && len(renames)+len(keys) > 0 {
-					right.Stages = append(slices.Clip(right.Stages), told(join.Span, renames, keys)...)
+					right.Stages = named(join, right.Stages, renames, keys)
 					note, changed = "", true
 					// The key of the left side has no value in a row of
 					// the right side without a match.
@@ -141,6 +141,45 @@ func apart(join plan.Join, left, right []string) (renames, keys []pair, ok bool)
 	return renames, keys, true
 }
 
+// named are the steps of the right side with those that name its columns: the
+// renames stand in front of a last step that only copies keys, as in front of
+// the copies made here.
+func named(join plan.Join, right []plan.Stage, renames, keys []pair) []plan.Stage {
+	keys = uncopied(right, keys)
+	at := len(right)
+	if at > 0 && onlyCopies(join, right[at-1], renames) {
+		at--
+	}
+	out := append(slices.Clone(right[:at]), told(join.Span, renames, nil)...)
+	return append(append(out, right[at:]...), told(join.Span, nil, keys)...)
+}
+
+// onlyCopies reports a step that copies keys of the join and nothing else, to
+// columns that are not renamed.
+func onlyCopies(join plan.Join, st plan.Stage, renames []pair) bool {
+	x, ok := st.(*plan.Extend)
+	return ok && !slices.ContainsFunc(x.Sets, func(set plan.Assign) bool {
+		return !slices.ContainsFunc(join.Keys, func(k plan.JoinKey) bool { return sameField(set.Value, k.Right) }) ||
+			slices.ContainsFunc(renames, func(r pair) bool { return r.key == set.Name })
+	})
+}
+
+// uncopied are the keys the right side does not copy itself: a reader of Kusto
+// states the copy as the last step of the side where the query reads it.
+func uncopied(right []plan.Stage, keys []pair) []pair {
+	if len(right) == 0 {
+		return keys
+	}
+	last, ok := right[len(right)-1].(*plan.Extend)
+	if !ok {
+		return keys
+	}
+	return slices.DeleteFunc(slices.Clone(keys), func(k pair) bool {
+		return slices.ContainsFunc(last.Sets, func(set plan.Assign) bool { return set.Name == k.key+"1" && sameField(set.Value, k.key) })
+	})
+}
+
+// told are the steps that give the columns their names.
 func told(at plan.Span, renames, keys []pair) []plan.Stage {
 	var out []plan.Stage
 	if len(renames) > 0 {

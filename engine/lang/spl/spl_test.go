@@ -13,13 +13,17 @@ func TestRead(t *testing.T)       { langtest.Reads(t, "testdata/read.txt", Read)
 func TestCorpus(t *testing.T)     { langtest.Corpus(t, plan.SPL, Read) }
 func TestFixedPoint(t *testing.T) { langtest.FixedPoint(t, plan.SPL, Read, Write) }
 
+// writeKQL writes a KQL query as the driver does, which gives no writer the end
+// of an order (lang/README.md, R7a).
+func writeKQL(query string) plan.Result { return Write(plan.OrderKept(kql.Read(query))) }
+
 // TestWrite compares the text written for a KQL query, without the lines that
 // say where the data comes from.
 func TestWrite(t *testing.T) {
 	for _, c := range langtest.Cases(t, "testdata/write.txt") {
 		t.Run(c.Name, func(t *testing.T) {
 			var lines []string
-			for _, line := range strings.Split(Write(kql.Read(c.Input)).Text, "\n") {
+			for _, line := range strings.Split(writeKQL(c.Input).Text, "\n") {
 				if strings.HasPrefix(line, "|") {
 					lines = append(lines, line)
 				}
@@ -40,7 +44,7 @@ func TestWriteTruthText(t *testing.T) {
 		`T | extend g = strcat("is:", true)`,
 	} {
 		noted := false
-		for _, n := range Write(kql.Read(q)).Notes {
+		for _, n := range writeKQL(q).Notes {
 			noted = noted || n.Code == "assumed-definition"
 		}
 		if !noted {
@@ -56,7 +60,7 @@ func TestWriteStable(t *testing.T) {
 		`T | extend k = tostring(bag_keys(x)[0])`,
 		`T | extend k = bag_keys(x)[-1], u = parse_json(x)[0], v = parse_json(x)[-1]`,
 	} {
-		first := Write(kql.Read(q)).Text
+		first := writeKQL(q).Text
 		if again := Write(Read(first)).Text; again != first {
 			t.Errorf("%s:\n first:\n%s\n again:\n%s", q, first, again)
 		}
@@ -215,14 +219,16 @@ func TestReadOrderNotes(t *testing.T) {
 	for q, want := range map[string]struct {
 		code, part string
 	}{
-		`index=a | append [search index=b] | head 3`:                  {"row-order", appended},
-		`index=a | append [search index=b] | dedup host`:              {"row-order", appended},
-		`index=a | append [search index=b] | streamstats count`:       {"row-order", appended},
-		`index=a | append [search index=b] | eval x=1 | accum x`:      {"row-order", appended},
-		`index=a | appendpipe [stats count] | head 3`:                 {"row-order", appended},
-		`index=a | stats count by h | head 3`:                         {"assumed-definition", "is not stated"},
-		`index=a | stats count by h | streamstats count as n`:         {"assumed-definition", "is not stated"},
-		`index=a | join h [search index=b | stats count by h]`:        {"assumed-definition", "is not stated"},
+		`index=a | append [search index=b] | head 3`:             {"row-order", appended},
+		`index=a | append [search index=b] | dedup host`:         {"row-order", appended},
+		`index=a | append [search index=b] | streamstats count`:  {"row-order", appended},
+		`index=a | append [search index=b] | eval x=1 | accum x`: {"row-order", appended},
+		`index=a | appendpipe [stats count] | head 3`:            {"row-order", appended},
+		`index=a | stats count by h | head 3`:                    {"assumed-definition", "is not stated"},
+		`index=a | stats count by h | streamstats count as n`:    {"assumed-definition", "is not stated"},
+		// One row per key: no first match is taken among several.
+		`index=a | join h [search index=b | stats count by h]`:        {},
+		`index=a | join h [search index=b | stats count by h, g]`:     {"assumed-definition", "is not stated"},
 		`index=a | join h [search index=b | append [search index=c]]`: {"row-order", appended},
 		`index=a | join max=0 h [search index=b | stats count by h]`:  {},
 		`index=a | stats count by h | where count>1 | tail 3`:         {"assumed-definition", "is not stated"},
@@ -306,6 +312,110 @@ func TestReadFirstMatchOverwritten(t *testing.T) {
 		}
 		if want == "" && (strings.Contains(said, "sort [") || strings.Contains(said, "order")) || !strings.Contains(said, want) {
 			t.Errorf("%s: want %q\n%s", q, want, said)
+		}
+	}
+}
+
+// joinSide reads the right side of the one join of a query, and gives what the
+// notes say of an order.
+func joinSide(t *testing.T, side string) (string, string) {
+	t.Helper()
+	q := Read("index=a | join k [" + side + "]")
+	for _, st := range q.Root.Stages {
+		if join, ok := st.(*plan.Join); ok {
+			var said []string
+			for _, n := range q.Notes {
+				if strings.Contains(n.Message, "order") {
+					said = append(said, n.Message)
+				}
+			}
+			return plan.Dump(&plan.Query{Lang: plan.SPL, Root: join.Right}), strings.Join(said, "\n")
+		}
+	}
+	t.Fatalf("%s: no join", side)
+	return "", ""
+}
+
+// TestReadFirstMatchInternal checks the first match behind fields, which keeps
+// the internal fields: "By default, the internal fields _raw and _time are
+// included in output"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/fields).
+// The rows of one key differ in them until they are removed.
+func TestReadFirstMatchInternal(t *testing.T) {
+	for side, stated := range map[string]bool{
+		"search index=b | fields k":                                                     true,
+		"search index=b | fields k v":                                                   true,
+		"search index=b | fields + k":                                                   true,
+		"search index=b | fields k | where k=1":                                         true,
+		"search index=b | fields k | eval m=1":                                          true,
+		"search index=b | fields k | fields - _raw":                                     true,
+		"search index=b | table k | append [search index=c] | fields k | fields - _raw": false, // noted, see below
+		"search index=b | fields k | fields - _*":                                       false,
+		"search index=b | fields k | fields - _raw, _time":                              false,
+		"search index=b | fields - _* | fields k":                                       false,
+		"search index=b | fields k | table k":                                           false,
+		"search index=b | table k":                                                      false,
+		"search index=b | table k | fields k":                                           false,
+		"search index=b | dedup x | fields k | fields - _*":                             false,
+		"search index=b | fields k | rename _raw as r | fields - _*":                    true,
+		"search index=b | rename _raw as r | fields k | fields - _*":                    false,
+		"search index=b | table k x | eval _raw=x | fields k":                           true,
+		"| inputlookup l.csv | fields k":                                                false,
+	} {
+		dump, said := joinSide(t, side)
+		// dedup states the order it reads itself, in front of it.
+		if at := strings.LastIndex(dump, "dedup"); at >= 0 {
+			dump = dump[at:]
+		}
+		if got := strings.Contains(dump, "sort [$@time desc nulls-last]"); got != stated {
+			t.Errorf("%s: order stated is %v, want %v\n%s", side, got, stated, dump)
+		}
+		if noted := strings.Contains(side, "append"); noted != (said != "") {
+			t.Errorf("%s: noted %q", side, said)
+		}
+	}
+}
+
+// TestReadFirstMatchSingle checks a side with one row for every join key: "only
+// the first row of the subsearch that matches a row of the main search is
+// returned" chooses among one row, so nothing is to be said of the order.
+func TestReadFirstMatchSingle(t *testing.T) {
+	for side, single := range map[string]bool{
+		"search index=b | stats count by k":                                                     true,
+		"search index=b | stats count":                                                          true,
+		"search index=b | stats count, values(x) as v by k":                                     true,
+		"search index=b | stats count by j | rename j as k":                                     true,
+		"search index=b | stats count by k | where count>1":                                     true,
+		"search index=b | stats count by k | eval m=count*2":                                    true,
+		"search index=b | stats count by k | lookup t k OUTPUT o":                               true,
+		"search index=b | stats count by k | fields k count":                                    true,
+		"search index=b | stats count by k | eventstats sum(count) as s":                        true,
+		"search index=b | stats count by k, h | stats count by k":                               true,
+		"| tstats count where index=b by k":                                                     true,
+		"search index=b | stats count by k, h":                                                  false,
+		"search index=b | stats count by h":                                                     false,
+		"search index=b | stats count by k, h | fields k count":                                 false,
+		"search index=b | stats count, values(x) as v by k | mvexpand v":                        false,
+		"search index=b | stats count by k | eval k=lower(k)":                                   false,
+		"search index=b | stats count by k | rex field=k mode=sed \"s/a/b/g\"":                  false,
+		"search index=b | stats count by k | unknowncommand z":                                  false,
+		"search index=b | stats count by k | append [search index=c]":                           false,
+		"search index=b | stats count, values(v) as v by j | rename j as k | rename count as k": false,
+	} {
+		if dump, said := joinSide(t, side); (said == "") != single || strings.Contains(dump, "sort [") {
+			t.Errorf("%s: one row per key is %v, noted %q\n%s", side, single, said, dump)
+		}
+	}
+}
+
+// TestReadCarriedName checks that the name of a step kept as text behind a
+// transaction is its first word, whatever white space follows it.
+func TestReadCarriedName(t *testing.T) {
+	for step, want := range map[string]string{"head\n2": "head", "sort\t0 _time": "sort", "head 2": "head", "tail\r\n2": "tail"} {
+		q := Read(`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | ` + step)
+		last, ok := q.Root.Stages[len(q.Root.Stages)-1].(*plan.Opaque)
+		if !ok || last.What != want || last.Text != step {
+			t.Errorf("%q: %+v", step, last)
 		}
 	}
 }

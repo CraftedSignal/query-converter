@@ -236,6 +236,7 @@ func (c *command) order() rowOrder {
 		at := orderOf(c.p.Source, c.p.Stages[:o.lost]).time
 		with.Cols = append([]plan.Col{{Span: x.Span, Name: at}}, x.Cols...)
 		c.p.Stages[o.lost] = &with
+		c.r.internal[&with] = false
 		o = orderOf(c.p.Source, c.p.Stages)
 	}
 	return o
@@ -682,7 +683,7 @@ func knownColumns(stages []plan.Stage) ([]string, bool) {
 			case plan.Drop:
 				cols = slices.DeleteFunc(slices.Clone(cols), func(name string) bool {
 					return slices.ContainsFunc(x.Cols, func(c plan.Col) bool {
-						ok, _ := path.Match(c.Name, name)
+						ok, _ := path.Match(spelledName(c.Name), spelledName(name))
 						return ok
 					})
 				})
@@ -783,32 +784,167 @@ func (c *command) firstMatch(right *plan.Pipeline) {
 	}
 }
 
-// anyRowAlike reports a side of a join whose rows of one key are all the same,
-// the keys and fixed values: no order says which of them is taken.
+// anyRowAlike reports a side of a join for which no order says which row a key
+// takes: it has one row per key, or all of its rows of one key are the same, the
+// keys and fixed values.
 func (r *reader) anyRowAlike(join *plan.Join) bool {
+	fixed := map[string]bool{}
+	hidden := hiddenFields(join.Right.Source)
+	// single are the columns that tell every row from every other, and list is
+	// where the stages last name all the columns; -1 where none does.
+	var single []string
+	one, list := false, -1
+	from := join.Right.Start
 	stages := join.Right.Stages
-	if len(stages) == 0 {
-		return false
-	}
-	keep, ok := stages[len(stages)-1].(*plan.Project)
-	if !ok || keep.Mode != plan.Keep {
-		return false
-	}
-	fixed, from := map[string]bool{}, join.Right.Start
-	for _, st := range stages {
+	for i, st := range stages {
 		// A step kept in the text of an earlier translation is not among the
 		// stages yet, and may have written any column.
 		if r.carriedWithin(from, st.Pos().Start) {
 			clear(fixed)
+			hidden, one, list = hiddenFields(nil), false, -1
 		}
-		fixedAfter(fixed, st)
 		from = st.Pos().Start
+		fixedAfter(fixed, st)
+		hidden = r.hiddenAfter(hidden, st)
+		single, one = singleAfter(single, one, st)
+		switch x := st.(type) {
+		case *plan.Project:
+			if x.Mode == plan.Keep {
+				list = i
+			}
+		case *plan.Aggregate:
+			if x.Scope == plan.PerGroup {
+				list = i
+			}
+		}
 	}
+	isKey := func(name string) bool {
+		return slices.ContainsFunc(join.Keys, func(k plan.JoinKey) bool { return k.Right == name })
+	}
+	if one && !slices.ContainsFunc(single, func(name string) bool { return !isKey(name) }) {
+		return true
+	}
+	if list < 0 || len(hidden) > 0 {
+		return false
+	}
+	columns, known := knownColumns(stages[list:])
 	// The rows that match share their key, however it was computed.
-	for _, k := range join.Keys {
-		fixed[k.Right] = true
+	return known && !slices.ContainsFunc(columns, func(name string) bool { return !fixed[name] && !isKey(name) })
+}
+
+// hiddenFields are the internal fields the rows of a source have: "By default,
+// the internal fields _raw and _time are included in output". Those of a lookup
+// file have none.
+func hiddenFields(source *plan.Source) []string {
+	if source != nil && source.Origin != nil && source.Origin.Lang == plan.SPL && lookupFile.MatchString(source.Origin.Text) {
+		return nil
 	}
-	return !slices.ContainsFunc(keep.Cols, func(c plan.Col) bool { return c.Glob || !fixed[c.Name] })
+	return []string{timeField, "_raw"}
+}
+
+// hiddenAfter follows the fields that a list of columns does not name, the
+// internal ones and those renamed from them, through a stage.
+func (r *reader) hiddenAfter(hidden []string, st plan.Stage) []string {
+	switch x := st.(type) {
+	case *plan.Filter, *plan.Sort, *plan.Top, *plan.Limit, *plan.Dedup:
+		return hidden
+	case *plan.Aggregate:
+		if x.Scope == plan.PerGroup {
+			return nil
+		}
+		return hidden
+	case *plan.Extend, *plan.Extract, *plan.Lookup, *plan.Expand:
+		out := slices.Clone(hidden)
+		names, _ := plan.Defines(st)
+		for _, name := range names {
+			if name = spelledName(name); internalName(name) && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+		return out
+	case *plan.Project:
+		_, fields := r.internal[x]
+		switch {
+		case x.Mode == plan.Keep && !fields:
+			return nil
+		case x.Mode == plan.Keep:
+			return slices.DeleteFunc(slices.Clone(hidden), func(name string) bool { return !internalName(name) })
+		case x.Mode == plan.Rename:
+			out := slices.Clone(hidden)
+			for _, c := range x.Cols {
+				if from, ok := c.From.(*plan.Field); ok {
+					if at := slices.Index(out, spelledName(from.Name)); at >= 0 {
+						out[at] = spelledName(c.Name)
+					}
+				}
+			}
+			return out
+		case x.Mode == plan.Drop:
+			return slices.DeleteFunc(slices.Clone(hidden), func(name string) bool {
+				return slices.ContainsFunc(x.Cols, func(c plan.Col) bool {
+					ok, _ := path.Match(spelledName(c.Name), name)
+					return ok
+				})
+			})
+		}
+		return hidden
+	}
+	return hiddenFields(nil)
+}
+
+// internalName reports a name with "the leading underscore [that] is reserved
+// for names of internal fields".
+func internalName(name string) bool { return strings.HasPrefix(name, "_") }
+
+// singleAfter follows the columns that tell every row from every other through
+// a stage: those a grouping is by. ok is false where there are none.
+func singleAfter(single []string, ok bool, st plan.Stage) ([]string, bool) {
+	switch x := st.(type) {
+	case *plan.Filter, *plan.Sort, *plan.Top, *plan.Limit, *plan.Dedup:
+		return single, ok
+	case *plan.Aggregate:
+		if x.Scope != plan.PerGroup {
+			break
+		}
+		single = nil
+		for _, k := range x.Keys {
+			single = append(single, k.Name)
+		}
+		return single, true
+	case *plan.Project:
+		switch {
+		case x.Mode == plan.Keep || x.Mode == plan.Drop:
+			// A column left out still told the rows apart: it is no key of
+			// the join.
+			return single, ok
+		case x.Mode == plan.Rename:
+			moved := slices.Clone(single)
+			for _, c := range x.Cols {
+				from, field := c.From.(*plan.Field)
+				if !field || c.Glob || slices.Contains(single, c.Name) {
+					return nil, false
+				}
+				if at := slices.Index(single, from.Name); at >= 0 {
+					moved[at] = c.Name
+				}
+			}
+			return moved, ok
+		}
+	case *plan.Extend, *plan.Extract, *plan.Lookup:
+	default:
+		return nil, false
+	}
+	names, all := plan.Defines(st)
+	if agg, is := st.(*plan.Aggregate); is {
+		all = false
+		for _, a := range agg.Aggs {
+			names = append(names, a.Name)
+		}
+	}
+	if all || slices.ContainsFunc(names, func(name string) bool { return slices.Contains(single, name) }) {
+		return nil, false
+	}
+	return single, ok
 }
 
 // fixedAfter follows the columns that hold one value in every row through a
