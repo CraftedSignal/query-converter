@@ -100,16 +100,25 @@ func defaultOrder(lang string) timeOrder {
 // byTime is the order that sort keys put rows in, otherOrder when it is not an
 // order by the time of the event alone.
 func byTime(keys []plan.SortKey) timeOrder {
-	if len(keys) != 1 {
-		return otherOrder
-	}
-	if _, ok := keys[0].Value.(*plan.EventTime); !ok {
+	if len(keys) != 1 || !isEventTime(keys[0].Value) {
 		return otherOrder
 	}
 	if keys[0].Desc {
 		return descending
 	}
 	return ascending
+}
+
+// isEventTime reports whether e is the time of the event: the plan's own node,
+// or, while a query is being read, the field EQL names it by.
+func isEventTime(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.EventTime:
+		return true
+	case *plan.Field:
+		return x.Name == plan.TimeName || x.Name == eventTimeField
+	}
+	return false
 }
 
 // orderAfter is the order of the rows once the stages of a language's query
@@ -254,6 +263,29 @@ func filtersOnly(group []plan.Stage) bool {
 	return true
 }
 
+// unused finds a step that holds a sort newest first whose limit is not
+// written: the sort only picked the rows of that limit, so without the limit
+// it would vanish. It returns -1 when there is none.
+func unused(taken [][]plan.Stage) int {
+	at := -1
+	for i, group := range taken {
+		for _, stage := range group {
+			switch st := stage.(type) {
+			case *plan.Sort:
+				at = -1 // a later sort replaces the order
+				if byTime(st.Keys) == descending {
+					at = i
+				}
+			case *plan.Limit:
+				if rows(st.N) {
+					at = -1
+				}
+			}
+		}
+	}
+	return at
+}
+
 // render writes the taken steps: the filters before the first pipe joined
 // into the event query (a plan read from EQL keeps them apart), then pipes.
 func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Writer) (string, int, *emit.Cannot) {
@@ -266,6 +298,9 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		return "any where true", -1, nil
 	}
 	own := q.Lang == plan.EQL
+	if at := unused(taken); at >= 0 && !own {
+		return "", at, emit.No(plan.NoEquivalent, stepName(&plan.Sort{}))
+	}
 	out := &writer{lang: q.Lang, stages: q.Root.Stages, emit: w}
 	var lines []string
 	next := 0
@@ -590,6 +625,12 @@ func (w *writer) pipe(group, done []plan.Stage) (string, int, *emit.Cannot) {
 				return one("", nil)
 			}
 		}
+		// The order "unique" works in without a sort pipe.
+		if len(group) > 1 && byTime(st.Keys) == ascending {
+			if dedup, ok := group[1].(*plan.Dedup); ok && dedup.Span == st.Span {
+				return one("", nil)
+			}
+		}
 		return one(w.sortPipe(st))
 	case *plan.Dedup:
 		if st.N != "" || !st.KeepMissing {
@@ -625,7 +666,7 @@ func (w *writer) sortPipe(s *plan.Sort) (string, *emit.Cannot) {
 // source that has them newest first.
 func (w *writer) ordered(span plan.Span, order timeOrder) {
 	if order == descending {
-		w.note(span, plan.NoteRowOrder, "The source orders these events newest first; EQL lists the ones it keeps oldest first.")
+		w.note(span, plan.NoteListOrder, "The source orders these events newest first; EQL lists the ones it keeps oldest first.")
 	}
 }
 

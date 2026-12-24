@@ -366,6 +366,7 @@ any where a == 1
 eql
 source none
 filter (eq $a 1)
+sort [$@time asc nulls-first]
 dedup keep-missing [$b]
 top 2 [$@time asc nulls-last]
 sort [$c asc nulls-last]
@@ -400,6 +401,7 @@ any where a == 1 | unique pid parent.pid
 eql
 source none
 filter (eq $a 1)
+sort [$@time asc nulls-first]
 dedup keep-missing [$pid $parent.pid]
 
 @@ case: unique_count counts per key and keeps the first event
@@ -568,6 +570,7 @@ any where @timestamp > "2024-01-01" or `@timestamp` == null | unique @timestamp 
 eql
 source none
 filter (or (gt $@time "2024-01-01") (isnull $@time))
+sort [$@time asc nulls-first]
 dedup keep-missing [$@time]
 sort [$@time asc nulls-last]
 
@@ -645,3 +648,22 @@ any where ?a[3] == null or a[3] != "x"
 eql
 source none
 filter (or (isnull (index $a 3)) (not! (eq (index $a 3) "x")))
+
+@@ case: a sort by @timestamp is an order by time, so tail takes the latest of it
+any where a == 1 | sort @timestamp | tail 2
+@@ plan
+eql
+source none
+filter (eq $a 1)
+sort [$@time asc nulls-last]
+top 2 [$@time desc nulls-last]
+sort [$@time asc nulls-first]
+
+@@ case: unique keeps the earliest event of each value, so the order it works in is said
+any where a == 1 | unique b
+@@ plan
+eql
+source none
+filter (eq $a 1)
+sort [$@time asc nulls-first]
+dedup keep-missing [$b]

@@ -30,6 +30,24 @@ func (r *reader) inTimeOrder() bool {
 	return orderAfter(plan.EQL, stages) == ascending
 }
 
+// oldestFirst is the sort by the time of the event, oldest first. The event
+// time is never missing, so where rows without it go says nothing; "first" is
+// what KQL says by itself for ascending order.
+func oldestFirst(at plan.Span) *plan.Sort {
+	return &plan.Sort{Span: at, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Nulls: plan.NullsFirst}}}
+}
+
+// sortedByTime reports whether the last step so far is a sort by the time of
+// the event, oldest first.
+func (r *reader) sortedByTime() bool {
+	stages := r.q.Root.Stages
+	if len(stages) == 0 {
+		return false
+	}
+	s, ok := stages[len(stages)-1].(*plan.Sort)
+	return ok && byTime(s.Keys) == ascending
+}
+
 // pipe reads one pipe; later are the segments after it.
 func (r *reader) pipe(toks []token, later [][]token) {
 	if len(toks) == 0 {
@@ -52,17 +70,10 @@ func (r *reader) pipe(toks []token, later [][]token) {
 			// inferred from the pipes being applied in order; the page does
 			// not say it.
 			if r.inTimeOrder() {
-				byTime := func(desc bool) []plan.SortKey {
-					return []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: desc, Nulls: plan.NullsLast}}
-				}
-				r.add(&plan.Top{Span: at, N: args[0].text, Keys: byTime(name == "tail")})
-				if name == "tail" {
-					// The event time is never missing, so where rows
-					// without it go says nothing; "first" is what KQL says
-					// by itself for ascending order.
-					keys := byTime(false)
-					keys[0].Nulls = plan.NullsFirst
-					r.add(&plan.Sort{Span: at, Keys: keys})
+				newest := name == "tail"
+				r.add(&plan.Top{Span: at, N: args[0].text, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: newest, Nulls: plan.NullsLast}}})
+				if newest {
+					r.add(oldestFirst(at))
 				}
 				return
 			}
@@ -158,7 +169,15 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 	}
 	values := r.values(nodes)
 	if name == "unique" {
-		return []plan.Stage{&plan.Dedup{Span: at, Keys: values, KeepMissing: true}}, true
+		dedup := &plan.Dedup{Span: at, Keys: values, KeepMissing: true}
+		// "unique" returns "the first matching result", and "Unless a sort
+		// pipe exists before it, events will be ordered chronologically"
+		// (the EQL pipe reference). Other languages have other orders of
+		// their own, so the order is said.
+		if r.inTimeOrder() && !r.sortedByTime() {
+			return []plan.Stage{oldestFirst(at), dedup}, true
+		}
+		return []plan.Stage{dedup}, true
 	}
 	columns := countColumns[name]
 	// count names its group column "key", not after the field.

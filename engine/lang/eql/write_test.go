@@ -18,6 +18,21 @@ import (
 // Regular expressions: Lucene has no anchors and no "\b", and "regex" matches
 // the whole value, so an anchor or a word boundary beside plain text is
 // written as what may stand there.
+// notCompared are the queries whose correct result the comparison does not
+// yet take for the source.
+var notCompared = map[string]bool{
+	// SPL's "sort" keeps 10000 rows, so the source holds two limits by time;
+	// the comparison does not take them for the smaller one.
+	`index=x a=1 | sort _time | head 5`:              true,
+	`index=x a=1 | sort - _time | head 100 | head 5`: true,
+	// LEQL lists newest first without saying so in the plan; EQL's "tail"
+	// says it.
+	`where(a=1) limit(5)`: true,
+	// "\r?$" is written "(\r)?", which reads back as another regex text.
+	`T | where c matches regex @"a(\r?$)"`:   true,
+	`T | where c matches regex @"a(-|\r?$)"`: true,
+}
+
 func TestWriteForms(t *testing.T) {
 	const word = `[^0-9A-Za-z_]`
 	for _, c := range []struct {
@@ -26,7 +41,7 @@ func TestWriteForms(t *testing.T) {
 		carried       string   // what is kept as text for a lossy reason, comma-separated
 		not           string   // text the result must not have
 		note          string   // a note the result has
-		quiet         bool     // no row-order note
+		quiet         bool     // no note about the order of rows
 	}{
 		{source: "kql", query: `T | where u == "a" | top 10 by TimeGenerated desc`, want: []string{"\n| tail 10"}},
 		{source: "kql", query: `T | where u == "a" | top 10 by TimeGenerated asc`, want: []string{"\n| head 10"}},
@@ -59,6 +74,11 @@ func TestWriteForms(t *testing.T) {
 		{source: "kql", query: `T | where c matches regex @"ab?\b"`, carried: "regex-syntax"},
 		{source: "kql", query: `T | where c matches regex @"a(\s|$)b"`, carried: "regex-syntax"},
 
+		// Nothing of the source vanishes: a sort that only picked the rows of
+		// a limit is carried when the limit is.
+		{source: "kql", query: `T | where u == "a" | sort by TimeGenerated desc | where b == "2" | take 3000000000`, carried: "sort,after-carried-step", not: "| head"},
+		{source: "kql", query: `T | where u == "a" | sort by TimeGenerated desc | where b matches regex @"\Bx" | take 5`, carried: "sort,regex-syntax,after-carried-step", not: "| tail"},
+
 		// Limits: head is the N earliest and tail the N latest events, listed
 		// oldest first. A limit of rows in no stated order asks for any N rows, so
 		// the N earliest answer it; an order by anything else has no pipe.
@@ -66,15 +86,15 @@ func TestWriteForms(t *testing.T) {
 		{source: "kql", query: `T | where u == "a" | take 100 | take 5`, want: []string{"\n| head 5"}, not: "head 100", quiet: true},
 		{source: "kql", query: `T | where u == "a" | sort by b, TimeGenerated asc | take 5`, carried: "sort,after-carried-step", not: "| head"},
 		{source: "kql", query: `T | where u == "a" | top 5 by b`, carried: "top"},
-		{source: "kql", query: `T | where u == "a" | top 100 by TimeGenerated desc | take 5`, want: []string{"\n| tail 5"}, not: "head", note: "row-order"},
-		{source: "kql", query: `T | where u == "a" | sort by TimeGenerated desc | take 100 | take 5`, want: []string{"\n| tail 5"}, not: "head", note: "row-order"},
+		{source: "kql", query: `T | where u == "a" | top 100 by TimeGenerated desc | take 5`, want: []string{"\n| tail 5"}, not: "head", note: "list-order"},
+		{source: "kql", query: `T | where u == "a" | sort by TimeGenerated desc | take 100 | take 5`, want: []string{"\n| tail 5"}, not: "head", note: "list-order"},
 		{source: "kql", query: `T | where u == "a" | sort by TimeGenerated asc | take 5`, want: []string{"\n| head 5"}},
 		{source: "kql", query: `T | where u == "a" | sort by b | take 5`, carried: "sort,after-carried-step", not: "| head"},
-		{source: "spl", query: `index=x a=1 | head 5`, want: []string{"\n| tail 5"}, not: "| head", note: "row-order"},
-		{source: "spl", query: `index=x a=1 | tail 5`, want: []string{"\n| head 5"}, not: "| tail", note: "row-order"},
-		{source: "spl", query: `index=x a=1 | sort - _time | head 100 | head 5`, want: []string{"\n| tail 5"}, not: "| head", note: "row-order"},
+		{source: "spl", query: `index=x a=1 | head 5`, want: []string{"\n| tail 5"}, not: "| head", note: "list-order"},
+		{source: "spl", query: `index=x a=1 | tail 5`, want: []string{"\n| head 5"}, not: "| tail", quiet: true},
+		{source: "spl", query: `index=x a=1 | sort - _time | head 100 | head 5`, want: []string{"\n| tail 5"}, not: "| head", note: "list-order"},
 		{source: "spl", query: `index=x a=1 | sort _time | head 5`, want: []string{"\n| head 5"}, not: "tail"},
-		{source: "leql", query: `where(a=1) limit(5)`, want: []string{"\n| tail 5"}, not: "| head", note: "row-order"},
+		{source: "leql", query: `where(a=1) limit(5)`, want: []string{"\n| tail 5"}, not: "| head", note: "list-order"},
 		{source: "eql", query: "any where a == 1\n| tail 100\n| head 5", want: []string{"\n| tail 100\n| head 5"}, not: "sort"},
 		// "\b.*" at the open end of a search is the boundary alone.
 		{source: "kql", query: `T | where c matches regex @"foo\b.*"`, want: []string{`c regex ".*foo(` + word + `.*)?"`}},
@@ -88,6 +108,10 @@ func TestWriteForms(t *testing.T) {
 		{source: "kql", query: `T | where isnull(parse_json(F).k)`, want: []string{`?F.k == null`}, note: "stored-json"},
 		{source: "kql", query: `T | where parse_json(F)[0].a == "x"`, carried: "index"},
 		{source: "kql", query: `T | extend P = strcat(F, "") | where parse_json(P).a == "x"`, carried: "extend,after-carried-step"},
+		// "unique" keeps the first event in time, SPL's "dedup" the first in
+		// its search order, which is the newest.
+		{source: "eql", query: `any where a == 1 | unique b`, want: []string{"| unique b"}, not: "sort"},
+
 		// length() counts UTF-16 units.
 		{source: "kql", query: `T | where strlen(a) > 5`, want: []string{`length(a) > 5`}, note: "function-nuance"},
 		{source: "eql", query: `any where length(a) > 5`, want: []string{`length(a) > 5`}, note: "function-nuance"},
@@ -118,15 +142,11 @@ func TestWriteForms(t *testing.T) {
 			}
 		}
 		for _, note := range out.Notes {
-			if c.quiet && note.Code == plan.NoteRowOrder {
+			if c.quiet && (note.Code == plan.NoteRowOrder || note.Code == plan.NoteListOrder) {
 				t.Errorf("%s %s: note %s (%s)\n%s", c.source, c.query, note.Code, out.Difference, out.Text)
 			}
-			// The comparison does not take every equivalence (a brace written
-			// bare, rows listed in another order of time, the earliest N for a
-			// limit of no stated order); those rules belong to plan. What it
-			// says is logged.
-			if note.Code == plan.NoteNotConfirmed {
-				t.Logf("%s %s: not confirmed (%s)\n%s", c.source, c.query, out.Difference, out.Text)
+			if note.Code == plan.NoteNotConfirmed && !notCompared[c.query] {
+				t.Errorf("%s %s: not confirmed (%s)\n%s", c.source, c.query, out.Difference, out.Text)
 			}
 		}
 	}
