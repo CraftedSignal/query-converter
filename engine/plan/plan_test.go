@@ -15,6 +15,14 @@ import (
 //  3. NNF: strictness survives De Morgan; not(not! X) is "missing or X".
 //  4. InlineLets: scalar, literal list, tabular source and function call are
 //     replaced; a shadowed name stays; an unused binding is reported. A
+//     table named as a column is the table where only a table can stand (a
+//     source), is referred to where either can (the list of in and has_any,
+//     an argument of an unknown function or of a source) and is the column
+//     where only a column can (a comparison, what stands before has_any).
+//     A sub-query in the value of a binding reads the bindings before it.
+//     The one list of all values of a column is in over the rows of that
+//     column; a list per key, of a size, with a condition, beside every
+//     row or of a computed value is not. A
 //     binding whose value went only into an unused binding is unused too: its
 //     text is in no output, so a writer has to carry it. A chain the query
 //     does use is replaced through, and none of it is reported.
@@ -793,6 +801,207 @@ filter has_any($x $column)
 
 // A name bound twice: what comes after reads the second binding. The first
 // one is unused unless something between the two read it.
+// A binding that is a table. The expectations are worked out by hand from
+// what Kusto says of the names:
+//
+//   - A source is a table: where a source names a binding, it is that
+//     binding, also where a step makes a column of the same name (a column
+//     is no source).
+//   - A table is no value of a row: a field of that name in a comparison is
+//     the column. In the list of an in, of has_any and of has_all and as the
+//     argument of a function the plan does not know, a table can stand as
+//     well as a column ("Each expression can be a scalar value or a tabular
+//     expression that produces a set of values", in operator and has_any
+//     operator; what stands before has_any is "The column by which to
+//     filter"): the binding
+//     stays, with the step that reads it.
+//   - toscalar "Returns a scalar constant value of the evaluated
+//     expression", and make_set and make_list give the values of a column
+//     as one list. in over that list ("Nested arrays are flattened into a
+//     single list of values") is in over the rows of that column ("a
+//     tabular expression that produces a set of values. If a tabular
+//     expression has multiple columns, the first column is used").
+func TestInlineLetsTables(t *testing.T) {
+	from := func(table string, stages ...Stage) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{table}}, Stages: stages}
+	}
+	bound := func(name string) *Pipeline { return &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{name}}} }
+	joined := func(name string) Stage {
+		return &Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bound(name)}
+	}
+	// ips: every k of U with the list of its addresses, in a column L.
+	ips := func() *Pipeline {
+		return from("U", &Aggregate{Keys: []Key{{Name: "k"}}, Aggs: []Agg{{Name: "L", Fn: AggValues, Native: "make_set", Args: []Expr{F("ip")}}}})
+	}
+	const ipsText = `{source named [U] | aggregate by [k] [L=values($ip)]}`
+	// all: one row with one value made of the k of every row of U that has
+	// n above 1; change makes it another aggregation.
+	all := func(fn string, change ...func(*Agg)) *Pipeline {
+		agg := Agg{Name: "s", Fn: fn, Native: fn, Args: []Expr{F("k")}}
+		for _, c := range change {
+			c(&agg)
+		}
+		p := from("U", &Filter{Cond: num("n", "gt", "1")})
+		p.Stages = append(p.Stages, &Aggregate{Aggs: []Agg{agg}})
+		return p
+	}
+	unknown := func(args ...Expr) Expr { return &Call{Native: "f", Lang: KQL, Args: args} }
+	// takes: a function that returns the table it is given.
+	takes := func() *Let {
+		return &Let{Name: "f", Params: []Param{{Name: "t", Type: "(k:string)"}}, Table: bound("t")}
+	}
+	called := func(arg string, stages ...Stage) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"f"}, Args: []Expr{F(arg)}}, Stages: stages}
+	}
+	hasAny := func(fn string, list Expr) Stage {
+		return &Filter{Cond: &Call{Fn: fn, Native: fn, Args: []Expr{F("x"), list}}}
+	}
+	cases := []struct {
+		name string
+		lets []*Let
+		root *Pipeline
+		want string
+	}{
+		{"a binding named as a column it makes, read as a source and as that column",
+			[]*Let{{Name: "L", Table: ips()}},
+			from("T", joined("L"), &Filter{Cond: num("L", "gt", "2")}),
+			"source named [T]\njoin inner on [k=k] " + ipsText + "\nfilter (gt $L 2)\n"},
+		{"the same binding as the source of the query",
+			[]*Let{{Name: "L", Table: ips()}},
+			&Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"L"}}, Stages: []Stage{&Filter{Cond: num("L", "gt", "2")}}},
+			"source named [U]\naggregate by [k] [L=values($ip)]\nfilter (gt $L 2)\n"},
+		{"the same name in the list of an in: a table or a column",
+			[]*Let{{Name: "L", Table: ips()}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("L")}}}),
+			"let L = " + ipsText + "\nsource named [T]\nfilter (in $x [$L])\n"},
+		{"the same name in the list of has_any",
+			[]*Let{{Name: "L", Table: ips()}},
+			from("T", &Filter{Cond: &Call{Fn: FnHasAny, Native: "has_any", Args: []Expr{F("x"), F("L")}}}),
+			"let L = " + ipsText + "\nsource named [T]\nfilter has_any($x $L)\n"},
+		{"the same name as a source and as the argument of a function that is not known",
+			[]*Let{{Name: "L", Table: ips()}},
+			from("T", joined("L"), &Filter{Cond: unknown(F("ip"), F("L"))}),
+			"let L = " + ipsText + "\nsource named [T]\njoin inner on [k=k] " + ipsText + "\nfilter ?kql:f($ip $L)\n"},
+		{"a binding of a value named as a column stays, as before",
+			[]*Let{{Name: "L", Value: &Lit{Kind: Int, Text: "1"}}},
+			from("T", &Extend{Sets: []Assign{{Name: "L", Value: F("z")}}}, &Filter{Cond: num("L", "gt", "2")}),
+			"let L = 1\nsource named [T]\nextend L=$z\nfilter (gt $L 2)\n"},
+
+		{"a table read inside the value of another binding",
+			[]*Let{
+				{Name: "B", Table: from("U", &Filter{Cond: num("n", "gt", "1")})},
+				{Name: "Top", Value: &Scalar{Sub: &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"B"}}, Stages: []Stage{&Aggregate{Aggs: []Agg{{Name: "m", Fn: AggMax, Native: "max", Args: []Expr{F("n")}}}}}}}},
+			},
+			from("T", &Filter{Cond: &Cmp{Op: Gt, L: F("x"), R: F("Top")}}),
+			"source named [T]\nfilter (gt $x (scalar {source named [U] | filter (gt $n 1) | aggregate by [] [m=max($n)]}))\n"},
+
+		{"in over the list of the values of a column",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues)}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (inquery $x {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+		{"in over the list of every value of a column, letter case ignored",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggList)}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}, CI: true}}),
+			"source named [T]\nfilter (inquery~ $x {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+		{"in over that list without a binding",
+			nil,
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{&Scalar{Sub: all(AggValues)}}}}),
+			"source named [T]\nfilter (inquery $x {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+		// The greatest value is one value, not a list of the column's.
+		{"in over one value of a sub-query",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggMax)}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (in $x [(scalar {source named [U] | filter (gt $n 1) | aggregate by [] [s=max($k)]})])\n"},
+		// make_set(k, 2) keeps two values at most: not every row of k.
+		{"in over a list of a limited size",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues, func(a *Agg) { a.Max = "2" })}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (in $x [(scalar {source named [U] | filter (gt $n 1) | aggregate by [] [s=values($k) max 2]})])\n"},
+		// make_set_if(k, a == 1) lists the k of some rows only.
+		{"in over a list of the values of some rows",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues, func(a *Agg) { a.Cond = num("a", "eq", "1") })}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (in $x [(scalar {source named [U] | filter (gt $n 1) | aggregate by [] [s=values($k) if (eq $a 1)]})])\n"},
+		// A list for every key is a list of lists; the first row's list is
+		// what toscalar takes.
+		{"in over the list of one group",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: from("U", &Aggregate{Keys: []Key{{Name: "g"}}, Aggs: []Agg{{Name: "s", Fn: AggValues, Native: "make_set", Args: []Expr{F("k")}}}})}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (in $x [(scalar {source named [U] | aggregate by [g] [s=values($k)]})])\n"},
+
+		// f(U) as a source is a call of the binding: a column is no source.
+		{"a function over a table, named as a column a step makes, called as the source",
+			[]*Let{takes()},
+			called("U", &Extend{Sets: []Assign{{Name: "f", Value: F("z")}}}),
+			"let f(t:(k:string)) = {source let t}\nsource let f args [$U]\nextend f=$z\n"},
+		// f(L): what a function takes as a table is the binding, also
+		// where a step makes a column of that name.
+		{"a binding named as a column it makes, given to a function that takes a table",
+			[]*Let{{Name: "L", Table: ips()}, takes()},
+			called("L"),
+			"let L = " + ipsText + "\nlet f(t:(k:string)) = {source let t}\nsource let f args [$L]\n"},
+		{"a table read inside the test of a function binding",
+			[]*Let{
+				{Name: "B", Table: from("U", &Filter{Cond: num("n", "gt", "1")})},
+				{Name: "listed", Params: []Param{{Name: "v", Type: "string"}},
+					Value: &InQuery{X: F("v"), Sub: &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"B"}}, Stages: []Stage{&Project{Mode: Keep, Cols: []Col{{Name: "k"}}}}}}},
+			},
+			from("T", &Filter{Cond: &Call{Native: "listed", Lang: KQL, Args: []Expr{F("src")}}}),
+			"source named [T]\nfilter (inquery $src {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+
+		// The list is put beside every row: the first column of the first
+		// row, which toscalar takes, is a column of U.
+		{"in over rows that each carry the list",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: from("U", &Aggregate{Scope: PerRow, Aggs: []Agg{{Name: "s", Fn: AggValues, Native: "values", Args: []Expr{F("k")}}}})}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (in $x [(scalar {source named [U] | aggregate per-row by [] [s=values($k)]})])\n"},
+		// make_set(tolower(k)) lists a computed value: its rows are not
+		// those of a column.
+		{"in over the list of a computed value",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: from("U", &Aggregate{Aggs: []Agg{{Name: "s", Fn: AggValues, Native: "make_set", Args: []Expr{&Call{Fn: FnLower, Native: "tolower", Args: []Expr{F("k")}}}}}})}}},
+			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
+			"source named [T]\nfilter (in $x [(scalar {source named [U] | aggregate by [] [s=values(lower($k))]})])\n"},
+
+		// The greatest value is one term.
+		{"has_any over one value of a sub-query",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggMax)}}},
+			from("T", hasAny(FnHasAny, F("S"))),
+			"source named [T]\nfilter has_any($x (scalar {source named [U] | filter (gt $n 1) | aggregate by [] [s=max($k)]}))\n"},
+		// has_all asks for every item, a test over the rows of a
+		// sub-query for one of them.
+		{"has_all over the list of the values of a column",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues)}}},
+			from("T", hasAny(FnHasAll, F("S"))),
+			"source named [T]\nfilter has_all($x (scalar {source named [U] | filter (gt $n 1) | aggregate by [] [s=values($k)]}))\n"},
+	}
+	for _, c := range cases {
+		got := InlineLets(&Query{Lang: KQL, Lets: c.lets, Root: c.root})
+		if dump := Dump(got.Query); dump != "kql\n"+c.want {
+			t.Errorf("%s:\n got\n%s\n want\nkql\n%s", c.name, dump, c.want)
+		}
+		if len(got.Unused) != 0 {
+			t.Errorf("%s: unused bindings %v, want none", c.name, got.Unused)
+		}
+	}
+
+	// Of the kept binding: the step that may read it counts as a use of
+	// it, the join that has its steps in place does not.
+	kept := InlineLets(&Query{Lang: KQL, Lets: []*Let{{Name: "L", Table: ips()}},
+		Root: from("T", joined("L"), &Filter{Cond: unknown(F("ip"), F("L"))})}).Query
+	if names := LetNames(kept); UsesLet(kept.Root.Stages[0], names) || !UsesLet(kept.Root.Stages[1], names) {
+		t.Errorf("uses of the kept binding: join %v, test %v; want false, true",
+			UsesLet(kept.Root.Stages[0], names), UsesLet(kept.Root.Stages[1], names))
+	}
+
+	// What stands before has_any is the column: no table stands there,
+	// so nothing refers to the binding.
+	before := InlineLets(&Query{Lang: KQL, Lets: []*Let{{Name: "L", Table: ips()}},
+		Root: from("T", &Extend{Sets: []Assign{{Name: "L", Value: F("z")}}}, &Filter{Cond: &Call{Fn: FnHasAny, Native: "has_any", Args: []Expr{F("L"), F("other")}}})})
+	if dump, want := Dump(before.Query), "kql\nsource named [T]\nextend L=$z\nfilter has_any($L $other)\n"; dump != want || len(before.Unused) != 1 {
+		t.Errorf("a column before has_any:\n got (%d unused)\n%s\n want (1 unused)\n%s", len(before.Unused), dump, want)
+	}
+}
+
 func TestInlineLetsBoundAgain(t *testing.T) {
 	number := func(text string) Expr { return &Lit{Kind: Int, Text: text} }
 	above := func(field, name string) Expr { return &Cmp{Op: Gt, L: F(field), R: F(name)} }

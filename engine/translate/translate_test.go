@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craftedsignal/query-converter/engine/lang/langtest"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
@@ -1014,5 +1015,31 @@ func TestNoteOfCarriedStep(t *testing.T) {
 		if shown, carried := about(plan.Sigma); !carried || shown {
 			t.Errorf("%s -> sigma: step carried = %v, note shown = %v; want carried and no note", c.query, carried, shown)
 		}
+	}
+}
+
+// A query asks what it asks: every real query, compared with its own text,
+// is the same query. A difference here is a fault of the comparison, a rule
+// that reads the one side another way than the other; three real Kusto
+// queries with bindings once differed from themselves.
+func TestRealQueriesAgreeWithThemselves(t *testing.T) {
+	const shown = 3
+	for _, lang := range []string{plan.Sigma, plan.KQL, plan.SPL, plan.EQL, plan.FQL, plan.LEQL} {
+		t.Run(lang, func(t *testing.T) {
+			queries := langtest.Queries(t, lang)
+			differ := 0
+			for _, query := range queries {
+				agreement, difference := Agree(lang, query, lang, query)
+				if agreement != Differs {
+					continue
+				}
+				if differ++; differ <= shown {
+					t.Errorf("differs from itself (%s):\n%s", difference, query)
+				}
+			}
+			if differ > shown {
+				t.Errorf("%d of %d queries differ from themselves", differ, len(queries))
+			}
+		})
 	}
 }

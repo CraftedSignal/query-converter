@@ -1,5 +1,7 @@
 package plan
 
+import "slices"
+
 // Inlined is the result of InlineLets.
 type Inlined struct {
 	// Query is a copy in which the uses of bindings are replaced by their
@@ -21,10 +23,17 @@ type Inlined struct {
 //     its source and stages come first, then the stages of the pipeline;
 //   - "x in (Name)" becomes a list test when Name is bound to a literal list
 //     and a sub-query test when Name is tabular; has_any and has_all over a
-//     literal list become Or and And of term tests.
+//     literal list become Or and And of term tests;
+//   - "x in (v)" where v is the one list of the values of a column that a
+//     sub-query makes of all its rows becomes a sub-query test over that
+//     column (rowsOfList).
 //
-// A binding is left alone when it could not be read, when a step defines a
-// field of the same name, or when it has a tabular parameter.
+// A binding is left alone when it could not be read, when it has a tabular
+// parameter, or when a step defines a field of the same name. For a tabular
+// binding that last rule holds only where a table and a column can both
+// stand (tableUses): a source is the binding, since a column is no source,
+// and a field in any other place is the column, since a table is no value of
+// a row.
 func InlineLets(q *Query) Inlined {
 	in := inliner{lets: map[string]*Let{}, shadowed: map[string]bool{}}
 	in.collectDefined(q.Root)
@@ -47,58 +56,74 @@ func InlineLets(q *Query) Inlined {
 		}
 		return plainTest(out)
 	}
+	// A sub-query in the value of a binding reads the bindings before it, as
+	// one in a step does.
+	value := func(e Expr) Expr {
+		return Map(e, func(n Expr) Expr {
+			switch x := n.(type) {
+			case *InQuery:
+				x.Sub = in.splice(x.Sub)
+			case *Scalar:
+				x.Sub = in.splice(x.Sub)
+			}
+			return placed(n)
+		})
+	}
 	out := *q
 	out.Lets = nil
 	var all []*Let
 	inlinable := map[*Let]bool{}
 	for _, let := range q.Lets {
 		c := *let
-		c.Value = Map(let.Value, placed)
+		c.Value = value(let.Value)
 		if let.Table != nil {
 			c.Table = MapPipeline(in.splice(let.Table), placed)
 		}
 		all = append(all, &c)
-		if c.Opaque == nil && !in.shadowed[c.Name] && !tabularParam(c.Params) {
+		if c.Opaque == nil && !tabularParam(c.Params) && (c.Table != nil || !in.shadowed[c.Name]) {
 			// A name bound again: what follows reads this binding.
 			in.lets[c.Name], inlinable[&c] = &c, true
 		}
 	}
 	out.Root = MapPipeline(in.splice(q.Root), placed)
 
-	// A binding stays only while something still refers to it.
-	used := map[string]bool{}
-	markUses(out.Root, used)
+	// A binding stays only while something still refers to it. A table whose
+	// name is a column too is referred to only where a table can stand.
+	used := uses{}
+	used.pipeline(out.Root)
+	kept := func(let *Let) bool {
+		if let.Table != nil && in.shadowed[let.Name] {
+			return used.table[let.Name]
+		}
+		return used.any[let.Name]
+	}
 	for i := len(all) - 1; i >= 0; i-- {
 		let := all[i]
-		if !used[let.Name] {
+		if !kept(let) {
 			continue
 		}
 		// A kept binding keeps the bindings it refers to.
-		Walk(let.Value, func(n Expr) { markExpr(n, used) })
-		if let.Table != nil {
-			markUses(let.Table, used)
-		}
+		used.value(let.Value)
+		used.pipeline(let.Table)
 	}
 	// A value that was put in place is in the output only when the query
 	// reaches the binding: directly, or through a binding it reaches.
-	reached := map[string]bool{}
-	markUses(q.Root, reached)
+	reached := uses{}
+	reached.pipeline(q.Root)
 	for i := len(q.Lets) - 1; i >= 0; i-- {
 		let := q.Lets[i]
-		if !reached[let.Name] {
+		if !reached.any[let.Name] {
 			continue
 		}
-		Walk(let.Value, func(n Expr) { markExpr(n, reached) })
-		if let.Table != nil {
-			markUses(let.Table, reached)
-		}
+		reached.value(let.Value)
+		reached.pipeline(let.Table)
 	}
 	result := Inlined{Query: &out}
 	for _, let := range all {
 		switch {
-		case used[let.Name]:
+		case kept(let):
 			out.Lets = append(out.Lets, let)
-		case !inlinable[let] || !in.replaced[let] || !reached[let.Name]:
+		case !inlinable[let] || !in.replaced[let] || !reached.any[let.Name]:
 			result.Unused = append(result.Unused, let)
 		}
 	}
@@ -111,9 +136,9 @@ func UsesLet(st Stage, names map[string]bool) bool {
 	if len(names) == 0 {
 		return false
 	}
-	used := map[string]bool{}
-	markStage(st, used)
-	for name := range used {
+	used := uses{}
+	used.stage(st)
+	for name := range used.any {
 		if names[name] {
 			return true
 		}
@@ -139,54 +164,88 @@ func tabularParam(params []Param) bool {
 	return false
 }
 
-func markExpr(n Expr, used map[string]bool) {
-	switch x := n.(type) {
-	case *Field:
-		used[x.Name] = true
-	case *Call:
-		if x.Fn == "" {
-			used[x.Native] = true
-		}
-	case *InQuery:
-		markUses(x.Sub, used)
-	case *Scalar:
-		markUses(x.Sub, used)
+// uses are the names a query refers to: any holds every name read as a field,
+// a call or a source, table those that stand where a table can stand (the
+// source of a pipeline, an item of an in, the list of has_any and has_all,
+// an argument of a function the plan does not know or of a source).
+type uses struct{ any, table map[string]bool }
+
+func (u *uses) mark(name string, table bool) {
+	if u.any == nil {
+		u.any, u.table = map[string]bool{}, map[string]bool{}
+	}
+	u.any[name] = true
+	if table {
+		u.table[name] = true
 	}
 }
 
-func markStage(st Stage, used map[string]bool) {
+// tables marks the fields among items as names a table can stand for.
+func (u *uses) tables(items []Expr) {
+	for _, item := range items {
+		if f, ok := item.(*Field); ok {
+			u.mark(f.Name, true)
+		}
+	}
+}
+
+func (u *uses) expr(n Expr) {
+	switch x := n.(type) {
+	case *Field:
+		u.mark(x.Name, false)
+	case *Call:
+		switch {
+		case x.Fn == "":
+			u.mark(x.Native, false)
+			u.tables(x.Args)
+		case (x.Fn == FnHasAny || x.Fn == FnHasAll) && len(x.Args) > 1:
+			u.tables(x.Args[1:])
+		}
+	case *In:
+		u.tables(x.Items)
+	case *InQuery:
+		u.pipeline(x.Sub)
+	case *Scalar:
+		u.pipeline(x.Sub)
+	}
+}
+
+func (u *uses) value(e Expr) { Walk(e, u.expr) }
+
+func (u *uses) stage(st Stage) {
 	for _, e := range StageExprs(st) {
-		Walk(e, func(n Expr) { markExpr(n, used) })
+		u.value(e)
 	}
 	switch x := st.(type) {
 	case *Join:
-		markUses(x.Right, used)
+		u.pipeline(x.Right)
 	case *Union:
 		for _, branch := range x.Branches {
-			markUses(branch, used)
+			u.pipeline(branch)
 		}
 	case *Lookup:
-		markUses(x.Right, used)
+		u.pipeline(x.Right)
 	}
 }
 
-func markUses(p *Pipeline, used map[string]bool) {
+func (u *uses) pipeline(p *Pipeline) {
 	if p == nil {
 		return
 	}
 	if s := p.Source; s != nil {
 		if s.Kind == SourceLet && len(s.Names) > 0 {
-			used[s.Names[0]] = true
+			u.mark(s.Names[0], true)
 		}
+		u.tables(s.Args)
 		for _, arg := range s.Args {
-			Walk(arg, func(n Expr) { markExpr(n, used) })
+			u.value(arg)
 		}
 		for _, sub := range s.Sub {
-			markUses(sub, used)
+			u.pipeline(sub)
 		}
 	}
 	for _, st := range p.Stages {
-		markStage(st, used)
+		u.stage(st)
 	}
 }
 
@@ -383,12 +442,45 @@ func (in *inliner) expr(e Expr) Expr {
 			}
 		case *Field:
 			// A scalar binding was already replaced (children come first);
-			// what is left here can only be a tabular binding.
-			if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil {
+			// what is left here can only be a tabular binding, or a column
+			// where a step makes one of that name.
+			if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil && !in.shadowed[item.Name] {
 				in.note(let)
 				return &InQuery{Span: x.Span, X: x.X, CI: x.CI, Sub: MapPipeline(let.Table, func(n Expr) Expr { return n })}
+			}
+		case *Scalar:
+			if sub := rowsOfList(item.Sub); sub != nil {
+				return &InQuery{Span: x.Span, X: x.X, CI: x.CI, Sub: sub}
 			}
 		}
 	}
 	return e
+}
+
+// rowsOfList returns the rows of the one column whose values p makes one list of:
+// p without its last step, where that step puts the values of one column of
+// all rows into one list (KQL make_set and make_list, without a size and
+// without a condition), with that column alone. It is nil for any other
+// pipeline. "x in (toscalar(p))" then is "x in (the rows of that column)": in
+// reads the values of a list one by one, and of a table the first column.
+func rowsOfList(p *Pipeline) *Pipeline {
+	if p == nil || len(p.Stages) == 0 {
+		return nil
+	}
+	n := len(p.Stages) - 1
+	agg, ok := p.Stages[n].(*Aggregate)
+	if !ok || agg.Scope != PerGroup || len(agg.Keys) != 0 || len(agg.Aggs) != 1 {
+		return nil
+	}
+	list := agg.Aggs[0]
+	if list.Fn != AggValues && list.Fn != AggList || len(list.Args) != 1 || list.Cond != nil || list.Max != "" {
+		return nil
+	}
+	column, ok := list.Args[0].(*Field)
+	if !ok {
+		return nil
+	}
+	out := *p
+	out.Stages = append(slices.Clone(p.Stages[:n]), &Project{Span: agg.Span, Mode: Keep, Cols: []Col{{Span: column.Span, Name: column.Name}}})
+	return &out
 }
