@@ -55,6 +55,11 @@ type Loose struct {
 	// function (note "flat-lists"): a language without lists inside lists
 	// holds a list of lists as one list.
 	Lists bool
+	// Counted: a grouping that lists its keys alone and one that also counts
+	// the rows of each are one step, where no later step reads the count
+	// (note "group-count"): a language that cannot list the values of a
+	// field without a calculation counts their rows.
+	Counted bool
 	// Nuance: a function of one language and the canonical function that
 	// stands for it but for a named detail are one function (note
 	// "function-nuance", see Nearly).
@@ -134,6 +139,11 @@ func Canon(q *Query, loose Loose) string {
 
 type canon struct {
 	loose Loose
+	// made holds the columns that the steps before the one at hand made or
+	// changed in the pipeline at hand; madeAny says that one of them may
+	// have made any column (an aggregation, a join, rows of another query).
+	made    map[string]bool
+	madeAny bool
 	// filled holds the keys of the pipeline at hand that an earlier step
 	// gave empty text where they have no value (see unfilled and stays);
 	// fresh, the ones the step at hand does.
@@ -145,9 +155,18 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 		return nil
 	}
 	out := &Pipeline{Source: c.source(p.Source)}
-	defer func(filled, fresh map[string]bool) { c.filled, c.fresh = filled, fresh }(c.filled, c.fresh)
+	defer func(filled, fresh, made map[string]bool, madeAny bool) {
+		c.filled, c.fresh, c.made, c.madeAny = filled, fresh, made, madeAny
+	}(c.filled, c.fresh, c.made, c.madeAny)
 	c.filled = map[string]bool{}
-	for _, st := range p.Stages {
+	// Only the fields of a data set are fields of the source: the rows of
+	// another query bring the columns that query made.
+	c.made, c.madeAny = map[string]bool{}, p.Source != nil && p.Source.Kind != SourceNone && p.Source.Kind != SourceNamed
+	for i, st := range p.Stages {
+		if c.loose.Counted {
+			st = uncounted(st, p.Stages[i+1:])
+		}
+		names, all := Defines(st)
 		for _, part := range c.stage(st) {
 			c.fresh = map[string]bool{}
 			out.Stages = c.add(out.Stages, part)
@@ -157,6 +176,11 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 			for name := range c.fresh {
 				c.filled[name] = true
 			}
+		}
+		// What the step makes is made for the steps after it.
+		c.madeAny = c.madeAny || all
+		for _, name := range names {
+			c.made[name] = true
 		}
 	}
 	if c.loose.Names {
@@ -168,7 +192,7 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 // other is the form for the steps of another pipeline: the keys filled in
 // this one say nothing there.
 func (c *canon) other() *canon {
-	return &canon{loose: c.loose, filled: map[string]bool{}, fresh: map[string]bool{}}
+	return &canon{loose: c.loose, filled: map[string]bool{}, fresh: map[string]bool{}, made: map[string]bool{}}
 }
 
 // stays keeps the filled keys (c.filled) across a step that follows the
@@ -1543,7 +1567,18 @@ func (c *canon) node(e Expr) Expr {
 			x.Op = map[string]string{"+": "-", "-": "+"}[x.Op]
 			x.R = &Lit{Kind: lit.Kind, Text: lit.Text[1:]}
 		}
+	case *Index:
+		// A member by name of a field of the source is the field of that
+		// name under it, the one name a reader gives it (d["k"] is d.k). A
+		// column the query made keeps its member: the languages read a
+		// dotted name under such a column in different ways (see Under).
+		if f, ok := x.X.(*Field); ok && !c.madeAny && !underAny(f.Name, c.made) {
+			if key, ok := PathKey(x.Key); ok {
+				return &Field{Span: x.Span, Name: f.Name + "." + key}
+			}
+		}
 	case *Cmp:
+		x.L, x.R = byValue(x.L), byValue(x.R)
 		if value, ok := decided(x); ok {
 			return boolean(value)
 		}
@@ -1601,7 +1636,7 @@ func (c *canon) node(e Expr) Expr {
 				return c.empty(readAsText(x.L))
 			}
 		}
-		return bound(ordered(x))
+		return bound(reached(ordered(x)))
 	case *Match:
 		x.X = readAsText(x.X)
 		if lit, ok := x.Pattern.(*Lit); ok && number(lit) {
@@ -1794,6 +1829,8 @@ func (c *canon) node(e Expr) Expr {
 	case *In:
 		texts, all := make([]string, len(x.Items)), true
 		for i, item := range x.Items {
+			item = byValue(item)
+			x.Items[i] = item
 			lit, ok := item.(*Lit)
 			if all = all && ok && lit.Kind == String; all {
 				texts[i] = lit.Text
@@ -2017,7 +2054,7 @@ func complement(not *Not) *Cmp {
 		return nil
 	}
 	op := map[CmpOp]CmpOp{Lt: Ge, Le: Gt, Gt: Le, Ge: Lt}[x.Op]
-	return &Cmp{Op: op, L: x.L, R: x.R}
+	return reached(&Cmp{Op: op, L: x.L, R: x.R}).(*Cmp)
 }
 
 // empty writes "has no value or is empty text". Where the rows without a
@@ -2288,6 +2325,79 @@ func readAsText(e Expr) Expr {
 
 // number reports whether a literal is a number.
 func number(lit *Lit) bool { return lit.Kind == Int || lit.Kind == Float }
+
+// reached writes a comparison of a length or of a number of items, which
+// are whole numbers, with the bound it reaches: above n is at least n+1,
+// below n is at most n-1.
+func reached(e Expr) Expr {
+	x, ok := e.(*Cmp)
+	if !ok || x.Op != Gt && x.Op != Lt {
+		return e
+	}
+	call, ok := x.L.(*Call)
+	if !ok || call.Fn != FnLen && call.Fn != FnArrayLen {
+		return e
+	}
+	lit, ok := x.R.(*Lit)
+	if !ok || lit.Kind != Int {
+		return e
+	}
+	n, err := strconv.ParseInt(lit.Text, 10, 64)
+	if err != nil || n == math.MaxInt64 || n == math.MinInt64 {
+		return e
+	}
+	if x.Op == Gt {
+		x.Op, n = Ge, n+1
+	} else {
+		x.Op, n = Le, n-1
+	}
+	x.R = &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(n, 10)}
+	return x
+}
+
+// uncounted returns a grouping by keys without its one count of all rows,
+// where none of the steps after it reads that count: the step that lists
+// the values of the keys alone (Loose.Counted).
+func uncounted(st Stage, after []Stage) Stage {
+	x, ok := st.(*Aggregate)
+	if !ok || len(x.Keys) == 0 || len(x.Aggs) != 1 || x.Scope != 0 {
+		return st
+	}
+	count := x.Aggs[0]
+	if count.Fn != AggCount || len(count.Args) != 0 || count.Cond != nil {
+		return st
+	}
+	for _, later := range after {
+		if slices.Contains(StageReads(later), count.Name) {
+			return st
+		}
+	}
+	out := *x
+	out.Aggs = nil
+	return &out
+}
+
+// wholeNumbers is the range in which every whole number has one spelling as
+// a number with a fraction.
+const wholeNumbers = 1e15
+
+// byValue writes a number that a value is compared with by its value: 2e2
+// and 200.0 are 200. Only for an operand of a comparison: in arithmetic a
+// number with a fraction divides in another way than a whole one.
+func byValue(e Expr) Expr {
+	lit, ok := e.(*Lit)
+	if !ok || lit.Kind != Float {
+		return e
+	}
+	value, err := strconv.ParseFloat(lit.Text, 64)
+	if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
+		return e
+	}
+	if value == math.Trunc(value) && math.Abs(value) <= wholeNumbers {
+		return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(int64(value), 10)}
+	}
+	return &Lit{Span: lit.Span, Kind: Float, Text: strconv.FormatFloat(value, 'f', -1, 64)}
+}
 
 // holdsNull reports whether one of the literals is no value.
 func holdsNull(items []Expr) bool {

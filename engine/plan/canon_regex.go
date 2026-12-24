@@ -72,7 +72,7 @@ func readRegex(pattern string, whole, dialect bool) regexForm {
 		if f.flags != "" {
 			return f
 		}
-		f.core = controlEscapes(plainEscapes(numbered(f.core)))
+		f.core = bracesAsText(textEnds(controlEscapes(plainEscapes(numbered(f.core)))))
 		if alternates(f.core) {
 			// Nothing reads what a group of a test holds: a group with a
 			// number around an alternative is a group without one.
@@ -709,6 +709,91 @@ func luceneOnly(pattern string) bool {
 		return found
 	})
 	return found
+}
+
+// textEnds writes the start and the end of the text, "\A" and "\z", as "^"
+// and "$". They are the same places in an expression without the flag for
+// lines, the only kind that is taken apart. Inside a character class nothing
+// changes.
+func textEnds(s string) string {
+	if !strings.Contains(s, `\A`) && !strings.Contains(s, `\z`) {
+		return s
+	}
+	var b strings.Builder
+	class := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			switch next := s[i+1]; {
+			case class:
+				b.WriteByte(c)
+				b.WriteByte(next)
+			case next == 'A':
+				b.WriteByte('^')
+			case next == 'z':
+				b.WriteByte('$')
+			default:
+				b.WriteByte(c)
+				b.WriteByte(next)
+			}
+			i++
+			continue
+		}
+		switch {
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// repeats matches the braces that repeat what stands before them: {2},
+// {2,} and {2,5}.
+var repeats = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
+
+// bracesAsText writes a brace that repeats nothing with a backslash: "a{x}"
+// and "a\{x\}" are the same text. One dialect needs the backslash (Lucene),
+// the others take the brace as it is. A closing brace is text wherever it
+// does not end a repetition. Inside a character class nothing changes, and
+// "{,5}" stays as written: the dialects do not agree on it.
+func bracesAsText(s string) string {
+	if !strings.ContainsAny(s, "{}") {
+		return s
+	}
+	var b strings.Builder
+	class := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			b.WriteByte(c)
+			b.WriteByte(s[i+1])
+			i++
+			continue
+		}
+		switch {
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case c == '{':
+			if n := len(repeats.FindString(s[i:])); n > 0 {
+				b.WriteString(s[i : i+n])
+				i += n - 1
+				continue
+			}
+			if strings.HasPrefix(s[i:], "{,") {
+				return s
+			}
+			b.WriteByte('\\')
+		case c == '}':
+			b.WriteByte('\\')
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
 }
 
 // plainEscapes drops the backslash before a character that needs none ("\/").

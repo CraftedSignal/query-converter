@@ -84,6 +84,15 @@ const (
 	// sets at its end are not set in the target, which returns the matching
 	// events as they are. The step is kept as text (reason Display).
 	NoteResultShape = "result-shape"
+	// NoteStoredJSON: a member of a text that holds JSON is written as the
+	// field of that name in the stored event (parse_json(f).k as f.k),
+	// because the target cannot read JSON in a query. The result is the
+	// same where the JSON was read when the event was stored.
+	NoteStoredJSON = "stored-json"
+	// NoteGroupCount: the result lists the values of the keys of a grouping
+	// together with the number of their rows, which the source did not ask
+	// for: the target cannot list them without a calculation.
+	NoteGroupCount = "group-count"
 	// NoteNotConfirmed: the result, read back by the target's own reader, did
 	// not compare as the same query as the source. It is never graded exact.
 	NoteNotConfirmed = "not-confirmed"

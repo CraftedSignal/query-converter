@@ -1,5 +1,7 @@
 package plan
 
+import "strings"
+
 // Children returns the expressions directly inside e. Sub-pipelines (InQuery,
 // Scalar) are not entered.
 func Children(e Expr) []Expr {
@@ -519,6 +521,18 @@ func Defines(st Stage) (names []string, all bool) {
 // step that makes the column.
 func Under(read, column string) bool {
 	return read == column || len(read) > len(column) && read[len(column)] == '.' && read[:len(column)] == column
+}
+
+// PathKey returns the text of a member's key that can be a part of a dotted
+// field name: text that is not empty and holds no period and no space. With
+// such a key a member of a field of the source is the field of that name
+// under it (d["k"] is d.k).
+func PathKey(key Expr) (string, bool) {
+	lit, ok := key.(*Lit)
+	if !ok || lit.Kind != String || lit.Text == "" || strings.ContainsAny(lit.Text, ". ") {
+		return "", false
+	}
+	return lit.Text, true
 }
 
 // underAny reports whether read is under one of the columns.
