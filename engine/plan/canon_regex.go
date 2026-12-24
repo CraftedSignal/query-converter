@@ -17,7 +17,27 @@ type regexForm struct {
 	start   bool   // a match begins at the start of the value
 	end     bool   // a match ends at the end of the value
 	whole   bool   // Lucene's kind: "^" and "$" fix nothing, its own operators do
+	quoted  bool   // a quoted run (\Q...\E) is in it; the expression is left as it is
 	core    string
+}
+
+// asWritten reports whether the body is left as it is written: nothing is
+// read out of it and no rule rewrites it.
+func (f regexForm) asWritten() bool { return f.flags != "" || f.quoted }
+
+// quotedRun reports whether an expression holds the start of a quoted run:
+// between \Q and \E every character is text, an anchor and a brace too, so
+// none of the rules for operators holds there.
+func quotedRun(pattern string) bool {
+	for i := 0; i+1 < len(pattern); i++ {
+		if pattern[i] == '\\' {
+			if pattern[i+1] == 'Q' {
+				return true
+			}
+			i++
+		}
+	}
+	return false
 }
 
 // otherFlags are the inline flags that change how the body reads (lines,
@@ -30,6 +50,10 @@ const otherFlags = "mxU"
 // as any character.
 func readRegex(pattern string, whole, dialect bool) regexForm {
 	f := regexForm{core: pattern, dotAll: dialect, dialect: dialect, whole: whole}
+	if quotedRun(pattern) {
+		f.quoted = true
+		return f
+	}
 	switch {
 	case whole:
 		f.start, f.end, f.dotAll = true, true, true
@@ -169,7 +193,7 @@ func (f *regexForm) trim() {
 // glob returns the wildcard pattern the expression says, when it says no more
 // than one: literal text, "." and ".*", with a dot that is any character.
 func (f regexForm) glob() ([]GlobTok, bool) {
-	if f.flags != "" {
+	if f.asWritten() {
 		return nil, false
 	}
 	tokens, ok := globOf(f.core, f.dotAll)
@@ -203,7 +227,7 @@ const (
 // "ac". A pattern that is any text alone is not one: it says something else
 // about a row without the value.
 func (f regexForm) globs() ([][]GlobTok, bool) {
-	if f.flags != "" {
+	if f.asWritten() {
 		return nil, false
 	}
 	p := &regexSpeller{text: []rune(f.core), whole: f.whole}
@@ -416,7 +440,7 @@ var termBoundaries = []string{`[^0-9A-Za-z]`, `[^A-Za-z0-9]`, `[^a-zA-Z0-9]`, `[
 //	(^|B)text($|B)          where a match may begin anywhere
 //	^(.*B)?text(B.*)?$      for the whole value, with a dot that is any character
 func (f regexForm) term() (kind MatchKind, text string, ok bool) {
-	if f.flags != "" {
+	if f.asWritten() {
 		return "", "", false
 	}
 	cut := func(s string, spellings []string, prefix bool) (string, bool) {
@@ -470,6 +494,9 @@ func (f regexForm) term() (kind MatchKind, text string, ok bool) {
 // text writes the expression in its one spelling. Letter case is not part of
 // it: the test carries that mark.
 func (f regexForm) text() string {
+	if f.quoted {
+		return f.core
+	}
 	core := greedy(uncaptured(plainEscapes(namedGroups(f.core))))
 	// A group around everything groups nothing.
 	for inside := unwrapped(core); inside != core; inside = unwrapped(core) {

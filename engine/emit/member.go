@@ -10,11 +10,12 @@ import (
 // field f.a.b. A language that cannot read JSON in a query writes that field
 // and says so with the note plan.NoteStoredJSON: the test matches where the
 // JSON was read when the event was stored, and nowhere else. ok is false for
-// any other value (a member of a column, of a computed text, an item by its
-// number, a key that cannot be part of a dotted name), and nothing is noted.
+// any other value (a member of a column, of a computed text, of a column
+// that a step of the query at hand makes or renames, an item by its number,
+// a key that cannot be part of a dotted name), and nothing is noted.
 func (w *Writer) StoredMember(x *plan.Index) (field *plan.Field, ok bool) {
-	name, optional, ok := storedName(x)
-	if !ok {
+	base, name, optional, ok := storedName(x)
+	if !ok || plan.Makes(w.q, base) {
 		return nil, false
 	}
 	said := w.Text(x.Span)
@@ -26,24 +27,24 @@ func (w *Writer) StoredMember(x *plan.Index) (field *plan.Field, ok bool) {
 }
 
 // storedName is the dotted name of a member, by keys that can be part of
-// one, of the JSON text of one field.
-func storedName(x *plan.Index) (name string, optional, ok bool) {
+// one, of the JSON text of one field; base is the name of that field.
+func storedName(x *plan.Index) (base, name string, optional, ok bool) {
 	key, isKey := plan.PathKey(x.Key)
 	if !isKey {
-		return "", false, false
+		return "", "", false, false
 	}
 	switch of := x.X.(type) {
 	case *plan.Index:
-		name, optional, ok = storedName(of)
+		base, name, optional, ok = storedName(of)
 	case *plan.Call:
 		if of.Fn == plan.FnParseJSON && len(of.Args) == 1 {
 			if f, isField := of.Args[0].(*plan.Field); isField {
-				name, optional, ok = f.Name, f.Optional, true
+				base, name, optional, ok = f.Name, f.Name, f.Optional, true
 			}
 		}
 	}
 	if !ok {
-		return "", false, false
+		return "", "", false, false
 	}
-	return name + "." + key, optional, true
+	return base, name + "." + key, optional, true
 }

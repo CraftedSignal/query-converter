@@ -28,6 +28,10 @@ type Loose struct {
 	// Order: where rows without a sort key go, and whether the values a step
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
+	// Listed: the order in which the result lists its rows (note
+	// "list-order"): a sort that no later step reads is left out (see
+	// unlisted). Which rows there are still counts.
+	Listed bool
 	// Empty: a field without a value and a field with empty text are the
 	// same. One of the two languages cannot tell them apart: a text field of
 	// KQL is never missing, it is empty.
@@ -47,6 +51,10 @@ type Loose struct {
 	// AnyRow: the value of the first or the last row of a group is the value
 	// of any row. The source asks for any row, so every row is right.
 	AnyRow bool
+	// Unordered: the first rows of rows in no order are any rows. The source
+	// states no order and limits its rows, so the first rows in every order
+	// are right.
+	Unordered bool
 	// EventText: the field RawName is the text of the event (note
 	// "event-text"): a language without a field for that text is written
 	// with this name.
@@ -58,7 +66,9 @@ type Loose struct {
 	// Counted: a grouping that lists its keys alone and one that also counts
 	// the rows of each are one step, where no later step reads the count
 	// (note "group-count"): a language that cannot list the values of a
-	// field without a calculation counts their rows.
+	// field without a calculation counts their rows. The count is left out
+	// of the plan this is set for, so it is set for a translation alone and
+	// never for its source: a count the source asks for has to be there.
 	Counted bool
 	// Nuance: a function of one language and the canonical function that
 	// stands for it but for a named detail are one function (note
@@ -128,6 +138,9 @@ func Canon(q *Query, loose Loose) string {
 	c := canon{loose: loose}
 	in := InlineLets(q).Query
 	out := &Query{Root: c.pipeline(in.Root)}
+	if loose.Listed && out.Root != nil {
+		out.Root.Stages = unlisted(out.Root.Stages)
+	}
 	for _, let := range in.Lets {
 		l := *let
 		l.Value = c.expr(let.Value)
@@ -391,6 +404,16 @@ func (c *canon) list(in []Expr) []Expr {
 func (c *canon) stage(st Stage) []Stage {
 	if o, ok := st.(*Opaque); ok && !o.Reason.Lossy() {
 		return nil
+	}
+	if x, ok := st.(*Extend); ok && x.Sequential && len(x.Sets) > 1 {
+		// Each value sees the fields set to its left: for it they are
+		// columns the query made, not fields of the source.
+		var out []Stage
+		for _, set := range x.Sets {
+			out = append(out, c.stage(&Extend{Span: x.Span, Sets: []Assign{set}})...)
+			c.made[set.Name] = true
+		}
+		return out
 	}
 	st = MapStage(st, c.node)
 	if x, ok := st.(*Lookup); ok {
@@ -843,6 +866,25 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 		for i, key := range x.Keys {
 			if key.Nulls != NullsDefault && has(stages, len(stages), key.Value) {
 				x.Keys[i].Nulls = NullsDefault
+			}
+		}
+	case *Limit:
+		// The first rows in an order are any rows where no order was asked.
+		for c.loose.Unordered && !x.Tail && len(stages) > 0 {
+			if _, ok := stages[len(stages)-1].(*Sort); !ok {
+				break
+			}
+			stages = stages[:len(stages)-1]
+		}
+		// The first rows of the first rows are the smaller number of them,
+		// and so are the last of the last.
+		if n := len(stages); n > 0 {
+			if before, ok := stages[n-1].(*Limit); ok && before.Tail == x.Tail {
+				if smaller, ok := smallerCount(before.N, x.N); ok {
+					out := *x
+					out.N = smaller
+					return append(stages[:n-1:n-1], &out)
+				}
 			}
 		}
 	case *Project:
@@ -2377,26 +2419,70 @@ func uncounted(st Stage, after []Stage) Stage {
 	return &out
 }
 
+// unlisted leaves out the sorts that say only in which order the rows of the
+// result are listed: the ones after which the pipeline has nothing but tests,
+// assignments and column lists. A step of any other kind may read the order
+// (a limit, a dedup, a running value, a join), so a sort before one stays.
+func unlisted(stages []Stage) []Stage {
+	end := len(stages)
+	for end > 0 {
+		switch stages[end-1].(type) {
+		case *Sort, *Filter, *Extend, *Project:
+			end--
+			continue
+		}
+		break
+	}
+	out := stages[:end:end]
+	for _, st := range stages[end:] {
+		if _, ok := st.(*Sort); !ok {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// smallerCount returns the smaller of two row counts written in digits.
+func smallerCount(a, b string) (string, bool) {
+	x, errA := strconv.ParseUint(a, 10, 64)
+	y, errB := strconv.ParseUint(b, 10, 64)
+	if errA != nil || errB != nil {
+		return "", false
+	}
+	return strconv.FormatUint(min(x, y), 10), true
+}
+
 // wholeNumbers is the range in which every whole number has one spelling as
 // a number with a fraction.
 const wholeNumbers = 1e15
 
 // byValue writes a number that a value is compared with by its value: 2e2
-// and 200.0 are 200. Only for an operand of a comparison: in arithmetic a
-// number with a fraction divides in another way than a whole one.
+// and 200.0 are 200, and so is 0200 (a whole number in the plan is a decimal
+// one; a language that reads zeros before the digits another way reads no
+// such number). Only for an operand of a comparison: in arithmetic a number
+// with a fraction divides in another way than a whole one.
 func byValue(e Expr) Expr {
 	lit, ok := e.(*Lit)
-	if !ok || lit.Kind != Float {
+	if !ok {
 		return e
 	}
-	value, err := strconv.ParseFloat(lit.Text, 64)
-	if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
-		return e
+	switch lit.Kind {
+	case Int:
+		// The digits as they are where the number is too large to hold.
+		if value, err := strconv.ParseInt(lit.Text, 10, 64); err == nil {
+			return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(value, 10)}
+		}
+	case Float:
+		value, err := strconv.ParseFloat(lit.Text, 64)
+		if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
+			return e
+		}
+		if value == math.Trunc(value) && math.Abs(value) <= wholeNumbers {
+			return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(int64(value), 10)}
+		}
+		return &Lit{Span: lit.Span, Kind: Float, Text: strconv.FormatFloat(value, 'f', -1, 64)}
 	}
-	if value == math.Trunc(value) && math.Abs(value) <= wholeNumbers {
-		return &Lit{Span: lit.Span, Kind: Int, Text: strconv.FormatInt(int64(value), 10)}
-	}
-	return &Lit{Span: lit.Span, Kind: Float, Text: strconv.FormatFloat(value, 'f', -1, 64)}
+	return e
 }
 
 // holdsNull reports whether one of the literals is no value.

@@ -93,6 +93,10 @@ const (
 	// together with the number of their rows, which the source did not ask
 	// for: the target cannot list them without a calculation.
 	NoteGroupCount = "group-count"
+	// NoteListOrder: the result holds the rows the source asks for and lists
+	// them in another order, because the target lists what it keeps in an
+	// order of its own (EQL tail lists the latest events oldest first).
+	NoteListOrder = "list-order"
 	// NoteNotConfirmed: the result, read back by the target's own reader, did
 	// not compare as the same query as the source. It is never graded exact.
 	NoteNotConfirmed = "not-confirmed"

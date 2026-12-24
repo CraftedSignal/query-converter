@@ -510,6 +510,27 @@ func Defines(st Stage) (names []string, all bool) {
 	return nil, true
 }
 
+// Makes reports whether a step of the query, at any depth, makes, replaces,
+// renames or removes the column a field name reads (see Under): such a name
+// is not, or not everywhere, a field of the source. It does not look at where
+// in the query the name is read.
+func Makes(q *Query, name string) bool {
+	for _, p := range Pipelines(q) {
+		for _, st := range p.Stages {
+			names, _ := Defines(st)
+			for _, o := range outputs(st) {
+				names = append(names, o.name)
+			}
+			for _, made := range names {
+				if Under(name, made) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // Under reports whether reading the field named read may read the column
 // named column: the column itself, or a name under it (user.name of user). A
 // name that only starts alike (username, user_name) is another field.

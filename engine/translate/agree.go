@@ -67,7 +67,7 @@ const differenceRunes = 400
 // its reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source)}
+	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: takesAnyRows(source)}
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -100,9 +100,14 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.Lists = true
 		case plan.NoteGroupCount:
 			loose.Counted = true
+		case plan.NoteListOrder:
+			loose.Listed = true
 		}
 	}
-	want, got := plan.Canon(source, loose), plan.Canon(result, loose)
+	// What the result may add is no leave to drop the same from the source.
+	asked := loose
+	asked.Counted = false
+	want, got := plan.Canon(source, asked), plan.Canon(result, loose)
 	if want == got {
 		return Same, ""
 	}
@@ -153,6 +158,26 @@ func takesAnyRow(q *plan.Query) bool {
 		}
 	}
 	return false
+}
+
+// takesAnyRows reports whether a query limits its rows and states no order
+// anywhere: the rows it keeps are then any rows.
+func takesAnyRows(q *plan.Query) bool {
+	limited := false
+	for _, p := range plan.Pipelines(q) {
+		for _, st := range p.Stages {
+			switch x := st.(type) {
+			case *plan.Sort, *plan.Top:
+				return false
+			case *plan.Limit:
+				if x.Tail {
+					return false
+				}
+				limited = true
+			}
+		}
+	}
+	return limited
 }
 
 // firstDifference shows the first line in which two texts differ.

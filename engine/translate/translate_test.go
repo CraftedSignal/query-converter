@@ -192,7 +192,9 @@ func TestResultShape(t *testing.T) {
 // value when a column is set twice or stands for a field of the same name; it
 // moves across a step that changes the rows; it is written for a value that
 // is not the row's own, for a search of every column, or for a member of a
-// computed value; the result does not read back as the source.
+// computed value (but for the member of the JSON text of a field, which is
+// the stored field of that name, with a note); the result does not read back
+// as the source.
 func TestTestsOfMadeColumns(t *testing.T) {
 	cases := []struct {
 		name, query string
@@ -217,7 +219,9 @@ func TestTestsOfMadeColumns(t *testing.T) {
 		{"a test of the old name of a renamed field", "Source\n| project-rename n = a\n| where a == \"x\"", "", true},
 		{"a test of a computed column that was dropped", "Source\n| extend c = tolower(a)\n| project-away c\n| where c == \"x\"", "", true},
 		{"a test of a field that was dropped", "Source\n| project-away b\n| where b == \"x\"", "", true},
-		{"a test of a member of a computed column", "Source\n| extend c = parse_json(a)\n| where c.k == \"x\"", "", true},
+		{"a test of a member of a column that holds the JSON of a field (the stored field, ruling R44)", "Source\n| extend c = parse_json(a)\n| where c.k == \"x\"", `any where a.k == "x"`, false},
+		{"a test of a member of a computed text", "Source\n| extend c = strcat(a, b)\n| where c.k == \"x\"", "", true},
+		{"a test of a member of the JSON of a computed text", "Source\n| extend c = parse_json(strcat(a, b))\n| where c.k == \"x\"", "", true},
 		{"a computed truth value, tested as it is", "Source\n| extend f = a == \"x\"\n| where f", `any where a == "x"`, false},
 		{"a computed truth value and another test", "Source\n| extend f = a == \"x\"\n| where f and b == \"y\"", `any where a == "x" and b == "y"`, false},
 		{"a computed truth value or another test", "Source\n| extend f = a == \"x\"\n| where f or b == \"y\"", `any where a == "x" or b == "y"`, false},
@@ -267,6 +271,19 @@ func TestTestsOfMadeColumns(t *testing.T) {
 		if out.Agreement != Same || out.Fidelity != Notes || !noted(out.Notes, plan.NoteResultShape) {
 			t.Errorf("%s: agreement %q, graded %s, note %s %v; want same, notes, true", c.name, out.Agreement, out.Fidelity, plan.NoteResultShape, noted(out.Notes, plan.NoteResultShape))
 		}
+	}
+	// Ruling R44: the member is written as the stored field, and the result
+	// says that this holds only where the JSON was read when the event was
+	// stored. Without that note the test would pass for an exact one.
+	stored := Translate(plan.KQL, plan.EQL, "Source\n| extend c = parse_json(a)\n| where c.k == \"x\"", nil)
+	said := 0
+	for _, n := range stored.Notes {
+		if n.Code == plan.NoteStoredJSON {
+			said++
+		}
+	}
+	if stored.Fidelity != Notes || said != 1 {
+		t.Errorf("a member of the JSON of a field: graded %s with %d %s notes, want %s and 1\n%s", stored.Fidelity, said, plan.NoteStoredJSON, Notes, stored.Text)
 	}
 }
 
@@ -750,7 +767,9 @@ func TestAgreementOfARealTranslation(t *testing.T) {
 // TestAgree: Agree compares a translation made elsewhere with its source.
 // The ways it could fail: it calls two different queries the same; it calls
 // two forms of one query different; it compares a text of which a part was
-// not read; it ignores an assumption the translation declares.
+// not read; it ignores an assumption the translation declares; it takes an
+// assumption about what the result adds for leave to drop the same thing
+// from the source.
 func TestAgree(t *testing.T) {
 	cases := []struct {
 		name                        string
@@ -767,6 +786,17 @@ func TestAgree(t *testing.T) {
 		{name: "a text that is not read whole", source: plan.KQL, query: `T | where a == 1`, target: plan.SPL, text: `search a=1 | nosuchcommand x`, want: ""},
 		{name: "letter case, not declared", source: plan.KQL, query: `T | where a == "x"`, target: plan.SPL, text: `search a="x"`, want: Differs},
 		{name: "letter case, declared", source: plan.KQL, query: `T | where a == "x"`, target: plan.SPL, text: `search a="x"`, declared: []string{plan.NoteCaseSensitivity}, want: Same},
+		{name: "a count the result adds, declared", source: plan.KQL, query: `T | summarize by x`, target: plan.KQL, text: `T | summarize count() by x`, declared: []string{plan.NoteGroupCount}, want: Same},
+		{name: "a count the result adds, not declared", source: plan.KQL, query: `T | summarize by x`, target: plan.KQL, text: `T | summarize count() by x`, want: Differs},
+		{name: "a count the source asked for and the result lacks", source: plan.KQL, query: `T | summarize n = count() by x`, target: plan.KQL, text: `T | summarize by x`, declared: []string{plan.NoteGroupCount}, want: Differs},
+		{name: "any five rows, or the five earliest", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Same},
+		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},
+		{name: "any five rows are not the five latest", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| tail 5", want: Differs},
+		{name: "the five first by a field are not the five earliest", source: plan.KQL, query: `T | where a == 1 | top 5 by x asc`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
+		{name: "the five latest, listed oldest first, declared", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| tail 5", declared: []string{plan.NoteListOrder}, want: Same},
+		{name: "the five latest, listed oldest first, declared as where rows without a key go", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| tail 5", declared: []string{plan.NoteRowOrder}, want: Differs},
+		{name: "the five latest, listed oldest first, not declared", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| tail 5", want: Differs},
+		{name: "the five latest are not the five earliest, whatever is declared", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| head 5", declared: []string{plan.NoteListOrder}, want: Differs},
 	}
 	for _, c := range cases {
 		got, difference := Agree(c.source, c.query, c.target, c.text, c.declared...)

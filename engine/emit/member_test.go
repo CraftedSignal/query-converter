@@ -20,6 +20,10 @@ import (
 //  5. A value that is refused still leaves a note behind.
 //  6. A member of a member loses a part of its path.
 //  7. A field that may be missing loses that mark.
+//  8. The JSON text is in a column that a step of the query made (computed,
+//     counted, renamed, taken out of a text, one item of a list): no stored
+//     field of that name holds its members. The writer cannot see this from
+//     the value alone; the query at hand says it.
 func TestStoredMember(t *testing.T) {
 	parsed := func(x plan.Expr) plan.Expr { return &plan.Call{Fn: plan.FnParseJSON, Args: []plan.Expr{x}} }
 	at := plan.Span{Start: 10, End: 30}
@@ -35,6 +39,15 @@ func TestStoredMember(t *testing.T) {
 		{"a member of a member", member(member(parsed(plan.F("Raw")), plan.Str("a")), plan.Str("b")), "Raw.a.b", false},
 		{"a field that may be missing", member(parsed(&plan.Field{Name: "Raw", Optional: true}), plan.Str("b")), "Raw.b", true},
 		{"a member of a column, not parsed", member(plan.F("x"), plan.Str("a")), "", false},
+		{"a member of the JSON text of a column the query computed", member(parsed(plan.F("j")), plan.Str("a")), "", false},
+		{"a member of the JSON text of a column the query counted", member(parsed(plan.F("n")), plan.Str("a")), "", false},
+		{"a member of the JSON text of a column the query renamed", member(parsed(plan.F("r")), plan.Str("a")), "", false},
+		{"a member of the JSON text of the column it was renamed from", member(parsed(plan.F("raw")), plan.Str("a")), "", false},
+		{"a member of the JSON text of a column taken out of a text", member(parsed(plan.F("p")), plan.Str("a")), "", false},
+		{"a member of the JSON text of one item of a list", member(parsed(plan.F("l")), plan.Str("a")), "", false},
+		{"a member of a member of a made column", member(member(parsed(plan.F("j")), plan.Str("a")), plan.Str("b")), "", false},
+		{"a member of a field under a made column", member(parsed(plan.F("j.inner")), plan.Str("a")), "", false},
+		{"a field whose name only starts like a made column", member(parsed(plan.F("jx")), plan.Str("a")), "jx.a", false},
 		{"a member of a computed text", member(parsed(&plan.Call{Fn: plan.FnLower, Args: []plan.Expr{plan.F("Raw")}}), plan.Str("a")), "", false},
 		{"an item by its number", member(parsed(plan.F("Raw")), number), "", false},
 		{"an item of a member", member(member(parsed(plan.F("Raw")), plan.Str("a")), number), "", false},
@@ -44,8 +57,18 @@ func TestStoredMember(t *testing.T) {
 		{"an empty key", member(parsed(plan.F("Raw")), plan.Str("")), "", false},
 		{"a key that is a value of the row", member(parsed(plan.F("Raw")), plan.F("k")), "", false},
 	}
+	// The query at hand makes the columns j (computed), n (counted), r
+	// (renamed from raw), p (taken out of a text) and l (one item of a
+	// list a row); Raw and x are fields of the source.
+	steps := []plan.Stage{
+		&plan.Extend{Sets: []plan.Assign{{Name: "j", Value: &plan.Call{Fn: plan.FnLower, Args: []plan.Expr{plan.F("Raw")}}}}},
+		&plan.Project{Mode: plan.Rename, Cols: []plan.Col{{Name: "r", From: plan.F("raw")}}},
+		&plan.Extract{From: plan.F("Raw"), Names: []string{"p"}},
+		&plan.Expand{Field: "l"},
+		&plan.Aggregate{Keys: []plan.Key{{Name: "x"}}, Aggs: []plan.Agg{{Name: "n", Fn: plan.AggList, Args: []plan.Expr{plan.F("Raw")}}}},
+	}
 	for _, c := range cases {
-		w := &Writer{q: &plan.Query{Lang: plan.KQL}, lang: plan.LEQL}
+		w := &Writer{q: &plan.Query{Lang: plan.KQL, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNamed, Names: []string{"T"}}, Stages: steps}}, lang: plan.LEQL}
 		got, ok := w.StoredMember(c.in)
 		if c.field == "" {
 			if ok || got != nil || len(w.notes) != 0 {
