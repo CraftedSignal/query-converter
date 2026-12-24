@@ -34,7 +34,9 @@ func Write(q *plan.Query) plan.Result {
 }
 
 func declare(lang, what string) plan.Reason {
-	if lang != plan.FQL && (stepNames[what] || commands[what] || strings.HasPrefix(what, "fn:")) {
+	// An FQL filter reads a data set of the sensor; it has no words for rows
+	// that the query itself lists.
+	if lang != plan.FQL && (what == "rows" || stepNames[what] || commands[what] || strings.HasPrefix(what, "fn:")) {
 		return plan.NoEquivalent
 	}
 	return plan.NotMapped

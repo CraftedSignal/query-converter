@@ -39,6 +39,14 @@ var (
 	nowExpr      = regexp.MustCompile(`^now[+-][0-9]+[A-Za-z]+$`)
 )
 
+const questionNote = "\"?\" is read as the character itself: the FQL reference names \"*\" as the only wildcard."
+
+// The two readings of a "*": as any text, and under ":" as a wildcard at all.
+const (
+	anyTextRead = "\"*\" is read as any text, also none; the FQL reference says it matches one or more characters, so a value that is exactly the fixed text may not match."
+	colonRead   = anyTextRead + " Whether it is a wildcard in a value of \":\" also depends on the Falcon endpoint."
+)
+
 // condition reads "property operator value"; from is the index of the leading
 // "!" when bang is set, else of the property.
 func (r *reader) condition(from int, bang bool) plan.Truth {
@@ -61,6 +69,12 @@ func (r *reader) condition(from int, bang bool) plan.Truth {
 	if what != "" {
 		// The text holds the operator and the "!", so neither negates again.
 		return r.kept(span, what)
+	}
+	for _, v := range rhs.items {
+		if strings.Contains(v.body, "?") {
+			r.note(span, "assumed-definition", questionNote)
+			break
+		}
 	}
 	if negations[op] {
 		truth = negate(truth, span)
@@ -287,13 +301,13 @@ func (r *reader) exactList(field *plan.Field, items []value, span plan.Span) pla
 }
 
 // pattern reads a scalar in which "*" is any run of characters. With star set
-// the operator is a wildcard operator (":*", ":~*"), in which "?" is one
-// character; ci is set for ":~*", which ignores case.
+// the operator is a wildcard operator (":*", ":~*"); ci is set for ":~*", which
+// ignores case.
 func (r *reader) pattern(field *plan.Field, v value, star, ci bool, span plan.Span) plan.Truth {
 	if v.quote == 0 && literal(v).Kind == plan.Null {
 		return known(&plan.IsNull{Span: span, X: field}, span)
 	}
-	tokens, wild := glob(v, star)
+	tokens, wild := glob(v)
 	if !wild {
 		lit := literal(v)
 		if lit.Kind == plan.String {
@@ -304,11 +318,14 @@ func (r *reader) pattern(field *plan.Field, v value, star, ci bool, span plan.Sp
 		}
 		return strict(&plan.Cmp{Span: span, Op: plan.Eq, L: field, R: lit, CI: ci && lit.Kind == plan.String}, span)
 	}
+	// A "*" alone asks for a value, under any operator.
+	if star || len(tokens) == 1 && tokens[0].Any {
+		r.note(span, "assumed-definition", anyTextRead)
+	} else {
+		r.note(span, "assumed-definition", colonRead)
+	}
 	if len(tokens) == 1 && tokens[0].Any {
 		return known(&plan.Not{Span: span, X: &plan.IsNull{Span: span, X: field}}, span)
-	}
-	if !star {
-		r.note(span, "assumed-definition", "A \"*\" in a value of \":\" is read as a wildcard; whether it is one depends on the Falcon endpoint.")
 	}
 	match := &plan.Match{Span: span, X: field, CI: ci}
 	leading, trailing := tokens[0].Any, tokens[len(tokens)-1].Any
@@ -319,7 +336,7 @@ func (r *reader) pattern(field *plan.Field, v value, star, ci bool, span plan.Sp
 	if trailing {
 		body = body[:len(body)-1]
 	}
-	if len(body) == 1 && !body[0].Any && !body[0].One {
+	if len(body) == 1 && !body[0].Any {
 		switch {
 		case leading && trailing:
 			match.Kind = plan.Contains
@@ -338,7 +355,7 @@ func (r *reader) pattern(field *plan.Field, v value, star, ci bool, span plan.Sp
 // glob splits a value into wildcard tokens. "\*" and "\?" are the literal
 // characters; a backslash before anything else but the quote and a backslash
 // stays. wild reports whether a wildcard occurs.
-func glob(v value, one bool) (tokens []plan.GlobTok, wild bool) {
+func glob(v value) (tokens []plan.GlobTok, wild bool) {
 	var text strings.Builder
 	flush := func() {
 		if text.Len() > 0 {
@@ -357,10 +374,6 @@ func glob(v value, one bool) (tokens []plan.GlobTok, wild bool) {
 			if len(tokens) == 0 || !tokens[len(tokens)-1].Any {
 				tokens = append(tokens, plan.GlobTok{Any: true})
 			}
-			wild = true
-		case c == '?' && one:
-			flush()
-			tokens = append(tokens, plan.GlobTok{One: true})
 			wild = true
 		default:
 			text.WriteByte(c)

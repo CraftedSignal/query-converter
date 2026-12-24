@@ -262,7 +262,7 @@ name:*'web?1'
 @@ plan
 fql
 source none
-filter (glob $name "web?1")
+filter (eq $name "web?1")
 @@ case: case-insensitive wildcard operator
 name:~*'*PROD*'
 @@ plan
@@ -609,3 +609,33 @@ filter (not (eq $a ""))
 fql
 source none
 filter (or (isnull $a) (and (not! (eq $b "x")) (not! (eq $b "y"))))
+@@ case: negated wildcard without the hint (CrowdStrike reference, "Complex expressions")
+hostname:!'g2-*'
+@@ plan
+fql
+source none
+filter (not! (prefix $hostname "g2-"))
+@@ case: question mark beside a star is the character
+name:*'web?*'
+@@ plan
+fql
+source none
+filter (prefix $name "web?")
+@@ case: question mark under the case-insensitive wildcard operator
+name:~*'a?b'
+@@ plan
+fql
+source none
+filter (eq~ $name "a?b")
+@@ case: a star in a pattern (noted as any text, also none)
+cmd:~*'*mimi*'
+@@ plan
+fql
+source none
+filter (contains~ $cmd "mimi")
+@@ case: no star in a pattern (no note)
+user:~*'admin'
+@@ plan
+fql
+source none
+filter (eq~ $user "admin")

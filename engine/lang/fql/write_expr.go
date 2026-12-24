@@ -17,6 +17,9 @@ const (
 	timeNote   = "The event time is read from the property \"timestamp\"; the FQL data set decides its name."
 	eventTime  = "timestamp"
 	nullWord   = "null"
+
+	anyTextNote = "\"*\" is written as any text, also none; the FQL reference says it matches one or more characters, so a value that is exactly the fixed text may not match."
+	negatedNote = anyTextNote + " A negated wildcard is written with \"!\" before a value that holds \"*\", as in CrowdStrike's own example; whether \"*\" is a wildcard there depends on the Falcon endpoint."
 )
 
 // node is an FQL condition before brackets are placed: one test, or several
@@ -104,7 +107,10 @@ type condWriter struct {
 	// timed holds the name the event time was written with: it always has a
 	// value.
 	timed string
-	notes []plan.Note
+	// starred is set by a "*" written into a pattern from another language,
+	// negated by one behind "!". One note covers all of them.
+	starred, negated bool
+	notes            []plan.Note
 }
 
 func (c *condWriter) note(span plan.Span, code, message string) {
@@ -120,6 +126,12 @@ func writeCondition(cond plan.Expr, span plan.Span, own bool, w *emit.Writer) (s
 	}
 	for _, note := range c.notes {
 		w.Note(note.Span, note.Code, "%s", note.Message)
+	}
+	switch {
+	case c.negated:
+		w.Note(span, "assumed-definition", "%s", negatedNote)
+	case c.starred:
+		w.Note(span, "assumed-definition", "%s", anyTextNote)
 	}
 	return settle(n.top(), whole), nil
 }
@@ -517,7 +529,7 @@ var (
 func padded(date string) string { return shortDay.ReplaceAllString(date, "${1}-0${2}") }
 
 var escaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
-var patternEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, `*`, `\*`, `?`, `\?`)
+var patternEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, `*`, `\*`)
 
 // quote puts single quotes around text that is already escaped.
 func quote(escaped string) string { return "'" + escaped + "'" }
@@ -572,9 +584,10 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 		c.note(x.Span, "term-match", substrNote)
 		return c.match(&substring, negated, strict)
 	case plan.Regex:
-		return nil, emit.No(plan.NoEquivalent, "regex")
+		return c.regex(x, name, negated, strict)
 	case plan.CIDR:
-		return nil, emit.No(plan.NotMapped, "cidr")
+		// The FQL reference has no address type and no network operator.
+		return nil, emit.No(plan.NoEquivalent, "cidr")
 	default:
 		return nil, emit.No(plan.NotMapped, "match")
 	}
@@ -593,8 +606,8 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 			wild, anyRun, lastAny = true, true, true
 			continue
 		case tok.One:
-			pattern.WriteByte('?')
-			wild = true
+			// The FQL reference names "*" as its only wildcard.
+			return nil, emit.No(plan.NoEquivalent, "one-char-wildcard")
 		case tok.Lit == "":
 			continue
 		default:
@@ -624,14 +637,18 @@ func (c *condWriter) match(x *plan.Match, negated, strict bool) (*node, *emit.Ca
 		// "Has a value and matches none" holds for no record.
 		return nil, emit.No(plan.NoEquivalent, "constant")
 	}
+	// anyRun: the pattern holds a "*" (one that is all "*" left above).
+	c.starred = c.starred || anyRun && !c.own
 	if x.CI {
 		return c.keepMissing(test(name+":~*"+not+quote(pattern.String())), name, negated, strict), nil
 	}
-	// ":*!" is not FQL. A plan read from FQL wrote "!" before the property.
-	if negated && !c.own {
-		return nil, emit.No(plan.NoEquivalent, "case-sensitive-negated-wildcard")
+	if negated {
+		// ":!" before a value that holds "*", as in the FQL reference's
+		// "hostname:!'g2-*'".
+		c.negated = c.negated || !c.own
+		return c.keepMissing(test(name+":!"+quote(pattern.String())), name, negated, strict), nil
 	}
-	return c.keepMissing(test(not+name+":*"+quote(pattern.String())), name, negated, strict), nil
+	return c.keepMissing(test(name+":*"+quote(pattern.String())), name, negated, strict), nil
 }
 
 // textMatches reports whether ":~" can say a whole-term test: the reader

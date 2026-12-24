@@ -104,7 +104,7 @@ detection:
 any where User : "admin" and Cmd : "*mimi*" and Count > 5
 @@ leql
 where(User = NOCASE("admin") AND Cmd ICONTAINS "mimi" AND Count > 5)
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 User:~*'admin'+Cmd:~*'*mimi*'+Count:>5
 
 @@ class: or-inside-and
@@ -127,7 +127,7 @@ detection:
 any where User : "admin" and Cmd : ("*mimi*", "*katz*")
 @@ leql
 where(User = NOCASE("admin") AND (Cmd ICONTAINS "mimi" OR Cmd ICONTAINS "katz"))
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 User:~*'admin'+(Cmd:~*'*mimi*',Cmd:~*'*katz*')
 
 @@ class: or-of-two-fields
@@ -235,7 +235,7 @@ detection:
 any where Cmd : "*mimi*"
 @@ leql
 where(Cmd ICONTAINS "mimi")
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 Cmd:~*'*mimi*'
 
 @@ class: contains-case-sensitive
@@ -256,7 +256,7 @@ detection:
 any where Cmd like "*mimi*"
 @@ leql
 where(Cmd CONTAINS "mimi")
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 Cmd:*'*mimi*'
 
 @@ class: starts-with-ignoring-case
@@ -276,7 +276,7 @@ detection:
 any where Cmd : "powershell*"
 @@ leql
 where(Cmd ISTARTS-WITH "powershell")
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 Cmd:~*'powershell*'
 
 @@ class: ends-with-a-backslash-path
@@ -296,7 +296,7 @@ detection:
 any where Image : "*\\cmd.exe"
 @@ leql
 where(Image IENDS-WITH "\cmd.exe")
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 Image:~*'*\\cmd.exe'
 
 @@ class: value-with-quotes
@@ -332,7 +332,7 @@ detection:
 any where ?Cmd == null or not Cmd : "*mimi*"
 @@ leql
 where(NOT Cmd/ OR NOT (Cmd ICONTAINS "mimi"))
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 Cmd:null,Cmd:~*!'*mimi*'
 
 @@ class: not-contains-missing-dropped
@@ -345,7 +345,7 @@ search index=YOUR_INDEX Cmd!="*mimi*"
 any where not Cmd : "*mimi*"
 @@ leql
 where(NOT (Cmd ICONTAINS "mimi"))
-@@ fql
+@@ fql notes=assumed-definition gives=assumed-definition
 Cmd:~*!'*mimi*'
 
 @@ class: selection-and-not-filter

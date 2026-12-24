@@ -37,10 +37,30 @@ func Read(text string) *plan.Query {
 // name too.
 func finish(q *plan.Query) *plan.Query {
 	plan.Finish(q, eventTime)
+	q.Notes = oncePerQuery(q.Notes)
 	if q.TimeField == "" && readsEventTime(q.Root) {
 		q.TimeField = eventTime
 	}
 	return q
+}
+
+// oncePerQuery keeps one of each remark, and of the two on "*" the one that
+// says both things.
+func oncePerQuery(notes []plan.Note) []plan.Note {
+	seen := map[string]bool{}
+	for _, note := range notes {
+		if note.Message == colonRead {
+			seen[anyTextRead] = true
+		}
+	}
+	var out []plan.Note
+	for _, note := range notes {
+		if !seen[note.Message] {
+			seen[note.Message] = true
+			out = append(out, note)
+		}
+	}
+	return out
 }
 
 func readsEventTime(p *plan.Pipeline) bool {
