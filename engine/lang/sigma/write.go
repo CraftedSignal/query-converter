@@ -1,6 +1,7 @@
 package sigma
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -45,6 +46,9 @@ func Write(q *plan.Query) plan.Result {
 		}
 		work = &c
 	}
+	if q.Lang == plan.LEQL && q.Root != nil {
+		work = numbersAsText(q)
+	}
 	rule := &ruleWriter{own: q.Lang == plan.Sigma, time: timeField(q.TimeField), comments: comments}
 	res := emit.WriteShape(emit.Shape{
 		Lang:    plan.Sigma,
@@ -61,6 +65,47 @@ func Write(q *plan.Query) plan.Result {
 		sortCarried(res.Carried)
 	}
 	return res
+}
+
+// numbersAsText gives the numbers with zeros in front that a LEQL filter
+// compares as text: LEQL compares the text, which the number would lose.
+func numbersAsText(q *plan.Query) *plan.Query {
+	asText := func(x plan.Expr) plan.Expr {
+		lit, ok := x.(*plan.Lit)
+		if !ok || lit.Kind != plan.Int || !wholeNumber.MatchString(lit.Text) || withoutZeros(lit.Text) == lit.Text {
+			return x
+		}
+		return &plan.Lit{Span: lit.Span, Kind: plan.String, Text: lit.Text}
+	}
+	equality := func(x plan.Expr) plan.Expr {
+		switch t := x.(type) {
+		case *plan.Cmp:
+			if t.Op == plan.Eq {
+				l, r := asText(t.L), asText(t.R)
+				if l != t.L || r != t.R {
+					// Digits have no letter case.
+					t.L, t.R, t.CI = l, r, true
+				}
+			}
+		case *plan.In:
+			for i := range t.Items {
+				t.Items[i] = asText(t.Items[i])
+			}
+		}
+		return x
+	}
+	root := *q.Root
+	root.Stages = slices.Clone(root.Stages)
+	for i, st := range root.Stages {
+		if filter, ok := st.(*plan.Filter); ok {
+			c := *filter
+			c.Cond = plan.Map(filter.Cond, equality)
+			root.Stages[i] = &c
+		}
+	}
+	out := *q
+	out.Root = &root
+	return &out
 }
 
 // Sigma says an event filter, a count with a threshold, a temporal

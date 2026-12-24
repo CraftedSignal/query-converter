@@ -210,7 +210,7 @@ func (d *detector) values(spec fieldSpec, nodes []*yaml.Node, spans []plan.Span,
 		if n.Kind != yaml.ScalarNode {
 			return d.kept(span, plan.Unreadable, whatNested)
 		}
-		n = d.loaded(n, spans[i])
+		n = d.loaded(spec, n, spans[i])
 		if spec.expand && placeholder.MatchString(n.Value) {
 			return d.kept(span, plan.External, whatPlaceholder)
 		}

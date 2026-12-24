@@ -93,7 +93,7 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 			out.timespan, ok = value.(string)
 			ok = ok && timespan.MatchString(out.timespan)
 		case "generate":
-			ok = value == false
+			ok = value == false || loadsFalse(correlation.find(keyCorrelation).value, key)
 		case "aliases":
 			aliases, ok = value.(map[string]any)
 		case keyCondition:

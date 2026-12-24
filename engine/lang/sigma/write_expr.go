@@ -73,11 +73,13 @@ type builder struct {
 	time timeField
 	w    *emit.Writer // nil while only checking
 	span plan.Span
+	// negated: the test being written stands under a negation.
+	negated bool
 }
 
 func buildCondition(cond plan.Expr, span plan.Span, t timeField, w *emit.Writer) (*node, *emit.Cannot) {
 	b := &builder{time: t, w: w, span: span}
-	return b.build(plan.Regroup(tidy(b.stored(cond))))
+	return b.build(plan.Regroup(tidy(b.lengthsOfMissing(textsApart(b.stored(cond))))))
 }
 
 func (b *builder) note(code, message string) {
@@ -106,7 +108,9 @@ func (b *builder) build(e plan.Expr) (*node, *emit.Cannot) {
 		if present, ok := emptyContains(x.X); ok {
 			return b.build(&plan.IsNull{Span: x.Span, X: present})
 		}
+		b.negated = !b.negated
 		inner, c := b.build(x.X)
+		b.negated = !b.negated
 		if c != nil {
 			return nil, c
 		}
@@ -907,7 +911,11 @@ func (b *builder) length(x *plan.Cmp) (ent atom, ok bool, c *emit.Cannot) {
 		return atom{}, true, c
 	}
 	if x.Op != plan.Gt && x.Op != plan.Ge {
-		b.note(noteDialect, "Where \"$\" also matches before a final line break (PCRE, Python), a value with one more line break passes this length test.")
+		does := "passes this length test"
+		if b.negated {
+			does = "fails the rule, which negates this length test"
+		}
+		b.note(noteDialect, "Where \"$\" also matches before a final line break (PCRE, Python), a value with one more line break "+does+".")
 	}
 	return atom{field: field, mods: "|re|s", values: []string{quote(pattern)}, spans: []plan.Span{x.Span}}, true, nil
 }
@@ -1017,4 +1025,121 @@ func (b *builder) stored(e plan.Expr) plan.Expr {
 		return &c
 	}
 	return e
+}
+
+// lengthsOfMissing adds "or the field is missing" to each Kusto length test
+// that holds for length 0: there a field without a value is empty text.
+func (b *builder) lengthsOfMissing(e plan.Expr) plan.Expr {
+	changed := false
+	// made holds each "missing or" built here, by the test it was built of.
+	made := map[plan.Expr]*plan.Cmp{}
+	out := plan.Map(e, func(x plan.Expr) plan.Expr {
+		switch t := x.(type) {
+		case *plan.Cmp:
+			field, holds, ok := kustoLength(t)
+			if !ok || !holds {
+				return t
+			}
+			changed = true
+			b.note(noteMissing, "In KQL a field without a value is empty text, of length 0: the rule treats an event without the field so.")
+			or := &plan.Or{Span: t.Span, Items: []plan.Expr{&plan.IsNull{Span: t.Span, X: field}, t}}
+			made[or] = t
+			return or
+		case *plan.Not:
+			// "not at most n" is "more than n", which has an exact pattern.
+			if test := made[t.X]; test != nil {
+				if cmp, ok := opposite(test); ok {
+					if _, holds, _ := kustoLength(cmp); !holds {
+						if _, fits := lengthRegex(cmp.Op, atoi(cmp.R)); fits {
+							return cmp
+						}
+					}
+				}
+			}
+			// Kusto's negation holds for a missing field as for empty text.
+			if t.Strict && readsKustoLength(t.X) {
+				changed = true
+				t.Strict = false
+			}
+		}
+		return x
+	})
+	if !changed {
+		return e
+	}
+	return plan.Simplify(out)
+}
+
+// kustoLength reads a comparison of the length of a field as KQL computes it.
+// holdsAtZero says that it is true of length 0.
+func kustoLength(x *plan.Cmp) (field *plan.Field, holdsAtZero, ok bool) {
+	call, isCall := x.L.(*plan.Call)
+	lit, isLit := x.R.(*plan.Lit)
+	if !isCall || !isLit || call.Fn != plan.FnLen || call.Lang != plan.KQL || len(call.Args) != 1 || lit.Kind != plan.Int {
+		return nil, false, false
+	}
+	field, ok = call.Args[0].(*plan.Field)
+	n, err := strconv.Atoi(lit.Text)
+	if !ok || err != nil {
+		return nil, false, false
+	}
+	holds := map[plan.CmpOp]bool{plan.Eq: n == 0, plan.Lt: n > 0, plan.Le: n >= 0, plan.Gt: n < 0, plan.Ge: n <= 0}
+	return field, holds[x.Op], true
+}
+
+func readsKustoLength(e plan.Expr) bool {
+	found := false
+	plan.Walk(e, func(x plan.Expr) {
+		if cmp, ok := x.(*plan.Cmp); ok {
+			_, _, ok = kustoLength(cmp)
+			found = found || ok
+		}
+	})
+	return found
+}
+
+// atoi is the number of an integer literal, or -1.
+func atoi(e plan.Expr) int {
+	if lit, ok := e.(*plan.Lit); ok {
+		if n, err := strconv.Atoi(lit.Text); err == nil {
+			return n
+		}
+	}
+	return -1
+}
+
+// textsApart writes a case-sensitive list of texts and other values as two
+// lists: "cased" takes text only, and the reference loader rejects a number
+// under it.
+func textsApart(e plan.Expr) plan.Expr {
+	changed := false
+	out := plan.Map(e, func(x plan.Expr) plan.Expr {
+		in, ok := x.(*plan.In)
+		if !ok || in.CI {
+			return x
+		}
+		var texts, others []plan.Expr
+		for _, item := range in.Items {
+			if lit, ok := item.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text != "" {
+				texts = append(texts, item)
+			} else {
+				others = append(others, item)
+			}
+		}
+		if len(texts) == 0 || len(others) == 0 {
+			return x
+		}
+		changed = true
+		part := func(items []plan.Expr) plan.Expr {
+			if len(items) == 1 {
+				return &plan.Cmp{Span: in.Span, Op: plan.Eq, L: in.X, R: items[0]}
+			}
+			return &plan.In{Span: in.Span, X: in.X, Items: items}
+		}
+		return &plan.Or{Span: in.Span, Items: []plan.Expr{part(others), part(texts)}}
+	})
+	if !changed {
+		return e
+	}
+	return plan.Simplify(out)
 }
