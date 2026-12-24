@@ -374,7 +374,7 @@ func stated(stages []Stage, lets []*Let, source *Source, own bool) bool {
 			return true
 		}
 		switch x := st.(type) {
-		case *Sequence, *Unsorted:
+		case *Sequence, *Unsorted, *Pivot, *Totals, *Transaction, *MakeSeries, *TopNested:
 			return false
 		case *Aggregate:
 			if x.Scope == PerGroup {
@@ -817,6 +817,7 @@ func (c *canon) stays(st Stage) {
 		if x.Scope != PerGroup {
 			for _, agg := range x.Aggs {
 				without(agg.Name)
+				without(agg.Names...)
 			}
 			return
 		}
@@ -832,7 +833,11 @@ func (c *canon) stays(st Stage) {
 		without(x.Names...)
 	case *Expand:
 		// Every row it makes has the other fields of the row it came from.
-		without(x.Field)
+		if len(x.Fields) > 0 {
+			without(x.Fields...)
+		} else {
+			without(x.Field)
+		}
 	case *Lookup:
 		if x.Out == nil {
 			only(none)
@@ -1496,6 +1501,8 @@ func restates(st Stage) bool {
 		return true
 	case *Aggregate:
 		return x.Scope == PerGroup && !inRowOrder(x)
+	case *Pivot, *Totals, *Transaction, *MakeSeries, *TopNested:
+		return true
 	}
 	return false
 }

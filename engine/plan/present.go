@@ -1,5 +1,7 @@
 package plan
 
+import "slices"
+
 // Present reports whether every row that reaches stages[i] is known to have
 // a value in the named field: an earlier filter requires one, and no step in
 // between changes the field or brings in rows the filter did not see. The
@@ -82,7 +84,7 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 			}
 		case *Aggregate:
 			for _, a := range st.Aggs {
-				if a.Name == name {
+				if a.Name == name || slices.Contains(a.Names, name) {
 					// A count is a number for every row of the result. Every
 					// group has a row: one value of a value that every row
 					// had is there too.

@@ -232,6 +232,8 @@ func (u *uses) stage(st Stage) {
 		}
 	case *Lookup:
 		u.pipeline(x.Right)
+	case *MvApply:
+		u.pipeline(x.Sub)
 	}
 }
 
@@ -312,6 +314,45 @@ func madeColumns(st Stage) []string {
 		}
 		for _, agg := range x.Aggs {
 			names = append(names, agg.Name)
+			names = append(names, agg.Names...)
+		}
+		return names
+	case *Pivot:
+		names := make([]string, 0, len(x.Keys)+len(x.Aggs))
+		for _, key := range x.Keys {
+			names = append(names, key.Name)
+		}
+		for _, agg := range x.Aggs {
+			names = append(names, agg.Name)
+		}
+		return names
+	case *Union:
+		if x.SourceColumn != "" {
+			return []string{x.SourceColumn}
+		}
+		return nil
+	case *MakeSeries:
+		names := make([]string, 0, len(x.Keys)+len(x.Aggs)+1)
+		for _, key := range x.Keys {
+			names = append(names, key.Name)
+		}
+		names = append(names, x.TimeColumn)
+		for _, agg := range x.Aggs {
+			names = append(names, agg.Name)
+		}
+		return names
+	case *MvApply:
+		if x.Name != "" {
+			return []string{x.Name}
+		}
+		return nil
+	case *TopNested:
+		var names []string
+		for _, level := range x.Levels {
+			names = append(names, level.Of...)
+			for _, agg := range level.By {
+				names = append(names, agg.Name)
+			}
 		}
 		return names
 	}

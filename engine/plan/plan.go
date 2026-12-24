@@ -343,6 +343,9 @@ type Agg struct {
 	// Max is the largest number of values a collecting aggregate keeps (KQL
 	// make_set(x, 10)), as written; "" when the source sets none.
 	Max string
+	// Names lists the names of a tuple aggregate (KQL "(t, x) = arg_max(...)").
+	// Name is the first of them.
+	Names []string
 }
 
 // Sort orders rows.
@@ -442,6 +445,11 @@ type JoinKey struct{ Left, Right string }
 type Union struct {
 	Span
 	Branches []*Pipeline
+	// SourceColumn names the column that holds the source of each row (KQL
+	// union withsource=). AllTables says the branches are every table (union
+	// withsource=... *), so Branches is empty.
+	SourceColumn string
+	AllTables    bool
 }
 
 // Lookup enriches rows from a named table. Rows without a match are kept.
@@ -451,6 +459,8 @@ type Lookup struct {
 	Right *Pipeline // set instead of Table when the lookup side is a sub-query
 	Keys  []JoinKey // Left: field of the rows, Right: field of the table
 	Out   []Col     // fields taken from the table; nil means all of them
+	// Cidr: the key match is a CIDR range match (KQL evaluate ipv4_lookup).
+	Cidr bool
 }
 
 // Extract runs a regular expression over From and puts its capture groups
@@ -467,9 +477,12 @@ type Extract struct {
 }
 
 // Expand turns a multi-value field into one row per value (mv-expand, mvexpand).
+// Fields lists several columns expanded in parallel (Kusto mv-expand a, b);
+// Field is the one column of a single expand.
 type Expand struct {
 	Span
-	Field string
+	Field  string
+	Fields []string
 }
 
 // Sequence matches several event tests in one group (EQL sequence and sample,
@@ -494,6 +507,84 @@ type SeqStep struct {
 	Runs string
 }
 
+// Pivot makes one column per value of a split field (SPL timechart and chart,
+// Kusto evaluate pivot). Keys are the row grouping, Split the field whose
+// values name the columns, Aggs the value aggregates.
+type Pivot struct {
+	Span
+	Keys    []Key
+	Split   []Key
+	Aggs    []Agg
+	Limit   string // the most series kept (SPL limit=); "" when none
+	UseNull bool   // null values are a series of their own (SPL usenull)
+}
+
+// Totals sums numeric fields across columns (row totals) or across rows
+// (column totals), SPL addtotals.
+type Totals struct {
+	Span
+	Row        bool
+	Col        bool
+	Label      string
+	LabelField string
+	Fields     []string
+}
+
+// Transaction groups events into transactions (SPL transaction): one row per
+// transaction, with the fields of its events and duration and eventcount.
+type Transaction struct {
+	Span
+	Start    Expr // startswith condition
+	End      Expr // endswith condition
+	By       []string
+	MaxSpan  *Lit
+	MaxPause *Lit
+}
+
+// BagUnpack unpacks a dynamic object into columns (Kusto bag_unpack).
+type BagUnpack struct {
+	Span
+	Column string
+	Prefix string
+}
+
+// MakeSeries makes a series of values per key over a time range (Kusto
+// make-series): one row per key with arrays of the values and the time axis.
+type MakeSeries struct {
+	Span
+	Keys       []Key
+	TimeColumn string
+	From       Expr
+	To         Expr
+	Step       *Lit
+	Aggs       []Agg
+	Default    Expr
+}
+
+// MvApply applies a sub-pipeline to the items of a value per row (Kusto
+// mv-apply). Name is the column the value is bound to, "" when none.
+type MvApply struct {
+	Span
+	Name  string
+	Value Expr
+	Sub   *Pipeline
+}
+
+// TopNested keeps the top rows at each level (Kusto top-nested).
+type TopNested struct {
+	Span
+	Levels []TopLevel
+}
+
+// TopLevel is one level of a TopNested.
+type TopLevel struct {
+	Span
+	N          string // "" means all
+	Of         []string
+	By         []Agg
+	WithOthers bool
+}
+
 // Opaque is a part of the query kept as text. As a Stage it is a step that no
 // rule models; in Query.Blocks it is metadata or a comment; in Source.Origin
 // it is the data-source selector.
@@ -512,22 +603,29 @@ type Opaque struct {
 	Carrier bool
 }
 
-func (*Filter) stage()    {}
-func (*Extend) stage()    {}
-func (*Project) stage()   {}
-func (*Aggregate) stage() {}
-func (*Sort) stage()      {}
-func (*Limit) stage()     {}
-func (*Unsorted) stage()  {}
-func (*Top) stage()       {}
-func (*Dedup) stage()     {}
-func (*Join) stage()      {}
-func (*Union) stage()     {}
-func (*Lookup) stage()    {}
-func (*Extract) stage()   {}
-func (*Expand) stage()    {}
-func (*Sequence) stage()  {}
-func (*Opaque) stage()    {}
+func (*Filter) stage()      {}
+func (*Extend) stage()      {}
+func (*Project) stage()     {}
+func (*Aggregate) stage()   {}
+func (*Sort) stage()        {}
+func (*Limit) stage()       {}
+func (*Unsorted) stage()    {}
+func (*Top) stage()         {}
+func (*Dedup) stage()       {}
+func (*Join) stage()        {}
+func (*Union) stage()       {}
+func (*Lookup) stage()      {}
+func (*Extract) stage()     {}
+func (*Expand) stage()      {}
+func (*Sequence) stage()    {}
+func (*Pivot) stage()       {}
+func (*Totals) stage()      {}
+func (*Transaction) stage() {}
+func (*BagUnpack) stage()   {}
+func (*MakeSeries) stage()  {}
+func (*MvApply) stage()     {}
+func (*TopNested) stage()   {}
+func (*Opaque) stage()      {}
 
 // Groups returns the stages of one pipeline grouped by source step: stages
 // that follow each other and share a non-empty Span came from one step.

@@ -195,11 +195,41 @@ func outputs(st Stage) []output {
 			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
 		}
 		for _, agg := range x.Aggs {
-			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			names := agg.Names
+			if len(names) == 0 {
+				names = []string{agg.Name}
+			}
+			for _, name := range names {
+				out = append(out, output{name: name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			}
 		}
 	case *Extract:
 		for _, name := range x.Names {
 			out = append(out, output{name: name, values: []Expr{x.From}, set: true})
+		}
+	case *Pivot:
+		for _, key := range x.Keys {
+			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+		}
+		for _, agg := range x.Aggs {
+			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+		}
+	case *MakeSeries:
+		for _, key := range x.Keys {
+			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+		}
+		out = append(out, output{name: x.TimeColumn, values: []Expr{x.From, x.To, x.Step}, set: true})
+		for _, agg := range x.Aggs {
+			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+		}
+	case *TopNested:
+		for _, level := range x.Levels {
+			for _, name := range level.Of {
+				out = append(out, output{name: name, values: nil, set: true, whole: true})
+			}
+			for _, agg := range level.By {
+				out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			}
 		}
 	}
 	return out
@@ -235,7 +265,13 @@ func (t *timeNamer) mentions(st Stage) map[string]bool {
 			note(key.Left)
 		}
 	case *Expand:
-		note(x.Field)
+		if len(x.Fields) > 0 {
+			for _, name := range x.Fields {
+				note(name)
+			}
+		} else {
+			note(x.Field)
+		}
 	case *Sequence:
 		for _, name := range x.By {
 			note(name)
@@ -462,6 +498,9 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 		}
 		for i := range x.Aggs {
 			x.Aggs[i].Name = name(x.Aggs[i].Name)
+			for j := range x.Aggs[i].Names {
+				x.Aggs[i].Names[j] = name(x.Aggs[i].Names[j])
+			}
 		}
 	case *Join:
 		var ends map[string]bool
@@ -497,11 +536,52 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 		}
 		x.Names = names
 	case *Expand:
-		x.Field = name(x.Field)
+		if len(x.Fields) > 0 {
+			for i := range x.Fields {
+				x.Fields[i] = name(x.Fields[i])
+			}
+		} else {
+			x.Field = name(x.Field)
+		}
 	case *Sequence:
 		x.By = t.list(x.By, own)
 		for i := range x.Steps {
 			x.Steps[i].By = t.list(x.Steps[i].By, own)
+		}
+	case *Pivot:
+		for i := range x.Keys {
+			x.Keys[i].Name = name(x.Keys[i].Name)
+		}
+		for i := range x.Split {
+			x.Split[i].Name = name(x.Split[i].Name)
+		}
+		for i := range x.Aggs {
+			x.Aggs[i].Name = name(x.Aggs[i].Name)
+		}
+	case *Transaction:
+		x.By = t.list(x.By, own)
+	case *BagUnpack:
+		x.Column = name(x.Column)
+	case *MakeSeries:
+		for i := range x.Keys {
+			x.Keys[i].Name = name(x.Keys[i].Name)
+		}
+		x.TimeColumn = name(x.TimeColumn)
+		for i := range x.Aggs {
+			x.Aggs[i].Name = name(x.Aggs[i].Name)
+		}
+	case *MvApply:
+		if x.Name != "" {
+			x.Name = name(x.Name)
+		}
+	case *TopNested:
+		for i := range x.Levels {
+			for j := range x.Levels[i].Of {
+				x.Levels[i].Of[j] = name(x.Levels[i].Of[j])
+			}
+			for j := range x.Levels[i].By {
+				x.Levels[i].By[j].Name = name(x.Levels[i].By[j].Name)
+			}
 		}
 	}
 	merge(own, takes)
@@ -674,6 +754,20 @@ func respan(st Stage, span Span) {
 	case *Expand:
 		x.Span = span
 	case *Sequence:
+		x.Span = span
+	case *Pivot:
+		x.Span = span
+	case *Totals:
+		x.Span = span
+	case *Transaction:
+		x.Span = span
+	case *BagUnpack:
+		x.Span = span
+	case *MakeSeries:
+		x.Span = span
+	case *MvApply:
+		x.Span = span
+	case *TopNested:
 		x.Span = span
 	case *Opaque:
 		x.Span = span

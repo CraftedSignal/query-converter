@@ -332,11 +332,68 @@ func MapStage(st Stage, fn func(Expr) Expr) Stage {
 	case *Expand:
 		c := *x
 		return &c
+	case *Pivot:
+		c := *x
+		c.Keys = mapGroupKeys(x.Keys, fn)
+		c.Split = mapGroupKeys(x.Split, fn)
+		c.Aggs = mapAggs(x.Aggs, fn)
+		return &c
+	case *Totals:
+		c := *x
+		return &c
+	case *Transaction:
+		c := *x
+		c.Start = Map(x.Start, fn)
+		c.End = Map(x.End, fn)
+		return &c
+	case *BagUnpack:
+		c := *x
+		return &c
+	case *MakeSeries:
+		c := *x
+		c.Keys = mapGroupKeys(x.Keys, fn)
+		c.From = Map(x.From, fn)
+		c.To = Map(x.To, fn)
+		c.Aggs = mapAggs(x.Aggs, fn)
+		c.Default = Map(x.Default, fn)
+		return &c
+	case *MvApply:
+		c := *x
+		c.Value = Map(x.Value, fn)
+		c.Sub = MapPipeline(x.Sub, fn)
+		return &c
+	case *TopNested:
+		c := *x
+		c.Levels = make([]TopLevel, len(x.Levels))
+		for i, level := range x.Levels {
+			c.Levels[i] = level
+			c.Levels[i].By = mapAggs(level.By, fn)
+		}
+		return &c
 	case *Opaque:
 		c := *x
 		return &c
 	}
 	return st
+}
+
+func mapGroupKeys(keys []Key, fn func(Expr) Expr) []Key {
+	out := make([]Key, len(keys))
+	for i, key := range keys {
+		out[i] = key
+		out[i].Value = Map(key.Value, fn)
+	}
+	return out
+}
+
+func mapAggs(aggs []Agg, fn func(Expr) Expr) []Agg {
+	out := make([]Agg, len(aggs))
+	for i, agg := range aggs {
+		out[i] = agg
+		out[i].Args = mapList(agg.Args, fn)
+		out[i].Cond = Map(agg.Cond, fn)
+	}
+	return out
 }
 
 // StageExprs returns the expressions a stage holds directly. Sub-pipelines
@@ -392,6 +449,43 @@ func StageExprs(st Stage) []Expr {
 		if x.Until != nil {
 			add(x.Until.Cond)
 		}
+	case *Pivot:
+		add(addGroupKeys(x.Keys)...)
+		add(addGroupKeys(x.Split)...)
+		add(addAggs(x.Aggs)...)
+	case *Transaction:
+		add(x.Start, x.End)
+	case *MakeSeries:
+		add(addGroupKeys(x.Keys)...)
+		add(x.From, x.To, x.Step, x.Default)
+		add(addAggs(x.Aggs)...)
+	case *MvApply:
+		add(x.Value)
+	case *TopNested:
+		for _, level := range x.Levels {
+			add(addAggs(level.By)...)
+		}
+	}
+	return out
+}
+
+func addGroupKeys(keys []Key) []Expr {
+	var out []Expr
+	for _, key := range keys {
+		if key.Value != nil {
+			out = append(out, key.Value)
+		}
+	}
+	return out
+}
+
+func addAggs(aggs []Agg) []Expr {
+	var out []Expr
+	for _, agg := range aggs {
+		out = append(out, agg.Args...)
+		if agg.Cond != nil {
+			out = append(out, agg.Cond)
+		}
 	}
 	return out
 }
@@ -408,6 +502,10 @@ func SubPipelines(st Stage) []*Pipeline {
 	case *Lookup:
 		if x.Right != nil {
 			out = append(out, x.Right)
+		}
+	case *MvApply:
+		if x.Sub != nil {
+			out = append(out, x.Sub)
 		}
 	}
 	for _, e := range StageExprs(st) {
@@ -489,11 +587,38 @@ func StageReads(st Stage) []string {
 			add(key.Left)
 		}
 	case *Expand:
-		add(x.Field)
+		if len(x.Fields) > 0 {
+			add(x.Fields...)
+		} else {
+			add(x.Field)
+		}
 	case *Sequence:
 		add(x.By...)
 		for _, step := range x.Steps {
 			add(step.By...)
+		}
+	case *Pivot:
+		for _, key := range append(append([]Key(nil), x.Keys...), x.Split...) {
+			if key.Value == nil {
+				add(key.Name)
+			}
+		}
+	case *Transaction:
+		add(x.By...)
+	case *BagUnpack:
+		add(x.Column)
+	case *MakeSeries:
+		add(x.TimeColumn)
+		for _, key := range x.Keys {
+			if key.Value == nil {
+				add(key.Name)
+			}
+		}
+	case *MvApply:
+		add(x.Name)
+	case *TopNested:
+		for _, level := range x.Levels {
+			add(level.Of...)
 		}
 	}
 	return out
@@ -533,6 +658,9 @@ func Defines(st Stage) (names []string, all bool) {
 	case *Extract:
 		return x.Names, false
 	case *Expand:
+		if len(x.Fields) > 0 {
+			return slices.Clone(x.Fields), false
+		}
 		return []string{x.Field}, false
 	case *Lookup:
 		if x.Out == nil {

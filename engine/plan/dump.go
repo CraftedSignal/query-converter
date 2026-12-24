@@ -228,21 +228,7 @@ func DumpStage(st Stage) string {
 		}
 		aggs := make([]string, len(x.Aggs))
 		for i, agg := range x.Aggs {
-			name := agg.Fn
-			if name == "" {
-				name = "?" + agg.Native
-			}
-			args := make([]string, len(agg.Args))
-			for j, arg := range agg.Args {
-				args[j] = DumpExpr(arg)
-			}
-			aggs[i] = dumpName(agg.Name) + "=" + name + "(" + strings.Join(args, " ") + ")"
-			if agg.Cond != nil {
-				aggs[i] += " if " + DumpExpr(agg.Cond)
-			}
-			if agg.Max != "" {
-				aggs[i] += " max " + agg.Max
-			}
+			aggs[i] = dumpAgg(agg)
 		}
 		return head + " by [" + strings.Join(keys, ", ") + "] [" + strings.Join(aggs, ", ") + "]"
 	case *Sort:
@@ -276,13 +262,23 @@ func DumpStage(st Stage) string {
 		for i, branch := range x.Branches {
 			parts[i] = DumpPipeline(branch)
 		}
-		return "union " + strings.Join(parts, " ")
+		head := "union"
+		if x.SourceColumn != "" {
+			head += " withsource " + dumpName(x.SourceColumn)
+		}
+		if x.AllTables {
+			head += " all"
+		}
+		return head + " " + strings.Join(parts, " ")
 	case *Lookup:
 		table := dumpName(x.Table)
 		if x.Right != nil {
 			table = DumpPipeline(x.Right)
 		}
 		out := "lookup " + table + " on " + dumpJoinKeys(x.Keys)
+		if x.Cidr {
+			out += " cidr"
+		}
 		if x.Out != nil {
 			out += " out " + dumpCols(x.Out)
 		}
@@ -290,6 +286,9 @@ func DumpStage(st Stage) string {
 	case *Extract:
 		return "extract " + DumpExpr(x.From) + " " + strconv.Quote(x.Regex) + " " + dumpNames(x.Names)
 	case *Expand:
+		if len(x.Fields) > 0 {
+			return "expand parallel " + dumpNames(x.Fields)
+		}
 		return "expand " + dumpName(x.Field)
 	case *Sequence:
 		head := "sequence"
@@ -309,10 +308,148 @@ func DumpStage(st Stage) string {
 			head += " until " + dumpSeqStep(*x.Until)
 		}
 		return head
+	case *Pivot:
+		head := "pivot by " + dumpKeys(x.Keys) + " split " + dumpKeys(x.Split) + " " + dumpAggList(x.Aggs)
+		if x.Limit != "" {
+			head += " limit " + x.Limit
+		}
+		if x.UseNull {
+			head += " usenull"
+		}
+		return head
+	case *Totals:
+		head := "totals"
+		if x.Row {
+			head += " row"
+		}
+		if x.Col {
+			head += " col"
+		}
+		if x.Label != "" {
+			head += " label " + dumpName(x.Label)
+		}
+		if x.LabelField != "" {
+			head += " labelfield " + dumpName(x.LabelField)
+		}
+		if len(x.Fields) > 0 {
+			head += " fields " + dumpNames(x.Fields)
+		}
+		return head
+	case *Transaction:
+		head := "transaction"
+		if len(x.By) > 0 {
+			head += " by " + dumpNames(x.By)
+		}
+		if x.Start != nil {
+			head += " start " + DumpExpr(x.Start)
+		}
+		if x.End != nil {
+			head += " end " + DumpExpr(x.End)
+		}
+		if x.MaxSpan != nil {
+			head += " maxspan " + DumpExpr(x.MaxSpan)
+		}
+		if x.MaxPause != nil {
+			head += " maxpause " + DumpExpr(x.MaxPause)
+		}
+		return head
+	case *BagUnpack:
+		out := "bag-unpack " + dumpName(x.Column)
+		if x.Prefix != "" {
+			out += " prefix " + dumpName(x.Prefix)
+		}
+		return out
+	case *MakeSeries:
+		head := "make-series by " + dumpKeys(x.Keys) + " on " + dumpName(x.TimeColumn)
+		if x.From != nil {
+			head += " from " + DumpExpr(x.From)
+		}
+		if x.To != nil {
+			head += " to " + DumpExpr(x.To)
+		}
+		if x.Step != nil {
+			head += " step " + DumpExpr(x.Step)
+		}
+		head += " " + dumpAggList(x.Aggs)
+		if x.Default != nil {
+			head += " default " + DumpExpr(x.Default)
+		}
+		return head
+	case *MvApply:
+		head := "mv-apply"
+		if x.Name != "" {
+			head += " " + dumpName(x.Name)
+		}
+		if x.Value != nil {
+			head += "=" + DumpExpr(x.Value)
+		}
+		if x.Sub != nil {
+			head += " " + DumpPipeline(x.Sub)
+		}
+		return head
+	case *TopNested:
+		parts := make([]string, len(x.Levels))
+		for i, level := range x.Levels {
+			head := "top-nested"
+			if level.N != "" {
+				head += " " + level.N
+			}
+			head += " of " + dumpNames(level.Of)
+			if len(level.By) > 0 {
+				head += " by " + dumpAggList(level.By)
+			}
+			if level.WithOthers {
+				head += " with-others"
+			}
+			parts[i] = head
+		}
+		return strings.Join(parts, " ")
 	case *Opaque:
 		return "opaque " + dumpOpaque(x)
 	}
 	return "unknown-stage"
+}
+
+func dumpKeys(keys []Key) string {
+	parts := make([]string, len(keys))
+	for i, key := range keys {
+		parts[i] = dumpName(key.Name)
+		if key.Value != nil {
+			parts[i] += "=" + DumpExpr(key.Value)
+		}
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func dumpAggList(aggs []Agg) string {
+	parts := make([]string, len(aggs))
+	for i, agg := range aggs {
+		parts[i] = dumpAgg(agg)
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func dumpAgg(agg Agg) string {
+	name := agg.Fn
+	if name == "" {
+		name = "?" + agg.Native
+	}
+	args := make([]string, len(agg.Args))
+	for j, arg := range agg.Args {
+		args[j] = DumpExpr(arg)
+	}
+	head := dumpName(agg.Name)
+	if len(agg.Names) > 0 {
+		head = "(" + strings.Join(agg.Names, ", ") + ")"
+	}
+	out := head + "=" + name + "(" + strings.Join(args, " ") + ")"
+	if agg.Cond != nil {
+		out += " if " + DumpExpr(agg.Cond)
+	}
+	if agg.Max != "" {
+		out += " max " + agg.Max
+	}
+	return out
 }
 
 func dumpSeqStep(step SeqStep) string {

@@ -141,6 +141,8 @@ func Opaques(q *Query) []*Opaque {
 				}
 			case *Lookup:
 				pipeline(x.Right)
+			case *MvApply:
+				pipeline(x.Sub)
 			}
 		}
 	}
