@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craftedsignal/query-converter/engine/lang/spl"
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
@@ -222,6 +223,112 @@ func TestWriteFieldNeedle(t *testing.T) {
 		}
 		if out.SelfCheck != "" || !strings.Contains(out.Text, "replace(b, ") {
 			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteJoinStarColumns checks a join with a side whose columns are those of
+// the row an arg_max picks: they are not known, so what a column of both sides
+// holds is still said.
+func TestWriteJoinStarColumns(t *testing.T) {
+	for _, q := range []string{
+		`T | summarize arg_max(t, *) by k | join kind=inner (U | project k, x) on k | where x == 1`,
+		`T | summarize arg_max(t, *) by k | join kind=leftouter (U | project k, x) on k | project k, x, x1`,
+		`T | project k, x | join kind=inner (U | summarize arg_max(t, *) by k) on k | project k, x, x1`,
+		`T | summarize take_any(*) by k | join kind=inner (U | project k, x) on k`,
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		said := false
+		for _, n := range out.Notes {
+			said = said || strings.Contains(n.Message, "right side's value")
+		}
+		if !said || strings.Contains(out.Text, "k1=k") {
+			t.Errorf("%s: noted %v\n%s", q, said, out.Text)
+		}
+	}
+}
+
+// TestWriteJoinMarker checks that the column that marks a match takes a name
+// the query does not use.
+func TestWriteJoinMarker(t *testing.T) {
+	for _, q := range []string{
+		`T | project k, matched | join kind=rightouter (U | project k, x) on k`,
+		`T | join kind=leftanti (U) on k | where matched == 1`,
+		`T | join kind=leftsemi (U) on k | project k, matched`,
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "eval matched_2=1") || strings.Contains(out.Text, "eval matched=1") || strings.Contains(out.Text, "fields - matched\n") {
+			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteLatestRow checks queries that read on behind the row an arg_max or
+// arg_min picks.
+func TestWriteLatestRow(t *testing.T) {
+	for _, q := range []string{
+		`T | where a == 1 | summarize arg_max(TimeGenerated, *) by k | top 5 by TimeGenerated`,
+		`T | summarize arg_max(TimeGenerated, x) by k | top 5 by TimeGenerated asc`,
+		`T | project-rename seen = TimeGenerated | summarize arg_max(seen, *) by k`,
+		`T | summarize arg_min(TimeGenerated, *) by k | top 5 by TimeGenerated`,
+		`T | summarize arg_min(TimeGenerated, x) by k | sort by TimeGenerated asc | take 5`,
+		`T | summarize arg_max(a, *) by k | top 5 by a asc`,
+		`T | summarize m = arg_max(TimeGenerated, *) by k | top 5 by TimeGenerated`,
+		`T | sort by a desc | summarize arg_max(TimeGenerated, x) by k | summarize make_list(x) by k`,
+		`T | extend TimeGenerated = d | summarize arg_max(TimeGenerated, *) by k | top 5 by TimeGenerated`,
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || out.Text == "" || !strings.Contains(out.Text, "dedup k") {
+			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteSequenceLimitOrder checks the order a limit behind a sequence counts
+// in. A sequence takes its first and last by the time of its last event, and
+// _time of a transaction is that of "the earliest member", duration "the
+// difference between the timestamps for the first and last events"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/transaction).
+func TestWriteSequenceLimitOrder(t *testing.T) {
+	const two = "sequence by host [any where x == 1] [any where y == 2] "
+	const order = "| where eventcount>1\n| eval sequence_end=_time + duration\n| sort 0 sequence_end\n"
+	for limits, want := range map[string]string{
+		"| head 2":          order + "| head 2\n| fields - sequence_end",
+		"| tail 2":          order + "| tail 2\n| fields - sequence_end",
+		"| head 2 | tail 1": order + "| head 2\n| tail 1\n| fields - sequence_end",
+		"| tail 3 | head 2": order + "| tail 3\n| sort 0 sequence_end\n| head 2\n| fields - sequence_end",
+	} {
+		out := translate.Translate(plan.EQL, plan.SPL, two+limits, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, want) {
+			t.Errorf("%s: self-check %q\n%s", limits, out.SelfCheck, out.Text)
+		}
+	}
+	// Another order by the time is not the one a sequence counts in.
+	for _, q := range []string{
+		`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | head 2`,
+		`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | sort 0 _time | head 2`,
+	} {
+		for _, st := range spl.Read(q).Root.Stages {
+			if _, ok := st.(*plan.Sequence); ok {
+				t.Errorf("%s: read as a sequence", q)
+			}
+		}
+	}
+}
+
+// TestWriteAnyAfterSort checks an any row of rows that a sort or a pick
+// ordered, written with first, dedup or list.
+func TestWriteAnyAfterSort(t *testing.T) {
+	for _, q := range []string{
+		`T | sort by TimeGenerated desc | summarize take_any(x) by k`,
+		`T | sort by TimeGenerated desc | summarize take_any(x) by k | top 5 by TimeGenerated asc`,
+		`T | summarize arg_max(TimeGenerated, *) | summarize make_list(x) by k`,
+		`T | summarize arg_max(TimeGenerated, *) | summarize take_any(*) by a`,
+		`T | sort by TimeGenerated desc | take 1 | summarize make_list(x) by k`,
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || out.Text == "" {
+			t.Errorf("%s: self-check %q", q, out.SelfCheck)
 		}
 	}
 }

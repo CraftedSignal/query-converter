@@ -188,7 +188,11 @@ func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
 	}
 	at, o, ok := c.named(o, rowForRow)
 	if !ok {
-		// A limit without a sort names no column.
+		// A limit without a sort names no column; a tail is then not
+		// written and is carried.
+		if tail {
+			return plain, nil
+		}
 		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unnamedOrder, Span: c.span})
 		return plain, nil
 	}

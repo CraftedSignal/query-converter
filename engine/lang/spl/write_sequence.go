@@ -77,10 +77,50 @@ func (p *printer) sequence(x *plan.Sequence) (string, *emit.Cannot) {
 		lines = append(lines, "search "+strings.Join(once(present), " "))
 	}
 	lines = append(lines, "where ("+tests[0]+") OR ("+tests[1]+")", join, "where eventcount>1")
-	// transaction returns the newest first, a sequence counts from the oldest.
+	// A sequence counts its first and last by the time of its last event.
+	// _time of a transaction is that of its earliest event and duration is
+	// the time from that one to the last.
 	if len(after) > 0 {
-		lines = append(lines, "sort 0 "+timeField)
+		end := p.unused("sequence_end")
+		if p.ends == nil {
+			p.ends = map[plan.Span]string{}
+		}
+		p.ends[x.Span] = end
+		lines = append(lines, "eval "+end+"="+timeField+" + duration", "sort 0 "+end)
 	}
 	p.note(x.Span, plan.NoteSequenceMatching, sequenceNote)
+	return strings.Join(lines, p.br()), nil
+}
+
+// sequenceEnd is the column the limit being written counts in, behind a
+// sequence.
+func (p *printer) sequenceEnd() (string, bool) {
+	if p.stages == nil {
+		return "", false
+	}
+	for _, st := range p.came[:p.at] {
+		if x, ok := st.(*plan.Sequence); ok {
+			end, ok := p.ends[x.Span]
+			return end, ok
+		}
+	}
+	return "", false
+}
+
+// sequenceLimit writes a limit behind a sequence. tail gives the rows in
+// reverse order, so the order is set again for a limit that follows it; the
+// last limit is followed by dropping the column.
+func (p *printer) sequenceLimit(x *plan.Limit, end string) (string, *emit.Cannot) {
+	command, last := "head ", p.at == len(p.came)-1
+	if x.Tail {
+		command = "tail "
+	}
+	lines := []string{command + x.N}
+	switch {
+	case last:
+		lines = append(lines, "fields - "+end)
+	case x.Tail:
+		lines = append(lines, "sort 0 "+end)
+	}
 	return strings.Join(lines, p.br()), nil
 }

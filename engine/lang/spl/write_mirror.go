@@ -47,6 +47,7 @@ func turned(q *plan.Query) (*plan.Query, map[plan.Span]string) {
 	notes := map[plan.Span]string{}
 	out := copied(q)
 	changed := false
+	matched := unused(q, marker)
 	for _, p := range plan.Pipelines(out) {
 		for i := 0; i < len(p.Stages); i++ {
 			if !rewritten(p.Stages[i]) {
@@ -72,13 +73,13 @@ func turned(q *plan.Query) (*plan.Query, map[plan.Span]string) {
 						var sets []plan.Assign
 						for _, k := range keys {
 							sets = append(sets, plan.Assign{Span: join.Span, Name: k.key, Value: &plan.Call{Span: join.Span, Fn: plan.FnIf, Args: []plan.Expr{
-								&plan.IsNull{Span: join.Span, X: &plan.Field{Span: join.Span, Name: marker}},
+								&plan.IsNull{Span: join.Span, X: &plan.Field{Span: join.Span, Name: matched}},
 								&plan.Lit{Span: join.Span, Kind: plan.Null}, &plan.Field{Span: join.Span, Name: k.key}}}})
 						}
 						if sets != nil {
-							rows.Stages = append(slices.Clip(rows.Stages), &plan.Extend{Span: join.Span, Sets: []plan.Assign{{Span: join.Span, Name: marker, Value: &plan.Lit{Span: join.Span, Kind: plan.Int, Text: "1"}}}})
+							rows.Stages = append(slices.Clip(rows.Stages), &plan.Extend{Span: join.Span, Sets: []plan.Assign{{Span: join.Span, Name: matched, Value: &plan.Lit{Span: join.Span, Kind: plan.Int, Text: "1"}}}})
 							after = []plan.Stage{&plan.Extend{Span: join.Span, Sets: sets},
-								&plan.Project{Span: join.Span, Mode: plan.Drop, Cols: []plan.Col{{Span: join.Span, Name: marker}}}}
+								&plan.Project{Span: join.Span, Mode: plan.Drop, Cols: []plan.Col{{Span: join.Span, Name: matched}}}}
 						}
 					}
 				}
@@ -199,6 +200,12 @@ func columnsOf(p *plan.Pipeline) ([]string, bool) {
 				add(set.Name)
 			}
 		case *plan.Aggregate:
+			// A whole row has the columns of the row, which are not named.
+			if slices.ContainsFunc(x.Aggs, func(a plan.Agg) bool {
+				return slices.ContainsFunc(a.Args, func(e plan.Expr) bool { _, all := e.(*plan.Star); return all })
+			}) {
+				return nil, false
+			}
 			if x.Scope == plan.PerGroup {
 				names, known = nil, true
 				for _, k := range x.Keys {

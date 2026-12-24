@@ -684,8 +684,10 @@ func joined(e plan.Expr, into []plan.Expr) []plan.Expr {
 func (r *reader) sub(t token) (*plan.Pipeline, bool) {
 	return r.bracket(t, func(from, to int) *plan.Pipeline {
 		a, b := r.trim(from, to)
-		word, _, _ := strings.Cut(strings.ToLower(r.masked[a:b]), " ")
-		word = strings.TrimSpace(word)
+		word := ""
+		if fields := strings.Fields(strings.ToLower(r.masked[a:b])); len(fields) > 0 {
+			word = fields[0]
+		}
 		switch {
 		case generates(word):
 			return r.piped(from, to, false, true, true)

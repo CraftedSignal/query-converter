@@ -157,3 +157,37 @@ func TestReadUnorderedHead(t *testing.T) {
 		}
 	}
 }
+
+// TestReadBracketSpace checks that a generating command is known by its name
+// whatever space follows it.
+func TestReadBracketSpace(t *testing.T) {
+	for _, q := range []string{
+		"index=a | append [inputlookup\nl.csv]",
+		"index=a | append [rest\n/services/x]",
+		"index=a | append [tstats\tcount where index=b by host]",
+		"index=a | append [search\nindex=b]",
+		"index=a | append [inputlookup\r\nl.csv]",
+	} {
+		got := Read(q)
+		for _, n := range got.Notes {
+			if strings.Contains(n.Message, "generating command") {
+				t.Errorf("%q: %s", q, n.Message)
+			}
+		}
+		for _, word := range []string{`"inputlookup"`, `"rest"`, `"tstats"`, `"search"`} {
+			if strings.Contains(plan.Dump(got), "has * "+word) {
+				t.Errorf("%q: searches for %s", q, word)
+			}
+		}
+	}
+}
+
+// TestReadUnwrittenTail checks that a tail that is carried has no note that a
+// limit was taken.
+func TestReadUnwrittenTail(t *testing.T) {
+	for _, n := range Read(`index=a | sort 0 bytes | eval bytes=0 | where x=1 | tail 3`).Notes {
+		if strings.Contains(n.Message, "limit is taken") {
+			t.Error(n.Message)
+		}
+	}
+}

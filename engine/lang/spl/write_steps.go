@@ -80,6 +80,9 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		}
 		return p.ordered(x.Span, x.Keys, x.N)
 	case *plan.Limit:
+		if end, ok := p.sequenceEnd(); ok {
+			return p.sequenceLimit(x, end)
+		}
 		if x.Tail {
 			// tail gives the rows "in reverse order, starting at the end of
 			// the result set"; where they have an order it is set again.
@@ -605,8 +608,9 @@ func (p *printer) join(x *plan.Join) (string, *emit.Cannot) {
 			test = "isnull"
 		}
 		options = " type=left"
-		sub += " | eval " + marker + "=1 | table " + strings.Join(append(append([]string(nil), keys...), marker), " ")
-		after = []string{"where " + test + "(" + marker + ")", "fields - " + marker}
+		found := p.unused(marker)
+		sub += " | eval " + found + "=1 | table " + strings.Join(append(append([]string(nil), keys...), found), " ")
+		after = []string{"where " + test + "(" + found + ")", "fields - " + found}
 	default:
 		return "", emit.No(plan.NotMapped, what)
 	}

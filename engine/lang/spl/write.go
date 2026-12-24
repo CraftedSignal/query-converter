@@ -61,6 +61,9 @@ type printer struct {
 	w      *emit.Writer
 	// lang is the language of the query.
 	lang string
+	// ends names, per written sequence with a limit behind it, the column
+	// that holds the time of its last event.
+	ends map[plan.Span]string
 	// stages and at locate the stage being written in its pipeline, for
 	// plan.Present. stages is nil for a stage made up here.
 	stages []plan.Stage

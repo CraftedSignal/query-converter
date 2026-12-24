@@ -77,6 +77,13 @@ func orderOf(source *plan.Source, stages []plan.Stage) rowOrder {
 		case *plan.Aggregate:
 			// eventstats and streamstats keep the rows and their order.
 			if x.Scope == plan.PerGroup {
+				if _, one := oneRow(x); one {
+					// Written with dedup, which keeps the order.
+					continue
+				}
+				if o.picked(x, i) {
+					continue
+				}
 				o = rowOrder{state: unstated, lost: -1}
 				continue
 			}
@@ -94,6 +101,62 @@ func orderOf(source *plan.Source, stages []plan.Stage) rowOrder {
 		}
 	}
 	return o
+}
+
+// inOrder reports an aggregation that keeps the latest row per key of rows in
+// search order: dedup keeps it without a sort.
+func (o rowOrder) inOrder(a *plan.Aggregate, at int) bool {
+	agg := a.Aggs[at]
+	by, ok := fieldName(agg.Args[0])
+	return ok && agg.Fn == plan.AggArgMax && o.state == inSearchOrder && o.lost < 0 && colName(by) == o.time && len(a.Keys) > 0 &&
+		!slices.ContainsFunc(a.Keys, func(k plan.Key) bool {
+			return colName(k.Name) == o.time && k.Value != nil && !sameField(k.Value, k.Name)
+		})
+}
+
+// picked follows the order through an aggregation that keeps a whole row per
+// key, as pickRow writes it: the rows keep the order they have, or take that of
+// the sort written in front of dedup. It reports false for another
+// aggregation.
+func (o *rowOrder) picked(a *plan.Aggregate, i int) bool {
+	at, one := picking(a)
+	if !one || len(a.Aggs[at].Args) < 2 || a.Aggs[at].Cond != nil {
+		return false
+	}
+	agg := a.Aggs[at]
+	by, ok := fieldName(agg.Args[0])
+	if !ok {
+		return false
+	}
+	if !o.inOrder(a, at) {
+		latest := agg.Fn == plan.AggArgMax
+		nulls := plan.NullsFirst
+		if latest {
+			nulls = plan.NullsLast
+		}
+		*o = rowOrder{state: sorted, time: o.time, lost: -1,
+			keys: []plan.SortKey{{Value: &plan.Field{Span: a.Span, Name: colName(by)}, Desc: latest, Nulls: nulls}}}
+	}
+	for _, k := range a.Keys {
+		if k.Value != nil && !sameField(k.Value, k.Name) {
+			o.written(k.Name, i)
+		}
+	}
+	for n, other := range a.Aggs {
+		if n != at {
+			o.written(other.Name, i)
+		}
+	}
+	// The compared value takes the name of the aggregation; a list of columns
+	// then drops the column it came from.
+	if _, all := agg.Args[1].(*plan.Star); agg.Name != by && colName(agg.Name) != colName(by) {
+		if all {
+			o.written(agg.Name, i)
+		} else if slices.Contains(o.columns(), colName(by)) {
+			o.lost = i
+		}
+	}
+	return true
 }
 
 // columns are the columns the order is told by.
@@ -232,7 +295,8 @@ func readsOrder(st plan.Stage) bool {
 		return true
 	case *plan.Aggregate:
 		return x.Scope == plan.Running || slices.ContainsFunc(x.Aggs, func(a plan.Agg) bool {
-			return a.Fn == plan.AggFirst || a.Fn == plan.AggLast || a.Fn == plan.AggList
+			// Any value of a group is written with first.
+			return a.Fn == plan.AggFirst || a.Fn == plan.AggLast || a.Fn == plan.AggList || a.Fn == plan.AggAny || anyRow(a)
 		})
 	}
 	return false
@@ -299,7 +363,8 @@ func restated(source *plan.Source, stages []plan.Stage, at int) bool {
 		return false
 	}
 	reads := at + 1
-	for reads < len(stages) && !readsOrder(stages[reads]) && orderKept(stages[reads:reads+1]) {
+	// A sort in front of a limit picks the rows: it is not stated again.
+	for reads < len(stages) && !readsOrder(stages[reads]) && !isLimit(stages[reads]) && orderKept(stages[reads:reads+1]) {
 		reads++
 	}
 	if reads >= len(stages) || !readsOrder(stages[reads]) {
@@ -308,6 +373,11 @@ func restated(source *plan.Source, stages []plan.Stage, at int) bool {
 	o := orderOf(source, stages[:at])
 	key, byTheTime := timeKey(sort.Keys, o.time)
 	return o.state == inSearchOrder && o.lost < 0 && byTheTime && key.Desc
+}
+
+func isLimit(st plan.Stage) bool {
+	_, ok := st.(*plan.Limit)
+	return ok
 }
 
 // early is where a limit stands that follows stages which changed the columns

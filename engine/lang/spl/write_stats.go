@@ -286,8 +286,10 @@ func (p *printer) keptValues(a *plan.Aggregate) (*plan.Aggregate, []string, *emi
 
 // unused gives a field name the query does not mention. The plan is asked, not
 // the text: a helper column that reading the query has taken away is free again.
-func (p *printer) unused(name string) string {
-	text := plan.Dump(p.w.Query())
+func (p *printer) unused(name string) string { return unused(p.w.Query(), name) }
+
+func unused(q *plan.Query, name string) string {
+	text := plan.Dump(q)
 	free := name
 	for n := 2; strings.Contains(text, free); n++ {
 		free = name + "_" + strconv.Itoa(n)
@@ -438,7 +440,7 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 	}
 	// The latest event of each value is the first in search order, which
 	// dedup keeps without a sort.
-	if o := p.orderHere(); !(sign == "-" && eventTime && len(cut) == 0 && len(keys) > 0 && o.state == inSearchOrder && o.lost < 0) {
+	if !p.orderHere().inOrder(a, at) {
 		lines = append(lines, "sort 0 "+sign+column(by))
 	}
 	if len(keys) > 0 {

@@ -87,16 +87,15 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 		if len(rest) > 0 && pairsOnly(rest[0]) {
 			end, rest = rest[0].Pos().End, rest[1:]
 		}
-		// The events of a sequence are in the order of their time, which a
-		// limit after it counts in.
-		if len(rest) > 1 && oldestFirst(rest[0]) {
-			end, rest = rest[0].Pos().End, rest[1:]
-			rest = lastOnes(rest)
+		limits, ok := rest, true
+		if len(rest) > 0 {
+			limits, end, ok = lastEventLimits(rest, end)
 		}
-		if slices.ContainsFunc(rest, func(st plan.Stage) bool { _, limit := st.(*plan.Limit); return !limit }) {
+		if !ok {
 			stages[i] = r.sequences[seq]
 			continue
 		}
+		rest = limits
 		head, at, start := selected(stages[:i], seq)
 		// The sequence is read from all the steps it was joined from.
 		seq.Span = plan.Span{Start: start, End: end}
@@ -106,14 +105,62 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 	return stages
 }
 
-// lastOnes puts a tail back that was read behind the oldest-first sort as the
-// latest rows by time, which the sequence has no column for.
-func lastOnes(stages []plan.Stage) []plan.Stage {
-	top, ok := stages[0].(*plan.Top)
-	if !ok || len(top.Keys) != 1 || !top.Keys[0].Desc || !theTime(top.Keys[0].Value) {
-		return stages
+// lastEventLimits reads the limits behind a transaction: the column that
+// holds the time of its last event, the sort by it, head and tail, and the
+// column dropped again. A limit in any other order, such as that of _time, the
+// time of the earliest event, is not one a sequence says.
+func lastEventLimits(stages []plan.Stage, end int) ([]plan.Stage, int, bool) {
+	if len(stages) < 4 {
+		return nil, end, false
 	}
-	return append([]plan.Stage{&plan.Limit{Span: top.Span, N: top.N, Tail: true}}, stages[1:]...)
+	set, ok := stages[0].(*plan.Extend)
+	if !ok || len(set.Sets) != 1 || !endsAtLast(set.Sets[0].Value) {
+		return nil, end, false
+	}
+	name := set.Sets[0].Name
+	drop, ok := stages[len(stages)-1].(*plan.Project)
+	if !ok || drop.Mode != plan.Drop || len(drop.Cols) != 1 || drop.Cols[0].Name != name || !orderedBy(stages[1], name, false) {
+		return nil, end, false
+	}
+	var out []plan.Stage
+	// reversed: behind a tail the latest come first until the order is set
+	// again.
+	reversed := false
+	for _, st := range stages[2 : len(stages)-1] {
+		switch x := st.(type) {
+		case *plan.Limit:
+			if reversed || x.Tail {
+				return nil, end, false
+			}
+			out = append(out, x)
+		case *plan.Top:
+			if reversed || len(x.Keys) != 1 || !x.Keys[0].Desc || !sameField(x.Keys[0].Value, name) {
+				return nil, end, false
+			}
+			out, reversed = append(out, &plan.Limit{Span: x.Span, N: x.N, Tail: true}), true
+		default:
+			if !reversed || !orderedBy(st, name, false) {
+				return nil, end, false
+			}
+			reversed = false
+		}
+	}
+	return out, drop.Span.End, out != nil
+}
+
+// endsAtLast reports _time + duration.
+func endsAtLast(e plan.Expr) bool {
+	a, ok := e.(*plan.Arith)
+	if !ok || a.Op != "+" || !theTime(a.L) {
+		return false
+	}
+	name, ok := fieldName(a.R)
+	return ok && name == "duration"
+}
+
+func orderedBy(st plan.Stage, name string, desc bool) bool {
+	s, ok := st.(*plan.Sort)
+	return ok && len(s.Keys) == 1 && s.Keys[0].Desc == desc && sameField(s.Keys[0].Value, name)
 }
 
 // pairsOnly reports the filter that keeps the transactions of two events.
@@ -122,20 +169,12 @@ func pairsOnly(st plan.Stage) bool {
 	return ok && plan.DumpExpr(f.Cond) == "(gt $eventcount 1)"
 }
 
-func oldestFirst(st plan.Stage) bool {
-	s, ok := st.(*plan.Sort)
-	if !ok || len(s.Keys) != 1 || s.Keys[0].Desc {
-		return false
-	}
-	return theTime(s.Keys[0].Value)
-}
-
 func theTime(e plan.Expr) bool {
 	switch x := e.(type) {
 	case *plan.EventTime:
 		return true
 	case *plan.Field:
-		return x.Name == timeField
+		return x.Name == timeField || x.Name == plan.TimeName
 	}
 	return false
 }
