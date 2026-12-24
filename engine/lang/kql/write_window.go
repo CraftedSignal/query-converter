@@ -25,13 +25,11 @@ func hasRunning(group []plan.Stage) bool {
 
 // running writes a running aggregation over all rows with Kusto's window
 // functions: prev for the row before, row_number and row_cumsum for every row
-// so far. Keys are refused: prev(k) == k needs a missing value of the type of
-// the column for the other rows, which a plan does not have, and only reads
-// the rows of a key that stand next to each other.
+// so far. With keys only the values of rows before are written (lookBack).
 func (c *speller) running(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	refuse := func(what string) ([]string, *emit.Cannot) { return nil, emit.No(plan.NotMapped, what) }
 	if len(x.Keys) > 0 {
-		return refuse(whatStreamKeys)
+		return c.lookBack(x)
 	}
 	items := make([]string, len(x.Aggs))
 	for i, a := range x.Aggs {

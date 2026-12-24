@@ -16,7 +16,7 @@ func (p *parser) sequence(parts [][2]int) (plan.Stage, int) {
 		return nil, 0
 	}
 	switch p.toks[parts[0][0]].text {
-	case "where", "partition", "sort":
+	case "where", "partition", "sort", "extend":
 	default:
 		return nil, 0
 	}
@@ -57,7 +57,22 @@ func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
 	out := &plan.Sequence{Ordered: true}
 
 	s := seg()
-	if s.accept("where") {
+	// own holds the key fields of each step, where the steps have their own.
+	var own [][]string
+	perStep := false
+	if s.is("extend") && s.peekAt(1).text == seqKey && s.peekAt(3).text == "set_union" || s.is("extend") && s.peekAt(1).text == seqKey && s.peekAt(3).text == "pack_array" {
+		perStep = true
+		s = seg() // mv-expand
+		if s.word() != "mv-expand" {
+			s.fail()
+		}
+		s.words(seqKey + " to typeof ( string )")
+		s.end1()
+		s = seg()
+		s.words("where isnotempty ( " + seqKey + " )")
+		s.end1()
+		s = seg()
+	} else if s.accept("where") {
 		for {
 			s.words("isnotempty (")
 			out.By = append(out.By, s.name())
@@ -73,7 +88,9 @@ func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
 	if len(out.By) == 1 {
 		key = out.By[0]
 	}
-	if len(out.By) > 1 {
+	if perStep {
+		key = seqKey
+	} else if len(out.By) > 1 {
 		key = seqKey
 		s.words("extend " + seqKey + " = tostring ( pack_array (")
 		for i, name := range out.By {
@@ -140,12 +157,31 @@ func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
 		tail.words("=> " + seqStep + " = " + strconv.Itoa(count))
 		tail.end1()
 		end := arrow
+		if perStep {
+			// "and seq_key == <the key of the step>"
+			at := -1
+			for i := rule.pos; i+1 < arrow; i++ {
+				if rule.toks[i].text == seqKey && rule.toks[i+1].text == "==" {
+					at = i
+				}
+			}
+			if at <= rule.pos || rule.toks[at-1].text != "and" {
+				rule.fail()
+			}
+			value := rule.sub(at+2, arrow)
+			fields := value.keyFields()
+			if !again {
+				own = append(own, fields)
+			}
+			end = at - 1
+		}
 		if count > 1 {
 			// "and T - s1.T <= span" bounds the step.
-			from := arrow - 8
+			before := end
+			from := before - 8
 			var span *plan.Lit
 			if from > rule.pos && rule.toks[from].text == "and" && rule.toks[from+2].text == "-" && rule.toks[from+3].text == seqPrefix+"1" {
-				test := rule.sub(from+1, arrow)
+				test := rule.sub(from+1, before)
 				test.pos = from + 6
 				test.words("<=")
 				lit, ok := test.expr().value().(*plan.Lit)
@@ -183,6 +219,26 @@ func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
 		scan.fail()
 	}
 
+	if perStep {
+		// The fields that start every key, one of each step left over, are
+		// shared.
+		shared := 0
+		for len(own) > 0 {
+			same := true
+			for _, fields := range own {
+				same = same && shared+1 < len(fields) && fields[shared] == own[0][shared]
+			}
+			if !same {
+				break
+			}
+			shared++
+		}
+		out.By = append(out.By, own[0][:shared]...)
+		for i := range out.Steps {
+			out.Steps[i].By = own[i][shared:]
+		}
+	}
+
 	s = seg()
 	s.words("summarize " + seqStep + " = max ( " + seqStep + " ) , " + seqEvents + " = make_list ( pack_all ( ) ) by")
 	if key != "" {
@@ -198,6 +254,37 @@ func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
 	s.end1()
 	out.Span = p.span(parts[0][0], parts[at-1][1])
 	return out, at
+}
+
+// keyFields reads the fields of the key of a step (keyValue).
+func (p *parser) keyFields() []string {
+	var out []string
+	if p.accept("tostring") {
+		inner := p.group()
+		out = []string{inner.name()}
+		inner.end1()
+		p.end1()
+		return out
+	}
+	p.words("iff")
+	inner := p.group()
+	from := inner.pos
+	for from < inner.end && inner.toks[from].text != "pack_array" {
+		from++
+	}
+	if from >= inner.end {
+		p.fail()
+	}
+	inner.pos = from + 1
+	names := inner.group()
+	for !names.done() {
+		out = append(out, names.name())
+		names.accept(",")
+	}
+	if len(out) < 2 {
+		p.fail()
+	}
+	return out
 }
 
 func runsOf(step plan.SeqStep) int {

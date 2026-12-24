@@ -208,6 +208,11 @@ func (p *parser) pipeline() *plan.Pipeline {
 		if seg.done() {
 			continue
 		}
+		if stages, n := p.lookedBack(parts[i:], out.Stages); n > 0 {
+			out.Stages = append(out.Stages, stages...)
+			i += n - 1
+			continue
+		}
 		if stage, n := p.sequence(parts[i:]); stage != nil {
 			out.Stages = append(out.Stages, stage)
 			i += n - 1

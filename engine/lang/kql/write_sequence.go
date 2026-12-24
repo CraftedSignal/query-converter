@@ -24,6 +24,7 @@ func (c *speller) sequence(x *plan.Sequence) ([]string, *emit.Cannot) {
 	}
 	var steps []plan.Expr
 	var names []string
+	var own [][]string // the step's own key fields
 	for _, step := range x.Steps {
 		runs := 1
 		if step.Runs != "" {
@@ -33,7 +34,7 @@ func (c *speller) sequence(x *plan.Sequence) ([]string, *emit.Cannot) {
 			}
 			runs = n
 		}
-		if step.Missing || len(step.By) > 0 {
+		if step.Missing || len(step.By) != len(x.Steps[0].By) {
 			return no()
 		}
 		for run := range runs {
@@ -43,28 +44,14 @@ func (c *speller) sequence(x *plan.Sequence) ([]string, *emit.Cannot) {
 				name += seqRun
 			}
 			names = append(names, name)
+			own = append(own, step.By)
 		}
 	}
 	if len(steps) < 2 || len(steps) > maxRuns {
 		return no()
 	}
 
-	var lines []string
-	keys := make([]string, len(x.By))
-	have := make([]string, len(x.By))
-	for i, name := range x.By {
-		keys[i] = c.column(name, x.Span)
-		have[i] = "isnotempty(" + keys[i] + ")"
-	}
-	key := ""
-	if len(keys) > 0 {
-		lines = append(lines, "where "+strings.Join(have, " and "))
-		key = keys[0]
-	}
-	if len(keys) > 1 {
-		key = seqKey
-		lines = append(lines, "extend "+seqKey+" = tostring(pack_array("+strings.Join(keys, ", ")+"))")
-	}
+	lines, key, stepKeys := c.sequenceKeys(x, own)
 
 	at := c.timeName(x.Span)
 	rules := make([]string, len(steps))
@@ -72,6 +59,9 @@ func (c *speller) sequence(x *plan.Sequence) ([]string, *emit.Cannot) {
 		test := c.condition(cond)
 		if i > 0 && x.MaxSpan != nil {
 			test = combine(lvlAnd, []frag{test, leveled(at+" - "+seqPrefix+"1."+at+" <= "+c.value(x.MaxSpan), lvlTest)})
+		}
+		if stepKeys != nil {
+			test = combine(lvlAnd, []frag{test, leveled(seqKey+" == "+stepKeys[i], lvlTest)})
 		}
 		rules[i] = "step " + names[i] + ": " + test.String() + " => " + seqStep + " = " + strconv.Itoa(i+1) + ";"
 	}
@@ -91,6 +81,61 @@ func (c *speller) sequence(x *plan.Sequence) ([]string, *emit.Cannot) {
 		"where "+seqStep+" == "+strconv.Itoa(len(steps)))
 	c.w.Note(x.Span, plan.NoteSequenceMatching, "Written with scan: an event that matches a step again before the next step is found is listed too, and each row is one sequence with its events in %s.", seqEvents)
 	return lines, nil
+}
+
+// sequenceKeys writes the steps before the scan that make its key: the shared
+// field, the shared fields as one value, or, where the steps have keys of
+// their own, one row of each event under each key it can have; stepKeys then
+// holds the key each step takes an event under.
+func (c *speller) sequenceKeys(x *plan.Sequence, own [][]string) (lines []string, key string, stepKeys []string) {
+	shared := make([]string, len(x.By))
+	for i, name := range x.By {
+		shared[i] = c.column(name, x.Span)
+	}
+	if len(own[0]) > 0 {
+		var distinct []string
+		for _, names := range own {
+			fields := slices.Clone(shared)
+			for _, name := range names {
+				fields = append(fields, c.column(name, x.Span))
+			}
+			value := keyValue(fields)
+			stepKeys = append(stepKeys, value)
+			if each := "pack_array(" + value + ")"; !slices.Contains(distinct, each) {
+				distinct = append(distinct, each)
+			}
+		}
+		all := distinct[0]
+		if len(distinct) > 1 {
+			all = "set_union(" + strings.Join(distinct, ", ") + ")"
+		}
+		return []string{"extend " + seqKey + " = " + all, "mv-expand " + seqKey + " to typeof(string)", "where isnotempty(" + seqKey + ")"}, seqKey, stepKeys
+	}
+	if len(shared) == 0 {
+		return nil, "", nil
+	}
+	have := make([]string, len(shared))
+	for i, name := range shared {
+		have[i] = "isnotempty(" + name + ")"
+	}
+	lines = []string{"where " + strings.Join(have, " and ")}
+	if len(shared) == 1 {
+		return lines, shared[0], nil
+	}
+	return append(lines, "extend "+seqKey+" = tostring(pack_array("+strings.Join(shared, ", ")+"))"), seqKey, nil
+}
+
+// keyValue is the key that fields make for one step: empty where one of them
+// has no value.
+func keyValue(fields []string) string {
+	if len(fields) == 1 {
+		return "tostring(" + fields[0] + ")"
+	}
+	have := make([]string, len(fields))
+	for i, name := range fields {
+		have[i] = "isnotempty(" + name + ")"
+	}
+	return "iff(" + strings.Join(have, " and ") + ", tostring(pack_array(" + strings.Join(fields, ", ") + ")), \"\")"
 }
 
 // takesSequenceName reports whether the query has a column with a name that

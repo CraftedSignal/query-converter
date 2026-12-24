@@ -1592,3 +1592,41 @@ T | partition hint.strategy=native by k (sort by b desc | take 4)
 kql
 source named [T] origin source kql "T"
 opaque not-mapped kql partition "partition hint.strategy=native by k (sort by b desc | take 4)"
+
+@@ case: a lookup of the row before by key and row number is the value of the last row before that has it (learn.microsoft.com/kusto/query/row-cumsum-function, lookup-operator)
+T | sort by k asc, t asc | extend _seq1_1 = row_cumsum(toint(isnotempty(x)), k != prev(k)) - toint(isnotempty(x)) | as _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) and isnotempty(x) | project k, _seq1_1 = _seq1_1 + 1, p = x) on k, _seq1_1 | project-away _seq1_1 | sort by k asc, t asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$k asc nulls-first, $t asc nulls-first]
+aggregate running before by [k] [p=last($x)]
+
+@@ case: by row number restarting with the key it is the row before of the same key; a sort the block needs for itself is not a step (learn.microsoft.com/kusto/query/row-number-function)
+T | sort by t asc | sort by k asc, t asc | extend _seq1_1 = row_number(1, k != prev(k)) | as _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, p = x, q = y) on k, _seq1_1 | project-away _seq1_1 | sort by t asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$t asc nulls-first]
+aggregate running window=1 before by [k] [p=last($x), q=last($y)]
+
+@@ case: by the row number over all rows it is the row before where its key is the same
+T | sort by t asc | extend _seq1_1 = row_number() | as _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, p = x) on k, _seq1_1 | project-away _seq1_1 | sort by t asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$t asc nulls-first]
+aggregate running window=1 across-keys before by [k] [p=last($x)]
+
+@@ case: steps with keys of their own: each event stands once under each key it can have, and a step takes it under its own (learn.microsoft.com/kusto/query/mv-expand-operator, scan-operator, set-union-function)
+T | extend seq_key = set_union(pack_array(tostring(id)), pack_array(tostring(parent))) | mv-expand seq_key to typeof(string) | where isnotempty(seq_key) | partition hint.strategy=native by seq_key (sort by TimeGenerated asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 and seq_key == tostring(id) => seq_step = 1; step s2: b == 2 and TimeGenerated - s1.TimeGenerated <= 5m and seq_key == tostring(parent) => seq_step = 2;)) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by seq_key, seq_id | where seq_step == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+sequence within span(5m) [(eq $a 1) by [id]] [(eq $b 2) by [parent]]
+
+@@ case: a shared key stands first in each step's key, and an event without a part of the key has none
+T | extend seq_key = set_union(pack_array(iff(isnotempty(h) and isnotempty(id), tostring(pack_array(h, id)), "")), pack_array(iff(isnotempty(h) and isnotempty(parent), tostring(pack_array(h, parent)), ""))) | mv-expand seq_key to typeof(string) | where isnotempty(seq_key) | partition hint.strategy=native by seq_key (sort by TimeGenerated asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 and seq_key == iff(isnotempty(h) and isnotempty(id), tostring(pack_array(h, id)), "") => seq_step = 1; step s2: b == 2 and seq_key == iff(isnotempty(h) and isnotempty(parent), tostring(pack_array(h, parent)), "") => seq_step = 2;)) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by seq_key, seq_id | where seq_step == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+sequence by [h] [(eq $a 1) by [id]] [(eq $b 2) by [parent]]

@@ -46,6 +46,11 @@ func sortBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
 		case *plan.Top:
 			return x.Keys
 		case *plan.Filter, *plan.Extend, *plan.Limit:
+		case *plan.Aggregate:
+			// A running aggregation adds columns to the rows as they are.
+			if x.Scope != plan.Running {
+				return nil
+			}
 		default:
 			return nil
 		}
