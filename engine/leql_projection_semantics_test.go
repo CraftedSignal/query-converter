@@ -17,7 +17,8 @@ type selectOracleRow map[string]int
 
 // Expected rows are authored from the source operations, not reconstructed
 // converter IR. Native LEQL evaluates WHERE against the original input and then
-// selects all output keys from that same input snapshot.
+// selects all output keys from that same input snapshot. The check runs
+// against what Convert answers.
 func TestLEQLNativeProjectionMatchesAuthoredCopyAndFilterRows(t *testing.T) {
 	for _, f := range []struct {
 		name, source, query string
@@ -46,7 +47,7 @@ func TestLEQLNativeProjectionMatchesAuthoredCopyAndFilterRows(t *testing.T) {
 		{"projection before filter", "kql", `T | project a,b | where a==1 | project b`, []string{"b"}, func(r selectOracleRow) (selectOracleRow, bool) { return selectOracleRow{"b": r["b"]}, r["a"] == 1 }},
 	} {
 		t.Run(f.name, func(t *testing.T) {
-			r := proven(converter.Request{Source: f.source, Target: "leql", Query: f.query})
+			r := converter.Convert(converter.Request{Source: f.source, Target: "leql", Query: f.query})
 			if r.Output == "" {
 				t.Fatalf("no LEQL selection: %+v", r)
 			}
