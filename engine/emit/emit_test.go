@@ -56,6 +56,17 @@ import (
 //     query, in a join side, in a fixed shape).
 //  21. The rows get a placeholder number, as if the user had a data source
 //     to fill in for them.
+//
+// Ways a step that is carried can be listed wrongly:
+//
+//  22. A reader states a stage of a step apart from it, with the place of
+//     that step in the text (the order that a limit reads, in front of an
+//     expansion). The step is listed once for every stage, and a reader of
+//     the result gets the step twice.
+//  23. The one part says the reason of the stage that was stated for the
+//     step, not the step's own.
+//  24. Two steps without a place in the text are taken for one, and one of
+//     them is gone without a word.
 
 const timeQuery = `T | where Timestamp > ago(1d) and User == "a" | extend Day = 1 | where Timestamp between (ago(7d) .. now()) | summarize count() by User | where Timestamp < now()`
 
@@ -271,6 +282,54 @@ func TestUnwrittenStepIsNeverOnlyDisplay(t *testing.T) {
 	}
 	if res = WriteShape(testShape, q(two...)); !lossy(res, `where a=1`) {
 		t.Errorf("shape: a step of a filter and display text is carried as %+v; want a lost part", res.Carried)
+	}
+}
+
+func TestStepIsCarriedOnce(t *testing.T) {
+	const text = `rows | expand m | head 2`
+	place := func(part string) plan.Span {
+		i := strings.Index(text, part)
+		return plan.Span{Start: i, End: i + len(part)}
+	}
+	// A shape with words for a filter alone.
+	shape := Shape{
+		Lang: "test",
+		Accept: func(group []plan.Stage, _ [][]plan.Stage) *Cannot {
+			switch group[0].(type) {
+			case *plan.Filter:
+				return nil
+			case *plan.Sort:
+				return No(plan.NoEquivalent, "sort")
+			case *plan.Limit:
+				return No(plan.NoEquivalent, "limit")
+			}
+			return No(plan.NoEquivalent, "step")
+		},
+		Render: testShape.Render,
+	}
+	q := func(stages ...plan.Stage) *plan.Query {
+		return &plan.Query{Lang: plan.SPL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: stages}}
+	}
+	parts := func(res plan.Result) string {
+		var out []string
+		for _, c := range res.Carried {
+			out = append(out, c.What+": "+c.Text)
+		}
+		return strings.Join(out, "; ")
+	}
+	newest := func(span plan.Span) plan.Stage {
+		return &plan.Sort{Span: span, Keys: []plan.SortKey{{Value: &plan.EventTime{}, Desc: true}}}
+	}
+	// 22, 23: the order that head reads, stated in front of the expansion.
+	head := place(`head 2`)
+	res := WriteShape(shape, q(newest(head), &plan.Expand{Span: place(`expand m`), Field: "m"}, &plan.Limit{Span: head, N: "2"}))
+	if got, want := parts(res), "step: expand m; limit: head 2"; got != want {
+		t.Errorf("a step with a stage stated apart from it is carried as %q, want %q", got, want)
+	}
+	// 24: two steps that have no place in the text are two steps.
+	res = WriteShape(shape, q(newest(plan.Span{}), &plan.Expand{Field: "m"}, &plan.Limit{N: "2"}))
+	if n := len(res.Carried); n != 3 {
+		t.Errorf("three steps without a place are carried as %d parts (%s), want 3", n, parts(res))
 	}
 }
 

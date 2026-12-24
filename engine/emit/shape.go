@@ -1,6 +1,7 @@
 package emit
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,7 +68,16 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, p
 				return
 			}
 			skipped = append(skipped, group...)
-			refused = append(refused, carriedStep(q, group, declare(s.Declare, q.Lang, lost(reason), what), what))
+			c := carriedStep(q, group, declare(s.Declare, q.Lang, lost(reason), what), what)
+			// A reader may state a stage of a step apart from it (the order
+			// that a limit reads, in front of an expansion), with the place
+			// of the step in the text: the step is one part, and the reason
+			// is its own, which is looked at last.
+			if at := slices.IndexFunc(refused, func(r plan.Carried) bool { return !c.Span.Empty() && r.Span == c.Span }); at >= 0 {
+				refused[at] = c
+				return
+			}
+			refused = append(refused, c)
 		}
 		if no := failed[i]; no != nil {
 			if f := part[i]; f != nil && (len(skipped) == 0 || onlyFilters && plan.Commutes(f, skipped)) && s.Accept([]plan.Stage{f}, taken) == nil {

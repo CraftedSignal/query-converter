@@ -457,6 +457,49 @@ func TestAStepAfterACarriedStepHasItsOwnReason(t *testing.T) {
 	}
 }
 
+// A step of the source is carried once. Splunk's reader states the order that
+// a step reads as a stage of its own, in front of an expansion or of a step
+// that drops the time, with the place of that step in the text. A language
+// that can say neither gets one part with the text of the step, under the
+// step's own reason (not "sort": the source has none there), and on the way
+// back the step stands once.
+func TestAStepIsCarriedOnce(t *testing.T) {
+	cases := []struct {
+		query, step string
+		what        string // in EQL
+	}{
+		// EQL has head: it could write the step, were the steps before it there.
+		{`index=a a=1 | mvexpand m | head 2`, "head 2", "after-carried-step"},
+		{`index=a | table x | streamstats sum(x) as x`, "streamstats sum(x) as x", "aggregate"},
+		{`index=a a=1 | mvexpand m | accum x`, "accum x", "aggregate"},
+	}
+	for _, c := range cases {
+		for _, target := range []string{plan.EQL, plan.LEQL, plan.FQL, plan.Sigma} {
+			out := Translate(plan.SPL, target, c.query, nil)
+			var whats []string
+			for _, part := range out.Carried {
+				if part.Text == c.step {
+					whats = append(whats, part.What)
+				}
+			}
+			if len(whats) != 1 {
+				t.Errorf("%s to %s: the step is carried %d times %v, want once", c.query, target, len(whats), whats)
+			} else if target == plan.EQL && whats[0] != c.what {
+				t.Errorf("%s to %s: carried as %q, want %q", c.query, target, whats[0], c.what)
+			}
+		}
+		out := Translate(plan.SPL, plan.EQL, c.query, nil)
+		if out.Text == "" {
+			continue // nothing of the query is EQL: no text to read back
+		}
+		// A way back without a text is another matter (the self-check).
+		back := Translate(plan.EQL, plan.SPL, out.Text, nil)
+		if n := strings.Count(back.Text, c.step); back.Text != "" && n != 1 {
+			t.Errorf("%s through EQL and back: the step stands %d times, want once\n%s", c.query, n, back.Text)
+		}
+	}
+}
+
 func TestNotesAreListedOnce(t *testing.T) {
 	at := plan.Span{Start: 3, End: 9}
 	notes := []plan.Note{
