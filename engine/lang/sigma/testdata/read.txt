@@ -1,5 +1,13 @@
 Sigma reader cases. Expected plans come from the Sigma rules and modifier
 specification, the plan model and the reader rules in lang/README.md.
+Temporal correlation (Sigma correlation specification, "temporal"): the rules
+may read different log sources. The first is the source of the plan, each
+further one is kept beside the query.
+Sigma specification version 1, "near": events of all the named searches
+within the timeframe, in any order.
+Sigma specification version 1, "Rule Collections": a document with
+"action: global" is merged into every document after it, and each of those is
+a rule. A match of any of them is a match of the collection.
 
 @@ case: a rule with metadata, a data source and one equality
 title: Test
@@ -680,31 +688,81 @@ sigma
 block metadata sigma timeframe "timeframe: 40m"
 source none
 filter (eq $a 1)
-
-@@ case: near has no node
+@@ case: near is an unordered sequence
 detection:
     a:
         a: 1
     b:
         b: 1
-    condition: a | near b
+    c:
+        c: 1
+    timeframe: 1m
+    condition: a | near b and c
+@@ plan
+sigma
+source none
+sequence unordered within span(1m) [(eq $a 1)] [(eq $b 1)] [(eq $c 1)]
+
+@@ case: near with a negated search has no node
+detection:
+    a:
+        a: 1
+    b:
+        b: 1
+    condition: a | near not b
 @@ plan
 sigma
 source none
 filter (eq $a 1)
-opaque not-mapped sigma near "| near b"
+opaque not-mapped sigma near "| near not b"
 opaque not-mapped sigma near "b:\n        b: 1"
 
 @@ case: an aggregation outside the syntax is kept
 detection:
     s:
         a: 1
-    condition: s | group_by(u) | where count(distinct(ip)) > 1
+    condition: s | top(u)
 @@ plan
 sigma
 source none
 filter (eq $a 1)
-opaque unreadable sigma aggregation "| group_by(u) | where count(distinct(ip)) > 1"
+opaque unreadable sigma aggregation "| top(u)"
+
+@@ case: group_by and where, which is not Sigma syntax, reads as it says
+detection:
+    s:
+        a: 1
+    timeframe: 1h
+    condition: s | group_by(u, c) | where count(distinct(ip)) > 1
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [u, c, @time=bin($@time span(1h))] [count=dcount($ip)]
+filter (gt $count 1)
+
+@@ case: two counts of one group_by are more than a Sigma rule can say
+detection:
+    s:
+        a: 1
+    condition: s | group_by(u) | where count(distinct(ip)) > 1 and count() > 5
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| group_by(u) | where count(distinct(ip)) > 1 and count() > 5"
+
+@@ case: a window written after the threshold
+detection:
+    s:
+        a: 1
+    condition: s | count(distinct ip) by u.arn > 1 over 1h
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [u.arn, @time=bin($@time span(1h))] [count=dcount($ip)]
+filter (gt $count 1)
 
 @@ case: count of distinct values written out
 detection:
@@ -1080,8 +1138,7 @@ block metadata sigma name "name: r1"
 block metadata sigma name "name: r2"
 source none
 sequence unordered within span(1m) [(eq $a 1)] [(eq $b 2)]
-
-@@ case: correlated rules over different data sources are not one sequence
+@@ case: correlated rules over different data sources are one sequence
 name: r1
 logsource:
     product: windows
@@ -1105,10 +1162,11 @@ correlation:
 @@ plan
 sigma
 block metadata sigma name "name: r1"
-block not-mapped sigma document "name: r2\nlogsource:\n    product: linux\ndetection:\n    s:\n        b: 2\n    condition: s"
+block metadata sigma name "name: r2"
+block source sigma "logsource:\n    product: linux"
 source named [] origin source sigma "logsource:\n    product: windows"
-filter (eq $a 1)
-opaque not-mapped sigma correlation "correlation:\n    type: temporal\n    rules: [r1, r2]\n    timespan: 1m"
+sequence unordered within span(1m) [(eq $a 1)] [(eq $b 2)]
+
 
 @@ case: a rule written in flow style
 {title: x, detection: {s: {a: [1, 2]}, condition: s}}
@@ -1263,3 +1321,91 @@ block not-mapped sigma document "name: rule_2\ndetection:\n    s:\n        b: 2\
 source none
 filter (eq $a 1)
 opaque not-mapped sigma correlation "correlation:\n    type: temporal\n    rules: [rule_1, rule_2]\n    aliases:\n        join_1:\n            rule_1: ip\n    group-by: [join_1]\n    timespan: 10s"
+@@ case: a global rule collection is any of its rules
+action: global
+title: A
+detection:
+    condition: 1 of s*
+---
+logsource:
+    service: sysmon
+detection:
+    s1:
+        EventID: 1
+---
+logsource:
+    service: security
+detection:
+    s2:
+        EventID: 4688
+@@ plan
+sigma
+block metadata sigma title "title: A"
+block source sigma "logsource:\n    service: security"
+source named [] origin source sigma "logsource:\n    service: sysmon"
+filter (or (eq $EventID 1) (eq $EventID 4688))
+
+@@ case: the searches of the global document belong to every rule
+action: global
+detection:
+    s:
+        a: 1
+    condition: s and x
+---
+detection:
+    x:
+        b: 2
+---
+detection:
+    x:
+        c: 3
+@@ plan
+sigma
+source none
+filter (or (and (eq $a 1) (eq $b 2)) (and (eq $a 1) (eq $c 3)))
+
+@@ case: an empty search is named as what it is
+detection:
+    selection:
+        # nothing is written here
+    condition: selection
+@@ plan
+sigma
+block comment sigma " nothing is written here"
+source none
+filter (opaque unreadable sigma empty-selection "selection:")
+
+@@ case: a regular expression file of Hayabusa is outside the rule
+detection:
+    s:
+        Image:
+            regexes: ./regex/lolbas.txt
+    condition: s
+@@ plan
+sigma
+source none
+filter (opaque external sigma regex-file "Image:\n            regexes: ./regex/lolbas.txt")
+
+@@ case: the placeholder log sources of a correlation say nothing
+name: rule_1
+logsource: {}
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: rule_2
+logsource: {}
+detection:
+    s:
+        b: 2
+    condition: s
+---
+correlation:
+    type: temporal_ordered
+    rules: [rule_1, rule_2]
+    timespan: 1m
+@@ plan
+sigma
+source none
+sequence within span(1m) [(eq $a 1)] [(eq $b 2)]

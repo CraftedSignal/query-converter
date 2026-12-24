@@ -15,6 +15,8 @@ import (
 // What names of kept values.
 const (
 	whatNested      = "nested-value"
+	whatRegexFile   = "regex-file"
+	whatNoSearch    = "empty-selection"
 	whatModifier    = "modifier:"
 	whatPlaceholder = "placeholder"
 	whatEmptyList   = "empty-list"
@@ -160,6 +162,9 @@ func (d *detector) field(e entry) plan.Truth {
 		d.assume(e.span, "`any` is not a Sigma modifier; it is read as: any of the values.")
 	}
 	n := resolve(e.value)
+	if regexFile(n) {
+		return d.kept(e.span, plan.External, whatRegexFile)
+	}
 	value := plan.Span{Start: d.offset(e.value), End: e.span.End}
 	if value.Start > value.End {
 		// A value that is not written, or an alias to one elsewhere.
@@ -173,6 +178,16 @@ func (d *detector) field(e entry) plan.Truth {
 		nodes, spans = n.Content, d.items(n, e.span)
 	}
 	return d.values(spec, nodes, spans, e.span)
+}
+
+// regexFile says whether a value names a file of regular expressions, which
+// Hayabusa rules write as "regexes:" or "allowlist:" under a field.
+func regexFile(n *yaml.Node) bool {
+	if n.Kind != yaml.MappingNode || len(n.Content) != 2 || resolve(n.Content[1]).Kind != yaml.ScalarNode {
+		return false
+	}
+	key := n.Content[0].Value
+	return key == "regexes" || key == "allowlist"
 }
 
 // keptValue is why a value cannot be read.

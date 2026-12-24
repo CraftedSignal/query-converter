@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/craftedsignal/query-converter/engine/carry"
 	"github.com/craftedsignal/query-converter/engine/emit"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -13,8 +14,10 @@ import (
 type correlationDocument struct {
 	at    int // the number of the document in the source
 	units []string
-	rule  int    // index of the rule, -1 for the correlation
-	kept  []unit // metadata keys and comments, by source position
+	rule  int // index of the rule, -1 for the correlation
+	// sourced: the kept units hold the log source of the rule.
+	sourced bool
+	kept    []unit // metadata keys and comments, by source position
 }
 
 // correlationRule is one rule that a correlation is over.
@@ -70,6 +73,15 @@ func writeCorrelation(q *plan.Query, rules []correlationRule, body func(names []
 					}
 				}
 				placed = len(taken) == len(rules)
+				for _, o := range meta.sources {
+					for _, d := range docs[:len(rules)] {
+						if placed && d.at == which(o.Start) {
+							d.kept = append(d.kept, unit{o.Start, o.Text})
+							sortUnits(d.kept)
+							d.sourced = true
+						}
+					}
+				}
 			}
 		}
 	}
@@ -77,6 +89,10 @@ func writeCorrelation(q *plan.Query, rules []correlationRule, body func(names []
 		for _, d := range docs {
 			d.kept = nil
 		}
+		for _, o := range meta.sources {
+			kept = append(kept, unit{o.Start, carry.Encode(plan.Sigma, plan.CarriedOf(o))})
+		}
+		sortUnits(kept)
 		last.kept = kept
 	}
 	logsource := emptyLogsource
@@ -129,7 +145,10 @@ func writeCorrelation(q *plan.Query, rules []correlationRule, body func(names []
 			writeSelection(&b, sel, indent)
 		}
 		b.WriteString("\n" + indent + keyCondition + ": " + conditionScalar(conditionText(tree, "")))
-		d.units = append(d.units, logsource, b.String())
+		if !d.sourced {
+			d.units = append(d.units, logsource)
+		}
+		d.units = append(d.units, b.String())
 	}
 	slices.SortStableFunc(docs, func(a, b *correlationDocument) int { return a.at - b.at })
 	parts := make([]string, len(docs))

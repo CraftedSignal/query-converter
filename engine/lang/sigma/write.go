@@ -71,7 +71,7 @@ var noSigmaForm = map[string]bool{
 	"eventstats": true, "extend": true, "fillnull": true, "head": true, "inputlookup": true,
 	"iplocation": true, "join": true, "limit": true, "lookup": true, "make-series": true,
 	"mv-apply": true, "mv-expand": true, "mvexpand": true, "outputlookup": true, "parse": true,
-	"rare": true, "rename": true, "rex": true, "serialize": true, "sort": true, "spath": true,
+	"rare": true, "rename": true, "rows": true, "rex": true, "serialize": true, "sort": true, "spath": true,
 	"streamstats": true, "tail": true, "take": true, "top": true, "transaction": true, "union": true,
 }
 

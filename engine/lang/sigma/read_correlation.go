@@ -2,7 +2,6 @@ package sigma
 
 import (
 	"encoding/json"
-	"reflect"
 	"regexp"
 	"strings"
 
@@ -44,7 +43,7 @@ type correlationRules struct {
 
 // fileCorrelation returns the correlation of a file that the plan can say: one
 // correlation whose rules are all the other documents, plain event filters
-// over one and the same data source.
+// over any data sources.
 func fileCorrelation(docs []*document) (*correlationRules, bool) {
 	var correlation *document
 	named := map[string]*document{}
@@ -130,9 +129,6 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 		}
 		used[d] = true
 		out.docs = append(out.docs, d)
-		if !reflect.DeepEqual(decodedSource(d), decodedSource(out.docs[0])) {
-			return nil, false
-		}
 	}
 	return out, true
 }
@@ -197,7 +193,7 @@ const keyTimespan = "timespan"
 // plainRule says whether a rule is one event filter and nothing else.
 func plainRule(d *document) bool {
 	detection := d.find(keyDetection)
-	if detection == nil || d.find(carriedKey) != nil || d.find(keyCorrelation) != nil || d.find("action") != nil {
+	if detection == nil || d.find(carriedKey) != nil || d.find(keyCorrelation) != nil || d.find(keyAction) != nil {
 		return false
 	}
 	m := resolve(detection.value)
@@ -218,14 +214,6 @@ func plainRule(d *document) bool {
 		}
 	}
 	return condition
-}
-
-func decodedSource(d *document) any {
-	var out any
-	if e := d.find(keyLogsource); e != nil && e.value.Decode(&out) != nil {
-		return nil
-	}
-	return out
 }
 
 // stringList accepts a string or a list of strings.
@@ -275,7 +263,6 @@ func (r *reader) correlation(docs []*document) bool {
 		steps = append(steps, step)
 	}
 	sequence := rules.kind == temporal || rules.kind == temporalOrdered
-	sourced := false
 	var carried []*entry
 	var window plan.Span
 	for _, d := range docs {
@@ -292,22 +279,12 @@ func (r *reader) correlation(docs []*document) bool {
 			case e.name == carriedKey:
 				carried = append(carried, e)
 			case e.name == keyLogsource:
-				// The other data sources are the same and lie inside the step.
-				if !sourced {
-					r.logsource(e)
-					sourced = true
-				}
+				r.dataSource(e)
 			case e.name == keyName && placeholderName.MatchString(e.value.Value):
 				r.q.Skipped = append(r.q.Skipped, e.span)
 			default:
 				r.metadata(e)
 			}
-		}
-	}
-	// Each data source after the first must lie inside the step.
-	for _, d := range docs {
-		if e := d.find(keyLogsource); e != nil && e.span != r.q.Root.Source.Span {
-			cover(e.span)
 		}
 	}
 	span := plan.Span{Start: start, End: end}

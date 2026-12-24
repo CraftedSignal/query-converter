@@ -30,12 +30,16 @@ func sortCarried(c []plan.Carried) {
 type ruleMeta struct {
 	top, inDetection, documents []*plan.Opaque
 	logsource                   *plan.Opaque
+	sources                     []*plan.Opaque // further log sources of rules read as one
 	carried                     []*plan.Opaque // carriers of a Sigma rule
 	empty                       []*plan.Opaque // an empty carried list
 }
 
 func sortMeta(q *plan.Query) ruleMeta {
 	var m ruleMeta
+	if o := q.Root.Source.Origin; o != nil && o.Lang == plan.Sigma && o.Reason != plan.Unreadable {
+		m.logsource = o
+	}
 	for _, block := range q.Blocks {
 		if block.Lang != plan.Sigma || block.Reason == plan.Comment || block.Reason == plan.Unreadable {
 			continue // the skeleton carries these
@@ -45,6 +49,8 @@ func sortMeta(q *plan.Query) ruleMeta {
 			m.carried = append(m.carried, block)
 		case block.Reason == plan.DataSource && m.logsource == nil:
 			m.logsource = block
+		case block.Reason == plan.DataSource && !block.Carrier:
+			m.sources = append(m.sources, block)
 		case block.What == keyTimeframe || block.What == whatUnused:
 			m.inDetection = append(m.inDetection, block)
 		case block.What == whatDocument || block.What == plan.WhatStatement:
@@ -54,9 +60,6 @@ func sortMeta(q *plan.Query) ruleMeta {
 		default:
 			m.top = append(m.top, block)
 		}
-	}
-	if o := q.Root.Source.Origin; o != nil && o.Lang == plan.Sigma && o.Reason != plan.Unreadable {
-		m.logsource = o
 	}
 	return m
 }
@@ -81,7 +84,8 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 					bounds, _ = thresholdsOf(agg, x)
 					continue
 				}
-				if x.Cond != nil {
+				// A test that always holds keeps every event.
+				if x.Cond != nil && !always(x.Cond) {
 					filters = append(filters, x.Cond)
 					if filterSpan.Empty() {
 						filterSpan = x.Span
@@ -140,6 +144,17 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 	}
 
 	own := q.Lang == plan.Sigma
+	// A further log source of rules read as one query stays a comment, except
+	// that a sequence gives it back to the rule it was read from.
+	further := func(o *plan.Opaque) unit {
+		return unit{o.Start, carry.Encode(plan.Sigma, plan.CarriedOf(o))}
+	}
+	for _, o := range meta.sources {
+		r.placed = append(r.placed, plan.CarriedOf(o))
+		if sequence == nil {
+			comments = append(comments, further(o))
+		}
+	}
 	correlation := func(rules []correlationRule, body func([]string) string) (string, int, *emit.Cannot) {
 		text, c := writeCorrelation(q, rules, body, meta, comments, list, w)
 		if c != nil {

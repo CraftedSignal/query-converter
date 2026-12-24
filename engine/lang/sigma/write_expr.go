@@ -467,7 +467,8 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 			return fail(c)
 		}
 		if x.Op == plan.Eq {
-			if lit.Kind == plan.String {
+			// The case of empty text is nothing to compare.
+			if lit.Kind == plan.String && lit.Text != "" {
 				mods = cased(x.CI)
 			}
 			ent, c := one(field, mods, value)
@@ -497,7 +498,7 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 			if c != nil {
 				return fail(c)
 			}
-			text = text || lit.Kind == plan.String
+			text = text || lit.Kind == plan.String && lit.Text != ""
 			ent.values = append(ent.values, value)
 			ent.spans = append(ent.spans, lit.Span)
 		}
@@ -512,6 +513,12 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 		return ent, nil
 	case *plan.Match:
 		return b.match(x)
+	case *plan.Lit:
+		// A search identifier tests fields or text, never nothing.
+		if x.Kind == plan.Bool {
+			return fail(no("constant-test"))
+		}
+		return fail(unruled("expression"))
 	case *plan.InQuery:
 		return fail(no("subquery"))
 	case *plan.OpaqueExpr:
@@ -527,6 +534,12 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 		return one(name, "", "true")
 	}
 	return fail(unruled("expression"))
+}
+
+// always says whether a test is written as true.
+func always(e plan.Expr) bool {
+	lit, ok := e.(*plan.Lit)
+	return ok && lit.Kind == plan.Bool && lit.Text == "true"
 }
 
 func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {

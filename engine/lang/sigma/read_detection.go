@@ -33,12 +33,22 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 	if m.Kind != yaml.MappingNode {
 		return nil, false
 	}
+	stages, unused, ok := r.detect(e, r.entries(m, e.span))
+	for _, s := range unused {
+		r.block(s.span, plan.NoEffect, whatUnused)
+	}
+	return stages, ok
+}
+
+// detect reads the entries of a detection section, and names the searches
+// that nothing uses.
+func (r *reader) detect(e *entry, items []entry) (stages []plan.Stage, unused []*selection, ok bool) {
 	d := &detector{reader: r, byName: map[string]*selection{}}
 	var condition *yaml.Node
-	var timeframe *entry
 	var conditionSpan plan.Span
+	var timeframe *entry
 	doubled := false
-	for _, item := range r.entries(m, e.span) {
+	for _, item := range items {
 		switch item.name {
 		case keyCondition:
 			doubled = doubled || condition != nil
@@ -60,24 +70,27 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 	}
 	texts, ok := conditionTexts(condition)
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	if doubled {
-		return []plan.Stage{r.opaque(e.span, plan.Unreadable, whatDuplicateKey)}, true
+		return []plan.Stage{r.opaque(e.span, plan.Unreadable, whatDuplicateKey)}, nil, true
 	}
 	truth, aggregation, state := d.conditions(texts)
 	switch state {
 	case conditionUnfinished:
-		return nil, false
+		return nil, nil, false
 	case conditionUnreadable:
-		return []plan.Stage{r.opaque(e.span, plan.Unreadable, keyCondition)}, true
+		return []plan.Stage{r.opaque(e.span, plan.Unreadable, keyCondition)}, nil, true
 	}
-	stages := []plan.Stage{&plan.Filter{Span: e.span, Cond: plan.Simplify(truth.T)}}
+	filter := plan.Simplify(truth.T)
+	stages = []plan.Stage{&plan.Filter{Span: e.span, Cond: filter}}
 	var unread *plan.Opaque
-	if aggregation != "" {
+	if sequence, ok := d.near(e.span, filter, aggregation, timeframe); ok {
+		stages, aggregation, timeframe = []plan.Stage{sequence}, "", nil
+	} else if aggregation != "" {
 		span := d.aggregationSpan(e, conditionSpan, condition)
 		var steps []plan.Stage
-		steps, unread = d.aggregate(span, aggregation)
+		steps, unread = d.aggregate(span, aggregation, timeframe != nil)
 		stages = append(stages, steps...)
 	}
 	if timeframe != nil {
@@ -95,10 +108,40 @@ func (r *reader) detection(e *entry) ([]plan.Stage, bool) {
 	}
 	for _, s := range d.selections {
 		if !s.used {
-			r.block(s.span, plan.NoEffect, whatUnused)
+			unused = append(unused, s)
 		}
 	}
-	return stages, true
+	return stages, unused, true
+}
+
+// near reads "near a and b" of the first Sigma version: an event of each
+// named search, in any order, within the time frame of the events the
+// condition selects. Any other form stays unread.
+func (d *detector) near(span plan.Span, first plan.Expr, aggregation string, timeframe *entry) (*plan.Sequence, bool) {
+	list := words(aggregation)
+	if len(list) < 2 || len(list)%2 != 0 || !strings.EqualFold(list[0], whatNear) {
+		return nil, false
+	}
+	sequence := &plan.Sequence{Span: span, Steps: []plan.SeqStep{{Span: span, Cond: first}}}
+	var named []*selection
+	for i := 1; i < len(list); i += 2 {
+		s := d.byName[list[i]]
+		if s == nil || i+1 < len(list) && !strings.EqualFold(list[i+1], "and") {
+			return nil, false
+		}
+		named = append(named, s)
+	}
+	if timeframe != nil {
+		value := resolve(timeframe.value)
+		if !timespan.MatchString(value.Value) {
+			return nil, false
+		}
+		sequence.MaxSpan = &plan.Lit{Span: timeframe.span, Kind: plan.Duration, Text: value.Value}
+	}
+	for _, s := range named {
+		sequence.Steps = append(sequence.Steps, plan.SeqStep{Span: s.span, Cond: plan.Simplify(d.selected(s).T)})
+	}
+	return sequence, true
 }
 
 // conditionTexts returns the condition or the list of conditions.
@@ -187,6 +230,9 @@ func (d *detector) search(n *yaml.Node, span plan.Span, top bool) plan.Truth {
 			break
 		}
 		return d.values(fieldSpec{}, []*yaml.Node{n}, []plan.Span{span}, span)
+	}
+	if n.Kind != yaml.AliasNode && len(n.Content) == 0 && (n.Kind != yaml.ScalarNode || n.ShortTag() == "!!null") {
+		return d.kept(span, plan.Unreadable, whatNoSearch)
 	}
 	return d.kept(span, plan.Unreadable, whatNested)
 }
