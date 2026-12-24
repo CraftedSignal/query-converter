@@ -923,19 +923,33 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 		if sortedBy(stages, x) {
 			return stages
 		}
+		// A sort after a list of plain columns that keeps every key of it
+		// is the sort before the list: the same rows in the same order.
+		if n := len(stages); n > 0 {
+			if list, ok := stages[n-1].(*Project); ok && keepsKeys(list, x) {
+				return append(c.add(stages[:n-1:n-1], x), list)
+			}
+		}
 	case *Limit:
+		// A list of columns and an assignment keep every row: a limit after
+		// one is the limit before it. Column steps stand as late as they
+		// can in the canonical form: after the tests (place), the sort
+		// (case *Sort) and the limit. Not a step that calls a function the
+		// plan does not know, which may read the rows around.
+		if n := len(stages); n > 0 {
+			switch last := stages[n-1].(type) {
+			case *Project, *Extend:
+				if !callsUnknown(last) {
+					return append(c.add(stages[:n-1:n-1], x), last)
+				}
+			}
+		}
 		// The first rows in an order are any rows where no order was asked.
-		// The order is the last sort before the limit, with only column
-		// steps between (shaped).
-		for c.loose.Unordered && !x.Tail {
-			at := shaped(stages)
-			if at == 0 {
+		for c.loose.Unordered && !x.Tail && len(stages) > 0 {
+			if _, ok := stages[len(stages)-1].(*Sort); !ok {
 				break
 			}
-			if _, ok := stages[at-1].(*Sort); !ok {
-				break
-			}
-			stages = append(stages[:at-1:at-1], stages[at:]...)
+			stages = stages[:len(stages)-1]
 		}
 		// A limit of as many groups as the target lists at most is no limit.
 		if c.loose.GroupLimit && !x.Tail && atLeast(x.N, MostGroups) && endsInGroups(stages) {
@@ -958,14 +972,7 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 			}
 		}
 	case *Project:
-		if rest, limit, ok := beforeLimit(stages, x); ok {
-			return c.add(c.add(rest, x), limit)
-		}
-		return listFirst(c.columns(stages, x))
-	case *Extend:
-		if rest, limit, ok := beforeLimit(stages, x); ok {
-			return c.add(c.add(rest, x), limit)
-		}
+		return c.columns(stages, x)
 	case *Join:
 		// A row without a key finds no match: where the join needs one, a
 		// step right before it that leaves one row for every key says the
@@ -991,68 +998,26 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 	return append(stages, st)
 }
 
-// beforeLimit takes the limit off the end of the steps when a column step
-// follows it. A list of columns and an assignment keep every row and work
-// row by row: after a limit they say what they say before it, and the
-// canonical form has them before, where the list stands next to the sort or
-// the aggregation it lists. Not a step that calls a function the plan does
-// not know, which may read the rows around.
-func beforeLimit(stages []Stage, column Stage) (rest []Stage, limit Stage, ok bool) {
-	n := len(stages)
-	if n == 0 || callsUnknown(column) {
-		return nil, nil, false
-	}
-	if limit, ok := stages[n-1].(*Limit); ok {
-		return stages[: n-1 : n-1], limit, true
-	}
-	return nil, nil, false
-}
-
-// shaped returns where the column steps at the end of the steps begin: the
-// lists of columns and the assignments that only shape the rows the step
-// before them gives. A step that calls a function the plan does not know is
-// none of them.
-func shaped(stages []Stage) int {
-	at := len(stages)
-	for at > 0 {
-		switch stages[at-1].(type) {
-		case *Project, *Extend:
-			if !callsUnknown(stages[at-1]) {
-				at--
-				continue
-			}
-		}
-		break
-	}
-	return at
-}
-
-// listFirst puts a list of plain columns before the sort it follows, when it
-// keeps every key of the sort: the same rows in the same order either way.
-func listFirst(stages []Stage) []Stage {
-	n := len(stages)
-	if n < 2 {
-		return stages
-	}
-	list, isList := stages[n-1].(*Project)
-	order, isSort := stages[n-2].(*Sort)
-	if !isList || !isSort || list.Mode != Keep {
-		return stages
+// keepsKeys reports whether a list of plain columns keeps every key of a
+// sort: the sort then gives the same rows in the same order before the list
+// as after it.
+func keepsKeys(list *Project, order *Sort) bool {
+	if list.Mode != Keep {
+		return false
 	}
 	kept := map[string]bool{}
 	for _, col := range list.Cols {
 		if col.From != nil || col.Glob {
-			return stages
+			return false
 		}
 		kept[col.Name] = true
 	}
 	for _, key := range order.Keys {
 		if name, ok := fieldName(key.Value); !ok || !kept[name] {
-			return stages
+			return false
 		}
 	}
-	stages[n-2], stages[n-1] = list, order
-	return stages
+	return true
 }
 
 // columns appends a list of columns in its one form.
@@ -1084,12 +1049,12 @@ func (c *canon) columns(stages []Stage, x *Project) []Stage {
 			return append(stages, front)
 		}
 	}
-	// The aggregation whose columns reach this step as they are: only tests
-	// and sorting stand between.
+	// The aggregation whose columns reach this step as they are: only tests,
+	// sorting and limits stand between.
 	at := len(stages) - 1
 	for ; at >= 0; at-- {
 		switch stages[at].(type) {
-		case *Filter, *Sort:
+		case *Filter, *Sort, *Limit:
 			continue
 		}
 		break
@@ -1623,6 +1588,11 @@ func (c *canon) guarded(stages []Stage, keys []Expr, keepMissing bool) (bool, []
 					}
 					found[j][DumpExpr(item)], tested[text] = true, true
 				}
+			}
+			// A test that may read the rows around reads the rows the
+			// tests before it leave: none of those is settled from here.
+			if callsUnknown(before) {
+				break
 			}
 		}
 	}
