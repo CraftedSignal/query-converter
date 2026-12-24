@@ -29,10 +29,11 @@ type Loose struct {
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
 	// KeyCopies: the query is compared with one of Kusto, whose join lists
-	// the key of the other side as the key's name with a 1 behind it, and
-	// is not Kusto's itself. A copy of a key under that name, as the last
+	// the key of the other side under the key's name with a 1 behind it, and
+	// is not Kusto's itself. A copy of the key under that name, the last
 	// step of the other side, is left out of it where no step names the
-	// copy and none makes a column of that name. See keyCopiesLeft.
+	// copy and the rows have no column of that name before it. See
+	// keyCopiesLeft.
 	KeyCopies bool
 	// OrderKept: the ends of an order that this query states (Unsorted, the
 	// row with the greatest value of a key) are left out: the other side
@@ -218,15 +219,18 @@ func canonEither(source, result *Query, asked, loose Loose) (want, got string) {
 
 // canonBoth is CanonBoth for one reading of the source.
 func canonBoth(source, result *Query, asked, loose Loose) (want, got string) {
-	want, got = Canon(source, asked), Canon(result, loose)
+	form := canonical(source, asked)
+	want, got = Dump(form), Canon(result, loose)
 	if want == got {
 		return want, got
 	}
 	in := InlineLets(result).Query
 	places := sortPlaces(in)
 	// A source that states no order anywhere has none that a sort of the
-	// result could replace.
-	stated := sorting(Pipelines(source))
+	// result could replace. Its form states the orders that come with a
+	// step: the row with the greatest value, of all rows or of a key, is
+	// the first row of the order by that value.
+	stated := sorting(Pipelines(source)) || sorting(Pipelines(form))
 	for _, chosen := range choices(len(places)) {
 		if spared := withoutSorts(in, places, chosen, stated, loose.AnyOrder); spared != nil && Canon(spared, loose) == want {
 			return want, want
@@ -575,15 +579,25 @@ func canonical(q *Query, loose Loose) *Query {
 
 // keyCopiesLeft returns q without the copies of join keys that only list a
 // column (Loose.KeyCopies): the last step of the other side of a join that
-// returns both sides assigns the name of a key with a 1 behind it from that
+// returns both sides assigns the name of the key with a 1 behind it from that
 // key, the key has one name on both sides, no step of the query names the
-// copy, and no other step makes a column of that name: a copy over such a
-// column is another value under the name, not a column more.
+// copy, and the rows have no column of that name before it, on either side
+// (madeBefore): a copy over a column is another value under that name, not a
+// column more. A step behind the join replaces the copy and the column that
+// Kusto lists alike, and a query whose rows do not reach the join has no
+// column of its rows.
 func keyCopiesLeft(q *Query) *Query {
 	out := Copy(q)
 	pipelines := Pipelines(out)
+	// Every copy is looked at with the others in place: one that is left
+	// out is still a column of the rows behind its join.
+	type side struct {
+		right *Pipeline
+		sets  []Assign
+	}
+	var left []side
 	for _, p := range pipelines {
-		for _, st := range p.Stages {
+		for i, st := range p.Stages {
 			join, ok := st.(*Join)
 			if !ok || join.Right == nil || !bothSides(join.Kind) || len(join.Right.Stages) == 0 {
 				continue
@@ -596,19 +610,22 @@ func keyCopiesLeft(q *Query) *Query {
 			listed := func(set Assign) bool {
 				from, ok := set.Value.(*Field)
 				return ok && set.Name == from.Name+"1" && slices.Contains(join.Keys, JoinKey{Left: from.Name, Right: from.Name}) &&
-					!mentions(pipelines, set.Name) && !madeBeside(pipelines, set.Name, copies)
+					!mentions(pipelines, set.Name) && !madeBefore(join.Right, last, set.Name) && !madeBefore(p, i, set.Name)
 			}
-			sets := slices.DeleteFunc(slices.Clone(copies.Sets), listed)
-			switch {
-			case len(sets) == len(copies.Sets):
-			case len(sets) == 0:
-				join.Right.Stages = join.Right.Stages[:last:last]
-			default:
-				rest := *copies
-				rest.Sets = sets
-				join.Right.Stages[last] = &rest
+			if sets := slices.DeleteFunc(slices.Clone(copies.Sets), listed); len(sets) < len(copies.Sets) {
+				left = append(left, side{join.Right, sets})
 			}
 		}
+	}
+	for _, s := range left {
+		last := len(s.right.Stages) - 1
+		if len(s.sets) == 0 {
+			s.right.Stages = s.right.Stages[:last:last]
+			continue
+		}
+		rest := *s.right.Stages[last].(*Extend)
+		rest.Sets = s.sets
+		s.right.Stages[last] = &rest
 	}
 	return out
 }

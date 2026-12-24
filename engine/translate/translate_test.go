@@ -920,6 +920,18 @@ func TestAgree(t *testing.T) {
 		{name: "the five latest, listed oldest first, declared as where rows without a key go", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| tail 5", declared: []string{plan.NoteRowOrder}, want: Differs},
 		{name: "the five latest, listed oldest first, not declared", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| tail 5", want: Differs},
 		{name: "the five latest are not the five earliest, whatever is declared", source: plan.KQL, query: `T | where a == 1 | top 5 by TimeGenerated desc`, target: plan.EQL, text: "any where a == 1\n| head 5", declared: []string{plan.NoteListOrder}, want: Differs},
+		// The row with the greatest value is the first row of that order,
+		// not of an order that the result states behind it.
+		{name: "the row with the greatest value, and the first row of another sort behind that sort", source: plan.KQL, query: `T | summarize arg_max(t, *)`, target: plan.KQL, text: `T | sort by t desc | top 1 by u desc`, want: Differs},
+		{name: "the row with the greatest value, and the first row of a second sort", source: plan.KQL, query: `T | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | sort 0 -t | sort 0 -u | head 1`, want: Differs},
+		{name: "the row with the greatest value in a join, and the first row of another sort there", source: plan.KQL, query: `U | join kind=inner (T | summarize arg_max(t, *)) on k`, target: plan.KQL, text: `U | join kind=inner (T | sort by t desc | top 1 by u) on k`, want: Differs},
+		{name: "the row with the greatest value per key, and the first row per key of a second sort", source: plan.KQL, query: `T | summarize arg_max(t, *) by k`, target: plan.SPL, text: `search index=a | fillnull value="" k | sort 0 -t | sort 0 -u | dedup k`, want: Differs},
+		{name: "the row with the greatest value per key, and the first row per key of that sort", source: plan.KQL, query: `T | summarize arg_max(t, *) by k`, target: plan.SPL, text: `search index=a | fillnull value="" k | sort 0 -t | dedup k`, want: Same},
+		{name: "the row with the greatest value, and the first row of that sort", source: plan.KQL, query: `T | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | sort 0 -t | head 1`, want: Same},
+		// Two joins that share no rows: each lists its key again, as each
+		// join of Kusto does.
+		{name: "a copy of the key in each of two branches", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k | union (V | project k, a | join kind=inner (U | project k, v) on k)`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k] | append [search index=c | table k a | join max=0 k [search index=b | table k v | eval k1=k]]`, want: Same},
+		{name: "a copy of the key that a later step replaces", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k | extend k1 = a`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k] | eval k1=a`, want: Same},
 	}
 	for _, c := range cases {
 		got, difference := Agree(c.source, c.query, c.target, c.text, c.declared...)

@@ -551,17 +551,14 @@ func Defines(st Stage) (names []string, all bool) {
 // is not, or not everywhere, a field of the source. It does not look at where
 // in the query the name is read.
 func Makes(q *Query, name string) bool {
-	return madeBeside(Pipelines(q), name, nil)
+	return madeIn(Pipelines(q), name)
 }
 
-// madeBeside reports whether a step of the pipelines other than one makes,
-// replaces, renames or removes the column a field name reads.
-func madeBeside(pipelines []*Pipeline, name string, but Stage) bool {
+// madeIn reports whether a step of the pipelines makes, replaces, renames or
+// removes a column that a field of that name reads.
+func madeIn(pipelines []*Pipeline, name string) bool {
 	for _, p := range pipelines {
 		for _, st := range p.Stages {
-			if st == but {
-				continue
-			}
 			names, _ := Defines(st)
 			for _, o := range outputs(st) {
 				names = append(names, o.name)
@@ -572,6 +569,17 @@ func madeBeside(pipelines []*Pipeline, name string, but Stage) bool {
 		}
 	}
 	return false
+}
+
+// madeBefore reports whether a column that a field of that name reads is in
+// the rows that step at of p gets: a step of p before it makes it, or rows
+// that come in there have it (those of the queries the source is made of, of
+// a branch, of the other side of a join, of a query inside an earlier step).
+// A step behind that place and a query whose rows never get there make no
+// column of those rows.
+func madeBefore(p *Pipeline, at int, name string) bool {
+	before := &Pipeline{Source: p.Source, Stages: p.Stages[:at]}
+	return madeIn(Pipelines(&Query{Root: before}), name)
 }
 
 // Under reports whether reading the field named read may read the column

@@ -1804,6 +1804,10 @@ func TestKeyCopies(t *testing.T) {
 	// another language, whose copies of a key may be the column Kusto lists.
 	kustos, other := Loose{}, Loose{KeyCopies: true}
 	counted := &Aggregate{Keys: []Key{{Name: "k"}}, Aggs: []Agg{{Name: "k1", Fn: AggCount, Native: "count"}}}
+	// both: the copy and another assignment in one step.
+	both := &Extend{Sets: []Assign{{Name: "k1", Value: F("k")}, {Name: "z", Value: F("v")}}}
+	// branch: the rows of another query, added to the rows so far.
+	branch := func(stages ...Stage) Stage { return &Union{Branches: []*Pipeline{bare(stages...)}} }
 	cases := []struct {
 		name           string
 		source, result *Query
@@ -1881,6 +1885,44 @@ func TestKeyCopies(t *testing.T) {
 		{"a copy on the main side is a column of the query",
 			q(cols("k", "a"), join(JoinInner, "k", "k", cols("k", "v"))),
 			q(cols("k", "a"), set("k1", "k"), join(JoinInner, "k", "k", cols("k", "v"))), kustos, other, false},
+
+		// The copy goes, the assignment beside it is a step of both.
+		{"a copy beside another assignment in one step",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("z", "v"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), both)), kustos, other, true},
+		{"a copy beside another assignment, and a query without that assignment",
+			q(join(JoinInner, "k", "k", cols("k", "v"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), both)), kustos, other, false},
+
+		// A copy is written over a column only where that column is in the
+		// rows the join gets: made by a step before the join or before the
+		// copy, or in rows such a step brings in.
+		// Two joins that share no rows: each lists its key again, and the
+		// copy of the one is no column of the other.
+		{"a copy in each of two branches",
+			q(join(JoinInner, "k", "k", cols("k", "v")), branch(join(JoinInner, "k", "k", cols("k", "v")))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")), branch(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")))), kustos, other, true},
+		{"a copy beside a later branch that makes a column of that name",
+			q(join(JoinInner, "k", "k", cols("k", "v")), branch(set("k1", "a"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")), branch(set("k1", "a"))), kustos, other, true},
+		// A step behind the join that sets the column replaces either copy.
+		{"a copy that a later step replaces",
+			q(join(JoinInner, "k", "k", cols("k", "v")), set("k1", "a")),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")), set("k1", "a")), kustos, other, true},
+		// The copy of a join before is a column of the rows of the next
+		// one: its copy under the same name is written over that column,
+		// and the query has one column where the two joins of Kusto list
+		// two. So it is with a join behind a branch that has such a copy.
+		{"a copy in each of two joins in a row",
+			q(join(JoinInner, "k", "k", cols("k", "v")), join(JoinInner, "k", "k", cols("k", "w"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")), join(JoinInner, "k", "k", cols("k", "w"), set("k1", "k"))), kustos, other, false},
+		{"a copy in a branch and one in a join behind it",
+			q(branch(join(JoinInner, "k", "k", cols("k", "v"))), join(JoinInner, "k", "k", cols("k", "w"))),
+			q(branch(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), join(JoinInner, "k", "k", cols("k", "w"), set("k1", "k"))), kustos, other, false},
+		// The rows of a branch before the join are rows of its left side.
+		{"a copy over a column that a branch before the join made",
+			q(branch(set("k1", "a")), join(JoinInner, "k", "k", cols("k", "v"))),
+			q(branch(set("k1", "a")), join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, false},
 	}
 	for _, c := range cases {
 		want, got := CanonBoth(c.source, c.result, c.asked, c.loose)

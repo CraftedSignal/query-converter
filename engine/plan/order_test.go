@@ -393,6 +393,10 @@ func TestOrderEnds(t *testing.T) {
 		return &Extend{Sets: []Assign{{Name: "r", Value: &OpaqueExpr{Lang: KQL, Text: "prev(x)", Reason: NotMapped, What: "fn:prev"}}}}
 	}
 
+	// anyOrder: the language of the source gives its rows no order of
+	// their own.
+	anyOrder := Loose{AnyOrder: true}
+
 	for _, c := range []struct {
 		name           string
 		source, result *Query
@@ -587,6 +591,26 @@ func TestOrderEnds(t *testing.T) {
 			one(latestFirst(), one1()), one(greatest()), Loose{}, true},
 		{"the row with the greatest value, and the first row of a sort",
 			one(greatest()), one(latestFirst(), one1()), Loose{}, true},
+
+		// The row with the greatest t is the first row of the order by t. A
+		// result that sorts again before it takes that row takes the row of
+		// the other order, also where the language of the source gives its
+		// rows no order of their own: that leaves open which rows a limit
+		// takes where the query states no order, not the row it asks for.
+		{"the row with the greatest value, and the first row of a second sort",
+			one(greatest()), one(latestFirst(), by("u"), one1()), anyOrder, false},
+		{"the row with the greatest value, and the first row of another sort behind that sort",
+			one(greatest()), one(latestFirst(), &Top{N: "1", Keys: []SortKey{{Value: F("u")}}}), anyOrder, false},
+		{"the row with the greatest value per key, and the first row per key of a second sort",
+			one(greatest(k)), one(latestFirst(), by("u"), firstOf("k")), anyOrder, false},
+		{"the row with the greatest value of two rows, and the first row of a second sort of them",
+			one(two(), greatest()), one(two(), latestFirst(), by("u"), one1()), anyOrder, false},
+		{"the row with the greatest value, and the first row of a second sort, in a language with an order",
+			one(greatest()), one(latestFirst(), by("u"), one1()), Loose{}, false},
+		{"the row with the greatest value, and the first row of that sort, in a language without an order",
+			one(greatest()), one(latestFirst(), one1()), anyOrder, true},
+		{"the row with the greatest value per key, and the first row per key of that sort, in a language without an order",
+			one(greatest(k)), one(latestFirst(), firstOf("k")), anyOrder, true},
 
 		// --- A limit before a list of columns or behind it keeps the same
 		// rows, and so it does where the order of the rows ended before:
