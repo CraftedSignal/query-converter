@@ -121,6 +121,9 @@ func (c *command) join() ([]plan.Stage, error) {
 		return nil, errSyntax
 	}
 	out.Right = right
+	if out.FirstMatch && !anyRowAlike(out) {
+		c.firstMatch(right)
+	}
 	return []plan.Stage{out}, nil
 }
 
@@ -133,7 +136,14 @@ func (c *command) append() ([]plan.Stage, error) {
 	if !ok {
 		return nil, errSyntax
 	}
-	return []plan.Stage{&plan.Union{Span: c.span, Branches: []*plan.Pipeline{sub}}}, nil
+	return []plan.Stage{c.appending(sub)}, nil
+}
+
+// appending is the union that puts the rows of sub behind those there are.
+func (c *command) appending(sub *plan.Pipeline) *plan.Union {
+	u := &plan.Union{Span: c.span, Branches: []*plan.Pipeline{sub}}
+	c.r.appended[u] = true
+	return u
 }
 
 // branches reads arguments that are all subsearches.
@@ -174,5 +184,5 @@ func (c *command) appendLookup() ([]plan.Stage, error) {
 		return nil, errNotMapped
 	}
 	sub := &plan.Pipeline{Span: c.span, Source: c.namedSource(toks[0].name(), c.text())}
-	return []plan.Stage{&plan.Union{Span: c.span, Branches: []*plan.Pipeline{sub}}}, nil
+	return []plan.Stage{c.appending(sub)}, nil
 }

@@ -107,6 +107,10 @@ func stageCases() map[string][]struct {
 	}
 }
 
+// unwritten are the stage kinds no writer sees: translate.Write takes them out
+// of the plan first (plan.OrderKept).
+var unwritten = map[string]bool{"Unsorted": true}
+
 // TestWriteEveryStage fails for a stage of the plan that has no case, and for
 // one behind or in which the text of a truth value reaches a number.
 func TestWriteEveryStage(t *testing.T) {
@@ -121,6 +125,9 @@ func TestWriteEveryStage(t *testing.T) {
 	}
 	truth := &plan.Cmp{Op: plan.Eq, L: &plan.Field{Name: "a"}, R: plan.Str("x")}
 	for _, d := range declared {
+		if unwritten[d[1]] {
+			continue
+		}
 		list := cases[d[1]]
 		if len(list) == 0 {
 			t.Errorf("stage %s has no case", d[1])

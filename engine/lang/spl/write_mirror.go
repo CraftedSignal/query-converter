@@ -45,7 +45,7 @@ func turned(q *plan.Query) (*plan.Query, map[plan.Span]string) {
 		return q, nil
 	}
 	notes := map[plan.Span]string{}
-	out := copied(q)
+	out := plan.Copy(q)
 	changed := false
 	matched := unused(q, marker)
 	for _, p := range plan.Pipelines(out) {
@@ -227,34 +227,49 @@ func columnsOf(p *plan.Pipeline) ([]string, bool) {
 // with a limit in front of the steps that changed the columns of that order.
 // The rows are the same. q itself is not changed.
 func arranged(q *plan.Query) *plan.Query {
+	// The sides of the joins that take the first match, whose order is read.
+	first := map[*plan.Pipeline]bool{}
+	for _, p := range plan.Pipelines(q) {
+		for _, st := range p.Stages {
+			if j, ok := st.(*plan.Join); ok && j.FirstMatch && j.Right != nil {
+				first[j.Right] = true
+			}
+		}
+	}
 	found := false
 	for _, p := range plan.Pipelines(q) {
 		for i := range p.Stages {
-			found = found || restated(p.Source, p.Stages, i) || early(p.Source, p.Stages, i) >= 0
+			found = found || restated(p.Source, p.Stages, i, first[p]) || early(p.Source, p.Stages, i) >= 0
 		}
 	}
 	if !found {
 		return q
 	}
-	out := copied(q)
-	for _, p := range plan.Pipelines(out) {
-		for i := 0; i < len(p.Stages); i++ {
-			if to := early(p.Source, p.Stages, i); to >= 0 {
-				limit := p.Stages[i]
-				p.Stages = slices.Insert(slices.Delete(p.Stages, i, i+1), to, limit)
-			} else if restated(p.Source, p.Stages, i) {
-				p.Stages = slices.Delete(p.Stages, i, i+1)
-				i--
+	out := plan.Copy(q)
+	// The copy holds the same pipelines in the same order.
+	was := plan.Pipelines(q)
+	for n, p := range plan.Pipelines(out) {
+		// Both are decided on the plan as it stands: a limit stays behind a
+		// sort that is left out.
+		before := was[n].Stages
+		moved := map[int]int{}
+		for i := range before {
+			if to := early(p.Source, before, i); to >= 0 {
+				moved[i] = to
 			}
 		}
+		var stages []plan.Stage
+		for i, st := range p.Stages {
+			for from := range p.Stages {
+				if to, ok := moved[from]; ok && to == i {
+					stages = append(stages, p.Stages[from])
+				}
+			}
+			if _, ok := moved[i]; !ok && !restated(p.Source, before, i, first[was[n]]) {
+				stages = append(stages, st)
+			}
+		}
+		p.Stages = stages
 	}
 	return out
-}
-
-// copied is q with pipelines of its own, which may be changed. Mapping gives
-// the copies.
-func copied(q *plan.Query) *plan.Query {
-	out := *q
-	out.Root = plan.MapPipeline(q.Root, func(e plan.Expr) plan.Expr { return e })
-	return &out
 }

@@ -33,13 +33,6 @@ func (p *printer) sequence(x *plan.Sequence) (string, *emit.Cannot) {
 			return "", emit.No(plan.NotMapped, what)
 		}
 	}
-	// A transaction row holds the values of both events at once, so a step
-	// that reads fields would not read what it reads after a sequence. A
-	// limit reads none.
-	after := p.came[p.at+1:]
-	if slices.ContainsFunc(after, func(st plan.Stage) bool { _, limit := st.(*plan.Limit); return !limit }) {
-		return "", emit.No(plan.NotMapped, what)
-	}
 	var present, fields []string
 	for _, name := range x.By {
 		term, ok := searchField(&plan.Field{Name: name})
@@ -80,7 +73,7 @@ func (p *printer) sequence(x *plan.Sequence) (string, *emit.Cannot) {
 	// A sequence counts its first and last by the time of its last event.
 	// _time of a transaction is that of its earliest event and duration is
 	// the time from that one to the last.
-	if len(after) > 0 {
+	if after := p.came[p.at+1:]; len(after) > 0 && isLimit(after[0]) {
 		end := p.unused("sequence_end")
 		if p.ends == nil {
 			p.ends = map[plan.Span]string{}
@@ -92,16 +85,39 @@ func (p *printer) sequence(x *plan.Sequence) (string, *emit.Cannot) {
 	return strings.Join(lines, p.br()), nil
 }
 
+// afterSequence reports whether a step behind a written sequence can be
+// written, and whether there is a sequence in front of it at all. A transaction
+// row holds the values of both events at once, so a step that reads fields
+// would not read what it reads after a sequence: a limit and a count of the
+// rows read none. Behind a step that is kept as text, a limit would take other
+// rows.
+func (p *printer) afterSequence() (writable, behind bool) {
+	if p.stages == nil {
+		return false, false
+	}
+	at := slices.IndexFunc(p.came[:p.at], func(st plan.Stage) bool { _, is := st.(*plan.Sequence); return is })
+	if at < 0 {
+		return false, false
+	}
+	for _, st := range p.came[at+1 : p.at+1] {
+		if o, is := st.(*plan.Opaque); !isLimit(st) && !countsRows(st) && !(is && o.Lang == plan.SPL) {
+			return false, true
+		}
+	}
+	return true, true
+}
+
 // sequenceEnd is the column the limit being written counts in, behind a
 // sequence.
 func (p *printer) sequenceEnd() (string, bool) {
 	if p.stages == nil {
 		return "", false
 	}
-	for _, st := range p.came[:p.at] {
+	for i, st := range p.came[:p.at] {
 		if x, ok := st.(*plan.Sequence); ok {
 			end, ok := p.ends[x.Span]
-			return end, ok
+			// A count of the rows leaves no transaction to order.
+			return end, ok && !slices.ContainsFunc(p.came[i+1:p.at], func(st plan.Stage) bool { return !isLimit(st) })
 		}
 	}
 	return "", false
@@ -111,7 +127,7 @@ func (p *printer) sequenceEnd() (string, bool) {
 // reverse order, so the order is set again for a limit that follows it; the
 // last limit is followed by dropping the column.
 func (p *printer) sequenceLimit(x *plan.Limit, end string) (string, *emit.Cannot) {
-	command, last := "head ", p.at == len(p.came)-1
+	command, last := "head ", p.at+1 >= len(p.came) || !isLimit(p.came[p.at+1])
 	if x.Tail {
 		command = "tail "
 	}

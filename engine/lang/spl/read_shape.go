@@ -166,6 +166,7 @@ func (c *command) head() ([]plan.Stage, error) {
 
 const (
 	unstatedOrder = "The order of the rows before this limit is not stated; the first or last of them are taken as they come."
+	appendedOrder = "Splunk appends these rows to the results of the search: the rows of the search come first, then the appended ones, each in their own order. The translation does not keep this order, so this step may take other rows."
 	unnamedOrder  = "A step before this limit changed the column the rows are ordered by, and rows were left out since; the limit is taken without that order."
 	unstatedRead  = "The order of the rows before this step is not stated; it reads them as they come."
 )
@@ -181,7 +182,11 @@ func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
 	o := c.order()
 	switch {
 	case o.state == unstated:
-		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unstatedOrder, Span: c.span})
+		// A tail is carried where the rows have no order to count from the
+		// end of, and a carried step takes no rows.
+		if !tail {
+			c.noteOrder(unstatedOrder)
+		}
 		return plain, nil
 	case o.state == sorted && !tail:
 		return plain, nil
@@ -249,7 +254,7 @@ func (c *command) stateOrder() bool {
 	o := c.order()
 	switch o.state {
 	case unstated:
-		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unstatedRead, Span: c.span})
+		c.noteOrder(unstatedRead)
 	case inSearchOrder:
 		at, o, ok := c.named(o, orderKept)
 		if !ok {
@@ -744,4 +749,70 @@ func namedRenames(stages []plan.Stage) {
 			stages[i] = &plan.Project{Span: x.Span, Mode: plan.Rename, Cols: out}
 		}
 	}
+}
+
+// noteOrder says what a step that reads the order makes of rows the plan has
+// no name for the order of: message, or what Splunk says of appended rows.
+func (c *command) noteOrder(message string) {
+	code := "assumed-definition"
+	if c.r.behindAppend(c.p.Stages) {
+		code, message = plan.NoteRowOrder, appendedOrder
+	}
+	c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: code, Message: message, Span: c.span})
+}
+
+// behindAppend reports rows whose order is that of the appending: no later
+// step has made other rows of them.
+func (r *reader) behindAppend(stages []plan.Stage) bool {
+	for i := len(stages) - 1; i >= 0; i-- {
+		switch x := stages[i].(type) {
+		case *plan.Union:
+			return r.appended[x]
+		case *plan.Aggregate:
+			if x.Scope == plan.PerGroup {
+				return false
+			}
+		case *plan.Filter, *plan.Extend, *plan.Extract, *plan.Lookup, *plan.Expand, *plan.Limit, *plan.Dedup, *plan.Project:
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// firstMatch states the order of the side of a join that takes the first row
+// that matches: "only the first row of the subsearch that matches a row of the
+// main search is returned".
+func (c *command) firstMatch(right *plan.Pipeline) {
+	side := &command{r: c.r, p: right, name: c.name, span: plan.Span{Start: right.Span.End, End: c.span.End}}
+	if !side.stateOrder() {
+		side.noteOrder(unstatedRead)
+	}
+}
+
+// anyRowAlike reports a side of a join whose rows of one key are all the same,
+// the keys and fixed values: no order says which of them is taken.
+func anyRowAlike(join *plan.Join) bool {
+	stages := join.Right.Stages
+	if len(stages) == 0 {
+		return false
+	}
+	keep, ok := stages[len(stages)-1].(*plan.Project)
+	if !ok || keep.Mode != plan.Keep {
+		return false
+	}
+	// The rows that match share their key, however it was computed.
+	fixed, keys := map[string]bool{}, map[string]bool{}
+	for _, k := range join.Keys {
+		fixed[k.Right], keys[k.Right] = true, true
+	}
+	for _, st := range stages[:len(stages)-1] {
+		if x, ok := st.(*plan.Extend); ok {
+			for _, set := range x.Sets {
+				_, literal := set.Value.(*plan.Lit)
+				fixed[set.Name] = literal || keys[set.Name]
+			}
+		}
+	}
+	return !slices.ContainsFunc(keep.Cols, func(c plan.Col) bool { return c.Glob || !fixed[c.Name] })
 }

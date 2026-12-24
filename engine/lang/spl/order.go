@@ -357,7 +357,8 @@ func (p *printer) orderHere() rowOrder {
 // restated reports a sort that asks for the order the rows already have, in
 // front of a stage that reads it: a reader states it again where it can name
 // the time.
-func restated(source *plan.Source, stages []plan.Stage, at int) bool {
+// readAtEnd is that a step behind the pipeline reads its order.
+func restated(source *plan.Source, stages []plan.Stage, at int, readAtEnd bool) bool {
 	sort, ok := stages[at].(*plan.Sort)
 	if !ok {
 		return false
@@ -367,7 +368,7 @@ func restated(source *plan.Source, stages []plan.Stage, at int) bool {
 	for reads < len(stages) && !readsOrder(stages[reads]) && !isLimit(stages[reads]) && orderKept(stages[reads:reads+1]) {
 		reads++
 	}
-	if reads >= len(stages) || !readsOrder(stages[reads]) {
+	if reads >= len(stages) && !readAtEnd || reads < len(stages) && !readsOrder(stages[reads]) {
 		return false
 	}
 	o := orderOf(source, stages[:at])

@@ -68,7 +68,8 @@ func TestWriteStable(t *testing.T) {
 func TestReadLimitNote(t *testing.T) {
 	for q, want := range map[string]bool{
 		`index=a | stats count by host | head 2`: true,
-		`index=a | stats count by host | tail 2`: true,
+		// A tail there is carried, and a carried step takes no rows.
+		`index=a | stats count by host | tail 2`: false,
 		`index=a | head 2`:                       false,
 		`index=a | sort 0 x | head 2`:            false,
 	} {
@@ -187,6 +188,52 @@ func TestReadBracketSpace(t *testing.T) {
 func TestReadUnwrittenTail(t *testing.T) {
 	for _, n := range Read(`index=a | sort 0 bytes | eval bytes=0 | where x=1 | tail 3`).Notes {
 		if strings.Contains(n.Message, "limit is taken") {
+			t.Error(n.Message)
+		}
+	}
+}
+
+// TestReadOrderNotes checks what is said of the order where a step reads one
+// that the plan has no name for. "Appends the results of a subsearch to the
+// current results": the rows of the search come first
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/append).
+// stats has no sentence on the order of its rows.
+func TestReadOrderNotes(t *testing.T) {
+	const appended = "the rows of the search come first"
+	for q, want := range map[string]struct {
+		code, part string
+	}{
+		`index=a | append [search index=b] | head 3`:                  {"row-order", appended},
+		`index=a | append [search index=b] | dedup host`:              {"row-order", appended},
+		`index=a | append [search index=b] | streamstats count`:       {"row-order", appended},
+		`index=a | append [search index=b] | eval x=1 | accum x`:      {"row-order", appended},
+		`index=a | appendpipe [stats count] | head 3`:                 {"row-order", appended},
+		`index=a | stats count by h | head 3`:                         {"assumed-definition", "is not stated"},
+		`index=a | stats count by h | streamstats count as n`:         {"assumed-definition", "is not stated"},
+		`index=a | join h [search index=b | stats count by h]`:        {"assumed-definition", "is not stated"},
+		`index=a | join h [search index=b | append [search index=c]]`: {"row-order", appended},
+		`index=a | join max=0 h [search index=b | stats count by h]`:  {},
+		`index=a | stats count by h | where count>1 | tail 3`:         {},
+		`index=a | append [search index=b] | tail 3`:                  {},
+		`index=a | append [search index=b] | sort 0 - x | head 3`:     {},
+	} {
+		var said []string
+		for _, n := range Read(q).Notes {
+			if strings.Contains(n.Message, "order") {
+				said = append(said, string(n.Code)+": "+n.Message)
+			}
+		}
+		if want.code == "" && len(said) > 0 || want.code != "" && (len(said) != 1 || !strings.HasPrefix(said[0], want.code+": ") || !strings.Contains(said[0], want.part)) {
+			t.Errorf("%s: %q", q, said)
+		}
+	}
+}
+
+// TestReadCarriedLimitNote checks that a limit kept as text has no note that
+// it was taken.
+func TestReadCarriedLimitNote(t *testing.T) {
+	for _, n := range Read(`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | head 2`).Notes {
+		if n.Code == "assumed-definition" {
 			t.Error(n.Message)
 		}
 	}

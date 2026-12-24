@@ -28,6 +28,9 @@ func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
 	outer := p.kinds
 	defer func() { p.kinds = outer }()
 	st = p.enter(st)
+	if writable, behind := p.afterSequence(); behind && !writable {
+		return "", emit.No(plan.NotMapped, "after-sequence")
+	}
 	st, steps, globs, no := p.lookedUp(st)
 	if no != nil {
 		return "", no

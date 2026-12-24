@@ -113,5 +113,5 @@ func (c *command) appendpipe() ([]plan.Stage, error) {
 		}
 	}
 	branch := &plan.Pipeline{Span: c.span, Source: c.p.Source, Stages: append(append([]plan.Stage(nil), c.p.Stages...), sub.Stages...)}
-	return []plan.Stage{&plan.Union{Span: c.span, Branches: []*plan.Pipeline{branch}}}, nil
+	return []plan.Stage{c.appending(branch)}, nil
 }

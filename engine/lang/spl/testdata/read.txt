@@ -773,7 +773,7 @@ index=a | join host [search index=b | fields host, os]
 @@ plan
 spl
 source named [] origin source spl "index=a"
-join inner first-match on [host=host] {source named [] origin source spl "index=b" | project keep [host, os]}
+join inner first-match on [host=host] {source named [] origin source spl "index=b" | project keep [@time, host, os] | sort [$@time desc nulls-last]}
 
 @@ case: left join all matches
 index=a | join type=left max=0 a, b [ index=b ]
@@ -1860,3 +1860,42 @@ source none
 filter (eq $z 1)
 project rename [seen=$@time]
 top 3 [$seen desc nulls-last]
+
+@@ case: the first match of a join is the first row the subsearch returns (join page https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/join : "By default, only the first row of the subsearch that matches a row of the main search is returned."), of events the latest
+index=a | join host [search index=b | table host os]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join inner first-match on [host=host] {source named [] origin source spl "index=b" | sort [$@time desc nulls-last] | project keep [host, os]}
+
+@@ case: a join of every match reads no order (same page, max: "If set to 0, there is no limit.")
+index=a | join max=0 host [search index=b | table host os]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join inner on [host=host] {source named [] origin source spl "index=b" | project keep [host, os]}
+
+@@ case: a limit behind a transaction is kept by itself: the transaction page states no order of the transactions
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl head "head 2"
+
+@@ case: a sort behind a transaction changes no rows and is kept by itself, and so is a limit that counts in it: _time of a transaction is that of its earliest event
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | sort 0 _time | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl sort "sort 0 _time"
+opaque not-mapped spl tail "tail 2"
+
+@@ case: a count of the transactions reads none of their fields
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | stats count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+aggregate by [] [count=count()]

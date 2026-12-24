@@ -3,6 +3,7 @@ package spl
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -87,15 +88,11 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 		if len(rest) > 0 && pairsOnly(rest[0]) {
 			end, rest = rest[0].Pos().End, rest[1:]
 		}
-		limits, ok := rest, true
-		if len(rest) > 0 {
-			limits, end, ok = lastEventLimits(rest, end)
-		}
+		rest, end, ok = r.afterSequence(rest, end, seq.By)
 		if !ok {
 			stages[i] = r.sequences[seq]
 			continue
 		}
-		rest = limits
 		head, at, start := selected(stages[:i], seq)
 		// The sequence is read from all the steps it was joined from.
 		seq.Span = plan.Span{Start: start, End: end}
@@ -105,47 +102,117 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 	return stages
 }
 
-// lastEventLimits reads the limits behind a transaction: the column that
-// holds the time of its last event, the sort by it, head and tail, and the
-// column dropped again. A limit in any other order, such as that of _time, the
-// time of the earliest event, is not one a sequence says.
-func lastEventLimits(stages []plan.Stage, end int) ([]plan.Stage, int, bool) {
+// afterSequence reads the steps behind a transaction as those behind a
+// sequence: limits in the time of the last event, a count of the rows, and,
+// kept as text, a sort or a limit in another order with what follows it. ok is
+// false when a step reads what a sequence has none of.
+func (r *reader) afterSequence(stages []plan.Stage, end int, by []string) (out []plan.Stage, last int, ok bool) {
+	if limits, drop, n := lastEventLimits(stages); n > 0 {
+		out, end, stages = limits, drop, stages[n:]
+	}
+	// counted rows are no transactions any more; carried steps take what the
+	// ones before them leave.
+	counted, carried := false, false
+	for _, st := range stages {
+		o, kept := st.(*plan.Opaque)
+		switch {
+		case kept && o.Carrier:
+			carried = true
+			out = append(out, st)
+		case carried || !counted && ordersOrLimits(st):
+			carried = true
+			out = r.kept(out, st)
+		case countsRows(st):
+			counted = true
+			out = append(out, st)
+		case counted:
+			out = append(out, st)
+		default:
+			return nil, end, false
+		}
+		end = max(end, st.Pos().End)
+	}
+	return out, end, true
+}
+
+func ordersOrLimits(st plan.Stage) bool {
+	switch st.(type) {
+	case *plan.Sort, *plan.Limit, *plan.Top:
+		return true
+	}
+	return false
+}
+
+// countsRows reports a count of the rows, which reads no column.
+func countsRows(st plan.Stage) bool {
+	a, ok := st.(*plan.Aggregate)
+	return ok && a.Scope == plan.PerGroup && len(a.Keys) == 0 &&
+		!slices.ContainsFunc(a.Aggs, func(g plan.Agg) bool { return g.Fn != plan.AggCount || len(g.Args) > 0 || g.Cond != nil })
+}
+
+// kept appends the text of a step, once, and drops what was noted of how it
+// was read: a step kept as text takes no rows.
+func (r *reader) kept(out []plan.Stage, st plan.Stage) []plan.Stage {
+	at := st.Pos()
+	if n := len(out); n > 0 && out[n-1].Pos() == at {
+		return out
+	}
+	r.q.Notes = slices.DeleteFunc(r.q.Notes, func(n plan.Note) bool {
+		return n.Span.Start >= at.Start && n.Span.End <= at.End && !n.Span.Empty()
+	})
+	name, _, _ := strings.Cut(r.text[at.Start:at.End], " ")
+	if o, is := st.(*plan.Opaque); is {
+		return append(out, o)
+	}
+	return append(out, &plan.Opaque{Span: at, Lang: plan.SPL, Text: r.text[at.Start:at.End], Reason: plan.NotMapped, What: strings.ToLower(name)})
+}
+
+// lastEventLimits reads the limits behind a transaction as the writer spells
+// them: the column that holds the time of its last event, the sort by it, head
+// and tail, and the column dropped again. It returns the limits, where the
+// text of the drop ends and how many stages were read, 0 for any other steps,
+// such as a limit by _time, the time of the earliest event.
+func lastEventLimits(stages []plan.Stage) ([]plan.Stage, int, int) {
 	if len(stages) < 4 {
-		return nil, end, false
+		return nil, 0, 0
 	}
 	set, ok := stages[0].(*plan.Extend)
 	if !ok || len(set.Sets) != 1 || !endsAtLast(set.Sets[0].Value) {
-		return nil, end, false
+		return nil, 0, 0
 	}
 	name := set.Sets[0].Name
-	drop, ok := stages[len(stages)-1].(*plan.Project)
-	if !ok || drop.Mode != plan.Drop || len(drop.Cols) != 1 || drop.Cols[0].Name != name || !orderedBy(stages[1], name, false) {
-		return nil, end, false
+	if !orderedBy(stages[1], name, false) {
+		return nil, 0, 0
 	}
 	var out []plan.Stage
 	// reversed: behind a tail the latest come first until the order is set
 	// again.
 	reversed := false
-	for _, st := range stages[2 : len(stages)-1] {
+	for i, st := range stages[2:] {
 		switch x := st.(type) {
+		case *plan.Project:
+			if x.Mode != plan.Drop || len(x.Cols) != 1 || x.Cols[0].Name != name || out == nil {
+				return nil, 0, 0
+			}
+			return out, x.Span.End, i + 3
 		case *plan.Limit:
 			if reversed || x.Tail {
-				return nil, end, false
+				return nil, 0, 0
 			}
 			out = append(out, x)
 		case *plan.Top:
 			if reversed || len(x.Keys) != 1 || !x.Keys[0].Desc || !sameField(x.Keys[0].Value, name) {
-				return nil, end, false
+				return nil, 0, 0
 			}
 			out, reversed = append(out, &plan.Limit{Span: x.Span, N: x.N, Tail: true}), true
 		default:
 			if !reversed || !orderedBy(st, name, false) {
-				return nil, end, false
+				return nil, 0, 0
 			}
 			reversed = false
 		}
 	}
-	return out, drop.Span.End, out != nil
+	return nil, 0, 0
 }
 
 // endsAtLast reports _time + duration.

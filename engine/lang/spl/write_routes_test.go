@@ -303,14 +303,15 @@ func TestWriteSequenceLimitOrder(t *testing.T) {
 			t.Errorf("%s: self-check %q\n%s", limits, out.SelfCheck, out.Text)
 		}
 	}
-	// Another order by the time is not the one a sequence counts in.
+	// Another order by the time is not the one a sequence counts in: the
+	// limit is kept as text.
 	for _, q := range []string{
 		`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | head 2`,
 		`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | sort 0 _time | head 2`,
 	} {
 		for _, st := range spl.Read(q).Root.Stages {
-			if _, ok := st.(*plan.Sequence); ok {
-				t.Errorf("%s: read as a sequence", q)
+			if _, ok := st.(*plan.Limit); ok {
+				t.Errorf("%s: read as a limit on a sequence", q)
 			}
 		}
 	}
@@ -329,6 +330,55 @@ func TestWriteAnyAfterSort(t *testing.T) {
 		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
 		if out.SelfCheck != "" || out.Text == "" {
 			t.Errorf("%s: self-check %q", q, out.SelfCheck)
+		}
+	}
+}
+
+// TestWriteAfterSequence checks that a step behind a sequence that cannot be
+// written is kept by itself, beside the written sequence.
+func TestWriteAfterSequence(t *testing.T) {
+	const two = "sequence by host [any where x == 1] [any where y == 2] "
+	for _, after := range []string{
+		"| sort b | tail 2", "| sort b | head 2", "| filter b == 1 | head 2", "| unique host | head 2", "| count host | head 2",
+		"| head 2 | sort b", "| filter b == 1 and host == \"a\"",
+	} {
+		out := translate.Translate(plan.EQL, plan.SPL, two+after, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction host") || !strings.Contains(out.Text, "NOT TRANSLATED") {
+			t.Errorf("%s: self-check %q\n%s", after, out.SelfCheck, out.Text)
+		}
+		// A step behind a carried one would take other rows.
+		for _, line := range strings.Split(out.Text, "\n") {
+			if (strings.HasPrefix(line, "| head ") || strings.HasPrefix(line, "| tail ")) && after != "| head 2 | sort b" {
+				t.Errorf("%s: written behind a carried step\n%s", after, out.Text)
+			}
+		}
+	}
+}
+
+// TestWriteRenamedLatest checks a latest row under another name, with a limit
+// behind it.
+func TestWriteRenamedLatest(t *testing.T) {
+	for _, q := range []string{
+		`T | summarize h = arg_max(TimeGenerated, x) by k | take 5`,
+		`T | where a == 1 | summarize h = arg_max(TimeGenerated, x) by k | take 5`,
+		`T | summarize h = arg_min(TimeGenerated, x) by k | take 5`,
+		`T | summarize h = arg_max(TimeGenerated, x, y) by k | where x == 1 | take 5`,
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "dedup k") || !strings.Contains(out.Text, "head 5") {
+			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteAntiJoinComputedKey checks a semi or anti join whose right side
+// computes its key: its matched rows are all alike, so no order is stated.
+func TestWriteAntiJoinComputedKey(t *testing.T) {
+	for _, kind := range []string{"leftanti", "leftsemi"} {
+		q := `T | join kind=` + kind + ` (U | extend k = tostring(j), t = TimeGenerated | project k, t) on k`
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || strings.Contains(out.Text, "sort 0 -_time") {
+			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
 		}
 	}
 }

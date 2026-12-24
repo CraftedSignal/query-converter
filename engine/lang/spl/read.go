@@ -29,6 +29,8 @@ type reader struct {
 	// sequences holds what each sequence read from a transaction was, for
 	// the ones that turn out to be none.
 	sequences map[*plan.Sequence]*plan.Opaque
+	// appended are the unions that append rows behind those there are.
+	appended map[*plan.Union]bool
 }
 
 // Read reads an SPL query. It returns a plan for every input.
@@ -37,7 +39,7 @@ func Read(text string) *plan.Query { return read(text, true) }
 // read is Read; the forms of emulated functions are made with emulated off.
 func read(text string, withEmulated bool) *plan.Query {
 	q := &plan.Query{Lang: plan.SPL, Text: text}
-	r := &reader{text: text, q: q, sequences: map[*plan.Sequence]*plan.Opaque{}, internal: map[*plan.Project]bool{}}
+	r := &reader{text: text, q: q, sequences: map[*plan.Sequence]*plan.Opaque{}, internal: map[*plan.Project]bool{}, appended: map[*plan.Union]bool{}}
 	scan := r.scan()
 	q.Draft = scan.open
 	rest := r.furtherQuery()
