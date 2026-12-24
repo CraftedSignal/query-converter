@@ -142,12 +142,12 @@ func apart(join plan.Join, left, right []string) (renames, keys []pair, ok bool)
 }
 
 // named are the steps of the right side with those that name its columns: the
-// renames stand in front of a last step that only copies keys, as in front of
+// renames stand in front of the last steps that only copy keys, as in front of
 // the copies made here.
 func named(join plan.Join, right []plan.Stage, renames, keys []pair) []plan.Stage {
-	keys = uncopied(right, keys)
+	keys = uncopied(join, right, keys)
 	at := len(right)
-	if at > 0 && onlyCopies(join, right[at-1], renames) {
+	for at > 0 && onlyCopies(join, right[at-1], renames) {
 		at--
 	}
 	out := append(slices.Clone(right[:at]), told(join.Span, renames, nil)...)
@@ -165,18 +165,22 @@ func onlyCopies(join plan.Join, st plan.Stage, renames []pair) bool {
 }
 
 // uncopied are the keys the right side does not copy itself: a reader of Kusto
-// states the copy as the last step of the side where the query reads it.
-func uncopied(right []plan.Stage, keys []pair) []pair {
-	if len(right) == 0 {
-		return keys
+// states the copies the query reads as the last steps of the side, one per key.
+func uncopied(join plan.Join, right []plan.Stage, keys []pair) []pair {
+	keys = slices.Clone(keys)
+	for _, st := range slices.Backward(right) {
+		x, ok := st.(*plan.Extend)
+		if !ok {
+			break
+		}
+		keys = slices.DeleteFunc(keys, func(k pair) bool {
+			return slices.ContainsFunc(x.Sets, func(set plan.Assign) bool { return set.Name == k.key+"1" && sameField(set.Value, k.key) })
+		})
+		if !onlyCopies(join, st, nil) {
+			break
+		}
 	}
-	last, ok := right[len(right)-1].(*plan.Extend)
-	if !ok {
-		return keys
-	}
-	return slices.DeleteFunc(slices.Clone(keys), func(k pair) bool {
-		return slices.ContainsFunc(last.Sets, func(set plan.Assign) bool { return set.Name == k.key+"1" && sameField(set.Value, k.key) })
-	})
+	return keys
 }
 
 // told are the steps that give the columns their names.

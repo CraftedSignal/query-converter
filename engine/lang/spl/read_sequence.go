@@ -85,10 +85,11 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 			continue
 		}
 		rest, end := stages[i+1:], seq.Span.End
-		if len(rest) > 0 && pairsOnly(rest[0]) {
+		pairs := len(rest) > 0 && pairsOnly(rest[0])
+		if pairs {
 			end, rest = rest[0].Pos().End, rest[1:]
 		}
-		rest, end, ok = r.afterSequence(rest, end, seq.By)
+		rest, end, ok = r.afterSequence(rest, end, pairs)
 		if !ok {
 			stages[i] = r.sequences[seq]
 			continue
@@ -104,16 +105,28 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 
 // afterSequence reads the steps behind a transaction as those behind a
 // sequence: limits in the time of the last event, a count of the rows, and,
-// kept as text, a sort or a limit in another order with what follows it. ok is
-// false when a step reads what a sequence has none of.
-func (r *reader) afterSequence(stages []plan.Stage, end int, by []string) (out []plan.Stage, last int, ok bool) {
+// kept as text, a sort or a limit in another order with what follows it. A step
+// that reads what a sequence has none of is kept as text too behind the test
+// for pairs, which the writer puts behind every sequence; ok is false for one
+// without that test, and the transaction is then none.
+func (r *reader) afterSequence(stages []plan.Stage, end int, pairs bool) (out []plan.Stage, last int, ok bool) {
 	if limits, drop, n := lastEventLimits(stages); n > 0 {
 		out, end, stages = limits, drop, stages[n:]
 	}
 	// counted rows are no transactions any more, and what follows is read as
 	// behind any count; carried steps take what the ones before them leave.
 	counted, carried := false, false
-	for _, st := range stages {
+	stages = slices.Clone(stages)
+	// keep keeps the steps from here on as text. A limit read in front of steps
+	// written before it goes back to where its text stands.
+	keep := func(i int) {
+		if !carried {
+			slices.SortStableFunc(stages[i:], func(a, b plan.Stage) int { return a.Pos().Start - b.Pos().Start })
+		}
+		carried = true
+		out = r.kept(out, stages[i])
+	}
+	for i, st := range stages {
 		o, kept := st.(*plan.Opaque)
 		switch {
 		case counted:
@@ -125,11 +138,12 @@ func (r *reader) afterSequence(stages []plan.Stage, end int, by []string) (out [
 			carried = true
 			out = append(out, st)
 		case carried || ordersOrLimits(st):
-			carried = true
-			out = r.kept(out, st)
+			keep(i)
 		case countsRows(st):
 			counted = true
 			out = append(out, st)
+		case pairs:
+			keep(i)
 		default:
 			return nil, end, false
 		}

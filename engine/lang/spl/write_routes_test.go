@@ -2,6 +2,7 @@ package spl_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -508,6 +509,11 @@ func TestWriteJoinKeyCopy(t *testing.T) {
 		// A key the plan does not copy is copied here.
 		"one key of two": {sides{plan.JoinInner, []string{"k", "j"}, []plan.Stage{keep("k", "j")}, []plan.Stage{keep("k", "j", "v"), copied("k")}},
 			[]string{"eval k1=k", "eval j1=j"}},
+		// The reader states one step per key.
+		"a step per key": {sides{plan.JoinInner, []string{"k", "j"}, []plan.Stage{keep("k", "j", "x")}, []plan.Stage{keep("k", "j", "x"), copied("k"), copied("j")}},
+			[]string{"| table k j x | rename x AS x1 | eval k1=k | eval j1=j]\n"}},
+		"a step per key, bare left": {sides{plan.JoinLeftOuter, []string{"k", "j"}, nil, []plan.Stage{keep("k", "j"), copied("k"), copied("j")}},
+			[]string{"| table k j | eval k1=k | eval j1=j]\n"}},
 		// The rows of a right join are the right side's; k is the left side's,
 		// without a value where that has no row.
 		"right join": {sides{plan.JoinRightOuter, k, []plan.Stage{keep("k", "x")}, []plan.Stage{keep("k", "v"), copied("k")}},
@@ -543,6 +549,96 @@ func TestWriteJoinRenameOrder(t *testing.T) {
 		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
 		if out.SelfCheck != "" || !strings.Contains(out.Text, want) {
 			t.Errorf("%s: self-check %q, want %s\n%s", q, out.SelfCheck, want, out.Text)
+		}
+	}
+}
+
+// TestWriteTwoKeyCopies checks a Kusto join on two keys: "All columns from both
+// tables, including the matching keys"
+// (https://learn.microsoft.com/en-us/kusto/query/join-operator). Each key the
+// query names has one copy, made behind the renames.
+func TestWriteTwoKeyCopies(t *testing.T) {
+	for q, want := range map[string]string{
+		`T | project k, j | join kind=leftouter (U | project k, j) on k, j | where k1 == j1`:                          "| table k j | eval k1=k | eval j1=j]",
+		`T | project k, j, x | join kind=inner (U | project k, j, x) on k, j | project k1, j1, x1, k, j, x`:           "| table k j x | rename x AS x1 | eval k1=k | eval j1=j]",
+		`T | project k, j, i, x | join kind=inner (U | project k, j, i, x) on k, j, i | project k1, j1, i1, x1, k, x`: "| table k j i x | rename x AS x1 | eval k1=k | eval j1=j | eval i1=i]",
+		`T | join kind=leftouter (U | project k, j) on k, j | where k1 == j1`:                                         "| table k j | eval k1=k | eval j1=j]",
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, want) || strings.Contains(out.Text, "k2") || strings.Contains(out.Text, "j2") {
+			t.Errorf("%s: self-check %q, want %s\n%s", q, out.SelfCheck, want, out.Text)
+		}
+	}
+	// A right join: the copies are made on the rows of the right side.
+	out := translate.Translate(plan.KQL, plan.SPL, `T | project k, j | join kind=rightouter (U | project k, j) on k, j | where k1 == j1`, nil)
+	if out.SelfCheck != "" || strings.Count(out.Text, "k1=k") != 1 || strings.Count(out.Text, "j1=j") != 1 || strings.Contains(out.Text, "k2") || strings.Contains(out.Text, "j2") {
+		t.Errorf("rightouter: self-check %q\n%s", out.SelfCheck, out.Text)
+	}
+}
+
+// TestWriteCarrierBehindSequence checks an EQL sequence with an SPL step that an
+// earlier translation kept, and a count or a limit behind it: each query gets a
+// text with the sequence and the kept step, and what is behind the kept step is
+// written or carried, never lost.
+func TestWriteCarrierBehindSequence(t *testing.T) {
+	const two = "sequence by h [any where a == 1] [any where a == 2]\n"
+	for _, before := range []string{"", "| head 5\n"} {
+		for _, kept := range []struct{ reason, name, text string }{
+			{"not-mapped", "sort", "sort 0 x"}, {"not-mapped", "eventstats", "eventstats count as n"}, {"not-mapped", "map", `map search="x"`},
+			{"no-equivalent", "table", "table h duration"}, {"not-mapped", "head", "head 3"}, {"unreadable", "unknown-command", "unknowncmd z"},
+			{"display", "fieldformat", "fieldformat n=tostring(n)"}, {"not-mapped", "dedup", "dedup h"},
+		} {
+			carrier := "// NOT TRANSLATED (spl, " + kept.reason + ", " + kept.name + "): no translation rule for this step yet.\n// > " + kept.text + "\n"
+			if kept.reason == "display" {
+				carrier = "// DISPLAY ONLY (spl, " + kept.name + "): it only changes how results are shown.\n// > " + kept.text + "\n"
+			}
+			for _, steps := range [][]string{nil, {"count"}, {"count", "head 2"}, {"head 2"}, {"tail 2"}, {"sort a", "head 2"}, {"head 2", "count"}} {
+				q := two + before + carrier
+				for _, step := range steps {
+					q += "| " + step + "\n"
+				}
+				out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+				if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction h ") || !strings.Contains(out.Text, kept.text) {
+					t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+					continue
+				}
+				// A limit that takes other rows than the source's is not written.
+				_, rest, _ := strings.Cut(out.Text, kept.text)
+				for i, step := range steps {
+					carried := false
+					for _, c := range out.Carried {
+						carried = carried || strings.Contains(c.Text, step)
+					}
+					live := strings.Contains(rest, "\n| "+strings.Replace(step, "count", "stats count", 1))
+					if carried == live || live && !(kept.reason == "unreadable" && slices.Contains(steps[:i+1], "count")) {
+						t.Errorf("%s: %s carried %v, written %v\n%s", q, step, carried, live, out.Text)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestWriteExpandedTail checks that SPL's tail behind an expansion is written
+// back as it stands, and that a top of Kusto there, which names the order of a
+// column, is not written as tail.
+func TestWriteExpandedTail(t *testing.T) {
+	for _, q := range []string{
+		"index=a | sort 0 c | mvexpand m | tail 2", "index=a | mvexpand m | tail 2", "index=a | mvexpand m | where m>1 | tail 2 | head 1",
+		"index=a | sort 0 c | mvexpand m | eval c=0 | tail 2", "index=a | sort 0 c | mvexpand m | tail 2 | sort 0 c",
+	} {
+		out := translate.Translate(plan.SPL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "| tail 2") || out.Agreement == translate.Differs {
+			t.Errorf("%s: self-check %q, %s\n%s", q, out.SelfCheck, out.Difference, out.Text)
+		}
+		if out := translate.Translate(plan.SPL, plan.KQL, q, nil); out.SelfCheck != "" || out.Text == "" || out.Fidelity == "exact" {
+			t.Errorf("%s into KQL: %s, self-check %q\n%s", q, out.Fidelity, out.SelfCheck, out.Text)
+		}
+	}
+	for _, q := range []string{"T | sort by c asc | mv-expand m | top 2 by c desc", "T | mv-expand m | top 2 by TimeGenerated asc"} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || out.Text == "" || strings.Contains(out.Text, "| tail") {
+			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
 		}
 	}
 }

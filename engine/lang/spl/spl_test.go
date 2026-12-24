@@ -419,3 +419,19 @@ func TestReadCarriedName(t *testing.T) {
 		}
 	}
 }
+
+// TestReadBehindExpandedTail checks a step that reads the order behind such a
+// tail: "The events are returned in reverse order, starting at the end of the
+// result set", an order the plan has no name for, so it is noted.
+func TestReadBehindExpandedTail(t *testing.T) {
+	for _, step := range []string{"head 1", "tail 1", "dedup h", "streamstats count as n"} {
+		noted := false
+		q := Read("index=a | sort 0 c | mvexpand m | tail 2 | " + step)
+		for _, n := range q.Notes {
+			noted = noted || n.Code == "assumed-definition" && strings.Contains(n.Message, "is not stated")
+		}
+		if !noted {
+			t.Errorf("%s: no note\n%s", step, plan.Dump(q))
+		}
+	}
+}

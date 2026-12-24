@@ -286,6 +286,28 @@ func orderKept(stages []plan.Stage) bool {
 	})
 }
 
+// expandedAt is the first expansion behind the step that ordered the rows, -1
+// where there is none. The items of one row share every column of the order, so
+// from there on the last rows are not the first of the reverse order.
+func expandedAt(stages []plan.Stage) int {
+	at := -1
+	for i, st := range stages {
+		switch x := st.(type) {
+		case *plan.Expand:
+			if at < 0 {
+				at = i
+			}
+		case *plan.Sort, *plan.Top:
+			at = -1
+		case *plan.Aggregate:
+			if x.Scope == plan.PerGroup {
+				at = -1
+			}
+		}
+	}
+	return at
+}
+
 // readsOrder reports whether what a stage gives depends on the order of its
 // rows: the functions first, last and list, every running value, and dedup,
 // which keeps the first of each value.

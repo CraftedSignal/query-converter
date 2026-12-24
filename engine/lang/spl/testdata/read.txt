@@ -1899,3 +1899,67 @@ spl
 source named [] origin source spl "index=a"
 sequence by [h] [(eq $x "1")] [(eq $y "2")]
 aggregate by [] [count=count()]
+
+@@ case: tail behind mvexpand of sorted rows takes the last items, which share the value sorted by: no order of a column names them (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/tail : "Returns the last N number of specified results. The events are returned in reverse order, starting at the end of the result set.")
+index=a | sort 0 c | mvexpand m | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+limit tail 2
+
+@@ case: the same with a filter between them (same page)
+index=a | sort 0 c | mvexpand m | where m>1 | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+filter (gt $m 1)
+limit tail 2
+
+@@ case: the items of one event share its time too, so tail takes the last of the search order (same page)
+index=a | mvexpand m | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+limit tail 2
+
+@@ case: without an expansion the last rows are the first of the reverse order (same page)
+index=a | sort 0 c | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+top 2 [$c desc nulls-first]
+
+@@ case: a sort behind the expansion tells its rows apart again (same page)
+index=a | mvexpand m | sort 0 m | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand m
+sort [$m asc nulls-last]
+top 2 [$m desc nulls-first]
+
+@@ case: steps kept behind a transaction keep the order they are written in, also where a tail is read in front of the eval that sets its column (transaction page: no order of the transactions is stated)
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | sort 0 z | eval z=1 | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl sort "sort 0 z"
+opaque not-mapped spl eval "eval z=1"
+opaque not-mapped spl tail "tail 2"
+
+@@ case: behind the test for pairs, which the writer puts behind every sequence, a step that reads what a sequence has none of is kept by itself with what follows it (transaction page: "the transaction command adds two fields to the raw events, duration and eventcount")
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | where eventcount>1 | eventstats count as n | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl eventstats "eventstats count as n"
+opaque not-mapped spl head "head 2"

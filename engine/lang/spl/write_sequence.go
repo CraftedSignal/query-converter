@@ -91,7 +91,8 @@ func (p *printer) sequence(x *plan.Sequence) (string, *emit.Cannot) {
 // would not read what it reads after a sequence: a limit and a count of the
 // rows read none. Behind a count the rows are no transactions any more, and
 // what follows is written as behind any count. Behind a step that is kept as
-// text, a limit on the sequences would take other rows.
+// text, a limit on the sequences would take other rows; so would a count,
+// which is written only behind one that nobody could read, as it is read.
 func (p *printer) afterSequence() (writable, behind bool) {
 	if p.stages == nil {
 		return false, false
@@ -100,14 +101,15 @@ func (p *printer) afterSequence() (writable, behind bool) {
 	if at < 0 {
 		return false, false
 	}
-	unread := false
+	kept, text := false, false
 	for _, st := range p.came[at+1 : p.at+1] {
-		if countsRows(st) {
+		o, is := st.(*plan.Opaque)
+		switch {
+		case is && o.Lang == plan.SPL:
+			kept, text = true, text || o.Reason != plan.Unreadable
+		case countsRows(st) && !text:
 			return true, true
-		}
-		if o, is := st.(*plan.Opaque); is && o.Lang == plan.SPL {
-			unread = true
-		} else if !isLimit(st) || unread {
+		case !isLimit(st) || kept:
 			return false, true
 		}
 	}

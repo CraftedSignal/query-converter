@@ -196,6 +196,16 @@ func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
 		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unnamedOrder, Span: c.span})
 		return plain, nil
 	}
+	if from := expandedAt(c.p.Stages[:at]); tail && from >= 0 {
+		// The limit counts from the end of the order as it stands, which the
+		// expansion keeps.
+		c.p.Stages = slices.Insert(c.p.Stages, at, plan.Stage(plain[0]))
+		if o.state == inSearchOrder {
+			time := orderOf(c.p.Source, c.p.Stages[:from]).time
+			c.p.Stages = slices.Insert(c.p.Stages, from, plan.Stage(&plan.Sort{Span: c.span, Keys: byTime(c.span, time, true)}))
+		}
+		return nil, nil
+	}
 	var keys []plan.SortKey
 	if o.state == inSearchOrder {
 		keys = byTime(c.span, o.time, !tail)
@@ -223,7 +233,7 @@ func (c *command) named(o rowOrder, passes func([]plan.Stage) bool) (int, rowOrd
 // of an earlier translation may have changed it in any way. fields keeps the
 // time of the events, which the columns kept then name.
 func (c *command) order() rowOrder {
-	if c.r.carriedWithin(c.p.Start, c.span.Start) {
+	if c.r.carriedWithin(c.p.Start, c.span.Start) || turnedByTail(c.p.Stages) {
 		return rowOrder{state: unstated, lost: -1}
 	}
 	o := orderOf(c.p.Source, c.p.Stages)
@@ -240,6 +250,21 @@ func (c *command) order() rowOrder {
 		o = orderOf(c.p.Source, c.p.Stages)
 	}
 	return o
+}
+
+// turnedByTail reports a tail that stands as a limit, with no order set since:
+// its rows are "returned in reverse order", which no column names.
+func turnedByTail(stages []plan.Stage) bool {
+	turned := false
+	for _, st := range stages {
+		switch x := st.(type) {
+		case *plan.Limit:
+			turned = turned || x.Tail
+		case *plan.Sort, *plan.Top:
+			turned = false
+		}
+	}
+	return turned
 }
 
 // stateOrder states, in front of a stage that reads it, the order of the rows:
@@ -839,7 +864,7 @@ func hiddenFields(source *plan.Source) []string {
 	if source != nil && source.Origin != nil && source.Origin.Lang == plan.SPL && lookupFile.MatchString(source.Origin.Text) {
 		return nil
 	}
-	return []string{timeField, "_raw"}
+	return []string{timeField, rawField}
 }
 
 // hiddenAfter follows the fields that a list of columns does not name, the

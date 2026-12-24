@@ -66,9 +66,12 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 			return "head " + x.N, nil
 		}
 		// The first events by time are head and tail of the search's order.
+		// Behind an expansion tail takes the last items, not the first by a
+		// column.
+		expanded := p.stages != nil && expandedAt(p.came[:p.at]) >= 0
 		if p.stages != nil {
 			o := orderOf(p.from, p.came[:p.at])
-			if key, ok := timeKey(x.Keys, o.time); ok && o.state == inSearchOrder && o.lost < 0 {
+			if key, ok := timeKey(x.Keys, o.time); ok && o.state == inSearchOrder && o.lost < 0 && (key.Desc || !expanded) {
 				if key.Desc {
 					return "head " + x.N, nil
 				}
@@ -76,7 +79,7 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 			}
 		}
 		// The first rows of the reverse order are the tail of the order.
-		if p.stages != nil {
+		if p.stages != nil && !expanded {
 			if o := orderOf(p.from, p.came[:p.at]); o.state == sorted && o.lost < 0 && sameKeys(x.Keys, reversed(o.keys)) {
 				return "tail " + x.N, nil
 			}
@@ -88,8 +91,9 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		}
 		if x.Tail {
 			// tail gives the rows "in reverse order, starting at the end of
-			// the result set"; where they have an order it is set again.
-			if o := orderOf(p.from, p.came[:p.at]); p.stages != nil && o.state == sorted && o.lost < 0 {
+			// the result set"; where they have an order it is set again. SPL's
+			// own tail behind an expansion stands as it is.
+			if o := orderOf(p.from, p.came[:p.at]); p.stages != nil && o.state == sorted && o.lost < 0 && (p.foreign() || expandedAt(p.came[:p.at]) < 0) {
 				again, no := p.ordered(x.Span, append([]plan.SortKey(nil), o.keys...), "0")
 				if no != nil {
 					return "", no
