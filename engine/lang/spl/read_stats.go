@@ -141,6 +141,7 @@ func (c *command) keys(toks []token, timeSpan *plan.Lit) ([]plan.Key, error) {
 	if err != nil {
 		return nil, err
 	}
+	list = namedOnce(list)
 	var out []plan.Key
 	used := false
 	for _, t := range list {

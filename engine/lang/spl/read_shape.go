@@ -170,22 +170,31 @@ func (c *command) dedup() ([]plan.Stage, error) {
 	if len(toks) > 0 && toks[0].kind == tWord && intText.MatchString(toks[0].text) {
 		out.N, toks = toks[0].text, toks[1:]
 	}
-	for _, t := range toks {
+	// sortby orders all the rows before the first of each value is taken.
+	var order []plan.Stage
+	for i, t := range toks {
 		if t.word("sortby") {
-			return nil, errNotMapped
+			by := *c
+			by.name, by.toks = "sort", append([]token{{kind: tWord, text: "0", start: t.start, end: t.end}}, toks[i+1:]...)
+			sorted, err := by.sort()
+			if err != nil {
+				return nil, errNotMapped
+			}
+			order, toks = sorted, toks[:i]
+			break
 		}
 	}
 	list, err := names(toks)
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range list {
+	for _, t := range namedOnce(list) {
 		if strings.Contains(t.name(), "*") {
 			return nil, errNotMapped
 		}
 		out.Keys = append(out.Keys, field(t))
 	}
-	return []plan.Stage{out}, nil
+	return append(order, out), nil
 }
 
 var namedGroup = regexp.MustCompile(`\(\?P?<([A-Za-z_][A-Za-z0-9_]*)>`)
@@ -312,7 +321,7 @@ func (c *command) fillnull() ([]plan.Stage, error) {
 		return nil, err
 	}
 	out := &plan.Extend{Span: c.span}
-	for _, t := range list {
+	for _, t := range namedOnce(list) {
 		if strings.Contains(t.name(), "*") {
 			return nil, errNotMapped
 		}

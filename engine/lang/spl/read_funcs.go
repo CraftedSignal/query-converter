@@ -113,6 +113,10 @@ func (r *reader) function(n *node) plan.Expr {
 			return out
 		}
 	}
+	// The number strftime writes for a part of a time is that part.
+	if part, ok := timePart(args, span, n.name); name == "tonumber" && ok {
+		return part
+	}
 	if name == "mvappend" && len(args) > 0 && !slices.ContainsFunc(args, notLiteral) {
 		return call(plan.FnArray, n.name, span, args...)
 	}
@@ -244,4 +248,24 @@ func printfPieces(args []plan.Expr, span plan.Span) ([]plan.Expr, bool) {
 		}
 	}
 	return pieces, true
+}
+
+// readTimeParts are the functions strftime writes the number of.
+var readTimeParts = map[string]string{
+	"%H": plan.FnHourOfDay, "%w": plan.FnDayOfWeek, "%d": plan.FnDayOfMonth, "%m": plan.FnMonthOfYear, "%Y": plan.FnYearOf,
+}
+
+func timePart(args []plan.Expr, span plan.Span, name string) (plan.Expr, bool) {
+	if len(args) != 1 {
+		return nil, false
+	}
+	written, ok := args[0].(*plan.Call)
+	if !ok || written.Fn != plan.FnFormatTime || len(written.Args) != 2 {
+		return nil, false
+	}
+	format, ok := stringLit(written.Args[1])
+	if fn := readTimeParts[format]; ok && fn != "" {
+		return call(fn, name, span, written.Args[0]), true
+	}
+	return nil, false
 }

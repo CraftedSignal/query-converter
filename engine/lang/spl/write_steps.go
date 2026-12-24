@@ -68,7 +68,7 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 	case *plan.Expand:
 		return "mvexpand " + column(x.Field), nil
 	case *plan.Sequence:
-		return "", emit.No(plan.NotMapped, "sequence")
+		return p.sequence(x)
 	case *plan.Opaque:
 		if x.Lang == plan.SPL {
 			return x.Text, nil
@@ -447,6 +447,10 @@ func (p *printer) project(x *plan.Project) (string, *emit.Cannot) {
 	case plan.Drop:
 		return "fields - " + strings.Join(names, " "), nil
 	case plan.Reorder:
+		if slices.Contains(names, "*") {
+			// The others are named already.
+			return "table " + strings.Join(names, " "), nil
+		}
 		return "table " + strings.Join(names, " ") + " *", nil
 	case plan.Keep:
 		var computed []plan.Assign
@@ -507,7 +511,9 @@ func (p *printer) dedup(x *plan.Dedup) (string, *emit.Cannot) {
 		if !ok {
 			return "", emit.No(plan.NotMapped, "dedup")
 		}
-		parts = append(parts, column(name))
+		if !slices.Contains(parts, column(name)) {
+			parts = append(parts, column(name))
+		}
 	}
 	if x.KeepMissing {
 		parts = append(parts, "keepempty=true")

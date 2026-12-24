@@ -123,6 +123,15 @@ func prepared(cond plan.Expr) plan.Expr {
 	if has(cond, func(e plan.Expr) bool { _, ok := e.(*plan.Arith); return ok }) && has(cond, isSpan) {
 		cond = plan.Map(cond, constantSpans)
 	}
+	if has(cond, func(e plan.Expr) bool { _, ok := emptyText(e); return ok }) {
+		cond = plan.Map(cond, func(e plan.Expr) plan.Expr {
+			m, ok := emptyText(e)
+			if !ok {
+				return e
+			}
+			return &plan.Not{Span: m.Span, X: &plan.IsNull{Span: m.Span, X: m.X}}
+		})
+	}
 	if !has(cond, func(e plan.Expr) bool { _, ok := networksOf(e); return ok }) {
 		return plan.Simplify(cond)
 	}
@@ -156,6 +165,20 @@ func guardedNegation(e plan.Expr) plan.Expr {
 		items = append(items, &plan.Not{Span: n.Span, X: &plan.IsNull{Span: n.Span, X: &plan.Field{Span: n.Span, Name: name}}})
 	}
 	return &plan.And{Span: n.Span, Items: append(items, &plan.Not{Span: n.Span, X: n.X})}
+}
+
+// emptyText reports a test of a field for empty text as its start, its end or
+// a part of it, which every value passes: it says that there is one.
+func emptyText(e plan.Expr) (*plan.Match, bool) {
+	m, ok := e.(*plan.Match)
+	if !ok || m.Kind != plan.Contains && m.Kind != plan.Prefix && m.Kind != plan.Suffix {
+		return nil, false
+	}
+	if _, named := fieldName(m.X); !named {
+		return nil, false
+	}
+	text, ok := stringLit(m.Pattern)
+	return m, ok && text == ""
 }
 
 func isSpan(e plan.Expr) bool {

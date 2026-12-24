@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -218,6 +219,8 @@ func (p *printer) aggregation(a *plan.Aggregate) (string, *emit.Cannot) {
 			}
 		}
 	}
+	// A field named twice is one field of the result.
+	keys, fill = once(keys), once(fill)
 	if len(fill) > 0 {
 		before = append(before, `fillnull value="" `+strings.Join(fill, " "))
 	}
@@ -400,6 +403,7 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 			columns = append(columns, column(name))
 		}
 	}
+	keys, fill = once(keys), once(fill)
 	if len(fill) > 0 {
 		lines = append(lines, `fillnull value="" `+strings.Join(fill, " "))
 	}
@@ -484,6 +488,17 @@ func windowOptions(a *plan.Aggregate) string {
 		out += " window=" + a.Window
 		if len(a.Keys) > 0 && !a.AcrossKeys {
 			out += " global=f"
+		}
+	}
+	return out
+}
+
+// once gives the names without the ones named before.
+func once(names []string) []string {
+	var out []string
+	for _, name := range names {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
 		}
 	}
 	return out

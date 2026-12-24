@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -76,4 +77,14 @@ func truthy(v string) bool {
 		return true
 	}
 	return false
+}
+
+// namedOnce drops a key named again: it is one field.
+func namedOnce(list []token) []token {
+	named := map[string]bool{}
+	return slices.DeleteFunc(list, func(t token) bool {
+		twice := named[t.name()]
+		named[t.name()] = true
+		return twice
+	})
 }

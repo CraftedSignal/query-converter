@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,7 +38,30 @@ func alternatives(alts []string) piece {
 			kept = append(kept, alt)
 		}
 	}
+	// The tests for a missing value come first: which of the alternatives
+	// needed one does not show in a reading.
+	slices.SortStableFunc(kept, func(a, b string) int {
+		switch x, y := guard(a), guard(b); {
+		case x && y:
+			return strings.Compare(a, b)
+		case x:
+			return -1
+		case y:
+			return 1
+		}
+		return 0
+	})
+	if len(kept) == 1 {
+		// Each comes bracketed as far as a NOT needs, so one alone needs no
+		// more.
+		return piece{text: kept[0], bind: bindNot}
+	}
 	return piece{text: strings.Join(kept, " OR "), bind: bindOr, alts: kept}
+}
+
+// guard reports an alternative that only asks for a missing value.
+func guard(alt string) bool {
+	return strings.HasPrefix(alt, "isnull(") && strings.Count(alt, "(") == 1 && strings.HasSuffix(alt, ")")
 }
 
 // at returns the text, in parentheses when it binds weaker than min.

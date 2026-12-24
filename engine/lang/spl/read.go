@@ -23,6 +23,9 @@ type reader struct {
 	// foreign are runs of lines written as comments of other languages.
 	foreign []plan.Span
 	depth   int
+	// sequences holds what each sequence read from a transaction was, for
+	// the ones that turn out to be none.
+	sequences map[*plan.Sequence]*plan.Opaque
 }
 
 // Read reads an SPL query. It returns a plan for every input.
@@ -31,7 +34,7 @@ func Read(text string) *plan.Query { return read(text, true) }
 // read is Read; the forms of emulated functions are made with emulated off.
 func read(text string, withEmulated bool) *plan.Query {
 	q := &plan.Query{Lang: plan.SPL, Text: text}
-	r := &reader{text: text, q: q}
+	r := &reader{text: text, q: q, sequences: map[*plan.Sequence]*plan.Opaque{}}
 	scan := r.scan()
 	q.Draft = scan.open
 	rest := r.furtherQuery()
@@ -42,6 +45,9 @@ func read(text string, withEmulated bool) *plan.Query {
 	sort.SliceStable(q.Blocks, func(i, j int) bool { return q.Blocks[i].Start < q.Blocks[j].Start })
 	for _, p := range append([]*plan.Pipeline{q.Root}, subPipelines(q.Root, nil)...) {
 		namedRenames(p.Stages)
+	}
+	for _, p := range plan.Pipelines(q) {
+		p.Stages = r.joinedSequences(p.Stages)
 	}
 	idioms(q)
 	if withEmulated {

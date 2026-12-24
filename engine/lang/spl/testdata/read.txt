@@ -712,12 +712,13 @@ source named [] origin source spl "index=a"
 dedup [$host]
 dedup 5 keep-missing [$user $src]
 
-@@ case: dedup sortby is kept
+@@ case: dedup sortby is a sort and then the first of each value (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup "The <sort-by-clause> determines which of the duplicate events to keep", "When the list of events is sorted, the top-most event, of the duplicate events in the sorted list, is retained")
 index=a | dedup 5 user sortby -_time
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl dedup "dedup 5 user sortby -_time"
+sort [$@time desc nulls-last]
+dedup 5 [$user]
 
 @@ case: rex
 index=a | rex field=msg "user=(?<u>\w+) ip=(?P<ip>\\S+)"
@@ -1537,3 +1538,40 @@ spl
 source named [] origin source spl "index=a"
 aggregate by [h] [`latest(t)`=latest($t)]
 top 10000 [$`latest(t)` desc nulls-last]
+
+@@ case: a field named twice in a list is read once, it is one column (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/stats)
+index=a | fillnull value="" u u | stats count BY u u
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [u=coalesce($u "")] [count=count()]
+
+@@ case: transaction from an event to a later event is a sequence of two steps (the page https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/transaction : startswith is "A search or eval filtering expression which if satisfied by an event marks the beginning of a new transaction", a filter string is "<search-expression> | (<quoted-search-expression>) | eval(<eval-expression>)", "The events in the transaction must span less than the integer specified for maxspan", keepevicted defaults to false, and the writer's filters before and after it are part of it)
+index=a | search h=* | where (x="1") OR (y="2") | transaction h startswith=eval(x="1") endswith=eval(y="2") maxspan=5m | where eventcount>1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] within span(5m) [(eq $x "1")] [(eq $y "2")]
+
+@@ case: a transaction of two tests with no field and no span is a sequence too (same page)
+index=a | transaction startswith=eval(x="1") endswith=eval(y="2")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence [(eq $x "1")] [(eq $y "2")]
+
+@@ case: a transaction whose fields are read afterwards is not a sequence, the step after it would have no such field (same page: "the transaction command adds two fields to the raw events, duration and eventcount")
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | table h duration
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl transaction "transaction h startswith=eval(x=\"1\") endswith=eval(y=\"2\")"
+project keep [h, duration]
+
+@@ case: the number strftime writes for a part of a time is that part (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/date-and-time-functions)
+index=a | eval h=tonumber(strftime(t, "%H")) | eval w=tonumber(strftime(t, "%w"))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend h=hour_of_day($t)
+extend w=day_of_week($t)

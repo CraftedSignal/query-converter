@@ -93,7 +93,8 @@ func tokens(m *plan.Match) ([]plan.GlobTok, bool) {
 		return m.Glob, true
 	}
 	lit, ok := m.Pattern.(*plan.Lit)
-	if !ok || lit.Kind != plan.String {
+	// A test of text for a number looks for its digits.
+	if !ok || lit.Kind != plan.String && !number(lit) {
 		return nil, false
 	}
 	any, text := plan.GlobTok{Any: true}, plan.GlobTok{Lit: lit.Text}
