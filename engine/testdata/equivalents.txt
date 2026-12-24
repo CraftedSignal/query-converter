@@ -1162,3 +1162,116 @@ detection:
 where(User =
 @@ fql draft
 User:'adm
+
+@@ class: test-of-a-computed-column
+@@ kql source
+Source
+| extend Cmd = tolower(ProcessCommandLine)
+| where Cmd contains "-enc"
+@@ sigma target notes=result-shape
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        ProcessCommandLine|contains: '-enc'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: display
+      what: 'computed'
+      text: 'extend Cmd = tolower(ProcessCommandLine)'
+@@ eql target notes=result-shape
+any where ProcessCommandLine : "*-enc*"
+// DISPLAY ONLY (kql, computed): it only changes how results are shown.
+// > extend Cmd = tolower(ProcessCommandLine)
+@@ leql target notes=result-shape
+where(ProcessCommandLine ICONTAINS "-enc")
+
+@@ class: test-of-a-renamed-column
+@@ kql source
+Source
+| project Name = User, Host
+| where Name == "admin"
+@@ sigma target notes=result-shape
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased: 'admin'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: display
+      what: 'columns'
+      text: 'project Name = User, Host'
+@@ eql target notes=result-shape
+any where User == "admin"
+// DISPLAY ONLY (kql, columns): it only changes how results are shown.
+// > project Name = User, Host
+
+@@ class: lower-case-value-against-lower-case-text
+@@ kql source
+Source
+| where tolower(User) == "admin"
+@@ spl target
+search index=YOUR_INDEX User="admin"
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+@@ eql target
+any where User : "admin"
+
+@@ class: lower-case-value-in-a-bound-list
+@@ kql source
+let names = dynamic(["cmd.exe", "powershell.exe"]);
+Source
+| where tolower(Name) in (names)
+@@ spl target
+search index=YOUR_INDEX Name IN ("cmd.exe", "powershell.exe")
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Name:
+            - 'cmd.exe'
+            - 'powershell.exe'
+    condition: selection
+@@ eql target
+any where Name : ("cmd.exe", "powershell.exe")
+@@ leql target
+where(Name IIN ["cmd.exe", "powershell.exe"])
+
+@@ class: text-of-a-value-contains
+@@ kql source
+Source
+| where tostring(Props) contains "mimi"
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Props|contains: 'mimi'
+    condition: selection
+@@ leql target
+where(Props ICONTAINS "mimi")
+@@ fql target notes=assumed-definition
+Props:~*'*mimi*'
+
+@@ class: text-of-a-value-equals-a-text
+@@ kql source
+Source
+| where tostring(Kind) == "user"
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Kind|cased: 'user'
+    condition: selection
+@@ leql target
+where(Kind = "user")

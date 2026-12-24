@@ -85,6 +85,24 @@ const (
 // time of the event with the reason TimeRange.
 func TimeBeside(lang string) bool { return lang == EQL || lang == LEQL || lang == Sigma }
 
+// ReturnsEvents reports whether a query in a language returns the matching
+// events as they are, with all their fields: the language has no step that
+// computes a column from the fields of a row. A step that only shapes the
+// result (its columns, their order, the order of the rows) and that such a
+// language has no words for takes no event away by being left out. KQL and
+// SPL shape their results: a shaping step their writer cannot write is a
+// part that is not translated.
+func ReturnsEvents(lang string) bool {
+	return lang == Sigma || lang == EQL || lang == LEQL || lang == FQL
+}
+
+// ConvertsToText reports whether a language has words for the text of a
+// value (KQL tostring, SPL tostring, EQL string). A language without them
+// tests the value itself where a text test reads it (WithoutTextConversion).
+func ConvertsToText(lang string) bool {
+	return lang == KQL || lang == SPL || lang == EQL
+}
+
 // Lossy reports whether a part carried for this reason makes the result partial.
 func (r Reason) Lossy() bool {
 	switch r {

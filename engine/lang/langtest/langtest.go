@@ -365,10 +365,51 @@ func Corpus(t *testing.T, lang string, read func(string) *plan.Query) {
 	}
 }
 
+// testsInOrder dumps q with every row of filters in its root pipeline as one
+// filter, whose tests stand in one fixed order.
+func testsInOrder(q *plan.Query) string {
+	if q.Root == nil {
+		return plan.Dump(q)
+	}
+	var stages []plan.Stage
+	var row []plan.Expr
+	flush := func() {
+		if len(row) == 0 {
+			return
+		}
+		cond := plan.AndOf(row...)
+		if and, ok := cond.(*plan.And); ok {
+			items := append([]plan.Expr(nil), and.Items...)
+			sort.Slice(items, func(i, j int) bool { return plan.DumpExpr(items[i]) < plan.DumpExpr(items[j]) })
+			cond = &plan.And{Items: items}
+		}
+		stages, row = append(stages, &plan.Filter{Cond: cond}), nil
+	}
+	for _, st := range q.Root.Stages {
+		if f, ok := st.(*plan.Filter); ok {
+			row = append(row, f.Cond)
+			continue
+		}
+		flush()
+		stages = append(stages, st)
+	}
+	flush()
+	root := *q.Root
+	root.Stages = stages
+	c := *q
+	c.Root = &root
+	return plan.Dump(&c)
+}
+
 // FixedPoint runs a writer over the reader's plans of the real queries of its
 // own language. For a query the reader reads completely, the written text
 // must be complete (nothing lossy carried), must read back to the same plan,
 // and must write to the same text again.
+//
+// The same plan allows one difference: a writer may write the tests of one
+// filter as several commands in a row, in an order of its own (SPL writes
+// the tests that ignore letter case with search and the others with where).
+// Tests in a row are one condition, whatever their order (testsInOrder).
 func FixedPoint(t *testing.T, lang string, read func(string) *plan.Query, write func(*plan.Query) plan.Result) {
 	t.Helper()
 	var checked, carried, changed, unstable int
@@ -400,7 +441,7 @@ func FixedPoint(t *testing.T, lang string, read func(string) *plan.Query, write 
 			continue
 		}
 		back := read(first.Text)
-		if got, want := plan.Dump(back), plan.Dump(q); got != want {
+		if got, want := plan.Dump(back), plan.Dump(q); got != want && testsInOrder(back) != testsInOrder(q) {
 			changed++
 			report(changed, "written text reads back to another plan\n query: %s\n written: %s\n plan of the query:\n%s plan of the written text:\n%s", short(text), short(first.Text), want, got)
 			continue

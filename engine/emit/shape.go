@@ -32,6 +32,10 @@ type Shape struct {
 	Declare func(lang, what string) plan.Reason
 }
 
+// AfterCarried is the kind (Carried.What) of a carried step that the language
+// could write, were the carried step before it there.
+const AfterCarried = "after-carried-step"
+
 // fit splits the steps of the root pipeline into taken and refused.
 //
 // blocked says that the rows the steps see are not the ones the output reads
@@ -92,11 +96,15 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, p
 		if len(skipped) > 0 {
 			// After a carried step only an independent filter is still taken.
 			if !isFilter || !onlyFilters || !plan.Commutes(filter, skipped) {
-				what := "after-carried-step"
+				reason, what := plan.NoEquivalent, AfterCarried
 				if o, ok := group[0].(*plan.Opaque); ok {
 					what = o.What
+				} else if no := s.Accept(group, taken); no != nil {
+					// The language has no words for this step either: that
+					// is its reason, not the step before it.
+					reason, what = no.Reason, no.What
 				}
-				refuse(plan.NoEquivalent, what)
+				refuse(reason, what)
 				continue
 			}
 		}
@@ -181,6 +189,9 @@ func writable(s Shape, q *plan.Query, taken [][]plan.Stage, bad int, carried []p
 // WriteShape writes q in a language with a fixed shape.
 func WriteShape(s Shape, q *plan.Query) plan.Result {
 	work, carried, kept := prepare(whole(q), false)
+	if !plan.ConvertsToText(s.Lang) {
+		work = plan.WithoutTextConversion(work)
+	}
 	w := &Writer{q: work, lang: s.Lang, slots: map[string]int{}}
 
 	own := func(o *plan.Opaque) bool { return o.Lang == s.Lang && o.Reason != plan.Unreadable }
@@ -314,7 +325,12 @@ func WriteShape(s Shape, q *plan.Query) plan.Result {
 			}
 		}
 		if s.Lang != plan.Sigma {
-			for _, c := range refused {
+			// A carried text is the source's own: the parts come in the
+			// order of the source, also a test that was put before the step
+			// whose columns its text names (plan.PutInPlace).
+			inOrder := append([]plan.Carried(nil), refused...)
+			sort.SliceStable(inOrder, func(i, j int) bool { return inOrder[i].Span.Start < inOrder[j].Span.Start })
+			for _, c := range inOrder {
 				if line := carry.Encode(s.Lang, c); line != "" {
 					after = append(after, line)
 				}

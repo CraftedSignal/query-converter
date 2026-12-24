@@ -396,7 +396,7 @@ index=a | where NOT like(lower(c), "%x")
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (not! (suffix lower($c) "x"))
+filter (not! (suffix~ $c "x"))
 
 @@ case: match
 index=a | where match(CommandLine, "(?i)com\\.apple\d+")
@@ -1063,7 +1063,7 @@ index=a | where lower(p) NOT IN ("a.exe","b.exe")
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (not! (in lower($p) ["a.exe" "b.exe"]))
+filter (not! (in~ $p ["a.exe" "b.exe"]))
 
 @@ case: aggregate without a canonical name
 index=a | stats sparkline(count) as trend

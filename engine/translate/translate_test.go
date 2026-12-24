@@ -120,7 +120,7 @@ func TestReadBackThatDiffersIsDeclared(t *testing.T) {
 	}
 }
 
-func TestResultShapeAtTheEnd(t *testing.T) {
+func TestResultShape(t *testing.T) {
 	cases := []struct {
 		name, target, query string
 		shape               string // the step kept as text with the reason display; "" for none
@@ -132,12 +132,34 @@ func TestResultShapeAtTheEnd(t *testing.T) {
 			"Source\n| where a == \"x\"\n| sort by b desc", "sort by b desc", false},
 		{"a list and an order at the end", plan.EQL,
 			"Source\n| where a == \"x\"\n| project a, b\n| sort by b desc", "project a, b", false},
-		{"a list with a column that is computed: a value is lost", plan.EQL,
-			"Source\n| where a == \"x\"\n| project a, c = strcat(a, b)", "", true},
 		{"an order before a limit decides which rows come out", plan.Sigma,
 			"Source\n| where a == \"x\"\n| sort by b desc\n| take 5", "", true},
 		{"a list the target writes itself", plan.SPL,
 			"Source\n| where a == \"x\"\n| project a, b", "", false},
+		// R38: a column computed from the row's own fields decides no row,
+		// and the target returns the fields it is computed from.
+		{"a list with a column computed from the row's own fields", plan.EQL,
+			"Source\n| where a == \"x\"\n| project a, c = strcat(a, b)", "project a, c = strcat(a, b)", false},
+		{"a computed column that no step reads", plan.Sigma,
+			"Source\n| where a == \"x\"\n| extend c = strcat(a, b)", "extend c = strcat(a, b)", false},
+		{"a computed column before a limit that the target writes", plan.EQL,
+			"Source\n| where a == \"x\"\n| extend c = strcat(a, b)\n| take 5", "extend c = strcat(a, b)", false},
+		{"a column list before a limit that the target writes", plan.EQL,
+			"Source\n| where a == \"x\"\n| project a, b\n| take 5", "project a, b", false},
+		{"a random number is not the row's own", plan.Sigma,
+			"Source\n| where a == \"x\"\n| extend r = rand()", "", true},
+		{"a column computed from the time the query runs", plan.EQL,
+			"Source\n| where a == \"x\"\n| extend age = now() - TimeGenerated", "", true},
+		{"a column computed from a time before now", plan.Sigma,
+			"Source\n| where a == \"x\"\n| extend since = ago(1h)", "", true},
+		{"a function the plan does not know is not known to be the row's own", plan.Sigma,
+			"Source\n| where a == \"x\"\n| extend g = geo_info_from_ip_address(b)", "", true},
+		{"a computed column that an aggregation reads", plan.Sigma,
+			"Source\n| where a == \"x\"\n| extend c = strcat(a, b)\n| summarize count() by c", "", true},
+		{"a computed column in a language that computes columns but has no words for this one", plan.SPL,
+			"Source\n| where a == \"x\"\n| extend c = reverse(b)", "", true},
+		{"a computed column before an aggregation that does not name it", plan.Sigma,
+			"Source\n| where a == \"x\"\n| extend c = strcat(a, b)\n| summarize count() by a", "", true},
 	}
 	for _, c := range cases {
 		out := Translate(plan.KQL, c.target, c.query, nil)
@@ -160,6 +182,258 @@ func TestResultShapeAtTheEnd(t *testing.T) {
 		}
 		if c.shape != "" && out.Fidelity != Notes {
 			t.Errorf("%s: graded %s, want %s", c.name, out.Fidelity, Notes)
+		}
+	}
+}
+
+// A language without computed columns still tests what a computed column
+// holds: the test is written on the computation. The ways this could go
+// wrong, each with its case: the test is not written; it reads the wrong
+// value when a column is set twice or stands for a field of the same name; it
+// moves across a step that changes the rows; it is written for a value that
+// is not the row's own, for a search of every column, or for a member of a
+// computed value; the result does not read back as the source.
+func TestTestsOfMadeColumns(t *testing.T) {
+	cases := []struct {
+		name, query string
+		native      string // the EQL query without its comments; "" when not asserted
+		lossy       bool   // a lossy part is left
+	}{
+		{"a test of a computed column", "Source\n| extend c = tolower(a)\n| where c == \"x\"", `any where a : "x"`, false},
+		{"a column set again after the test", "Source\n| extend c = a\n| where c == \"x\"\n| extend c = b", `any where a == "x"`, false},
+		{"a column set twice before the test", "Source\n| extend c = a\n| extend c = b\n| where c == \"x\"", `any where b == "x"`, false},
+		{"a column computed from another computed column", "Source\n| extend c = tolower(a)\n| extend d = c\n| where d == \"x\"", `any where a : "x"`, false},
+		{"a column that takes the name of the field it is computed from", "Source\n| extend a = tolower(a)\n| where a == \"x\"", `any where a : "x"`, false},
+		{"a list of columns between the column and its test", "Source\n| extend c = tolower(a)\n| project c, b\n| where c == \"x\"", `any where a : "x"`, false},
+		{"another name for a field, and a test of the name", "Source\n| project-rename n = a\n| where n == \"x\"", `any where a == "x"`, false},
+		{"a test before the column and one after it", "Source\n| where b == \"y\"\n| extend c = tolower(a)\n| where c == \"x\"", `any where b == "y" and a : "x"`, false},
+		{"a limit between the column and its test", "Source\n| extend c = a\n| take 5\n| where c == \"x\"", "", true},
+		{"a test of a random number", "Source\n| extend r = rand()\n| where r < 0.5", "", true},
+		{"a test of a value from a function the plan does not know", "Source\n| extend g = geo_info_from_ip_address(a)\n| where g == \"x\"", "", true},
+		{"a search of every column after a computed column", "Source\n| extend c = tolower(a)\n| search \"x\"", "", true},
+		{"two columns that take each other's value, and a test of the first", "Source\n| extend a = b, b = a\n| where a == \"x\"", `any where b == "x"`, false},
+		{"two columns that take each other's value, and a test of the second", "Source\n| extend a = b, b = a\n| where b == \"x\"", `any where a == "x"`, false},
+		{"a test of a field that a list of columns left out", "Source\n| project a\n| where b == \"x\"", "", true},
+		{"a test of the old name of a renamed field", "Source\n| project-rename n = a\n| where a == \"x\"", "", true},
+		{"a test of a computed column that was dropped", "Source\n| extend c = tolower(a)\n| project-away c\n| where c == \"x\"", "", true},
+		{"a test of a field that was dropped", "Source\n| project-away b\n| where b == \"x\"", "", true},
+		{"a test of a member of a computed column", "Source\n| extend c = parse_json(a)\n| where c.k == \"x\"", "", true},
+		{"a computed truth value, tested as it is", "Source\n| extend f = a == \"x\"\n| where f", `any where a == "x"`, false},
+		{"a computed truth value and another test", "Source\n| extend f = a == \"x\"\n| where f and b == \"y\"", `any where a == "x" and b == "y"`, false},
+		{"a computed truth value or another test", "Source\n| extend f = a == \"x\"\n| where f or b == \"y\"", `any where a == "x" or b == "y"`, false},
+		{"a computed truth value compared with false", "Source\n| extend f = a == \"x\"\n| where f == false", "", true},
+		{"a computed order test compared with false", "Source\n| extend f = a < 5\n| where f == false", "", true},
+		{"a computed truth value in a list of truth values", "Source\n| extend f = a == \"x\"\n| where f in (false)", "", true},
+		{"a computed truth value as the argument of a function", "Source\n| extend f = a == \"x\"\n| where iff(f, 1, 2) == 2", "", true},
+		{"the opposite of a computed truth value", "Source\n| extend f = a == \"x\"\n| where not(f)", "", true},
+		{"the opposite of whether a field has a value", "Source\n| extend f = isnotempty(a)\n| where not(f)", "", true},
+		{"the opposite of a computed text test", "Source\n| extend f = a contains \"x\"\n| where not(f)", "", true},
+		{"the opposite of one computed test or another", "Source\n| extend f = a == \"x\" or b == \"y\"\n| where not(f)", "", true},
+		{"the opposite of a computed list test", "Source\n| extend f = a in (\"x\", \"y\")\n| where not(f)", "", true},
+		{"the opposite of a computed order test", "Source\n| extend f = a < 5\n| where not(f)", "", true},
+		{"the opposite of a truth value computed by a function", "Source\n| extend f = tobool(a)\n| where not(f)", "", true},
+	}
+	for _, c := range cases {
+		for _, target := range []string{plan.Sigma, plan.LEQL, plan.FQL} {
+			if other := Translate(plan.KQL, target, c.query, nil); other.SelfCheck != "" || other.Agreement == Differs {
+				t.Errorf("%s to %s: self-check %q, agreement %q\n%s", c.name, target, other.SelfCheck, other.Agreement, other.Text)
+			}
+		}
+		out := Translate(plan.KQL, plan.EQL, c.query, nil)
+		lossy := false
+		for _, part := range out.Carried {
+			lossy = lossy || part.Reason.Lossy()
+		}
+		if out.SelfCheck != "" {
+			t.Errorf("%s: self-check %q", c.name, out.SelfCheck)
+			continue
+		}
+		if lossy != c.lossy {
+			t.Errorf("%s: a lossy part %v, want %v\n%s", c.name, lossy, c.lossy, out.Text)
+		}
+		if c.native == "" {
+			continue
+		}
+		native := ""
+		for _, line := range strings.Split(out.Text, "\n") {
+			if !strings.HasPrefix(line, "//") {
+				native = line
+				break
+			}
+		}
+		if native != c.native {
+			t.Errorf("%s: written %q, want %q\n%s", c.name, native, c.native, out.Text)
+		}
+		if out.Agreement != Same || out.Fidelity != Notes || !noted(out.Notes, plan.NoteResultShape) {
+			t.Errorf("%s: agreement %q, graded %s, note %s %v; want same, notes, true", c.name, out.Agreement, out.Fidelity, plan.NoteResultShape, noted(out.Notes, plan.NoteResultShape))
+		}
+	}
+}
+
+// A test that is put in place and still cannot be written stays where it
+// was. The ways this could go wrong: its text stands before the step it
+// follows in the source; the step that makes its column is called display
+// only while the test beside it, as the reader sees it, reads that column.
+func TestATestThatCannotBeWrittenStays(t *testing.T) {
+	const made, test = "extend c = reverse(a)", "where reverse(c) == \"x\""
+	for _, target := range []string{plan.SPL, plan.EQL, plan.Sigma, plan.LEQL, plan.FQL} {
+		out := Translate(plan.KQL, target, "Source\n| "+made+"\n| "+test, nil)
+		var kept []string
+		for _, part := range out.Carried {
+			if part.Reason == plan.Display {
+				t.Errorf("%s: %q is called display only\n%s", target, part.Text, out.Text)
+			}
+			if part.Reason.Lossy() {
+				kept = append(kept, part.Text)
+			}
+		}
+		if len(kept) != 2 || kept[0] != made || kept[1] != test {
+			t.Errorf("%s: kept as not translated %q, want the step and then its test\n%s", target, kept, out.Text)
+		}
+		if first, second := strings.Index(out.Text, made), strings.Index(out.Text, test); out.Text != "" && second < first {
+			t.Errorf("%s: the test stands before its step\n%s", target, out.Text)
+		}
+	}
+}
+
+// A made column reads as the query that has the computation in its place. The
+// ways this could go wrong, each with its pair: a test of the column is
+// written otherwise than the same test of the value (its opposite, a missing
+// value, letter case), or is written where the same test of the value is not.
+func TestMadeColumnsReadAsTheDirectQuery(t *testing.T) {
+	pairs := []struct{ name, made, direct string }{
+		{"the opposite of a copy of a truth field", "extend f = b\n| where not(f)", "where not(b)"},
+		{"a computed truth value, tested as it is", "extend f = a == \"x\"\n| where f", "where a == \"x\""},
+		{"a computed order test, tested as it is", "extend f = a < 5\n| where f", "where a < 5"},
+		{"the opposite of a test of a copy", "extend c = a\n| where not(c == \"x\")", "where not(a == \"x\")"},
+		{"a copy that is not a text", "extend c = a\n| where c != \"x\"", "where a != \"x\""},
+		{"a lower-case value that is not a text", "extend c = tolower(a)\n| where c != \"x\"", "where tolower(a) != \"x\""},
+		{"a copy that has a value", "extend c = a\n| where isnotempty(c)", "where isnotempty(a)"},
+		{"a copy that has none", "extend c = a\n| where isnull(c)", "where isnull(a)"},
+		{"a copy that is less than a number", "extend c = a\n| where not(c < 5)", "where not(a < 5)"},
+	}
+	native := func(text string) string {
+		var lines []string
+		for _, line := range strings.Split(text, "\n") {
+			if !strings.HasPrefix(line, "//") {
+				lines = append(lines, line)
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	lossy := func(out Outcome) bool {
+		for _, part := range out.Carried {
+			if part.Reason.Lossy() {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range pairs {
+		made := Translate(plan.KQL, plan.EQL, "Source\n| "+c.made, nil)
+		direct := Translate(plan.KQL, plan.EQL, "Source\n| "+c.direct, nil)
+		if lossy(direct) {
+			t.Errorf("%s: the direct query is not written, so the pair says nothing\n%s", c.name, direct.Text)
+			continue
+		}
+		if lossy(made) || native(made.Text) != native(direct.Text) {
+			t.Errorf("%s: written\n%s\nwant, as the direct query\n%s", c.name, made.Text, direct.Text)
+		}
+	}
+}
+
+// A conversion to text around the value of a text test is the reader's to
+// keep and the writer's to say: a language that has the conversion writes it,
+// and a language without one tests the value, because a text test reads its
+// value as text. The ways this could go wrong, each with its case: a reader
+// drops the conversion and a language that has one tests a number as text; a
+// language without one loses the test; the conversion goes from a comparison
+// of the whole value with a text that could be that of a value that is no
+// text (a number, a truth value, a time, a list, an object, no value), so
+// that the test asks another question of such a value.
+func TestTextOfAValue(t *testing.T) {
+	plainly := []struct{ name, test string }{
+		{"contains", `tostring(a) contains "x"`},
+		{"starts with", `tostring(a) startswith "x"`},
+		{"contains the text of a number", `tostring(a) contains "46"`},
+		{"equal to a text", `tostring(a) == "abc"`},
+		{"equal to a text, without letter case", `tolower(tostring(a)) == "abc"`},
+		{"the text of the lower-case value", `tostring(tolower(a)) == "abc"`},
+		{"one of a list of texts", `tostring(a) in ("x", "y")`},
+		{"has a value", `isnotempty(tostring(a))`},
+	}
+	another := []struct{ name, test string }{
+		{"equal to the text of a number", `tostring(a) == "4624"`},
+		{"equal to the text of a number, without letter case", `tolower(tostring(a)) == "4624"`},
+		{"equal to the text of a truth value", `tostring(a) == "true"`},
+		{"equal to the text of a truth value, in capitals", `tostring(a) == "False"`},
+		{"equal to the text of a time", `tostring(a) == "2024-01-01T00:00:00.0000000Z"`},
+		{"equal to the text of a day", `tostring(a) == "2024-01-01"`},
+		{"equal to the text of a time span", `tostring(a) == "1.00:00:00"`},
+		{"equal to the text of an empty list", `tostring(a) == "[]"`},
+		{"equal to the text of an object", `tostring(a) == "{}"`},
+		{"equal to the word for no value", `tostring(a) == "null"`},
+		{"one of a list with the text of a number", `tostring(a) in ("1", "y")`},
+	}
+	lossy := func(out Outcome) bool {
+		for _, part := range out.Carried {
+			if part.Reason.Lossy() {
+				return true
+			}
+		}
+		return false
+	}
+	query := func(test string) string { return "Source\n| where " + test }
+	for _, c := range append(plainly, another...) {
+		if got := plan.Dump(Read(plan.KQL, query(c.test))); !strings.Contains(got, "tostring(") {
+			t.Errorf("%s: the reader dropped the conversion\n%s", c.name, got)
+		}
+	}
+	for _, target := range []string{plan.Sigma, plan.LEQL, plan.FQL} {
+		for _, c := range plainly {
+			out := Translate(plan.KQL, target, query(c.test), nil)
+			if lossy(out) || out.SelfCheck != "" || out.Agreement == Differs {
+				t.Errorf("%s to %s: a lossy part %v, self-check %q, agreement %q; want the test of the value\n%s", c.name, target, lossy(out), out.SelfCheck, out.Agreement, out.Text)
+			}
+		}
+		for _, c := range another {
+			if out := Translate(plan.KQL, target, query(c.test), nil); !lossy(out) {
+				t.Errorf("%s to %s: written without the conversion\n%s", c.name, target, out.Text)
+			}
+		}
+	}
+	// A language that has the conversion says it.
+	for target, conversion := range map[string]string{plan.EQL: "string(a)", plan.SPL: "tostring(a)"} {
+		for _, test := range []string{`tostring(a) startswith "46"`, `tostring(a) == "abc"`, `tostring(a) == "4624"`} {
+			out := Translate(plan.KQL, target, query(test), nil)
+			if lossy(out) || !strings.Contains(out.Text, conversion) {
+				t.Errorf("%s to %s: a lossy part %v, want %s in\n%s", test, target, lossy(out), conversion, out.Text)
+			}
+		}
+	}
+}
+
+// A step after a carried step is carried too. Its reason is its own where the
+// language has no words for it either: only a step the language could write,
+// were the step before it there, is kept for the step before it.
+func TestAStepAfterACarriedStepHasItsOwnReason(t *testing.T) {
+	cases := []struct {
+		name, query string
+		whats       []string // of the lossy parts, in source order
+	}{
+		{"an aggregation after a column the language cannot make", "Source\n| extend r = rand()\n| summarize count() by a", []string{"extend", "aggregate"}},
+		{"a test of that column", "Source\n| extend r = rand()\n| where r < 0.5", []string{"extend", "after-carried-step"}},
+	}
+	for _, c := range cases {
+		out := Translate(plan.KQL, plan.EQL, c.query, nil)
+		var whats []string
+		for _, part := range out.Carried {
+			if part.Reason.Lossy() {
+				whats = append(whats, part.What)
+			}
+		}
+		if strings.Join(whats, ",") != strings.Join(c.whats, ",") {
+			t.Errorf("%s: lossy parts %v, want %v", c.name, whats, c.whats)
 		}
 	}
 }

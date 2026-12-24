@@ -29,6 +29,8 @@ const RawName = "_raw"
 //     bin(t, 1h)" and SPL "bin _time span=1h | stats by _time" are one plan).
 //   - Marks that change nothing are cleared: the order of a single assignment
 //     and the missing-key rule of an aggregation whose keys all have a value.
+//   - A text test has its plain form (PlainTests): a value in one letter
+//     case against text in that case is a test that ignores letter case.
 func Finish(q *Query, timeNames ...string) *Query {
 	if q == nil {
 		return nil
@@ -52,6 +54,11 @@ func Finish(q *Query, timeNames ...string) *Query {
 		}
 	}
 	normalize(q.Root)
+	for _, let := range q.Lets {
+		let.Value = PlainTests(let.Value)
+		let.Table = MapPipeline(let.Table, plainTest)
+	}
+	q.Root = MapPipeline(q.Root, plainTest)
 	return q
 }
 

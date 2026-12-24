@@ -1584,7 +1584,7 @@ func (c *canon) node(e Expr) Expr {
 		}
 		if lit, ok := x.R.(*Lit); ok && x.Op == Eq && lit.Kind == String {
 			texts := []string{lit.Text}
-			x.L, x.CI = c.letterCase(x.L, x.CI, texts)
+			x.L, x.CI = c.wholeValue(x.L, x.CI, texts)
 			x.R = Str(texts[0])
 		}
 		if lit, ok := x.R.(*Lit); ok && lit.Kind != String {
@@ -1596,8 +1596,9 @@ func (c *canon) node(e Expr) Expr {
 		}
 		if lit, ok := x.R.(*Lit); ok && c.loose.Empty && x.Op == Eq && lit.Kind == String && lit.Text == "" {
 			if _, isLit := x.L.(*Lit); !isLit {
-				// Equal to empty text is having no value.
-				return c.empty(x.L)
+				// Equal to empty text is having no value, asked of a
+				// value or of its text.
+				return c.empty(readAsText(x.L))
 			}
 		}
 		return bound(ordered(x))
@@ -1799,7 +1800,7 @@ func (c *canon) node(e Expr) Expr {
 			}
 		}
 		if all {
-			x.X, x.CI = c.letterCase(x.X, x.CI, texts)
+			x.X, x.CI = c.wholeValue(x.X, x.CI, texts)
 			x.Items = make([]Expr, len(texts))
 			for i, text := range texts {
 				x.Items[i] = Str(text)
@@ -1994,7 +1995,8 @@ func (c *canon) null(of Expr) Expr {
 	case c.loose.Missing:
 		return boolean(false)
 	case c.loose.Empty:
-		return &IsEmpty{X: of}
+		// Asked of a value or of its text, as IsEmpty is.
+		return &IsEmpty{X: readAsText(of)}
 	}
 	return &IsNull{X: of}
 }
@@ -2069,19 +2071,7 @@ func tests(items []Expr) []Expr {
 // ignores letter case, and text that is compared without letter case is
 // written in lower case. texts is changed in place.
 func (c *canon) letterCase(value Expr, ci bool, texts []string) (Expr, bool) {
-	if call, ok := value.(*Call); ok && !ci && len(call.Args) == 1 && (call.Fn == FnLower || call.Fn == FnUpper) {
-		fold := strings.ToLower
-		if call.Fn == FnUpper {
-			fold = strings.ToUpper
-		}
-		same := true
-		for _, text := range texts {
-			same = same && fold(text) == text
-		}
-		if same {
-			value, ci = call.Args[0], true
-		}
-	}
+	value, ci = plainCase(value, ci, texts)
 	if call, ok := value.(*Call); ok && (ci || c.loose.Case) && len(call.Args) == 1 && (call.Fn == FnLower || call.Fn == FnUpper) {
 		// Without letter case, the case of the value does not matter either.
 		value = call.Args[0]
@@ -2094,6 +2084,14 @@ func (c *canon) letterCase(value Expr, ci bool, texts []string) (Expr, bool) {
 	// Text without a letter that has two cases is the same with and without
 	// letter case.
 	return value, ci && !uncased(texts)
+}
+
+// wholeValue is the value of a comparison with texts: by the rule of letter
+// case, and without a conversion to text that says nothing more (textAsRead).
+// texts is changed in place.
+func (c *canon) wholeValue(value Expr, ci bool, texts []string) (Expr, bool) {
+	value, ci = c.letterCase(textAsRead(value, texts, true), ci, texts)
+	return textAsRead(value, texts, true), ci
 }
 
 // uncased reports whether no character of the texts has another letter case.

@@ -377,7 +377,8 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 		res = Write(target, work)
 	}
 	q = work
-	shaped, shapeNote, reshaped := shapeAtEnd(q, res.Carried)
+	q, res = testsInPlace(q, target, res)
+	shaped, shapeNote, reshaped := shapeAtEnd(q, target, res.Carried)
 	if reshaped {
 		// The target returns the events as they are: a step at the end that
 		// only sets the columns or the order of the result is kept as text.
@@ -440,6 +441,48 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 		out.Fidelity = Exact
 	}
 	return out
+}
+
+// testsInPlace writes the tests of columns that the target has no words for
+// as tests of what the columns hold (plan.PutInPlace). The rewritten query
+// stays when it loses no more of the query than before. A test that the
+// target cannot write even so stays where it was: its text would stand
+// before the step it follows, and the step that makes its column would look
+// like one that no test reads.
+func testsInPlace(q *plan.Query, target string, res plan.Result) (*plan.Query, plan.Result) {
+	lost := func(group []plan.Stage) bool { return lostAlone(res.Carried, group[0].Pos()) }
+	stay := map[plan.Span]bool{}
+	for {
+		placed, moved := plan.PutInPlace(q, lost, func(test plan.Span) bool { return stay[test] })
+		if len(moved) == 0 {
+			return q, res
+		}
+		again := Write(target, placed)
+		written := true
+		for _, test := range moved {
+			if lostAlone(again.Carried, test) {
+				stay[test], written = true, false
+			}
+		}
+		if !written {
+			continue // every round names one more test that stays
+		}
+		if lossyParts(again.Carried) <= lossyParts(res.Carried) {
+			return placed, again
+		}
+		return q, res
+	}
+}
+
+// lossyParts counts the carried parts that are kept for a lossy reason.
+func lossyParts(carried []plan.Carried) int {
+	n := 0
+	for _, c := range carried {
+		if c.Reason.Lossy() {
+			n++
+		}
+	}
+	return n
 }
 
 // count returns the number of parts of the source that affect results (let

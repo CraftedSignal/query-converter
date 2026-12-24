@@ -37,15 +37,25 @@ func InlineLets(q *Query) Inlined {
 		in.shadowed[name] = true
 	}
 
+	// What is put in place is new: its tests get the plain form that the
+	// tests a reader made have (Finish), as a lower-case value against a
+	// bound list of lower-case texts.
+	placed := func(e Expr) Expr {
+		out := in.expr(e)
+		if out != e {
+			return PlainTests(out)
+		}
+		return plainTest(out)
+	}
 	out := *q
 	out.Lets = nil
 	var all []*Let
 	inlinable := map[*Let]bool{}
 	for _, let := range q.Lets {
 		c := *let
-		c.Value = Map(let.Value, in.expr)
+		c.Value = Map(let.Value, placed)
 		if let.Table != nil {
-			c.Table = MapPipeline(in.splice(let.Table), in.expr)
+			c.Table = MapPipeline(in.splice(let.Table), placed)
 		}
 		all = append(all, &c)
 		if c.Opaque == nil && !in.shadowed[c.Name] && !tabularParam(c.Params) {
@@ -53,7 +63,7 @@ func InlineLets(q *Query) Inlined {
 			in.lets[c.Name], inlinable[&c] = &c, true
 		}
 	}
-	out.Root = MapPipeline(in.splice(q.Root), in.expr)
+	out.Root = MapPipeline(in.splice(q.Root), placed)
 
 	// A binding stays only while something still refers to it.
 	used := map[string]bool{}
