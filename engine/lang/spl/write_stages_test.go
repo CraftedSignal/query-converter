@@ -53,6 +53,8 @@ func stageCases() map[string][]struct {
 	// after is what reads the truth column behind the stage; nil when the
 	// column is gone or the stage holds the place itself.
 	after plan.Expr
+	// want is text that the writing must hold.
+	want string
 } {
 	field := func(name string) plan.Expr { return &plan.Field{Name: name} }
 	number := func(name string) plan.Expr { return &plan.Call{Fn: plan.FnToInt, Args: []plan.Expr{field(name)}} }
@@ -62,31 +64,43 @@ func stageCases() map[string][]struct {
 	type one = struct {
 		stage plan.Stage
 		after plan.Expr
+		want  string
 	}
+	z := func(name string) string { return strings.Replace(flag(name), "n=", "z=", 1) }
+	maybe := func(name string) string { return strings.Replace(maybeFlag(name), "n=", "z=", 1) }
 	return map[string][]one{
-		"Filter": {{&plan.Filter{Cond: &plan.Cmp{Op: plan.Gt, L: number("f"), R: &plan.Lit{Kind: plan.Int, Text: "0"}}}, number("f")}},
-		"Extend": {{&plan.Extend{Sets: []plan.Assign{{Name: "h", Value: field("f")}}}, number("h")}},
+		"Filter": {{&plan.Filter{Cond: &plan.Cmp{Op: plan.Gt, L: number("f"), R: &plan.Lit{Kind: plan.Int, Text: "0"}}}, number("f"), z("f")}},
+		"Extend": {{&plan.Extend{Sets: []plan.Assign{{Name: "h", Value: field("f")}}}, number("h"), z("h")}},
 		"Project": {
-			{&plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: "n", From: number("f")}, {Name: "m", From: &plan.Arith{Op: "+", L: field("f"), R: &plan.Lit{Kind: plan.Int, Text: "1"}}}}}, nil},
-			{&plan.Project{Mode: plan.Rename, Cols: []plan.Col{{Name: "h", From: field("f")}}}, number("h")},
-			{&plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: "f"}}}, number("f")},
+			{&plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: "n", From: number("f")}, {Name: "m", From: &plan.Arith{Op: "+", L: field("f"), R: &plan.Lit{Kind: plan.Int, Text: "1"}}}}}, nil, flag("f")},
+			{&plan.Project{Mode: plan.Rename, Cols: []plan.Col{{Name: "h", From: field("f")}}}, number("h"), z("h")},
+			{&plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: "f"}}}, number("f"), z("f")},
 		},
 		"Aggregate": {
-			{&plan.Aggregate{Keys: []plan.Key{{Name: "g"}}, Aggs: []plan.Agg{{Name: "t", Fn: plan.AggArgMax, Native: "arg_max", Args: []plan.Expr{field("t"), field("f")}}}}, number("f")},
-			{&plan.Aggregate{Keys: []plan.Key{{Name: "f"}}, Aggs: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}, number("f")},
-			{&plan.Aggregate{Aggs: []plan.Agg{{Name: "m", Fn: plan.AggMax, Native: "max", Args: []plan.Expr{field("f")}}}}, number("m")},
+			{&plan.Aggregate{Keys: []plan.Key{{Name: "g"}}, Aggs: []plan.Agg{{Name: "t", Fn: plan.AggArgMax, Native: "arg_max", Args: []plan.Expr{field("t"), field("f")}}}}, number("f"), z("f")},
+			{&plan.Aggregate{Keys: []plan.Key{{Name: "f"}}, Aggs: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}, number("f"), z("f")},
+			{&plan.Aggregate{Aggs: []plan.Agg{{Name: "m", Fn: plan.AggMax, Native: "max", Args: []plan.Expr{field("f")}}}}, number("m"), z("m")},
 		},
-		"Sort":     {{&plan.Sort{Keys: []plan.SortKey{{Value: number("f")}}}, number("f")}},
-		"Top":      {{&plan.Top{N: "5", Keys: []plan.SortKey{{Value: number("f")}}}, number("f")}},
-		"Limit":    {{&plan.Limit{N: "5"}, number("f")}},
-		"Dedup":    {{&plan.Dedup{Keys: []plan.Expr{field("f")}}, number("f")}},
-		"Join":     {{&plan.Join{Kind: plan.JoinInner, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}, Right: right}, number("f")}},
-		"Union":    {{&plan.Union{Branches: []*plan.Pipeline{right}}, number("g")}, {&plan.Union{Branches: []*plan.Pipeline{right}}, number("f")}},
-		"Lookup":   {{&plan.Lookup{Right: right, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}}, number("f")}},
-		"Extract":  {{&plan.Extract{From: field("c"), Regex: "(?<x>a)", Names: []string{"x"}}, number("f")}},
-		"Expand":   {{&plan.Expand{Field: "f"}, number("f")}},
-		"Sequence": {{&plan.Sequence{By: []string{"k"}, Steps: []plan.SeqStep{{Cond: truth}, {Cond: truth}}}, nil}},
-		"Opaque":   {{&plan.Opaque{Lang: plan.KQL, Reason: plan.NotMapped, What: "x", Text: "x"}, nil}},
+		"Sort":  {{&plan.Sort{Keys: []plan.SortKey{{Value: number("f")}}}, number("f"), z("f")}},
+		"Top":   {{&plan.Top{N: "5", Keys: []plan.SortKey{{Value: number("f")}}}, number("f"), z("f")}},
+		"Limit": {{&plan.Limit{N: "5"}, number("f"), z("f")}},
+		"Dedup": {{&plan.Dedup{Keys: []plan.Expr{field("f")}}, number("f"), z("f")}},
+		"Join": {
+			{&plan.Join{Kind: plan.JoinInner, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}, Right: right}, number("f"), z("f")},
+			{&plan.Join{Kind: plan.JoinInner, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}, Right: right}, number("g"), maybe("g")},
+		},
+		"Union": {{&plan.Union{Branches: []*plan.Pipeline{right}}, number("g"), z("g")}, {&plan.Union{Branches: []*plan.Pipeline{right}}, number("f"), z("f")}},
+		"Lookup": {
+			{&plan.Lookup{Right: right, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}}, number("f"), z("f")},
+			{&plan.Lookup{Right: right, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}}, number("g"), maybe("g")},
+		},
+		"Extract": {{&plan.Extract{From: field("c"), Regex: "(?<x>a)", Names: []string{"x"}}, number("f"), z("f")}},
+		"Expand": {
+			{&plan.Expand{Field: "f"}, number("f"), z("f")},
+		},
+		// A sequence gives other rows; its tests are written as tests.
+		"Sequence": {{&plan.Sequence{By: []string{"k"}, Steps: []plan.SeqStep{{Cond: truth}, {Cond: truth}}}, nil, ""}},
+		"Opaque":   {{&plan.Opaque{Lang: plan.KQL, Reason: plan.NotMapped, What: "x", Text: "x"}, nil, ""}},
 	}
 }
 
@@ -117,12 +131,19 @@ func TestWriteEveryStage(t *testing.T) {
 			q := &plan.Query{Lang: plan.KQL, Root: &plan.Pipeline{
 				Source: &plan.Source{Kind: plan.SourceNamed, Names: []string{"T"}}, Stages: stages}}
 			text := spl.Write(q).Text
-			if m := bareNumber.FindString(text); m != "" {
+			if c.want != "" && !strings.Contains(text, c.want) {
+				t.Errorf("stage %s case %d: want %s\n%s", d[1], i, c.want, text)
+			}
+			if m := bareNumber.FindString(fallback.ReplaceAllString(text, "")); m != "" {
 				t.Errorf("stage %s case %d: %s reads the text of a truth value:\n%s", d[1], i, m, text)
 			}
 		}
 	}
 }
+
+// fallback is the number form of a column that may be no truth value, for the
+// rows in which it is none.
+var fallback = regexp.MustCompile(`true\(\), if\(tonumber[^\n]*`)
 
 // bareNumber finds a truth column read as a number as it stands.
 var bareNumber = regexp.MustCompile(`tonumber\((f|h|g|m|l)\)|\b(f|h|g) \+ 1`)

@@ -198,3 +198,35 @@ T | join kind=inner (U | extend score = a == "x") on k | extend n = score + 1
 @@ plan
 | join max=0 k [search index=YOUR_INDEX_2 | eval score=if(a = "x", "true", "false")]
 | eval n=case(score = "true", 1, score = "false", 0, true(), tonumber(score)) + 1
+
+@@ case: any five rows are head 5 (https://learn.microsoft.com/en-us/kusto/query/take-operator)
+T | take 5
+@@ plan
+| head 5
+
+@@ case: the five latest events are head 5 on events in search order
+T | where a == 1 | top 5 by TimeGenerated desc
+@@ plan
+| head 5
+
+@@ case: the five earliest events are tail 5 on events in search order
+T | top 5 by TimeGenerated asc
+@@ plan
+| tail 5
+
+@@ case: a comparison with a value says the field is there, and a test is written once
+T | where isnotnull(a) and a == "x" and a == "x"
+@@ plan
+| where a = "x"
+
+@@ case: the last five sorted rows stay in their order; tail gives them "in reverse order", so they are sorted again
+T | sort by r asc nulls last | top 5 by r desc nulls first | sort by r asc nulls last
+@@ plan
+| sort 0 r
+| tail 5
+| sort 0 r
+
+@@ case: a time test beside another one under OR is a comparison in where, not a time modifier
+T | where code == 1 or TimeGenerated > ago(30d)
+@@ plan
+| where code = 1 OR _time > relative_time(now(), "-30d")

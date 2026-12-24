@@ -3,6 +3,7 @@ package spl
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -17,6 +18,23 @@ const (
 
 // Write renders a plan in SPL.
 func Write(q *plan.Query) plan.Result {
+	// Turning a join round moves the steps before it into a subsearch, where
+	// a step that is kept as text would be lost. It is done only where
+	// everything is written.
+	if other := turned(q); other != q {
+		if out := write(other); !slices.ContainsFunc(out.Carried, kept) {
+			return out
+		}
+	}
+	return write(q)
+}
+
+// kept reports a part of the query that is kept as text and changes results.
+func kept(c plan.Carried) bool {
+	return c.Reason != plan.DataSource && c.Reason != plan.Comment && c.Reason != plan.Metadata
+}
+
+func write(q *plan.Query) plan.Result {
 	// The writer state holds the query the skeleton works on, which has the
 	// bindings inlined; it is set on the first call.
 	out := &printer{lang: q.Lang}

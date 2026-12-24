@@ -61,9 +61,33 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		if strings.Trim(x.N, "0") == "" {
 			return "head " + x.N, nil
 		}
+		// The first events by time are head and tail of the search's order.
+		if key, ok := timeKey(x.Keys); ok && p.stages != nil {
+			if o := orderOf(p.from, p.came[:p.at]); o.state == inSearchOrder {
+				if key.Desc == o.latestFirst {
+					return "head " + x.N, nil
+				}
+				return "tail " + x.N, nil
+			}
+		}
+		// The first rows of the reverse order are the tail of the order.
+		if p.stages != nil {
+			if o := orderOf(p.from, p.came[:p.at]); o.state == sorted && sameKeys(x.Keys, reversed(o.keys)) {
+				return "tail " + x.N, nil
+			}
+		}
 		return p.ordered(x.Span, x.Keys, x.N)
 	case *plan.Limit:
 		if x.Tail {
+			// tail gives the rows "in reverse order, starting at the end of
+			// the result set"; where they have an order it is set again.
+			if o := orderOf(p.from, p.came[:p.at]); p.stages != nil && o.state == sorted {
+				again, no := p.ordered(x.Span, append([]plan.SortKey(nil), o.keys...), "0")
+				if no != nil {
+					return "", no
+				}
+				return "tail " + x.N + "\n| " + again, nil
+			}
 			return "tail " + x.N, nil
 		}
 		return "head " + x.N, nil

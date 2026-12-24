@@ -3,6 +3,7 @@ package spl
 import (
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -72,9 +73,16 @@ func (p *printer) search(e plan.Expr) (term, bool) {
 		parts, ok := p.searchAll(x.Items, true)
 		return term{text: strings.Join(parts, " "), and: true}, ok
 	case *plan.Or:
+		// A time modifier under OR is a time range on every side or none.
+		if slices.ContainsFunc(x.Items, timed) && slices.ContainsFunc(x.Items, func(item plan.Expr) bool { return !timed(item) }) {
+			return term{}, false
+		}
 		parts, ok := p.searchAll(x.Items, false)
 		return term{text: strings.Join(parts, " OR "), or: true}, ok
 	case *plan.Not:
+		if timed(x) {
+			return term{}, false
+		}
 		return p.searchNot(x)
 	case *plan.IsNull:
 		f, ok := searchField(x.X)
@@ -96,6 +104,19 @@ func (p *printer) search(e plan.Expr) (term, bool) {
 		return atom(x.Text), x.Lang == plan.SPL && !p.fromWhere(x.Span)
 	}
 	return term{}, false
+}
+
+// timed reports a comparison of the event time, which a search writes as a
+// time modifier.
+func timed(e plan.Expr) bool {
+	return has(e, func(e plan.Expr) bool {
+		c, ok := e.(*plan.Cmp)
+		if !ok {
+			return false
+		}
+		_, at := c.L.(*plan.EventTime)
+		return at
+	})
 }
 
 func (p *printer) searchAll(items []plan.Expr, inAnd bool) ([]string, bool) {

@@ -230,12 +230,39 @@ func (p *printer) conjunction(items []plan.Expr) (piece, *emit.Cannot) {
 		if no != nil {
 			return t, no
 		}
+		// A test that is itself a conjunction joins this one test by test.
+		if t.bind == bindAnd && len(t.alts) > 0 {
+			parts = append(parts, t.alts...)
+			continue
+		}
 		parts = append(parts, t.at(bindAnd+boolInt(t.bind == bindOr)))
 	}
+	parts = onceEach(parts)
 	if len(parts) == 1 {
 		return piece{text: parts[0], bind: bindAtom}, nil
 	}
-	return piece{text: strings.Join(parts, " AND "), bind: bindAnd}, nil
+	return piece{text: strings.Join(parts, " AND "), bind: bindAnd, alts: parts}, nil
+}
+
+// onceEach drops from a conjunction what a reading of it drops: a test written a
+// second time, and the test that a field is there beside its comparison with a
+// text, which only a field with a value passes.
+func onceEach(parts []string) []string {
+	var out []string
+next:
+	for _, part := range parts {
+		name, asks := strings.CutPrefix(part, "isnotnull(")
+		name = strings.TrimSuffix(name, ")")
+		for _, other := range parts {
+			if asks && strings.HasPrefix(other, name+` = "`) {
+				continue next
+			}
+		}
+		if !slices.Contains(out, part) {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func boolInt(b bool) int {
@@ -294,7 +321,8 @@ func (p *printer) negation(n *plan.Not) (piece, *emit.Cannot) {
 		for _, name := range plan.Reads(n.X) {
 			parts = append(parts, "isnotnull("+reference(name)+")")
 		}
-		return piece{text: strings.Join(append(parts, out.text), " AND "), bind: bindAnd}, nil
+		parts = append(parts, out.text)
+		return piece{text: strings.Join(parts, " AND "), bind: bindAnd, alts: parts}, nil
 	}
 	t, no := p.unmet(n.X)
 	if no != nil || n.Strict {
@@ -499,6 +527,10 @@ func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 		return x, no
 	}
 	lit, isLit := m.Pattern.(*plan.Lit)
+	// Every text starts with, ends with and holds the empty one.
+	if isLit && lit.Kind == plan.String && lit.Text == "" && (m.Kind == plan.Prefix || m.Kind == plan.Suffix || m.Kind == plan.Contains) {
+		return atomic("isnotnull(" + x.text + ")"), nil
+	}
 	if around, ok := fieldPatterns[m.Kind]; ok && !isLit {
 		return p.fieldMatch(x, m, around[0], around[1])
 	}
@@ -842,7 +874,7 @@ func (p *printer) computedMember(x *plan.Index) (piece, *emit.Cannot) {
 		case parsed != nil, p.foreign() && p.kinds.of(x.X) == jsonKind:
 			p.json(x.Span)
 			out[0] = arrayItems + "(" + out[0] + ")"
-		case p.foreign() && p.kinds.of(x.X) != listKind && p.kinds.of(x.X) != truthListKind:
+		case p.foreign() && p.kinds.of(x.X) != listKind && !isTruthList(p.kinds.of(x.X)):
 			if _, column := x.X.(*plan.Field); column {
 				p.note(x.Span, "assumed-definition", "The column was assumed to be a multivalue field: an item of JSON text is not read by position.")
 			}

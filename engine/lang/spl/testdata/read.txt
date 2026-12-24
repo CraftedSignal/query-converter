@@ -309,7 +309,7 @@ index=a
 spl
 block comment spl prose "// only admins"
 source named [] origin source spl "index=a"
-limit 1
+top 1 [$@time desc nulls-last]
 
 @@ case: a second query behind a heading is not part of the pipeline
 index=a | head 1
@@ -319,7 +319,7 @@ index=b x=1
 spl
 block not-mapped spl statement "### 2) next hunt\nindex=b x=1"
 source named [] origin source spl "index=a"
-limit 1
+top 1 [$@time desc nulls-last]
 
 @@ case: foreign mark inside a line
 index=a x=1 // known accounts
@@ -632,12 +632,12 @@ spl
 source named [] origin source spl "index=a"
 opaque not-mapped spl chart "chart count over x by y"
 
-@@ case: stats wildcard is kept
+@@ case: the latest of every field, under its own name, is the latest row
 index=a | stats latest(*) as * by d
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl stats "stats latest(*) as * by d"
+aggregate by [d] [@time=argmax($@time *)]
 
 @@ case: top
 index=a | top limit=5 user
@@ -693,16 +693,16 @@ index=a | head | tail 5 | head limit=3
 @@ plan
 spl
 source named [] origin source spl "index=a"
-limit 10
-limit tail 5
-limit 3
+top 10 [$@time desc nulls-last]
+top 5 [$@time asc nulls-last]
+top 3 [$@time asc nulls-last]
 
-@@ case: reverse is kept
+@@ case: reverse of events is the order of their time, earliest first
 index=a | reverse
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl reverse "reverse"
+sort [$@time asc nulls-last]
 
 @@ case: dedup
 index=a | dedup host | dedup 5 user, src keepempty=true
@@ -919,7 +919,7 @@ filter (eq $tier 1)
 @@ plan
 spl
 source named [Endpoint.Processes] origin source spl "from datamodel:\"Endpoint\".\"Processes\""
-limit 1
+top 1 [$@time desc nulls-last]
 
 @@ case: makeresults
 | makeresults count=2 | eval a=1
@@ -989,7 +989,7 @@ index=a
 spl
 block comment spl "why | this [x]"
 source named [] origin source spl "index=a"
-limit 1
+top 1 [$@time desc nulls-last]
 
 @@ case: comment before implicit search
 ```note```
@@ -1239,7 +1239,7 @@ index=a [search index=b | return 100 ioc]
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (inquery~ $ioc {source named [] origin source spl "index=b" | limit 100 | project keep [ioc]})
+filter (inquery~ $ioc {source named [] origin source spl "index=b" | top 100 [$@time desc nulls-last] | project keep [ioc]})
 
 @@ case: a member name read literally
 index=a | eval b=json_extract_exact(x, "a.b")
@@ -1529,7 +1529,7 @@ spl
 block comment spl "known accounts"
 source named [] origin source spl "index=a"
 filter (eq~ $user "b")
-limit 1
+top 1 [$@time desc nulls-last]
 
 @@ case: a result named like the call that made it sorts by that name (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/sort)
 index=a | stats latest(t) BY h | sort - latest(t)
@@ -1589,3 +1589,101 @@ index=a | eval u=mvindex(json_array_to_mv(x), -1)
 spl
 source named [] origin source spl "index=a"
 extend u=(index parse_json($x) -1)
+
+@@ case: head over events in search order is the latest ones: head "returns the first N number of specified results in search order", the most recent events for a historical search (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/head)
+index=a b=1 | head 5
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq $b 1)
+top 5 [$@time desc nulls-last]
+
+@@ case: tail is the last of them, "returned in reverse order": the earliest, earliest first (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/tail)
+index=a | tail 5
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 5 [$@time asc nulls-last]
+
+@@ case: reverse "reverses the order of the results": events then come earliest first, and head takes from there (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/reverse)
+index=a | reverse | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time asc nulls-last]
+limit 2
+
+@@ case: dedup keeps what comes first in search order, so the events stay in it (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup)
+index=a | dedup host | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+dedup [$host]
+top 2 [$@time desc nulls-last]
+
+@@ case: after an explicit sort head is the first rows of that order
+index=a | sort 0 x | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+limit 2
+
+@@ case: tail after a sort is the first rows of the reverse order
+index=a | sort 0 x | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+top 2 [$x desc nulls-first]
+
+@@ case: stats states no order for its rows, so the limit stays a limit
+index=a | stats count by host | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [host] [count=count()]
+limit 2
+
+@@ case: lower and upper have a value exactly when their argument has one, so the guard names the argument
+index=a | where lower(mvindex('k', 1)) != "x"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (not (isnull (index $k 1))) (not (eq~ (index $k 1) "x")))
+
+@@ case: two time ranges joined by OR are the union of them: "This search specifies two time ranges", with latest< and earliest>= (https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/specify-time-ranges/specify-time-modifiers-in-your-search)
+index=a ((earliest=-24h latest<@d) OR (earliest>=@d+1h))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (and (ge $@time ago(span(24h))) (lt $@time start_of_day(now()))) (ge $@time (+ start_of_day(now()) span(1h))))
+
+@@ case: no page says what a time modifier does beside an OR with another test, so it is carried
+index=a code=1 OR earliest=-30d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (eq $code 1) (opaque not-mapped spl time-modifier "earliest=-30d"))
+
+@@ case: nor under NOT
+index=a NOT earliest=-30d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (opaque not-mapped spl time-modifier "earliest=-30d"))
+
+@@ case: tail of sorted rows, sorted again, is the last rows in their order
+index=a | sort 0 x | tail 2 | sort 0 x
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+limit tail 2
+
+@@ case: the keys json_keys returns "as a JSON array", made a multivalue, are the keys of the object (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
+index=a | eval k=json_array_to_mv(json_keys(x)), c=mvindex(json_array_to_mv(json_keys(x)), 0)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential k=bag_keys($x), c=(index bag_keys($x) 0)

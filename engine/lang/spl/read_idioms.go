@@ -366,7 +366,7 @@ func rowsSet(p *plan.Pipeline) {
 func idioms(q *plan.Query) {
 	for _, p := range plan.Pipelines(q) {
 		rowsSet(p)
-		p.Stages = filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages)))))))
+		p.Stages = lastRows(filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages))))))))
 	}
 	// Mapping copies the sub-queries, which a writer then no longer finds in
 	// the query, so it is done only where the raw event is named.
@@ -411,6 +411,23 @@ func wholeEvent(m *plan.Match) plan.Expr {
 		out.CI = true
 	}
 	return &out
+}
+
+// lastRows reads tail of sorted rows, which gives them "in reverse order",
+// followed by the same sort as the last rows of that order.
+func lastRows(stages []plan.Stage) []plan.Stage {
+	for i := 0; i+2 < len(stages); i++ {
+		first, a := stages[i].(*plan.Sort)
+		top, b := stages[i+1].(*plan.Top)
+		again, c := stages[i+2].(*plan.Sort)
+		if !a || !b || !c || !sameKeys(top.Keys, reversed(first.Keys)) || !sameKeys(again.Keys, first.Keys) {
+			continue
+		}
+		limit := &plan.Limit{Span: top.Span, N: top.N, Tail: true}
+		limit.Span.End = again.End
+		stages = append(append(stages[:i+1:i+1], limit), stages[i+3:]...)
+	}
+	return stages
 }
 
 // unmatched reads a left join that marks the rows with a match, followed by

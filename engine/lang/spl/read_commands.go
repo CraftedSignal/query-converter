@@ -229,7 +229,8 @@ var commands map[string]func(*command) ([]plan.Stage, error)
 func init() {
 	commands = map[string]func(*command) ([]plan.Stage, error){
 		"table": (*command).table, "fields": (*command).fields, "rename": (*command).rename,
-		"sort": (*command).sort, "head": (*command).head, "tail": (*command).head,
+		"sort": (*command).sort, "accum": (*command).accum, "autoregress": (*command).autoregress, "appendpipe": (*command).appendpipe,
+		"head": (*command).head, "tail": (*command).head, "reverse": (*command).reverse,
 		"dedup": (*command).dedup, "transaction": (*command).transaction, "top": (*command).top, "rare": (*command).top,
 		"rex": (*command).rex, "regex": (*command).regex, "lookup": (*command).lookup,
 		"inputlookup": (*command).appendLookup, "join": (*command).join, "append": (*command).append,

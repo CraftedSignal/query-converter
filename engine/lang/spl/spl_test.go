@@ -62,3 +62,22 @@ func TestWriteStable(t *testing.T) {
 		}
 	}
 }
+
+// TestReadLimitNote checks that a limit on rows whose order no page states
+// says so, and that one on events or sorted rows does not.
+func TestReadLimitNote(t *testing.T) {
+	for q, want := range map[string]bool{
+		`index=a | stats count by host | head 2`: true,
+		`index=a | stats count by host | tail 2`: true,
+		`index=a | head 2`:                       false,
+		`index=a | sort 0 x | head 2`:            false,
+	} {
+		noted := false
+		for _, n := range Read(q).Notes {
+			noted = noted || n.Code == "assumed-definition"
+		}
+		if noted != want {
+			t.Errorf("%s: note assumed-definition is %v, want %v", q, noted, want)
+		}
+	}
+}

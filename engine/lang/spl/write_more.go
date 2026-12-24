@@ -222,7 +222,9 @@ func (p *printer) lookedUp(st plan.Stage) (plan.Stage, []string, []string, *emit
 
 // object writes an object literal.
 func (p *printer) object(c *plan.Call) (piece, bool, *emit.Cannot) {
-	if len(c.Args) == 0 || len(c.Args)%2 != 0 {
+	// With no members it is the empty object, as the JSON functions page
+	// writes it: eval my_object=json_object().
+	if len(c.Args)%2 != 0 {
 		return piece{}, false, nil
 	}
 	args := make([]string, len(c.Args))

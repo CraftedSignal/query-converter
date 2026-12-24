@@ -30,7 +30,38 @@ const (
 	// maybeKind is a column that holds a truth value in the rows of one side
 	// of a join, where the other side may have a column of the same name.
 	maybeKind
+	// maybeListKind is a list that may hold truth values.
+	maybeListKind
 )
+
+func isTruth(k kind) bool { return k == truthKind || k == maybeKind }
+
+func isTruthList(k kind) bool { return k == truthListKind || k == maybeListKind }
+
+// either is the kind of a value that comes from one of two places. Where one
+// of them may give a truth value the result may be one.
+func either(a, b kind) kind {
+	switch {
+	case a == b:
+		return a
+	case isTruthList(a) || isTruthList(b):
+		return maybeListKind
+	case isTruth(a) || isTruth(b):
+		return maybeKind
+	}
+	return unknownKind
+}
+
+// itemKind is the kind of one item of a list.
+func itemKind(list kind) kind {
+	switch list {
+	case truthListKind:
+		return truthKind
+	case maybeListKind:
+		return maybeKind
+	}
+	return unknownKind
+}
 
 // kinds holds what is known of the columns a query has computed.
 type kinds struct {
@@ -78,8 +109,10 @@ func (k kinds) of(e plan.Expr) kind {
 	case *plan.Field:
 		return k.cols[x.Name]
 	case *plan.Index:
-		if k.of(x.X) == jsonKind {
+		if from := k.of(x.X); from == jsonKind {
 			return jsonKind
+		} else {
+			return itemKind(from)
 		}
 	case *plan.Call:
 		switch {
@@ -93,12 +126,17 @@ func (k kinds) of(e plan.Expr) kind {
 			return textKind
 		case numberCalls[x.Fn]:
 			return numberKind
-		case listCalls[x.Fn]:
-			for _, arg := range x.Args {
-				if x.Fn == plan.FnArray && k.of(arg) == truthKind {
-					return truthListKind
-				}
+		case x.Fn == plan.FnArray:
+			return k.listOf(x.Args)
+		case x.Fn == plan.FnArrayConcat:
+			return k.common(x.Args)
+		case (x.Fn == plan.FnArraySlice || x.Fn == plan.FnArraySort || x.Fn == plan.FnArrayDistinct) && len(x.Args) > 0:
+			// The items of the list are those of the list it is given.
+			if of := k.of(x.Args[0]); isTruthList(of) {
+				return of
 			}
+			return listKind
+		case listCalls[x.Fn]:
 			return listKind
 		case x.Fn == plan.FnIf && len(x.Args) == 3:
 			return k.common(x.Args[1:])
@@ -118,20 +156,32 @@ func (k kinds) of(e plan.Expr) kind {
 	return unknownKind
 }
 
-// common is the kind all the values have. A null has the kind of the others.
+// common is the kind of a value that is one of the values. A null has the kind
+// of the others.
 func (k kinds) common(values []plan.Expr) kind {
-	out := unknownKind
+	out, seen := unknownKind, false
 	for _, v := range values {
 		if l, ok := v.(*plan.Lit); ok && l.Kind == plan.Null {
 			continue
 		}
 		one := k.of(v)
-		if one == unknownKind || out != unknownKind && one != out {
-			return unknownKind
+		if seen {
+			one = either(out, one)
 		}
-		out = one
+		out, seen = one, true
 	}
 	return out
+}
+
+// listOf is the kind of a list of the values.
+func (k kinds) listOf(items []plan.Expr) kind {
+	switch of := k.common(items); {
+	case of == truthKind:
+		return truthListKind
+	case of == maybeKind:
+		return maybeListKind
+	}
+	return listKind
 }
 
 // kindsAfter follows the columns of a pipeline through its stages.
@@ -169,8 +219,8 @@ func together(sides []kinds) kinds {
 	for _, side := range sides {
 		out.open = out.open || side.open
 		for name, one := range side.cols {
-			if known, ok := out.cols[name]; ok && known != one {
-				one = unknownKind
+			if known, ok := out.cols[name]; ok {
+				one = either(known, one)
 			}
 			out.cols[name] = one
 		}
@@ -191,18 +241,17 @@ func (k kinds) joined(right kinds, how plan.JoinKind) kinds {
 	out := k.clone()
 	out.open = k.open || right.open
 	for name, one := range right.cols {
-		known, ok := k.cols[name]
-		switch {
-		case ok && known != one:
-			out.cols[name] = unknownKind
-		case ok || !k.open:
-			out.cols[name] = one
-		// The rows so far may have a column of this name that nothing names.
-		case one == truthKind || one == maybeKind:
-			out.cols[name] = maybeKind
-		default:
-			out.cols[name] = unknownKind
+		switch known, ok := k.cols[name]; {
+		case ok:
+			one = either(known, one)
+		// The rows so far may have a column of this name that nothing
+		// names: a truth value is then only possible.
+		case k.open && one == truthKind:
+			one = maybeKind
+		case k.open && one == truthListKind:
+			one = maybeListKind
 		}
+		out.cols[name] = one
 	}
 	return out
 }
@@ -250,8 +299,10 @@ func (k kinds) through(st plan.Stage) kinds {
 			taken.cols[col.Name] = right.cols[from]
 		}
 		for name, one := range taken.cols {
-			if known, ok := k.cols[name]; ok && known != one {
-				one = unknownKind
+			if known, ok := k.cols[name]; ok {
+				one = either(known, one)
+			} else if k.open && one == truthKind {
+				one = maybeKind
 			}
 			out.cols[name] = one
 		}
@@ -260,11 +311,8 @@ func (k kinds) through(st plan.Stage) kinds {
 			out.cols[name] = textKind
 		}
 	case *plan.Expand:
-		switch k.cols[x.Field] {
-		case truthListKind:
-			out.cols[x.Field] = truthKind
-		case listKind:
-			out.cols[x.Field] = unknownKind
+		if of := k.cols[x.Field]; isTruthList(of) || of == listKind {
+			out.cols[x.Field] = itemKind(of)
 		}
 	default:
 		// A sequence gives other rows, and an unread step may do anything.
@@ -362,10 +410,7 @@ func (k kinds) aggregated(x *plan.Aggregate) kinds {
 				}
 			}
 		case listAggs[agg.Fn] && first != nil:
-			one = listKind
-			if k.of(first) == truthKind {
-				one = truthListKind
-			}
+			one = k.listOf([]plan.Expr{first})
 		}
 		out.cols[agg.Name] = one
 	}
@@ -424,6 +469,12 @@ func (k kinds) asNumber(e, conversion plan.Expr) (plan.Expr, bool) {
 	return e, false
 }
 
+// eitherNote is said where a column that may or may not hold a truth value is
+// read as a number. The source gives no number for a text that is none: "If
+// the conversion is successful, the result is an integer. Otherwise, the result
+// is null" (the toint page).
+const eitherNote = `A column that may hold a truth value is read with the text "true" as 1 and "false" as 0; a text column of the source holding these words gives no number there.`
+
 // textNote is said where a query takes the text of a truth value.
 const textNote = `The text of a truth value was assumed to be "true" or "false".`
 
@@ -439,8 +490,18 @@ type typedValues struct {
 }
 
 func (t *typedValues) number(e *plan.Expr) {
+	if t.k.of(*e) == maybeKind {
+		t.p.note((*e).Pos(), "assumed-definition", eitherNote)
+	}
 	if out, ok := t.k.asNumber(*e, nil); ok {
 		*e, t.changed = out, true
+	}
+}
+
+// text notes a truth value, proven or possible, that is turned into text.
+func (t *typedValues) text(at plan.Span, e plan.Expr) {
+	if of := t.k.of(e); isTruth(of) || isTruthList(of) {
+		t.p.note(at, "assumed-definition", textNote)
 	}
 }
 
@@ -482,6 +543,9 @@ func (t *typedValues) node(e plan.Expr) plan.Expr {
 		switch {
 		case (x.Fn == plan.FnToInt || x.Fn == plan.FnToNumber || strings.EqualFold(x.Native, "todecimal")) && len(x.Args) == 1:
 			// The number of a truth value needs no conversion.
+			if t.k.of(x.Args[0]) == maybeKind {
+				t.p.note(x.Span, "assumed-definition", eitherNote)
+			}
 			if out, ok := t.k.asNumber(x.Args[0], x); ok {
 				t.changed = true
 				return out
@@ -490,13 +554,13 @@ func (t *typedValues) node(e plan.Expr) plan.Expr {
 			for i := range x.Args {
 				t.number(&x.Args[i])
 			}
-		case x.Fn == plan.FnToString || x.Fn == plan.FnConcat || strings.EqualFold(x.Native, "strcat_delim"):
+		case textCalls[x.Fn] || x.Fn == plan.FnArrayJoin || strings.EqualFold(x.Native, "strcat_delim"):
 			for _, arg := range x.Args {
-				if t.k.of(arg) == truthKind {
-					t.p.note(x.Span, "assumed-definition", textNote)
-				}
+				t.text(x.Span, arg)
 			}
 		}
+	case *plan.Match:
+		t.text(x.Span, x.X)
 	}
 	return e
 }
@@ -601,10 +665,11 @@ func (p *printer) jsonValue(e plan.Expr) (piece, *emit.Cannot) {
 			return p.value(&wrapped)
 		}
 	}
-	if p.foreign() && (p.kinds.of(e) == truthKind || p.kinds.of(e) == maybeKind) {
+	if p.foreign() && isTruth(p.kinds.of(e)) {
 		native := func(text string) plan.Expr { return &plan.OpaqueExpr{Span: e.Pos(), Lang: plan.SPL, Text: text} }
 		var otherwise plan.Expr
 		if p.kinds.of(e) == maybeKind {
+			p.note(e.Pos(), "assumed-definition", eitherNote)
 			otherwise = e
 		}
 		return p.value(choose(e, native("true()"), native("false()"), otherwise))

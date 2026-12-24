@@ -158,7 +158,61 @@ func (c *command) head() ([]plan.Stage, error) {
 	if !intText.MatchString(n) || strings.HasPrefix(n, "-") {
 		return nil, errNotMapped
 	}
-	return []plan.Stage{&plan.Limit{Span: c.span, N: n, Tail: c.name == "tail"}}, nil
+	return []plan.Stage{c.limit(n, c.name == "tail")}, nil
+}
+
+// unstatedOrder is said where a limit takes rows of an order nothing states.
+const (
+	unstatedOrder    = "The order of the rows before this limit is not stated."
+	timeDroppedOrder = "The rows are in search order, but the time of the event is not among the columns kept, so the limit takes any of them."
+)
+
+// limit is what head and tail keep. head "returns the first N number of
+// specified results in search order", tail the last N "in reverse order,
+// starting at the end of the result set".
+func (c *command) limit(n string, tail bool) plan.Stage {
+	if strings.Trim(n, "0") != "" {
+		switch o := c.order(); o.state {
+		case inSearchOrder:
+			return &plan.Top{Span: c.span, N: n, Keys: byTime(c.span, o.latestFirst != tail)}
+		case sorted:
+			if tail {
+				return &plan.Top{Span: c.span, N: n, Keys: reversed(o.keys)}
+			}
+		default:
+			why := unstatedOrder
+			if o.timeDropped {
+				why = timeDroppedOrder
+			}
+			c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: why, Span: c.span})
+		}
+	}
+	return &plan.Limit{Span: c.span, N: n, Tail: tail}
+}
+
+// order is the order of the rows this command reads. A step kept in the text
+// of an earlier translation may have changed it in any way.
+func (c *command) order() rowOrder {
+	for _, kept := range c.r.carriers {
+		if kept.Start >= c.p.Start && kept.Start < c.span.Start {
+			return rowOrder{state: unstated}
+		}
+	}
+	return orderOf(c.p.Source, c.p.Stages)
+}
+
+// reverse "reverses the order of the results".
+func (c *command) reverse() ([]plan.Stage, error) {
+	if len(c.toks) != 0 {
+		return nil, errNotMapped
+	}
+	switch o := c.order(); o.state {
+	case inSearchOrder:
+		return []plan.Stage{&plan.Sort{Span: c.span, Keys: byTime(c.span, !o.latestFirst)}}, nil
+	case sorted:
+		return []plan.Stage{&plan.Sort{Span: c.span, Keys: reversed(o.keys)}}, nil
+	}
+	return nil, errNotMapped
 }
 
 func (c *command) dedup() ([]plan.Stage, error) {
@@ -406,6 +460,10 @@ func (c *command) spath() ([]plan.Stage, error) {
 	if o, ok := opts["output"]; ok {
 		output = o.value
 	}
+	// a{} is every item of the array a, which is the array as a multivalue.
+	if list, all := strings.CutSuffix(path, "{}"); all && !strings.Contains(list, "{") {
+		path = list
+	}
 	value, ok := jsonMembers(call(plan.FnParseJSON, "spath", c.span, &plan.Field{Span: c.span, Name: input}), path, c.span)
 	if !ok {
 		return nil, errNotMapped
@@ -471,7 +529,8 @@ func (c *command) returned() ([]plan.Stage, error) {
 	if len(toks) != 1 || !isName(toks[0]) || strings.HasPrefix(toks[0].name(), "$") || strings.Contains(toks[0].name(), "*") {
 		return nil, errNotMapped
 	}
-	return []plan.Stage{&plan.Limit{Span: c.span, N: n}, &plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(toks)}}, nil
+	// return takes the first results as head does.
+	return []plan.Stage{c.limit(n, false), &plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(toks)}}, nil
 }
 
 // everyMatch reads rex that keeps all matches of one group as the list they

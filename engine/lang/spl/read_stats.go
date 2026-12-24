@@ -191,6 +191,11 @@ var resetOptions = []string{"reset_on_change", "reset_before", "reset_after", "t
 var statsDefaults = map[string]string{"partitions": "", "current": "t", "window": "0", "global": "t", "allnum": "f"}
 
 func (c *command) stats() ([]plan.Stage, error) {
+	if c.name == "stats" {
+		if stages, ok := c.latestRow(); ok {
+			return stages, nil
+		}
+	}
 	opts, toks := options(c.toks, "partitions", "current", "window", "global", "allnum", "delim", "dedup_splitvals",
 		"reset_on_change", "reset_before", "reset_after", "time_window")
 	if c.name == "streamstats" {

@@ -2,6 +2,7 @@ package spl
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -32,6 +33,33 @@ type searchNode struct {
 	field      string // leaf: field of a = or IN test
 	value      string // leaf: the value as written, without quotes
 	macro      string
+	// modifier is set on a time modifier: what it is kept as where no page
+	// says what it means.
+	modifier plan.Expr
+}
+
+// timed reports a time modifier in the expression.
+func (n *searchNode) timed() bool {
+	return n.modifier != nil || slices.ContainsFunc(n.kids, (*searchNode).timed)
+}
+
+// keepModifiers carries the time modifiers whose meaning no page gives: under
+// NOT, and under an OR of which not every side has a time range. The page on
+// time modifiers joins two time ranges with OR and says "This search
+// specifies two time ranges".
+func (n *searchNode) keepModifiers(unshown bool) {
+	if n.modifier != nil && unshown {
+		n.expr = n.modifier
+	}
+	switch n.kind {
+	case nNot:
+		unshown = true
+	case nOr:
+		unshown = unshown || n.timed() && slices.ContainsFunc(n.kids, func(kid *searchNode) bool { return !kid.timed() })
+	}
+	for _, kid := range n.kids {
+		kid.keepModifiers(unshown)
+	}
 }
 
 func (n *searchNode) span() plan.Span { return plan.Span{Start: n.start, End: n.end} }
@@ -62,6 +90,9 @@ func (r *reader) parseSearch(toks []token) (*searchNode, error) {
 	n, err := p.and()
 	if err == nil && p.i < len(p.toks) {
 		err = errSyntax
+	}
+	if err == nil {
+		n.keepModifiers(false)
 	}
 	return n, err
 }
@@ -279,10 +310,13 @@ func (p *searchParser) comparison(f token, op string) (*searchNode, error) {
 			p.i += 2
 		}
 		value, ok := timeValue(raw, at)
-		if !ok || op != "=" {
+		// The pages also write latest< and earliest>=, which say what = says.
+		if !ok || op != "=" && !(cmp == plan.Ge && op == ">=") && !(cmp == plan.Lt && op == "<") {
 			return kept("time-modifier"), nil
 		}
-		return leaf(f.start, end, &plan.Cmp{Span: span, Op: cmp, L: &plan.EventTime{Span: plan.Span{Start: f.start, End: f.end}}, R: value}), nil
+		n := leaf(f.start, end, &plan.Cmp{Span: span, Op: cmp, L: &plan.EventTime{Span: plan.Span{Start: f.start, End: f.end}}, R: value})
+		n.modifier = kept("time-modifier").expr
+		return n, nil
 	}
 	field := &plan.Field{Span: plan.Span{Start: f.start, End: f.end}, Name: name}
 	raw, quoted := unquote(v), v.kind == tString

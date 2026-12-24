@@ -26,6 +26,18 @@ func total(e plan.Expr) bool {
 	return false
 }
 
+// uncased is the operand under lower and upper, which have a value exactly
+// when it has one.
+func uncased(e plan.Expr) plan.Expr {
+	for {
+		c, ok := e.(*plan.Call)
+		if !ok || len(c.Args) != 1 || (c.Fn != plan.FnLower && c.Fn != plan.FnUpper) {
+			return e
+		}
+		e = c.Args[0]
+	}
+}
+
 // known is the truth of a test whose result is unknown when an operand has no
 // value.
 func known(test plan.Expr, span plan.Span, operands ...plan.Expr) plan.Truth {
@@ -39,7 +51,7 @@ func known(test plan.Expr, span plan.Span, operands ...plan.Expr) plan.Truth {
 	}
 	for _, o := range operands {
 		if _, lit := o.(*plan.Lit); !lit {
-			guards = append(guards, &plan.Not{Span: span, X: &plan.IsNull{Span: span, X: o}})
+			guards = append(guards, &plan.Not{Span: span, X: &plan.IsNull{Span: span, X: uncased(o)}})
 		}
 	}
 	return plan.Truth{T: test, F: plan.AndOf(append(guards, plan.NotOf(test))...)}

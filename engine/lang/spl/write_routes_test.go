@@ -1,0 +1,124 @@
+package spl_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+	"github.com/craftedsignal/query-converter/engine/translate"
+)
+
+// The number of a truth column: proven, and possible (a column that only one
+// side of a join computes).
+func flag(name string) string {
+	return "n=case(" + name + ` = "true", 1, ` + name + ` = "false", 0)`
+}
+
+func maybeFlag(name string) string {
+	return "n=case(" + name + ` = "true", 1, ` + name + ` = "false", 0, true(), if(tonumber(` + name + ")<0, ceiling(tonumber(" + name + ")), floor(tonumber(" + name + "))))"
+}
+
+// TestWriteRoutes follows a truth value, JSON and a number from where they are
+// made to where a later step reads them: from the right side of a join or a
+// lookup, and through every function that gives its argument's kind.
+func TestWriteRoutes(t *testing.T) {
+	const own = `T | extend f = a == "x" | `
+	const right = `T | join kind=inner (U | extend score = a == "x") on k | `
+	for _, c := range []struct{ name, query, want, note string }{
+		// The right side of a join or a lookup.
+		{"join flag", right + `extend n = toint(score)`, maybeFlag("score"), "assumed-definition"},
+		{"lookup flag", `T | lookup (U | extend score = a == "x") on k | extend n = toint(score)`, maybeFlag("score"), "assumed-definition"},
+		{"join coalesce", right + `extend h = coalesce(score, false) | extend n = toint(h)`, maybeFlag("h"), "assumed-definition"},
+		{"join iff", right + `extend h = iff(b == 1, score, false) | extend n = toint(h)`, maybeFlag("h"), "assumed-definition"},
+		{"join case", right + `extend h = case(b == 1, score, true) | extend n = toint(h)`, maybeFlag("h"), "assumed-definition"},
+		{"join list", right + `summarize l = make_list(score) | mv-expand l | extend n = toint(l)`, maybeFlag("l"), "assumed-definition"},
+		{"join set", right + `summarize l = make_set(score) | mv-expand l | extend n = toint(l)`, maybeFlag("l"), "assumed-definition"},
+		{"join any", right + `summarize h = take_any(score) | extend n = toint(h)`, maybeFlag("h"), "assumed-definition"},
+		{"join text", right + `extend s = tostring(score)`, "s=tostring(score)", "assumed-definition"},
+		{"join strcat", right + `extend m = strcat("is:", score)`, `m="is:" . score`, "assumed-definition"},
+		{"join lower", right + `extend m = tolower(score)`, "m=lower(score)", "assumed-definition"},
+		{"join parsed text", `T | join kind=inner (U | extend arr = parse_json(y)) on k | extend u = arr[0]`, "u=mvindex(json_array_to_mv(arr), 0)", ""},
+		{"join number key", `T | join kind=inner (U | summarize i = count() by k) on k | extend u = parse_json(x)[i]`, "u=mvindex(json_array_to_mv(x), i)", ""},
+		{"join text key", `T | join kind=inner (U | extend i = tostring(b)) on k | extend u = parse_json(x)[i]`, "u=json_extract_exact(x, i)", ""},
+		// Functions that give the kind of their arguments.
+		{"coalesce", own + `extend h = coalesce(f, false) | extend n = toint(h)`, flag("h"), ""},
+		{"iff", own + `extend h = iff(b == 1, f, false) | extend n = toint(h)`, flag("h"), ""},
+		{"case", own + `extend h = case(b == 1, f, b == 2, true, false) | extend n = toint(h)`, flag("h"), ""},
+		{"list", own + `summarize l = make_list(f) | mv-expand l | extend n = toint(l)`, flag("l"), ""},
+		{"set", own + `summarize l = make_set(f) | mv-expand l | extend n = toint(l)`, flag("l"), ""},
+		{"slice", own + `summarize l = make_list(f) | extend m = array_slice(l, 0, 1) | mv-expand m | extend n = toint(m)`, flag("m"), ""},
+		{"sort", own + `summarize l = make_list(f) | extend m = array_sort_asc(l) | mv-expand m | extend n = toint(m)`, flag("m"), ""},
+		{"concat of lists", own + `summarize l = make_list(f) | extend m = array_concat(l, l) | mv-expand m | extend n = toint(m)`, flag("m"), ""},
+		{"item of a list", own + `summarize l = make_list(f) | extend h = l[0] | extend n = toint(h)`, flag("h"), ""},
+		{"tostring", own + `extend s = tostring(f)`, "s=tostring(f)", "assumed-definition"},
+		{"strcat", own + `extend m = strcat("is:", f)`, `m="is:" . f`, "assumed-definition"},
+		// A function nothing is known of gives no kind.
+		{"unknown function", own + `extend h = md5(f) | extend n = toint(h)`, "n=if(tonumber(h)<0", ""},
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, c.query, nil)
+		if out.SelfCheck != "" {
+			t.Errorf("%s: self-check %s", c.name, out.SelfCheck)
+		}
+		if !strings.Contains(out.Text, c.want) {
+			t.Errorf("%s: want %s\n got:\n%s", c.name, c.want, out.Text)
+		}
+		noted := c.note == ""
+		for _, n := range out.Notes {
+			noted = noted || n.Code == c.note
+		}
+		if !noted {
+			t.Errorf("%s: no note %s", c.name, c.note)
+		}
+	}
+}
+
+// TestWriteEQLOwnReading checks forms whose first writing held a test that a
+// reading of it drops or says another way.
+func TestWriteEQLOwnReading(t *testing.T) {
+	for _, query := range []string{
+		`any where not event.type[3] : "start"`,
+		`any where source.ip and not source.ip[2] in~ ("4624", "lsass.exe") or user.id : "a"`,
+		`driver where ?user.name and user.name`,
+		`any where startsWith(network.direction[0], "")`,
+		`process where p == 1 | sort r | tail 5`,
+		`process where not (p == 1 and @timestamp > "2024-01-01T00:00:00Z")`,
+	} {
+		out := translate.Translate(plan.EQL, plan.SPL, query, nil)
+		if out.SelfCheck != "" {
+			t.Errorf("%s: self-check %s\n%s", query, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteMirroredJoins checks that a join from the right side is written as
+// the join from the left with the sides changed, which keeps the same rows.
+func TestWriteMirroredJoins(t *testing.T) {
+	for right, left := range map[string]string{
+		`T | where a == 1 | join kind=rightanti (U | where b == 2) on k | where c == 3`:     `U | where b == 2 | join kind=leftanti (T | where a == 1) on k | where c == 3`,
+		`T | where a == 1 | join kind=rightsemi (U | where b == 2) on k`:                    `U | where b == 2 | join kind=leftsemi (T | where a == 1) on k`,
+		`T | where a == 1 | join kind=rightouter (U | where b == 2) on $left.k == $right.j`: `U | where b == 2 | join kind=leftouter (T | where a == 1) on $left.j == $right.k`,
+	} {
+		steps := func(q string) string {
+			var out []string
+			for _, line := range strings.Split(translate.Translate(plan.KQL, plan.SPL, q, nil).Text, "\n") {
+				if !strings.HasPrefix(line, "```") && !strings.HasPrefix(line, ">") {
+					out = append(out, strings.NewReplacer("INDEX_1", "INDEX", "INDEX_2", "INDEX").Replace(line))
+				}
+			}
+			return strings.Join(out, "\n")
+		}
+		got, want := steps(right), steps(left)
+		if got != want || !strings.Contains(got, "join") {
+			t.Errorf("%s\n got:\n%s\nwant:\n%s", right, got, want)
+		}
+	}
+	// A step kept as text stays at its place: the join is then kept too.
+	kept := translate.Translate(plan.KQL, plan.SPL, `T | evaluate bag_unpack(d) | join kind=rightanti (U) on k`, nil)
+	if kept.SelfCheck != "" {
+		t.Errorf("kept step before a right join: %s", kept.SelfCheck)
+	}
+	out := translate.Translate(plan.KQL, plan.SPL, `T | extend x = dynamic({})`, nil)
+	if !strings.Contains(out.Text, "| eval x=json_object()") {
+		t.Errorf("empty object:\n%s", out.Text)
+	}
+}

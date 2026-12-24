@@ -106,7 +106,7 @@ func (r *reader) function(n *node) plan.Expr {
 		args[i] = r.value(k)
 	}
 	switch {
-	case name == "json_object" && len(args) > 0 && len(args)%2 == 0:
+	case name == "json_object" && len(args)%2 == 0:
 		return call(plan.FnBag, n.name, span, args...)
 	case name == "strptime" && len(args) == 2:
 		if out, ok := momentOf(args, span); ok {
@@ -166,7 +166,13 @@ func (r *reader) function(n *node) plan.Expr {
 				// An item of an array of JSON text is that item of the
 				// parsed text, which says how it was taken.
 				if c, ok := x.(*plan.Call); ok && c.Fn == "" && strings.EqualFold(c.Native, "json_array_to_mv") && len(c.Args) == 1 {
-					x = call(plan.FnParseJSON, strings.ToLower(c.Native), c.Span, c.Args[0])
+					// The keys of an object, taken out of the array
+					// json_keys gives, are a list already.
+					if keys, ok := c.Args[0].(*plan.Call); ok && keys.Fn == "" && strings.EqualFold(keys.Native, "json_keys") && len(keys.Args) == 1 {
+						x = call(plan.FnBagKeys, strings.ToLower(keys.Native), c.Span, keys.Args[0])
+					} else {
+						x = call(plan.FnParseJSON, strings.ToLower(c.Native), c.Span, c.Args[0])
+					}
 				}
 				return &plan.Index{Span: span, X: x, Key: args[1]}
 			}
