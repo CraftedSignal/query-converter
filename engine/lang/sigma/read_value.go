@@ -282,7 +282,7 @@ func (spec fieldSpec) tests(n *yaml.Node, span plan.Span) ([]plan.Expr, *keptVal
 	one := func(e plan.Expr) ([]plan.Expr, *keptValue) { return []plan.Expr{e}, nil }
 	ci := !spec.cased
 	if tag == "!!null" {
-		if spec.kind != kindString || len(spec.steps) > 0 || spec.field == "" {
+		if spec.kind != kindString || len(spec.steps) > 0 || spec.cased || spec.expand || spec.field == "" {
 			return nil, unreadable("null-value")
 		}
 		return one(&plan.IsNull{Span: span, X: subject})

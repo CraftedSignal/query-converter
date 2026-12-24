@@ -1,10 +1,12 @@
 package sigma
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"gopkg.in/yaml.v3"
@@ -40,10 +42,12 @@ var (
 // value the reference refuses, which stays the text as written.
 func (d *detector) loaded(spec fieldSpec, n *yaml.Node, span plan.Span) *yaml.Node {
 	out, note := resolved(n)
-	if refused, text := spec.refuses(out); refused != "" {
+	if spec.kind == kindRegex {
+		out, note = pattern(n, out, note)
+	} else if refused, text := spec.refuses(out); refused != "" {
 		note = "`" + n.Value + "` " + refused + ": the reference loader rejects the rule. "
 		if text {
-			out = &yaml.Node{Kind: yaml.ScalarNode, Tag: tagString, Value: n.Value, Style: n.Style}
+			out = asText(n)
 			note += "It is read as text."
 		} else {
 			note += "It is kept as text."
@@ -55,10 +59,160 @@ func (d *detector) loaded(spec fieldSpec, n *yaml.Node, span plan.Span) *yaml.No
 	return out
 }
 
+func asText(n *yaml.Node) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tagString, Value: n.Value, Style: n.Style}
+}
+
+// pattern is the regular expression pySigma makes of a value under "re": it
+// takes str() of whatever the loader hands it. out and note are the resolved
+// value and the note of its reading.
+func pattern(n, out *yaml.Node, note string) (*yaml.Node, string) {
+	// Text, and what the loader rejects, is the pattern as written.
+	if out.ShortTag() == tagString && !yaml11Date.MatchString(n.Value) {
+		return out, note
+	}
+	text, ok := pythonString(out)
+	switch {
+	case !ok:
+		return out, note
+	case text == n.Value && out.ShortTag() != tagNull:
+		return asText(n), ""
+	}
+	made := asText(n)
+	made.Value = text
+	return made, "`" + n.Value + "` is not text to the Sigma reference loader (YAML 1.1): pySigma uses `" + text + "` as the regular expression. Quoted, it is the text."
+}
+
+// pythonString is str() of the value Python holds for a resolved scalar.
+func pythonString(n *yaml.Node) (string, bool) {
+	switch n.ShortTag() {
+	case tagBool:
+		if n.Value == "true" {
+			return "True", true
+		}
+		return "False", true
+	case tagNull:
+		return "None", true
+	case tagInt:
+		return n.Value, true
+	case tagFloat:
+		return pythonFloat(n.Value)
+	}
+	return dateString(n.Value)
+}
+
+// pythonFloat is repr() of a float: the shortest digits that give it back,
+// with an exponent below 1e-4 and from 1e16.
+func pythonFloat(value string) (string, bool) {
+	switch strings.TrimLeft(strings.ToLower(value), "+-") {
+	case ".nan":
+		return "nan", true
+	case ".inf":
+		if strings.HasPrefix(value, "-") {
+			return "-inf", true
+		}
+		return "inf", true
+	}
+	f, err := strconv.ParseFloat(value, 64)
+	if err != nil && !math.IsInf(f, 0) {
+		return "", false
+	}
+	switch abs := math.Abs(f); {
+	case math.IsInf(f, 0):
+		return strings.ToLower(strings.TrimPrefix(strconv.FormatFloat(f, 'f', -1, 64), "+")), true
+	case abs != 0 && (abs < 1e-4 || abs >= 1e16):
+		return strconv.FormatFloat(f, 'e', -1, 64), true
+	}
+	text := strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(text, ".") {
+		text += ".0"
+	}
+	return text, true
+}
+
+var dateParts = regexp.MustCompile(`^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(?:(?:[Tt]|[ \t]+)([0-9]{1,2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]*))?(?:[ \t]*(?:(Z)|([-+])([0-9]{1,2})(?::([0-9]{2}))?))?)?$`)
+
+// dateString is str() of the datetime.date or datetime.datetime PyYAML makes
+// of a timestamp. ok is false for a day or a time that does not exist.
+func dateString(value string) (string, bool) {
+	m := dateParts.FindStringSubmatch(value)
+	if m == nil {
+		return "", false
+	}
+	num := func(i int) int {
+		v, _ := strconv.Atoi(m[i])
+		return v
+	}
+	day := time.Date(num(1), time.Month(num(2)), num(3), num(4), num(5), num(6), 0, time.UTC)
+	if num(1) == 0 || day.Year() != num(1) || int(day.Month()) != num(2) || day.Day() != num(3) || day.Hour() != num(4) || day.Minute() != num(5) || day.Second() != num(6) {
+		return "", false
+	}
+	if m[4] == "" {
+		return day.Format(time.DateOnly), true
+	}
+	out := day.Format(time.DateTime)
+	if fraction := (m[7] + "000000")[:6]; fraction != "000000" {
+		out += "." + fraction
+	}
+	switch {
+	case m[8] != "":
+		out += "+00:00"
+	case m[9] != "":
+		hours, minutes := num(10), num(11)
+		sign := m[9]
+		if hours == 0 && minutes == 0 {
+			sign = "+"
+		}
+		total := hours*60 + minutes
+		if total >= 24*60 {
+			return "", false
+		}
+		out += fmt.Sprintf("%s%02d:%02d", sign, total/60, total%60)
+	}
+	return out, true
+}
+
+// tagged returns a scalar with a written tag as PyYAML constructs it, and the
+// note of a tag it rejects the rule for.
+func tagged(n *yaml.Node) (*yaml.Node, string) {
+	out := *n
+	out.Style = 0
+	switch n.ShortTag() {
+	case tagString:
+		return n, ""
+	case tagNull:
+		return &out, ""
+	case tagBool:
+		// bool_values[value.lower()]: any case.
+		if word := strings.ToLower(n.Value); yaml11Bool.MatchString(word) {
+			out.Value = strconv.FormatBool(yaml11True[word])
+			return &out, ""
+		}
+	case tagInt:
+		if value, _, ok := integer11(n.Value); ok {
+			out.Value = value
+			return &out, ""
+		}
+	case tagFloat:
+		if value, _, ok := float11(n.Value); ok {
+			out.Value = value
+			return &out, ""
+		}
+		if _, ok := pythonFloat(n.Value); ok {
+			return &out, ""
+		}
+	}
+	return asText(n), "`" + n.Value + "` has the tag " + n.ShortTag() + ", with which the Sigma reference loader rejects the rule. It is read as text."
+}
+
 // resolved returns a scalar with the type and value PyYAML gives it, and the
 // note of a reading the text does not show.
 func resolved(n *yaml.Node) (*yaml.Node, string) {
-	// Only a plain scalar is resolved; quotes and written tags say what it is.
+	// A written tag says what the value is, quotes say it is text, and only a
+	// plain scalar is resolved.
+	if n.Style&yaml.TaggedStyle != 0 {
+		return tagged(n)
+	}
 	if n.Style != 0 {
 		return n, ""
 	}
@@ -117,7 +271,11 @@ func (spec fieldSpec) refuses(n *yaml.Node) (why string, text bool) {
 	number := tag == tagInt || tag == tagFloat
 	switch {
 	case named == "":
-		// A missing value: the tests say what they can do with it.
+		// A missing value stands for a field alone; elsewhere the rule is
+		// rejected.
+		if tag == tagNull && (spec.kind != kindString || len(spec.steps) > 0 || spec.cased || spec.expand || spec.field == "") {
+			return "is a missing value, and pySigma takes none here", false
+		}
 		return "", false
 	case spec.kind == kindExists:
 		if tag != tagBool {
@@ -219,4 +377,51 @@ func loadsFalse(mapping *yaml.Node, key string) bool {
 		}
 	}
 	return false
+}
+
+// keywordEntry names an entry whose key is null: pySigma reads it as a keyword
+// search. No YAML text is this name.
+const keywordEntry = "\x00keywords"
+
+// loadedKeys reads each field name of a search as the reference loader does.
+// A null key is a keyword search. One that is not text otherwise makes pySigma
+// reject the rule, and stays the name as written.
+func (d *detector) loadedKeys(entries []entry) []entry {
+	for i := range entries {
+		switch d.loadedKey(entries[i].key, entries[i].span, "field name") {
+		case tagNull:
+			entries[i].name = keywordEntry
+		}
+	}
+	return entries
+}
+
+// loadedKey notes a key the reference loader does not read as text and returns
+// its tag.
+func (r *reader) loadedKey(key *yaml.Node, span plan.Span, what string) string {
+	if key.ShortTag() == "!!merge" {
+		return tagString
+	}
+	out, _ := resolved(key)
+	tag := out.ShortTag()
+	switch {
+	case tag == tagNull:
+		r.assume(span, "`"+key.Value+"` as a "+what+" is null to the Sigma reference loader: what stands under it is searched for in any field.")
+	case tag != tagString || key.Style == 0 && (key.Value == "=" || yaml11Date.MatchString(key.Value)):
+		r.assume(span, "`"+key.Value+"` as a "+what+" is not text to the Sigma reference loader (YAML 1.1), which rejects the rule. It is read as the name written.")
+	}
+	return tag
+}
+
+// keywords reads the values under a null key.
+func (d *detector) keywords(e entry) plan.Truth {
+	n := resolve(e.value)
+	nodes, spans := []*yaml.Node{n}, []plan.Span{e.span}
+	if n.Kind == yaml.SequenceNode {
+		if len(n.Content) == 0 {
+			return d.kept(e.span, plan.Unreadable, whatEmptyList)
+		}
+		nodes, spans = n.Content, d.items(n, e.span)
+	}
+	return d.values(fieldSpec{}, nodes, spans, e.span)
 }

@@ -1030,7 +1030,7 @@ func (b *builder) stored(e plan.Expr) plan.Expr {
 // lengthsOfMissing adds "or the field is missing" to each Kusto length test
 // that holds for length 0: there a field without a value is empty text.
 func (b *builder) lengthsOfMissing(e plan.Expr) plan.Expr {
-	changed := false
+	changed, relaxed := false, false
 	// made holds each "missing or" built here, by the test it was built of.
 	made := map[plan.Expr]*plan.Cmp{}
 	out := plan.Map(e, func(x plan.Expr) plan.Expr {
@@ -1041,7 +1041,6 @@ func (b *builder) lengthsOfMissing(e plan.Expr) plan.Expr {
 				return t
 			}
 			changed = true
-			b.note(noteMissing, "In KQL a field without a value is empty text, of length 0: the rule treats an event without the field so.")
 			or := &plan.Or{Span: t.Span, Items: []plan.Expr{&plan.IsNull{Span: t.Span, X: field}, t}}
 			made[or] = t
 			return or
@@ -1058,7 +1057,7 @@ func (b *builder) lengthsOfMissing(e plan.Expr) plan.Expr {
 			}
 			// Kusto's negation holds for a missing field as for empty text.
 			if t.Strict && readsKustoLength(t.X) {
-				changed = true
+				changed, relaxed = true, true
 				t.Strict = false
 			}
 		}
@@ -1066,6 +1065,16 @@ func (b *builder) lengthsOfMissing(e plan.Expr) plan.Expr {
 	})
 	if !changed {
 		return e
+	}
+	// Only a rule that holds for a missing field where the plan's test does
+	// not is told so: "not below n" drops the alternative again.
+	kept := false
+	plan.Walk(out, func(x plan.Expr) {
+		_, ok := made[x]
+		kept = kept || ok
+	})
+	if kept || relaxed {
+		b.note(noteMissing, "In KQL a field without a value is empty text, of length 0: the rule treats an event without the field so.")
 	}
 	return plan.Simplify(out)
 }

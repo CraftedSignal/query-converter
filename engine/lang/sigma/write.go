@@ -46,8 +46,13 @@ func Write(q *plan.Query) plan.Result {
 		}
 		work = &c
 	}
-	if q.Lang == plan.LEQL && q.Root != nil {
+	var read []plan.Note
+	switch {
+	case q.Root == nil:
+	case q.Lang == plan.LEQL:
 		work = numbersAsText(q)
+	case q.Lang == plan.KQL:
+		work, read = emptyAsMissing(q)
 	}
 	rule := &ruleWriter{own: q.Lang == plan.Sigma, time: timeField(q.TimeField), comments: comments}
 	res := emit.WriteShape(emit.Shape{
@@ -63,6 +68,7 @@ func Write(q *plan.Query) plan.Result {
 	if res.Text != "" {
 		res.Carried = append(res.Carried, rule.placed...)
 		sortCarried(res.Carried)
+		res.Notes = append(res.Notes, read...)
 	}
 	return res
 }
@@ -72,7 +78,7 @@ func Write(q *plan.Query) plan.Result {
 func numbersAsText(q *plan.Query) *plan.Query {
 	asText := func(x plan.Expr) plan.Expr {
 		lit, ok := x.(*plan.Lit)
-		if !ok || lit.Kind != plan.Int || !wholeNumber.MatchString(lit.Text) || withoutZeros(lit.Text) == lit.Text {
+		if !ok || lit.Kind != plan.Int && lit.Kind != plan.String || !wholeNumber.MatchString(lit.Text) || withoutZeros(lit.Text) == lit.Text {
 			return x
 		}
 		return &plan.Lit{Span: lit.Span, Kind: plan.String, Text: lit.Text}
@@ -94,18 +100,71 @@ func numbersAsText(q *plan.Query) *plan.Query {
 		}
 		return x
 	}
+	return mapFilters(q, func(cond plan.Expr) plan.Expr { return plan.Map(cond, equality) })
+}
+
+// mapFilters is q with the condition of each of its filters rewritten.
+func mapFilters(q *plan.Query, rewrite func(plan.Expr) plan.Expr) *plan.Query {
 	root := *q.Root
 	root.Stages = slices.Clone(root.Stages)
 	for i, st := range root.Stages {
 		if filter, ok := st.(*plan.Filter); ok {
 			c := *filter
-			c.Cond = plan.Map(filter.Cond, equality)
+			c.Cond = rewrite(filter.Cond)
 			root.Stages[i] = &c
 		}
 	}
 	out := *q
 	out.Root = &root
 	return &out
+}
+
+// emptyAsMissing adds "or the field is missing" to each test of a Kusto list,
+// or of a text position, that holds the empty text: there a field without a
+// value is empty text. The KQL reader says so itself of "== ”".
+func emptyAsMissing(q *plan.Query) (*plan.Query, []plan.Note) {
+	var notes []plan.Note
+	either := func(x plan.Expr, subject plan.Expr) plan.Expr {
+		switch subject.(type) {
+		case *plan.Field, *plan.Index:
+		default:
+			return x
+		}
+		if len(notes) == 0 {
+			notes = append(notes, plan.Note{Code: noteMissing, Span: x.Pos(),
+				Message: "In KQL a field without a value is empty text: the rule treats an event without the field so."})
+		}
+		return &plan.Or{Span: x.Pos(), Items: []plan.Expr{&plan.IsNull{Span: x.Pos(), X: subject}, x}}
+	}
+	rewrite := func(cond plan.Expr) plan.Expr {
+		before := len(notes)
+		changed := false
+		out := plan.Map(cond, func(x plan.Expr) plan.Expr {
+			switch t := x.(type) {
+			case *plan.In:
+				if slices.ContainsFunc(t.Items, emptyText) {
+					changed = true
+					return either(t, t.X)
+				}
+			case *plan.Match:
+				if t.Kind != plan.Regex && t.Kind != plan.Glob && emptyText(t.Pattern) {
+					changed = true
+					return either(t, t.X)
+				}
+			}
+			return x
+		})
+		if !changed && len(notes) == before {
+			return cond
+		}
+		return plan.Simplify(out)
+	}
+	return mapFilters(q, rewrite), notes
+}
+
+func emptyText(e plan.Expr) bool {
+	lit, ok := e.(*plan.Lit)
+	return ok && lit.Kind == plan.String && lit.Text == ""
 }
 
 // Sigma says an event filter, a count with a threshold, a temporal

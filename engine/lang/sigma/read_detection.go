@@ -58,6 +58,7 @@ func (r *reader) detect(e *entry, items []entry) (stages []plan.Stage, unused []
 			doubled = doubled || timeframe != nil
 			timeframe = &item
 		default:
+			r.loadedKey(item.key, item.span, "search name")
 			if have := d.byName[item.name]; have != nil {
 				have.duplicate = true
 				have.span.End = item.span.End
@@ -193,7 +194,7 @@ func (d *detector) search(n *yaml.Node, span plan.Span, top bool) plan.Truth {
 		if len(n.Content) == 0 {
 			break
 		}
-		entries := d.entries(n, span)
+		entries := d.loadedKeys(d.entries(n, span))
 		seen := map[string]bool{}
 		for _, item := range entries {
 			if seen[item.name] {
@@ -203,6 +204,10 @@ func (d *detector) search(n *yaml.Node, span plan.Span, top bool) plan.Truth {
 		}
 		items := make([]plan.Truth, len(entries))
 		for i, item := range entries {
+			if item.name == keywordEntry {
+				items[i] = d.keywords(item)
+				continue
+			}
 			items[i] = d.field(item)
 		}
 		return plan.TAnd(items...)

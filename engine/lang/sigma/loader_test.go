@@ -7,8 +7,11 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/craftedsignal/query-converter/engine/lang/eql"
+	"github.com/craftedsignal/query-converter/engine/lang/fql"
 	"github.com/craftedsignal/query-converter/engine/lang/kql"
 	"github.com/craftedsignal/query-converter/engine/lang/leql"
+	"github.com/craftedsignal/query-converter/engine/lang/spl"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
@@ -50,8 +53,65 @@ func TestLoadedKinds(t *testing.T) {
 		{"f|contains: 4444", `(contains~ $f "4444")`, "4444"},
 		{"f|cased: yes", `(eq $f "yes")`, "yes"},
 		{"f|cased: 5", `(eq $f "5")`, "5"},
-		{"f|re: on", `"on"`, "on"},
-		{"f|re: 5", `"5"`, "5"},
+		// Under "re" pySigma takes str() of any value as the pattern.
+		{"f|re: on", `"True"`, "on"},
+		{"f|re: off", `"False"`, "off"},
+		{"f|re: yes", `"True"`, "yes"},
+		{"f|re|i: on", `"True"`, "on"},
+		{"f|re: True", `"True"`, ""},
+		{"f|re: y", `"y"`, ""},
+		{"f|re: 5", `"5"`, ""},
+		{"f|re: -012", `"-10"`, "-012"},
+		{"f|re: 017", `"15"`, "017"},
+		{"f|re: 00", `"0"`, "00"},
+		{"f|re: 0x1F", `"31"`, "0x1F"},
+		{"f|re: 0b101", `"5"`, "0b101"},
+		{"f|re: 1_000", `"1000"`, "1_000"},
+		{"f|re: +12", `"12"`, "+12"},
+		{"f|re: 1:30", `"90"`, "1:30"},
+		{"f|re: 12:30:00", `"45000"`, "12:30:00"},
+		{"f|re: 1.5e+3", `"1500.0"`, "1.5e+3"},
+		{"f|re: .5", `"0.5"`, ".5"},
+		{"f|re: 0.0", `"0.0"`, ""},
+		{"f|re: 00.5", `"0.5"`, "00.5"},
+		{"f|re: 100000000000000000000.0", `"1e+20"`, "100000000000000000000.0"},
+		{"f|re: 1.0e-7", `"1e-07"`, "1.0e-7"},
+		{"f|re: -0.0", `"-0.0"`, ""},
+		{"f|re: 12:30.5", `"750.5"`, "12:30.5"},
+		{"f|re: .inf", `"inf"`, ".inf"},
+		{"f|re: .nan", `"nan"`, ".nan"},
+		{"f|re: null", `"None"`, "null"},
+		{"f|re: ~", `"None"`, "~"},
+		{"f|re: 2024-01-01", `"2024-01-01"`, ""},
+		{"f|re: 2001-12-14 21:59:43", `"2001-12-14 21:59:43"`, ""},
+		{"f|re: 2001-12-14t21:59:43.10-05:00", `"2001-12-14 21:59:43.100000-05:00"`, "2001-12-14t21:59:43.10-05:00"},
+		{"f|re: 2001-12-14 21:59:43Z", `"2001-12-14 21:59:43+00:00"`, "2001-12-14 21:59:43Z"},
+		{"f|re: 2001-12-14 1:59:43.000001 +5", `"2001-12-14 01:59:43.000001+05:00"`, "2001-12-14 1:59:43.000001 +5"},
+		{"f|re: 2024-13-01", `"2024-13-01"`, "2024-13-01"},
+		{"f|re: =", `"="`, "="},
+		{"f|re: !!int 010", `"8"`, "010"},
+		{"f|re: !!float 5", `"5.0"`, "5"},
+		{"f|re: 'on'", `"on"`, ""},
+		// Rejected by pySigma for a value that is not text.
+		{"f|cidr: 5", "opaque", "5"},
+		{"f|fieldref: on", `(eq~ $f $on)`, "on"},
+		{"f|windash: 5", `(eq~ $f "5")`, "5"},
+		{"f|expand: 5", `(eq~ $f "5")`, "5"},
+		{"f|cased: null", "opaque", "null"},
+		{"f|cased: ~", "opaque", "~"},
+		// Explicit tags, as PyYAML constructs them.
+		{"f: !!bool yes", "(eq $f true)", ""},
+		{`f: !!bool "off"`, "(eq $f false)", ""},
+		{"f: ! on", "(eq $f true)", "on"},
+		{"f: !!str 123", `(eq~ $f "123")`, ""},
+		{"f: !!int 010", "(eq $f 8)", ""},
+		{"f: !!int '0x1F'", "(eq $f 31)", ""},
+		{"f: !!float 5", "(eq $f 5", ""},
+		{"f: !!null x", "(isnull $f)", ""},
+		{"f: !!timestamp 2024-01-01", `(eq~ $f "2024-01-01")`, "2024-01-01"},
+		{"f: !!binary aGk=", `(eq~ $f "aGk=")`, "aGk="},
+		{"f: !!bool 1", `(eq~ $f "1")`, "1"},
+		{"f: !local x", `(eq~ $f "x")`, "x"},
 		{"f|exists: yes", "(not (isnull $f))", "yes"},
 		{"f|exists: off", "(isnull $f)", "off"},
 		{"f|exists: true", "(not (isnull $f))", ""},
@@ -60,7 +120,7 @@ func TestLoadedKinds(t *testing.T) {
 		{"f|gt: yes", "opaque", "yes"},
 		{"f|gt: '5'", "opaque", "5"},
 		{"f|gt: 007", "(gt $f 7)", "007"},
-		{"f|contains: null", "opaque", ""},
+		{"f|contains: null", "opaque", "null"},
 	}
 	for _, c := range cases {
 		q := Read("detection:\n    s:\n        " + c.entry + "\n    condition: s\n")
@@ -165,6 +225,25 @@ func holds(t *testing.T, e plan.Expr, value string, missing bool) bool {
 		return missing
 	case *plan.IsEmpty:
 		return missing || value == ""
+	case *plan.In:
+		if missing {
+			return false
+		}
+		for _, item := range x.Items {
+			if text := item.(*plan.Lit).Text; value == text || x.CI && strings.EqualFold(value, text) {
+				return true
+			}
+		}
+		return false
+	case *plan.Match:
+		if missing {
+			return false
+		}
+		have, want := value, x.Pattern.(*plan.Lit).Text
+		if x.CI {
+			have, want = strings.ToLower(have), strings.ToLower(want)
+		}
+		return strings.Contains(have, want)
 	case *plan.Cmp:
 		if missing {
 			return false
@@ -278,6 +357,105 @@ func TestWrittenMixedList(t *testing.T) {
 		}
 		if again := Write(back); again.Text != first.Text {
 			t.Errorf("%s:\n%s\nthen\n%s", query, first.Text, again.Text)
+		}
+	}
+}
+
+// A field name is a key YAML resolves too: pySigma cannot split one that is
+// not text and rejects the rule; a null key is a keyword search.
+func TestResolvedKeys(t *testing.T) {
+	cases := []struct {
+		entry, filter, noted string
+	}{
+		{"yes: a", `(eq~ $yes "a")`, "yes"},
+		{"No: a", `(eq~ $No "a")`, "No"},
+		{"true: a", `(eq~ $true "a")`, "true"},
+		{"1: a", `(eq~ $1 "a")`, "1"},
+		{"0777: a", `(eq~ $0777 "a")`, "0777"},
+		{"2024-01-01: a", `(eq~ $2024-01-01 "a")`, "2024-01-01"},
+		{"!!bool yes: a", `(eq~ $yes "a")`, "yes"},
+		{"=: a", "(eq~ $`=` \"a\")", "="},
+		{"null: a", `(contains~ $* "a")`, "null"},
+		{"~: a", `(contains~ $* "a")`, "~"},
+		{"~: [a, b]", `(or (contains~ $* "a") (contains~ $* "b"))`, "~"},
+		{"'yes': a", `(eq~ $yes "a")`, ""},
+		{"!!str 1: a", `(eq~ $1 "a")`, ""},
+		{"null|contains: a", `(contains~ $null "a")`, ""},
+		{"on|contains: a", `(contains~ $on "a")`, ""},
+		{"y: a", `(eq~ $y "a")`, ""},
+	}
+	for _, c := range cases {
+		q := Read("detection:\n    s:\n        " + c.entry + "\n    condition: s\n")
+		if dump := plan.Dump(q); !strings.Contains(dump, c.filter) {
+			t.Errorf("%s: want %s, got\n%s", c.entry, c.filter, dump)
+		}
+		if c.noted == "" && len(q.Notes) != 0 || c.noted != "" && !noteOf(q, c.noted) {
+			t.Errorf("%s: notes %v", c.entry, q.Notes)
+		}
+	}
+	// Two null keys are one key twice.
+	if dump := plan.Dump(Read("detection:\n    s:\n        null: a\n        ~: b\n    condition: s\n")); !strings.Contains(dump, "opaque") {
+		t.Errorf("two null keys:\n%s", dump)
+	}
+	// A search name that is not text is rejected too.
+	if q := Read("detection:\n    yes:\n        f: a\n    condition: yes\n"); !noteOf(q, "yes") {
+		t.Errorf("search name: %v", q.Notes)
+	}
+}
+
+// A list that holds the empty text, by what each language says of a field
+// without a value. In KQL it is empty text. SPL's and LEQL's "not equal to the
+// empty text" and EQL's null never hold for it, and a negation in a search
+// does.
+func TestListsWithEmptyText(t *testing.T) {
+	type rows struct{ missing, empty, abc, other bool }
+	in := rows{true, true, true, false}
+	notIn := rows{false, false, false, true}
+	present := rows{false, true, true, false}
+	for _, c := range []struct {
+		read  func(string) *plan.Query
+		query string
+		want  rows
+	}{
+		{kql.Read, `T | where a in ("", "Abc")`, in},
+		{kql.Read, `T | where a in~ ("", "Abc")`, in},
+		{kql.Read, `T | where a !in ("", "Abc")`, notIn},
+		{kql.Read, `T | where a !in~ ("", "Abc")`, notIn},
+		{kql.Read, `T | where not(a in ("", "Abc"))`, notIn},
+		{kql.Read, `T | where a in ("")`, rows{true, true, false, false}},
+		{kql.Read, `T | where a !in ("")`, rows{false, false, true, true}},
+		{kql.Read, `T | where a == "" or a == "Abc"`, in},
+		{kql.Read, `T | where a != "" and a != "Abc"`, notIn},
+		// Every text holds the empty text, so does a missing value.
+		{kql.Read, `T | where a has_any ("", "Abc")`, rows{true, true, true, true}},
+		{spl.Read, `a IN ("", "Abc")`, present},
+		{spl.Read, `NOT a IN ("", "Abc")`, rows{true, false, false, true}},
+		{spl.Read, `index=x | where a IN ("", "Abc")`, present},
+		{spl.Read, `index=x | where NOT a IN ("", "Abc")`, notIn},
+		{leql.Read, `where(a IN ["", "Abc"])`, present},
+		{leql.Read, `where(a NOT IN ["", "Abc"])`, notIn},
+		{eql.Read, `any where a in ("", "Abc")`, present},
+		{eql.Read, `any where a not in ("", "Abc")`, notIn},
+		{fql.Read, `a:['', 'Abc']`, present},
+		{fql.Read, `a:!['', 'Abc']`, notIn},
+	} {
+		res := Write(c.read(c.query))
+		var filter plan.Expr
+		for _, st := range Read(res.Text).Root.Stages {
+			if f, ok := st.(*plan.Filter); ok {
+				filter = f.Cond
+			}
+		}
+		if filter == nil {
+			t.Errorf("%s: no filter in\n%s", c.query, res.Text)
+			continue
+		}
+		got := rows{holds(t, filter, "", true), holds(t, filter, "", false), holds(t, filter, "Abc", false), holds(t, filter, "zzz", false)}
+		if got != c.want {
+			t.Errorf("%s: missing, empty, Abc, other = %+v, want %+v\n%s", c.query, got, c.want, res.Text)
+		}
+		if again := Write(Read(res.Text)); again.Text != Write(Read(again.Text)).Text {
+			t.Errorf("%s: no fixed point", c.query)
 		}
 	}
 }
