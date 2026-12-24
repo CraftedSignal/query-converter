@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -385,6 +386,21 @@ func (c *speller) choice(x *plan.Call) frag {
 			break
 		}
 	}
+	// Where every value is the time of the event, nothing is a null of the
+	// time type: the branches of iff and case have one type.
+	times := false
+	for i, a := range x.Args {
+		if lit, ok := a.(*plan.Lit); isTest(i) || ok && lit.Kind == plan.Null {
+			continue
+		}
+		f, named := a.(*plan.Field)
+		if times = isEventTime(a) || named && slices.Contains(eventTimeNames, f.Name); !times {
+			break
+		}
+	}
+	if times {
+		null = "datetime(null)"
+	}
 	args := make([]string, n)
 	for i, a := range x.Args {
 		switch {
@@ -454,6 +470,43 @@ var (
 	shortForms   = strings.NewReplacer("%%", "%%", "%F", "%Y-%m-%d", "%T", "%H:%M:%S", "%X", "%H:%M:%S", "%3Q", "%Q")
 )
 
+// The names strftime writes for "%a", "%A", "%b" and "%B", in the order of
+// dayofweek and monthofyear.
+var (
+	dayNames   = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+	monthNames = []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+)
+
+// names lists the names a strftime letter stands for.
+func names(letter byte) []string {
+	all := dayNames
+	if letter == 'b' || letter == 'B' {
+		all = monthNames
+	}
+	out := slices.Clone(all)
+	if letter == 'a' || letter == 'b' {
+		for i := range out {
+			out[i] = out[i][:3]
+		}
+	}
+	return out
+}
+
+// timeName takes the name of the weekday or the month of a time out of a
+// list: format_datetime has none (learn.microsoft.com/kusto/query/
+// day-of-week-function, monthofyear-function).
+func timeName(letter byte, value string) string {
+	quoted := names(letter)
+	for i, name := range quoted {
+		quoted[i] = quote(name)
+	}
+	index := "toint(dayofweek(" + value + ") / 1d)"
+	if letter == 'b' || letter == 'B' {
+		index = "monthofyear(" + value + ") - 1"
+	}
+	return "dynamic([" + strings.Join(quoted, ", ") + "])[" + index + "]"
+}
+
 // formatTime writes a time in a strftime format. format_datetime takes only a
 // few separators, so other text is joined to its results.
 func (c *speller) formatTime(x *plan.Call, value, format string) frag {
@@ -510,8 +563,11 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 				// am and pm in lower case.
 				flushText()
 				parts = append(parts, invoke("tolower", invoke("format_datetime", value, quote("tt")).String()).String())
-			case 'a', 'A', 'b', 'B', 'c':
-				// format_datetime has no name of a weekday or of a month.
+			case 'a', 'A', 'b', 'B':
+				flushText()
+				parts = append(parts, timeName(format[i], value))
+			case 'c':
+				// The date and time of the user's locale has no fixed form.
 				return c.cannot(plan.NoEquivalent, "fn:format_time")
 			default:
 				return c.cannot(plan.NotMapped, "fn:format_time")
@@ -529,10 +585,12 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 		return c.cannot(plan.NotMapped, "fn:format_time")
 	}
 	flushText()
+	// One name is an element of a dynamic array, which strcat makes a text.
+	named := len(parts) == 1 && strings.HasPrefix(parts[0], "dynamic([")
 	if len(parts) == 1 && strings.HasPrefix(parts[0], "format_datetime(") {
 		return atom(parts[0])
 	}
-	if len(parts) < 2 {
+	if len(parts) < 2 && !named {
 		return c.cannot(plan.NotMapped, "fn:format_time")
 	}
 	return invoke("strcat", parts...)

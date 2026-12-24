@@ -214,6 +214,11 @@ func (p *parser) pipeline() *plan.Pipeline {
 		if seg.done() {
 			continue
 		}
+		if stage, n := p.limitedSequences(parts[i:], out.Stages); n > 0 {
+			out.Stages = append(out.Stages, stage)
+			i += n - 1
+			continue
+		}
 		if stages, n := p.lookedBack(parts[i:], out.Stages); n > 0 {
 			out.Stages = append(out.Stages, stages...)
 			p.r.define(stages)
@@ -230,7 +235,7 @@ func (p *parser) pipeline() *plan.Pipeline {
 		out.Stages = append(out.Stages, stages...)
 		p.r.define(stages)
 	}
-	out.Stages = p.dedups(p.partitioned(perRow(tails(out.Stages))))
+	out.Stages = p.dedups(p.partitioned(perRow(out.Stages)))
 	p.pos = p.end
 	return out
 }
@@ -252,6 +257,9 @@ func (p *parser) dedups(stages []plan.Stage) []plan.Stage {
 			keys[j] = plan.F(key.Name)
 		}
 		if keys != nil {
+			if !allPresent(stages, i, keys) {
+				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(agg.Span, "missing-values", "summarize keeps one of the rows without a key, as a group of their own; the translated step drops them."))
+			}
 			stages[i] = &plan.Dedup{Span: agg.Span, Keys: keys}
 			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(agg.Span, "row-order", "Which row of each key is kept is not fixed by the query."))
 		}

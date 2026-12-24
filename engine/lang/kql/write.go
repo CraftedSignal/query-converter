@@ -18,6 +18,7 @@ func Write(q *plan.Query) plan.Result {
 	// A step that could not be written says nothing about which rows are left
 	// for the steps after it.
 	lost := false
+	refused := map[plan.Stage]bool{}
 	return emit.WritePipe(emit.Dialect{
 		Lang: plan.KQL,
 		Rows: true,
@@ -26,8 +27,13 @@ func Write(q *plan.Query) plan.Result {
 		},
 		Placeholder: placeholderName,
 		Step: func(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
-			text, no := writeStep(group, w, lost)
+			text, no := writeStep(group, w, lost, refused)
 			lost = lost || no != nil
+			if no != nil {
+				for _, st := range group {
+					refused[st] = true
+				}
+			}
 			return text, no
 		},
 		Let: func(let *plan.Let, w *emit.Writer) (string, *emit.Cannot) {

@@ -1553,13 +1553,14 @@ source named [T] origin source kql "T"
 sort [$@time asc nulls-first]
 opaque not-mapped kql scan "scan declare (n: long) with (step s1: true => n = 1;)"
 
-@@ case: the latest N by time put back in time order is the last N events (learn.microsoft.com/kusto/query/top-operator, sort-operator)
+@@ case: the latest N by time put back in time order is what the two steps say: the order stays stated (learn.microsoft.com/kusto/query/top-operator, sort-operator)
 T | where a == 1 | top 5 by TimeGenerated desc | sort by TimeGenerated asc
 @@ plan
 kql
 source named [T] origin source kql "T"
 filter (eq $a 1)
-limit tail 5
+top 5 [$@time desc nulls-last]
+sort [$@time asc nulls-first]
 
 @@ case: the same after a summarize is not a tail of the events
 T | summarize n=count() by TimeGenerated | top 5 by TimeGenerated desc | sort by TimeGenerated asc
@@ -1700,3 +1701,10 @@ sort [$t asc nulls-first]
 filter (not (isempty $h))
 extend t=$x
 opaque not-mapped kql partition "partition hint.strategy=native by h (sort by t asc | take 2)"
+
+@@ case: zeros in front do not change the number of a long literal (learn.microsoft.com/kusto/query/scalar-data-types/long: integers are decimal, hexadecimal is written 0x)
+T | where a == 0200 and b == -007 and c == long(0010) and d == 0 and e == 00 and f == 0.50 and g == 0x0F and h == "0200"
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq $a 200) (eq $b -7) (eq $c 10) (eq $d 0) (eq $e 0) (eq $f 0.50) (eq $g 0x0F) (eq $h "0200"))

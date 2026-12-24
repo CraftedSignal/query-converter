@@ -29,6 +29,9 @@ func hasRunning(group []plan.Stage) bool {
 func (c *speller) running(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	refuse := func(what string) ([]string, *emit.Cannot) { return nil, emit.No(plan.NotMapped, what) }
 	if len(x.Keys) > 0 {
+		if x.Window == "" && !x.SkipCurrent {
+			return c.runningByKey(x)
+		}
 		return c.lookBack(x)
 	}
 	items := make([]string, len(x.Aggs))

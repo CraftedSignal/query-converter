@@ -231,7 +231,7 @@ func (p *parser) canonical(out *plan.Call, args []node) {
 		}
 		return
 	}
-	if out.Native == "strcat" && n > 1 {
+	if out.Native == "strcat" && n > 0 {
 		if joined, ok := joinedTime(out.Args); ok {
 			out.Fn, out.Args = plan.FnFormatTime, joined
 			return

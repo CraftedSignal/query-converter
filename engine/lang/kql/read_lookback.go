@@ -16,6 +16,10 @@ func (p *parser) lookedBack(parts [][2]int, before []plan.Stage) ([]plan.Stage, 
 		return slices.ContainsFunc(p.toks[parts[0][0]:parts[0][1]], func(t token) bool { return strings.HasPrefix(t.text, prefix) })
 	}
 	read := p.readLookBack
+	// The sum and the count by key number the rows and set them in the order of
+	// the keys, as a value looked up does; what they set next are columns of
+	// the query, not numbers of the block.
+	cumulated := len(parts) > 2 && parts[2][1]-parts[2][0] > 1 && p.toks[parts[2][0]].text == "extend" && !strings.HasPrefix(p.toks[parts[2][0]+1].text, lookSeq)
 	switch {
 	case first != "extend":
 		return nil, 0
@@ -23,6 +27,8 @@ func (p *parser) lookedBack(parts [][2]int, before []plan.Stage) ([]plan.Stage, 
 		read = p.readFirstOfEach
 	case !has(lookSeq):
 		return nil, 0
+	case cumulated:
+		read = p.readRunningByKey
 	}
 	notes := len(p.r.q.Notes)
 	var out []plan.Stage

@@ -107,6 +107,10 @@ func (p *parser) greatest(span plan.Span, name string, inner *parser) plan.Stage
 func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 	var out []plan.Stage
 	for i := 0; i < len(stages); i++ {
+		if agg, ok := stages[i].(*plan.Aggregate); ok && p.r.placed[agg] && orderBefore(append(slices.Clone(out), agg), agg) == nil {
+			out = append(out, p.origin(agg.Span, plan.NotMapped, "extend"))
+			continue
+		}
 		dedup, ok := stages[i].(*plan.Dedup)
 		if ok && p.r.placed[dedup] {
 			// The block numbers the rows of the order a sort before gave.

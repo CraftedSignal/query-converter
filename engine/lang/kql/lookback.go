@@ -29,7 +29,7 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	if !x.SkipCurrent || x.Window != "" && x.Window != rowBefore || x.Window == "" && x.AcrossKeys || len(x.Aggs) == 0 {
 		return refuse()
 	}
-	if len(orderBefore(c.w.Query().Root.Stages, x)) == 0 || c.takesLookName() {
+	if len(c.orderBefore(x)) == 0 || c.takesLookName() {
 		// Which row is before which is not said.
 		return refuse()
 	}
@@ -158,6 +158,10 @@ func existing(p *plan.Pipeline, st plan.Stage) map[string]bool {
 		}
 	}
 	for _, have := range p.Stages {
+		// A column that a step reads or sorts by is in the rows.
+		for _, name := range plan.StageReads(have) {
+			out[name] = true
+		}
 		if have == st {
 			break
 		}

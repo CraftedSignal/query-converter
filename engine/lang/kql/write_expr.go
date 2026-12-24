@@ -69,15 +69,42 @@ func combine(level int, items []frag) frag {
 	}
 	if level == lvlAnd {
 		// A value that is not empty is not null.
+		filled := map[string]bool{}
+		for _, part := range parts {
+			if value, ok := callOf(part, "isnotempty"); ok {
+				filled[value] = true
+			}
+		}
 		parts = slices.DeleteFunc(parts, func(part string) bool {
-			value, ok := strings.CutPrefix(part, "isnotnull(")
-			return ok && seen["isnotempty("+value]
+			value, ok := callOf(part, "isnotnull")
+			return ok && filled[value]
 		})
 	}
 	if len(parts) == 1 {
 		return leveled(parts[0], lvlTest)
 	}
 	return frag{parts: parts, level: level}
+}
+
+// callOf returns the argument text of part where part is one call of name and
+// nothing else.
+func callOf(part, name string) (string, bool) {
+	toks := lexChunk(part, 0).toks
+	if len(toks) < 3 || toks[0].text != name || toks[1].text != "(" {
+		return "", false
+	}
+	depth := 0
+	for i, t := range toks[1:] {
+		switch t.text {
+		case "(":
+			depth++
+		case ")":
+			if depth--; depth == 0 {
+				return part[toks[1].end:t.start], i+2 == len(toks)
+			}
+		}
+	}
+	return "", false
 }
 
 // speller writes expressions. The first thing it cannot write is kept in no.
@@ -89,7 +116,9 @@ type speller struct {
 	plain map[string]bool
 	// lost: an earlier step was not written.
 	lost bool
-	no   *emit.Cannot
+	// refused are the steps before that were not written.
+	refused map[plan.Stage]bool
+	no      *emit.Cannot
 }
 
 func newSpeller(w *emit.Writer) *speller {

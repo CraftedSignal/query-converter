@@ -27,7 +27,7 @@ const lookRow = "_row"
 func (c *speller) firstOfEach(x *plan.Dedup, names []string) ([]string, *emit.Cannot) {
 	var lines, drop []string
 	key := names[0]
-	ordered := len(orderBefore(c.w.Query().Root.Stages, x)) > 0
+	ordered := len(c.orderBefore(x)) > 0
 	rows := "take " + x.N
 	row := lookRow + strconv.Itoa(c.dedupNumber(x))
 	if ordered {
@@ -60,6 +60,17 @@ func (c *speller) firstOfEach(x *plan.Dedup, names []string) ([]string, *emit.Ca
 // the values the rows were sorted by.
 func orderBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
 	keys, _ := lastSort(stages, st)
+	return keys
+}
+
+// orderBefore is that of the steps written: one kept as text ends the order
+// that is known, as it does for who reads the result.
+func (c *speller) orderBefore(st plan.Stage) []plan.SortKey {
+	stages := c.w.Query().Root.Stages
+	keys, at := lastSort(stages, st)
+	if keys == nil || slices.ContainsFunc(stages[at:slices.Index(stages, st)], func(between plan.Stage) bool { return c.refused[between] }) {
+		return nil
+	}
 	return keys
 }
 
@@ -100,6 +111,12 @@ func lastSort(stages []plan.Stage, st plan.Stage) ([]plan.SortKey, int) {
 		case *plan.Top:
 			return x.Keys, i
 		case *plan.Filter, *plan.Extend, *plan.Limit:
+		case *plan.Dedup:
+			// The block of several rows of each key leaves them in the order
+			// they had; a summarize does not.
+			if x.N == "" || x.N == "1" {
+				return nil, 0
+			}
 		case *plan.Aggregate:
 			// A running aggregation adds columns to the rows as they are.
 			if x.Scope != plan.Running {

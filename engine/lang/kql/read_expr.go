@@ -2,6 +2,7 @@ package kql
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -586,6 +587,10 @@ func (p *parser) postfix() node {
 			key = &plan.Lit{Span: p.since(at), Kind: plan.String, Text: name}
 		case p.is("["):
 			inner := p.group()
+			if named, ok := p.namedTime(out.v, inner, start); ok {
+				out = value(named)
+				continue
+			}
 			key = inner.expr().value()
 			if !inner.done() {
 				inner.fail()
@@ -609,6 +614,55 @@ func (p *parser) postfix() node {
 		}
 		out = value(&plan.Index{Span: p.since(start), X: out.value(), Key: key})
 	}
+}
+
+// namedTime reads the name of the weekday or the month of a time, taken out of
+// the list that timeName writes: that is strftime's "%a", "%A", "%b" or "%B".
+func (p *parser) namedTime(list plan.Expr, index *parser, start int) (plan.Expr, bool) {
+	call, ok := list.(*plan.Call)
+	if !ok || call.Fn != plan.FnArray {
+		return nil, false
+	}
+	items := make([]string, len(call.Args))
+	for i, arg := range call.Args {
+		lit, ok := arg.(*plan.Lit)
+		if !ok || lit.Kind != plan.String {
+			return nil, false
+		}
+		items[i] = lit.Text
+	}
+	for _, letter := range []byte("aAbB") {
+		if !slices.Equal(items, names(letter)) {
+			continue
+		}
+		// The tokens around the time: "toint(dayofweek(" t ") / 1d)" or
+		// "monthofyear(" t ") - 1".
+		before, after := []string{"toint", "(", "dayofweek", "("}, []string{")", "/", "1d", ")"}
+		if letter == 'b' || letter == 'B' {
+			before, after = []string{"monthofyear", "("}, []string{")", "-", "1"}
+		}
+		from, to := index.pos+len(before), index.end-len(after)
+		if to <= from {
+			return nil, false
+		}
+		for i, text := range before {
+			if index.toks[index.pos+i].text != text {
+				return nil, false
+			}
+		}
+		for i, text := range after {
+			if index.toks[to+i].text != text {
+				return nil, false
+			}
+		}
+		of := index.sub(from, to)
+		t := of.expr().value()
+		if !of.done() {
+			return nil, false
+		}
+		return &plan.Call{Span: p.since(start), Fn: plan.FnFormatTime, Native: "strcat", Lang: plan.KQL, Args: []plan.Expr{t, plan.Str("%" + string(letter))}}, true
+	}
+	return nil, false
 }
 
 // Time span units of KQL by the unit the plan uses.
@@ -664,6 +718,19 @@ func number(span plan.Span, text string) *plan.Lit {
 	kind := plan.Int
 	if !strings.HasPrefix(text, "0x") && !strings.HasPrefix(text, "0X") && strings.ContainsAny(text, ".eE") {
 		kind = plan.Float
+	}
+	if kind == plan.Int {
+		// Kusto's integers are decimal, or hexadecimal with 0x: zeros in
+		// front say nothing, and other languages may read them otherwise.
+		digits, negative := strings.CutPrefix(text, "-")
+		if len(digits) > 1 && digits[0] == '0' && digits[1] >= '0' && digits[1] <= '9' {
+			if digits = strings.TrimLeft(digits, "0"); digits == "" {
+				digits = "0"
+			}
+			if text = digits; negative && digits != "0" {
+				text = "-" + digits
+			}
+		}
 	}
 	return &plan.Lit{Span: span, Kind: kind, Text: text}
 }

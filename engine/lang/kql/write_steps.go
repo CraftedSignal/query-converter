@@ -12,7 +12,7 @@ import (
 const lineBreak = "\n| "
 
 // writeStep writes the stages of one source step, one line each.
-func writeStep(group []plan.Stage, w *emit.Writer, lost bool) (string, *emit.Cannot) {
+func writeStep(group []plan.Stage, w *emit.Writer, lost bool, refused map[plan.Stage]bool) (string, *emit.Cannot) {
 	// A parse step of KQL is written back as it was, once for all its stages.
 	if at := group[0].Pos(); w.Query().Lang == plan.KQL && isParse(w.Query().Text, at) && sameSpan(group) {
 		return w.Text(at), nil
@@ -26,7 +26,7 @@ func writeStep(group []plan.Stage, w *emit.Writer, lost bool) (string, *emit.Can
 	plain := plainTimeNames(w.Query())
 	for _, st := range group {
 		c := newSpeller(w)
-		c.lost, c.plain = lost, plain[st]
+		c.lost, c.plain, c.refused = lost, plain[st], refused
 		out, no := c.stage(st)
 		if no == nil {
 			no = c.no
@@ -68,10 +68,7 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 	case *plan.Sort:
 		return line("sort by " + c.sortKeys(x.Keys))
 	case *plan.Limit:
-		if x.Tail {
-			return c.tail(x)
-		}
-		return line("take " + x.N)
+		return c.limit(x)
 	case *plan.Top:
 		// KQL top takes one key.
 		if len(x.Keys) != 1 && !c.own {
@@ -394,6 +391,27 @@ func (c *speller) perRow(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	return lines, nil
 }
 
+// limit writes the first or the last rows.
+func (c *speller) limit(x *plan.Limit) ([]string, *emit.Cannot) {
+	sequences := false
+	c.walkStages(func(stages []plan.Stage, i int, st plan.Stage) {
+		if st == plan.Stage(x) {
+			sequences = afterSequence(stages, i)
+		}
+	})
+	switch {
+	// After a step that was not written there are no sequences to order.
+	case sequences && !c.lost:
+		if c.w.Query().Lang == plan.EQL {
+			c.w.Note(x.Span, "assumed-definition", "The earliest and the most recent sequences are those by their last event: the pipe reference does not say by which event matches are ordered.")
+		}
+		return sequenceLimit(x.N, x.Tail, c.timeName(x.Span)), nil
+	case x.Tail:
+		return nil, emit.No(plan.NotMapped, whatTail)
+	}
+	return line("take " + x.N)
+}
+
 // dedupNumber counts the dedups up to and including x.
 func (c *speller) dedupNumber(x *plan.Dedup) int {
 	n, found := 0, 0
@@ -521,7 +539,7 @@ func (c *speller) agg(a plan.Agg) (string, *emit.Cannot) {
 		if len(a.Args) != 1 || a.Cond != nil {
 			return "", no
 		}
-		if _, ok := a.Args[0].(*plan.EventTime); !ok {
+		if !isEventTime(a.Args[0]) {
 			return "", no
 		}
 		if a.Fn == plan.AggEarliest {
@@ -577,6 +595,12 @@ func (c *speller) agg(a plan.Agg) (string, *emit.Cannot) {
 		c.w.Note(a.Span, "approximate-distinct", "KQL dcount estimates the number of distinct values.")
 	}
 	return call(name, args...)
+}
+
+// isEventTime reports whether e is the time of the event.
+func isEventTime(e plan.Expr) bool {
+	_, ok := e.(*plan.EventTime)
+	return ok
 }
 
 // dedup keeps one row for each combination of keys.

@@ -238,3 +238,52 @@ func TestBareNullNote(t *testing.T) {
 		}
 	}
 }
+
+// An order a query states stays stated: the five latest events, put back in
+// summarize keeps the rows without a key as one group (summarize operator),
+// which a dedup does not say: a note says so, where the key can be missing.
+func TestOneRowOfEachKeyNote(t *testing.T) {
+	for query, noted := range map[string]bool{
+		`T | summarize take_any(*) by k`:                                       true,
+		`T | summarize any(*) by k, j`:                                         true,
+		`T | where isnotempty(k) | summarize take_any(*) by k, j`:              true,
+		`T | where isnotempty(k) | summarize take_any(*) by k`:                 false,
+		`T | where isnotempty(k) and isnotempty(j) | summarize any(*) by k, j`: false,
+		`T | summarize arg_max(t, *) by k`:                                     false,
+		`T | distinct k`:                                                       false,
+	} {
+		q := Read(query)
+		got := slices.ContainsFunc(q.Notes, func(n plan.Note) bool { return n.Code == "missing-values" })
+		if got != noted {
+			t.Errorf("%s: noted %v, want %v: %v", query, got, noted, q.Notes)
+		}
+	}
+}
+
+// "isnotnull(x)" goes only where it stands alone beside "isnotempty(x)".
+func TestOnlyTheImpliedTestGoes(t *testing.T) {
+	text := Write(Read(`T | where isnotnull(x) < true and isnotempty(x) < true`)).Text
+	if !strings.Contains(text, "isnotnull(x) < true") {
+		t.Errorf("a condition is gone: %s", text)
+	}
+}
+
+// A column a step before reads or sorts by exists.
+func TestKeptValueNoteForAReadColumn(t *testing.T) {
+	for query, noted := range map[string]bool{
+		`index=a | sort 0 t | streamstats current=f last(x) as t by k | dedup 2 h`:   true,
+		`index=a | where y="1" | sort 0 t | streamstats current=f last(x) as y by k`: true,
+		`index=a | sort 0 t | streamstats current=f last(x) as y by k`:               false,
+	} {
+		notes := Write(spl.Read(query)).Notes
+		got := slices.ContainsFunc(notes, func(n plan.Note) bool {
+			return n.Code == "assumed-definition" && strings.Contains(n.Message, "current=f")
+		})
+		if got != noted {
+			t.Errorf("%s: noted %v, want %v: %v", query, got, noted, notes)
+		}
+	}
+}
+
+// EQL "head" returns the earliest matches and "tail" the most recent ones
+// (the EQL pipe reference): of sequences, those completed first and last.
