@@ -857,6 +857,24 @@ func TestAgree(t *testing.T) {
 		// records are returned, unless the source data is sorted."
 		{name: "the row with the greatest value is not any row", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 1`, target: plan.KQL, text: `T | take 1`, want: Differs},
 		{name: "the row with the greatest value is not the row with the smallest", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 5`, target: plan.KQL, text: `T | summarize arg_min(t, *) | take 5`, want: Differs},
+		// A query is the same query as itself: the order in which arg_max
+		// finds its row is one that the source states.
+		{name: "the row with the greatest value and one row of it, twice", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 1`, target: plan.KQL, text: `T | summarize arg_max(t, *) | take 1`, want: Same},
+		{name: "the row with the smallest value and three rows of it, twice", source: plan.KQL, query: `T | summarize arg_min(t, a) | take 3`, target: plan.KQL, text: `T | summarize arg_min(t, a) | take 3`, want: Same},
+		{name: "the row with the greatest value, tested and limited, twice", source: plan.KQL, query: `T | summarize arg_max(t, *) | where a == 1 | take 1`, target: plan.KQL, text: `T | summarize arg_max(t, *) | where a == 1 | take 1`, want: Same},
+		{name: "the row with the greatest value of any five rows, twice", source: plan.KQL, query: `T | take 5 | summarize arg_max(t, *)`, target: plan.KQL, text: `T | take 5 | summarize arg_max(t, *)`, want: Same},
+		{name: "the row with the greatest value in a union, twice", source: plan.KQL, query: `T | union (U | summarize arg_max(t, *)) | take 3`, target: plan.KQL, text: `T | union (U | summarize arg_max(t, *)) | take 3`, want: Same},
+		{name: "the row with the greatest value in a list of values, twice", source: plan.KQL, query: `T | where a in ((U | summarize arg_max(t, a) | project a)) | take 1`, target: plan.KQL, text: `T | where a in ((U | summarize arg_max(t, a) | project a)) | take 1`, want: Same},
+		{name: "the row with the greatest value under a name, twice", source: plan.KQL, query: `let m = U | summarize arg_max(t, *); T | join kind=inner (m) on k | take 10`, target: plan.KQL, text: `let m = U | summarize arg_max(t, *); T | join kind=inner (m) on k | take 10`, want: Same},
+		// The latest row of every key is found in an order that ends with
+		// the groups: one of those rows is any of them.
+		{name: "any one of the latest rows per key, or the one of them with the greatest value", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | take 1`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | summarize arg_max(x, *)`, want: Same},
+		{name: "the one of the latest rows per key with the greatest value is not any one of them", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | summarize arg_max(x, *)`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | take 1`, want: Differs},
+		// Splunk on sort: a minus sign before a field sorts in descending
+		// order, and head keeps the first results: the first row of such a
+		// sort is the row with the greatest value.
+		{name: "the row with the greatest value, as the first row of a sort", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 5`, target: plan.SPL, text: `search index=a | sort 0 -t | head 1 | head 5`, want: Same},
+		{name: "the row with the greatest value of any five rows, as the first row of a sort of the first five", source: plan.KQL, query: `T | take 5 | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | head 5 | sort 0 -t | head 1`, want: Same},
 		// Splunk on join: "By default, only the first row of the subsearch
 		// that matches a row of the main search is returned." A subsearch
 		// with one row for every k has one row to return for a k, with a
@@ -867,6 +885,28 @@ func TestAgree(t *testing.T) {
 		// behind its name (the leftouter page: Key, Value1, Key1, Value2).
 		{name: "the key of the other side that a Kusto join lists by itself, stated in the result", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k]`, want: Same},
 		{name: "a copy of the key under another name is another column", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k2=k]`, want: Differs},
+		// The column is one that the Kusto query lists by itself: a query
+		// of another language may state it. A Kusto query that states the
+		// copy itself has a step more, and a column more.
+		{name: "a copy of the key that one of two Kusto queries states itself", source: plan.KQL, query: `T | join kind=inner (U | extend k1 = k) on k`, target: plan.KQL, text: `T | join kind=inner (U) on k`, want: Differs},
+		{name: "a copy of the key that the other of two Kusto queries states itself", source: plan.KQL, query: `T | join kind=inner (U) on k`, target: plan.KQL, text: `T | join kind=inner (U | extend k1 = k) on k`, want: Differs},
+		{name: "a copy of the key that the Kusto source states itself, stated in the result", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v | extend k1 = k) on k`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k]`, want: Same},
+		{name: "a copy of the key that the Kusto source states itself, missing in the result", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v | extend k1 = k) on k`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v]`, want: Differs},
+		{name: "a copy of the key stated in the source, listed by the Kusto result by itself", source: plan.SPL, query: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k]`, target: plan.KQL, text: `T | project k, a | join kind=inner (U | project k, v) on k`, want: Same},
+		{name: "a copy of the key stated in the source and in the Kusto result", source: plan.SPL, query: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k]`, target: plan.KQL, text: `T | project k, a | join kind=inner (U | project k, v | extend k1 = k) on k`, want: Same},
+		// Splunk on join, overwrite: fields that "have the same name,
+		// indicates whether fields from the subsearch results overwrite the
+		// fields from the main search results", "Default: true". The copy
+		// replaces the value the search gave k1; the Kusto query keeps it.
+		{name: "a copy of the key over a column made before the join is another value under that name", source: plan.SPL, query: `index=a | eval k1="x" | join type=inner max=0 k [search index=b | eval k1=k]`, target: plan.KQL, text: `T | extend k1 = "x" | join kind=inner (U) on k`, want: Differs},
+		// Kusto on the join flavours: rightouter "Returns all the records
+		// from the right side and only matching records from the left
+		// side", fullouter all records of both sides, rightanti the records
+		// of the right side that match none of the left. The group of the
+		// rows without a key is such a record.
+		{name: "the group without a key in a right outer join, and no such group", source: plan.KQL, query: `T | join kind=rightouter (U | summarize arg_max(t, *) by k) on k`, target: plan.KQL, text: `T | join kind=rightouter (U | where isnotempty(k) | summarize arg_max(t, *) by k) on k`, want: Differs},
+		{name: "the group without a key in a full outer join, and no such group", source: plan.KQL, query: `T | join kind=fullouter (U | summarize arg_max(t, *) by k) on k`, target: plan.KQL, text: `T | join kind=fullouter (U | where isnotempty(k) | summarize arg_max(t, *) by k) on k`, want: Differs},
+		{name: "the group without a key in a right anti join, and no such group", source: plan.KQL, query: `T | join kind=rightanti (U | summarize arg_max(t, *) by k) on k`, target: plan.KQL, text: `T | join kind=rightanti (U | where isnotempty(k) | summarize arg_max(t, *) by k) on k`, want: Differs},
 		{name: "five events in search order are not any five", source: plan.SPL, query: `search a=1 | head 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "five entries in the log's order are not any five", source: plan.LEQL, query: `where(a = 1) limit(5)`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},

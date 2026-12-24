@@ -551,16 +551,23 @@ func Defines(st Stage) (names []string, all bool) {
 // is not, or not everywhere, a field of the source. It does not look at where
 // in the query the name is read.
 func Makes(q *Query, name string) bool {
-	for _, p := range Pipelines(q) {
+	return madeBeside(Pipelines(q), name, nil)
+}
+
+// madeBeside reports whether a step of the pipelines other than one makes,
+// replaces, renames or removes the column a field name reads.
+func madeBeside(pipelines []*Pipeline, name string, but Stage) bool {
+	for _, p := range pipelines {
 		for _, st := range p.Stages {
+			if st == but {
+				continue
+			}
 			names, _ := Defines(st)
 			for _, o := range outputs(st) {
 				names = append(names, o.name)
 			}
-			for _, made := range names {
-				if Under(name, made) {
-					return true
-				}
+			if slices.ContainsFunc(names, func(made string) bool { return Under(name, made) }) {
+				return true
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -72,13 +73,14 @@ const differenceRunes = 400
 // of its own for it is written with the source's name (Query.TimeField),
 // which its reader takes for any other field. And a join of Kusto returns
 // "All columns from both tables, including the matching keys", the key of
-// the other side under its name with a 1 behind it: where one of the two is
-// KQL, a copy of a key under that name that no step names is a column both
-// list (plan.Loose.KeyCopies).
+// the other side under its name with a 1 behind it: a query of another
+// language that states a copy of a key under that name, which no step names,
+// lists the column that the Kusto query lists by itself
+// (plan.Loose.KeyCopies, the lens of the query that is not Kusto's).
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
 	kusto := q.Lang == plan.KQL || back.Lang == plan.KQL
-	loose := plan.Loose{Empty: kusto, KeyCopies: kusto, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), AnyOrder: unordered(q.Lang), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
+	loose := plan.Loose{Empty: kusto, KeyCopies: q.Lang == plan.KQL && back.Lang != plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), AnyOrder: unordered(q.Lang), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -119,10 +121,12 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 	}
 	// What the result may add is no leave to drop the same from the source:
 	// a count it asks for, the order in which it finds the row with the
-	// greatest value.
+	// greatest value. And the copy of a key is left out of the query that
+	// is not Kusto's, here the source where the result is Kusto's.
 	asked := loose
 	asked.Counted = false
 	asked.Unordered = false
+	asked.KeyCopies = back.Lang == plan.KQL && q.Lang != plan.KQL
 	want, got := plan.CanonBoth(source, result, asked, loose)
 	if want == got {
 		return Same, ""
@@ -143,10 +147,8 @@ func placesNulls(q *plan.Query) bool {
 			case *plan.Top:
 				keys = x.Keys
 			case *plan.Aggregate:
-				for _, a := range x.Aggs {
-					if a.Fn == plan.AggArgMax || a.Fn == plan.AggArgMin {
-						return true
-					}
+				if findsRow(x) {
+					return true
 				}
 			}
 			for _, key := range keys {
@@ -185,7 +187,9 @@ func takesAnyRow(q *plan.Query) bool {
 func unordered(lang string) bool { return lang == plan.KQL }
 
 // ordered reports whether a query states an order of rows anywhere: it
-// sorts, keeps the first rows of a sort or keeps the last rows.
+// sorts, keeps the first rows of a sort or keeps the last rows, or it finds
+// the row with the greatest or the smallest value of all rows, which is the
+// first row of an order (the canonical form writes it so).
 func ordered(q *plan.Query) bool {
 	for _, p := range plan.Pipelines(q) {
 		for _, st := range p.Stages {
@@ -196,10 +200,20 @@ func ordered(q *plan.Query) bool {
 				if x.Tail {
 					return true
 				}
+			case *plan.Aggregate:
+				if len(x.Keys) == 0 && findsRow(x) {
+					return true
+				}
 			}
 		}
 	}
 	return false
+}
+
+// findsRow reports whether an aggregation asks for the row with the greatest
+// or the smallest value.
+func findsRow(agg *plan.Aggregate) bool {
+	return slices.ContainsFunc(agg.Aggs, func(a plan.Agg) bool { return a.Fn == plan.AggArgMax || a.Fn == plan.AggArgMin })
 }
 
 // limits reports whether a query keeps only so many rows somewhere.

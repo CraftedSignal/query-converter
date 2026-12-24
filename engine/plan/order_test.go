@@ -46,6 +46,10 @@ func TestCanonBoth(t *testing.T) {
 		return keep(&Match{Kind: Regex, X: F("p"), Pattern: Str(pattern), Full: true})
 	}
 	pair := &Sequence{Ordered: true, Steps: []SeqStep{{Cond: &Cmp{Op: Eq, L: F("a"), R: Str("x")}}, {Cond: &Cmp{Op: Eq, L: F("a"), R: Str("y")}}}}
+	// greatest, smallest: the row with the greatest value of t, or the
+	// smallest, of all rows.
+	greatest := &Aggregate{Aggs: []Agg{{Name: "t", Fn: AggArgMax, Native: "arg_max", Args: []Expr{F("t"), &Star{}}}}}
+	smallest := &Aggregate{Aggs: []Agg{{Name: "t", Fn: AggArgMin, Native: "arg_min", Args: []Expr{F("t"), &Star{}}}}}
 	// free: the source's language gives its rows no order of their own.
 	free := Loose{AnyOrder: true}
 	// unionOf: the rows of several queries, and steps behind them.
@@ -226,6 +230,33 @@ func TestCanonBoth(t *testing.T) {
 		// The first five by a, listed by a, and the same five listed by b.
 		{"the first five by one field, and the same five listed by another",
 			one(&Top{N: "5", Keys: []SortKey{{Value: F("a")}}}), one(&Top{N: "5", Keys: []SortKey{{Value: F("a")}}}, by("b")), free, free, false},
+		// --- The first rows of a sort (Top) are rows that a limit takes: a
+		// result may say which rows where its source takes any, for this
+		// limit alone. Another step of the source may find its row in an
+		// order (the row with the greatest value), and that one stays.
+		{"free: any five rows, and the first five of a sort",
+			one(is("a", "x"), five), one(is("a", "x"), &Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}), free, free, true},
+		{"any five rows of a source with an order of its own, and the first five of a sort",
+			one(is("a", "x"), five), one(is("a", "x"), &Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}), Loose{}, Loose{}, false},
+		{"free: the first five of a sort, and any five rows",
+			one(is("a", "x"), &Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}), one(is("a", "x"), five), free, free, false},
+		{"free: any five rows, and the first five of a sort listed in another order",
+			one(is("a", "x"), five),
+			one(is("a", "x"), &Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}, &Sort{Keys: []SortKey{{Value: &EventTime{}}}}), free, free, true},
+		// The source lists its five rows by a: the result lists them by b.
+		{"free: any five rows listed by one field, and the first five of a sort listed by that field and then by another",
+			one(five, by("a")), one(&Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}, by("a"), by("b")), free, free, false},
+		{"free: the first five of one sort, and of another",
+			one(&Top{N: "5", Keys: []SortKey{{Value: F("a")}}}), one(&Top{N: "5", Keys: []SortKey{{Value: F("b")}}}), free, free, false},
+		{"free: the row with the greatest value of any five rows, and of the first five of a sort",
+			one(five, greatest), one(&Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}, greatest), free, free, true},
+		{"free: the row with the greatest value of any five rows, and any row of the first five of a sort",
+			one(five, greatest), one(&Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}, &Limit{N: "1"}), free, free, false},
+		{"free: the row with the greatest value of any five rows, and the row with the smallest of the first five",
+			one(five, greatest), one(&Top{N: "5", Keys: []SortKey{{Value: &EventTime{}, Desc: true}}}, smallest), free, free, false},
+		{"free: any five of the first three of a sort, and the first five of the first three of that sort",
+			one(&Top{N: "3", Keys: []SortKey{{Value: F("a")}}}, with(is("a", "x")), five),
+			one(&Top{N: "3", Keys: []SortKey{{Value: F("a")}}}, with(is("a", "x")), &Top{N: "5", Keys: []SortKey{{Value: F("b")}}}), free, free, false},
 		// --- Another difference stays one, sorted or not.
 		{"another test, and a sort",
 			one(is("a", "x")), one(is("a", "y"), by("b")), free, free, false},
@@ -346,6 +377,16 @@ func TestOrderEnds(t *testing.T) {
 	perKey := func(more ...Key) Stage {
 		return &Aggregate{Keys: append([]Key{{Name: "k"}}, more...), Aggs: []Agg{{Name: "n", Fn: AggCount, Native: "count"}}}
 	}
+	// sideOf: a join of a kind with the other side given.
+	sideOf := func(kind JoinKind, right ...Stage) Stage {
+		return &Join{Kind: kind, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(right...)}
+	}
+	// perKeyOrNone: one row for every k, and one for the rows without k.
+	perKeyOrNone := func() Stage {
+		return &Aggregate{KeepMissing: true, Keys: []Key{{Name: "k"}}, Aggs: []Agg{{Name: "n", Fn: AggCount, Native: "count"}}}
+	}
+	// firstOrNone: the first row of every key, and every row without one.
+	firstOrNone := func(key string) Stage { return &Dedup{Keys: []Expr{F(key)}, KeepMissing: true} }
 	// asText: a column whose value is kept as text, which may read the
 	// rows around.
 	asText := func() Stage {
@@ -583,6 +624,35 @@ func TestOrderEnds(t *testing.T) {
 			one(rightOf(true, perKey(Key{Name: "y"}))), one(rightOf(false, perKey(Key{Name: "y"}))), Loose{}, false},
 		{"every match of a side with several rows per key, and of its first rows per key",
 			one(rightOf(false, perKey(Key{Name: "y"}))), one(rightOf(false, perKey(Key{Name: "y"}), firstOf("k"))), Loose{}, false},
+
+		// --- A join that returns the rows of the other side that match
+		// nothing returns the rows without a key among them (Kusto on
+		// rightouter: "Returns all the records from the right side and only
+		// matching records from the left side"): a step that drops those
+		// rows there drops rows of the result. Where only rows with a
+		// match count, a row without a key is none of them.
+		{"the first rows per key of a side with one row per key and one without a key, in a right outer join",
+			one(sideOf(JoinRightOuter, perKeyOrNone(), firstOf("k"))), one(sideOf(JoinRightOuter, perKeyOrNone())), Loose{}, false},
+		{"the same in a full outer join",
+			one(sideOf(JoinFullOuter, perKeyOrNone(), firstOf("k"))), one(sideOf(JoinFullOuter, perKeyOrNone())), Loose{}, false},
+		{"the same in a right anti join",
+			one(sideOf(JoinRightAnti, perKeyOrNone(), firstOf("k"))), one(sideOf(JoinRightAnti, perKeyOrNone())), Loose{}, false},
+		{"the same in an inner join",
+			one(sideOf(JoinInner, perKeyOrNone(), firstOf("k"))), one(sideOf(JoinInner, perKeyOrNone())), Loose{}, true},
+		{"the same in a left outer join",
+			one(sideOf(JoinLeftOuter, perKeyOrNone(), firstOf("k"))), one(sideOf(JoinLeftOuter, perKeyOrNone())), Loose{}, true},
+		{"the same in a right semi join, which returns the rows with a match",
+			one(sideOf(JoinRightSemi, perKeyOrNone(), firstOf("k"))), one(sideOf(JoinRightSemi, perKeyOrNone())), Loose{}, true},
+		{"the first rows per key with the rows without a key, and without them, in a right outer join",
+			one(sideOf(JoinRightOuter, firstOrNone("k"))), one(sideOf(JoinRightOuter, firstOf("k"))), Loose{}, false},
+		{"the same in a full outer join, kept or not",
+			one(sideOf(JoinFullOuter, firstOrNone("k"))), one(sideOf(JoinFullOuter, firstOf("k"))), Loose{}, false},
+		{"the same in a right anti join, kept or not",
+			one(sideOf(JoinRightAnti, firstOrNone("k"))), one(sideOf(JoinRightAnti, firstOf("k"))), Loose{}, false},
+		{"the same in an inner join, kept or not",
+			one(sideOf(JoinInner, firstOrNone("k"))), one(sideOf(JoinInner, firstOf("k"))), Loose{}, true},
+		{"the first rows per key that keep the rows without a key, of a side with one row per key, in a right outer join",
+			one(sideOf(JoinRightOuter, perKeyOrNone(), firstOrNone("k"))), one(sideOf(JoinRightOuter, perKeyOrNone())), Loose{}, true},
 
 		// --- A join that returns rows of the other side returns them in the
 		// order of that side, with one row for every key as with several.

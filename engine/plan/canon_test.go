@@ -1772,11 +1772,17 @@ func TestCanonKeepsItsInput(t *testing.T) {
 // A join of Kusto returns "All columns from both tables, including the
 // matching keys" (join operator, Returns), and lists the key of the other
 // side under the name of the key with a 1 behind it (leftouter page: Key,
-// Value1, Key1, Value2). So where one of two queries is Kusto's
-// (Loose.KeyCopies), a copy of the key under that name that no step names
-// is a column the other query lists as well: it is no difference. A copy
-// that a step reads is part of what the query computes, and so is a column
-// of any other name or value.
+// Value1, Key1, Value2). So a query of another language that states a copy
+// of the key under that name, which no step names, lists the column the
+// Kusto query lists by itself: it is no difference. Loose.KeyCopies is the
+// lens of the query that is not Kusto's. A copy that a step reads is part of
+// what the query computes, and so is a column of any other name or value.
+// A copy that the Kusto query states itself is a step of that query: the
+// other query has it too, or lacks a step. And a copy over a column that a
+// step made before is another value under that name, not one column more
+// (Splunk on join, overwrite: fields that "have the same name, indicates
+// whether fields from the subsearch results overwrite the fields from the
+// main search results", "Default: true").
 func TestKeyCopies(t *testing.T) {
 	bare := func(stages ...Stage) *Pipeline {
 		return &Pipeline{Source: &Source{Kind: SourceNone}, Stages: stages}
@@ -1794,66 +1800,90 @@ func TestKeyCopies(t *testing.T) {
 	}
 	q := func(stages ...Stage) *Query { return &Query{Root: bare(stages...)} }
 	noK1 := keep(&IsNull{X: F("k1")})
-	kusto := Loose{KeyCopies: true}
+	// kustos: the Kusto query, compared as it stands. other: the query of
+	// another language, whose copies of a key may be the column Kusto lists.
+	kustos, other := Loose{}, Loose{KeyCopies: true}
+	counted := &Aggregate{Keys: []Key{{Name: "k"}}, Aggs: []Agg{{Name: "k1", Fn: AggCount, Native: "count"}}}
 	cases := []struct {
 		name           string
 		source, result *Query
-		loose          Loose
+		asked, loose   Loose
 		same           bool
 	}{
 		{"the key of the other side listed as k1, or not",
 			q(join(JoinInner, "k", "k", cols("k", "v"))),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), kusto, true},
-		{"the same the other way round",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, true},
+		{"the copy stated in the source, and the Kusto result that lists it by itself",
 			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))),
-			q(join(JoinInner, "k", "k", cols("k", "v"))), kusto, true},
+			q(join(JoinInner, "k", "k", cols("k", "v"))), other, kustos, true},
+		{"a copy that the Kusto source states itself, and a result without it",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"))), kustos, other, false},
+		{"a copy that the Kusto source states itself, stated in the result",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, true},
+		{"a copy stated in the source and in the Kusto result",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), other, kustos, true},
+		{"a copy that one of two Kusto queries states itself",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"))), kustos, kustos, false},
+		{"a copy over a column that a step before the join made",
+			q(set("k1", "a"), join(JoinInner, "k", "k", cols("k", "v"))),
+			q(set("k1", "a"), join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, false},
+		{"a copy over a column that an aggregation before the join made",
+			q(counted, join(JoinInner, "k", "k", cols("k", "v"))),
+			q(counted, join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, false},
+		{"a copy over a column that a step of the other side made",
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "v"))),
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "v"), set("k1", "k"))), kustos, other, false},
 		{"the same where neither query is Kusto's",
 			q(join(JoinInner, "k", "k", cols("k", "v"))),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), Loose{}, false},
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"))), Loose{}, Loose{}, false},
 		{"a left join lists it too",
 			q(join(JoinLeftOuter, "k", "k", cols("k", "v"))),
-			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k"))), kusto, true},
+			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, true},
 		{"a right join lists it too",
 			q(join(JoinRightOuter, "k", "k", cols("k", "v"))),
-			q(join(JoinRightOuter, "k", "k", cols("k", "v"), set("k1", "k"))), kusto, true},
+			q(join(JoinRightOuter, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, true},
 		{"a full join lists it too",
 			q(join(JoinFullOuter, "k", "k", cols("k", "v"))),
-			q(join(JoinFullOuter, "k", "k", cols("k", "v"), set("k1", "k"))), kusto, true},
+			q(join(JoinFullOuter, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, true},
 		// A right semi join returns "All columns from the right table" and
 		// no key twice: a copy there is a column more.
 		{"a right semi join lists the other side alone",
 			q(join(JoinRightSemi, "k", "k", cols("k", "v"))),
-			q(join(JoinRightSemi, "k", "k", cols("k", "v"), set("k1", "k"))), kusto, false},
+			q(join(JoinRightSemi, "k", "k", cols("k", "v"), set("k1", "k"))), kustos, other, false},
 		{"a copy that a later test reads is computed, not only listed",
 			q(join(JoinLeftOuter, "k", "k", cols("k", "v")), noK1),
-			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k")), noK1), kusto, false},
+			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k")), noK1), kustos, other, false},
 		{"a copy that a later list of columns names",
 			q(join(JoinInner, "k", "k", cols("k", "v")), cols("k", "k1")),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")), cols("k", "k1")), kusto, false},
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k")), cols("k", "k1")), kustos, other, false},
 		{"a copy that both have and read",
 			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k")), noK1),
-			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k")), noK1), kusto, true},
+			q(join(JoinLeftOuter, "k", "k", cols("k", "v"), set("k1", "k")), noK1), kustos, other, true},
 		{"a copy under another name",
 			q(join(JoinInner, "k", "k", cols("k", "v"))),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("k2", "k"))), kusto, false},
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k2", "k"))), kustos, other, false},
 		{"a copy of a column that is no key",
 			q(join(JoinInner, "k", "k", cols("k", "v"))),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("v1", "v"))), kusto, false},
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("v1", "v"))), kustos, other, false},
 		{"a column named k1 with another value",
 			q(join(JoinInner, "k", "k", cols("k", "v"))),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "v"))), kusto, false},
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "v"))), kustos, other, false},
 		{"keys of two names: Kusto lists both as they are",
 			q(join(JoinInner, "a", "b", cols("b", "v"))),
-			q(join(JoinInner, "a", "b", cols("b", "v"), set("b1", "b"))), kusto, false},
+			q(join(JoinInner, "a", "b", cols("b", "v"), set("b1", "b"))), kustos, other, false},
 		{"a copy before the last step of the side",
 			q(join(JoinInner, "k", "k", cols("k", "v"), keep(&Cmp{Op: Eq, L: F("v"), R: Str("x")}))),
-			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"), keep(&Cmp{Op: Eq, L: F("k1"), R: Str("x")}))), kusto, false},
+			q(join(JoinInner, "k", "k", cols("k", "v"), set("k1", "k"), keep(&Cmp{Op: Eq, L: F("k1"), R: Str("x")}))), kustos, other, false},
 		{"a copy on the main side is a column of the query",
 			q(cols("k", "a"), join(JoinInner, "k", "k", cols("k", "v"))),
-			q(cols("k", "a"), set("k1", "k"), join(JoinInner, "k", "k", cols("k", "v"))), kusto, false},
+			q(cols("k", "a"), set("k1", "k"), join(JoinInner, "k", "k", cols("k", "v"))), kustos, other, false},
 	}
 	for _, c := range cases {
-		want, got := CanonBoth(c.source, c.result, c.loose, c.loose)
+		want, got := CanonBoth(c.source, c.result, c.asked, c.loose)
 		if (want == got) != c.same {
 			t.Errorf("%s: same = %v, want %v\nsource: %s\nresult: %s", c.name, want == got, c.same, want, got)
 		}

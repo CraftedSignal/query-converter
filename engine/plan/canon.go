@@ -28,10 +28,11 @@ type Loose struct {
 	// Order: where rows without a sort key go, and whether the values a step
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
-	// KeyCopies: one of the two queries is Kusto's, whose join lists the
-	// key of the other side as the key's name with a 1 behind it. A copy
-	// of a key under that name, as the last step of the other side, is
-	// left out where no step names it. See keyCopiesLeft.
+	// KeyCopies: the query is compared with one of Kusto, whose join lists
+	// the key of the other side as the key's name with a 1 behind it, and
+	// is not Kusto's itself. A copy of a key under that name, as the last
+	// step of the other side, is left out of it where no step names the
+	// copy and none makes a column of that name. See keyCopiesLeft.
 	KeyCopies bool
 	// OrderKept: the ends of an order that this query states (Unsorted, the
 	// row with the greatest value of a key) are left out: the other side
@@ -169,7 +170,8 @@ func Canon(q *Query, loose Loose) string { return Dump(canonical(q, loose)) }
 // not known to be the rows of the result's.
 //
 // Where the two forms differ, sorts of the result are left out of the plan
-// as it was read, and the form is made of what is left: if the source is
+// as it was read (of the first rows of a sort, the sort: they are the first
+// rows then), and the form is made of what is left: if the source is
 // the same query as that, the result returns what the source asks for. A
 // sort stays where an order stated before it may still hold (it then
 // replaces an order, it does not add one). The other way round is a
@@ -180,8 +182,28 @@ func Canon(q *Query, loose Loose) string { return Dump(canonical(q, loose)) }
 // and where that differs, with the ends of its orders left out. An order
 // that the result ends and its source keeps stays a difference.
 //
+// A copy of a join key that a query of another language states is the column
+// a Kusto join lists by itself (Loose.KeyCopies, set for the query that is
+// not Kusto's). The Kusto query may state that copy itself, as a step of its
+// own: where the forms differ with the copies left out, the two queries are
+// compared with every copy as it stands.
+//
 // When the forms stay different, got is the form of the result as it stands.
 func CanonBoth(source, result *Query, asked, loose Loose) (want, got string) {
+	want, got = canonEither(source, result, asked, loose)
+	if want == got || !asked.KeyCopies && !loose.KeyCopies {
+		return want, got
+	}
+	asked.KeyCopies, loose.KeyCopies = false, false
+	if w, g := canonEither(source, result, asked, loose); w == g {
+		return w, g
+	}
+	return want, got
+}
+
+// canonEither is CanonBoth for one reading of the copies of join keys: the
+// source as it stands, or with the ends of its orders left out.
+func canonEither(source, result *Query, asked, loose Loose) (want, got string) {
 	want, got = canonBoth(source, result, asked, loose)
 	if want == got {
 		return want, got
@@ -217,12 +239,14 @@ func canonBoth(source, result *Query, asked, loose Loose) (want, got string) {
 // Pipelines lists them, and its step in that pipeline.
 type sortPlace struct{ pipeline, stage int }
 
-// sortPlaces returns the places of the sorts of q.
+// sortPlaces returns the places of the sorts of q: a sort, and the first
+// rows of a sort (Top).
 func sortPlaces(q *Query) []sortPlace {
 	var out []sortPlace
 	for n, p := range Pipelines(q) {
 		for i, st := range p.Stages {
-			if _, ok := st.(*Sort); ok {
+			switch st.(type) {
+			case *Sort, *Top:
 				out = append(out, sortPlace{n, i})
 			}
 		}
@@ -261,23 +285,32 @@ func choices(n int) [][]int {
 // withoutSorts returns a copy of q without the chosen of its sorts, or nil
 // when one of them may not be left out: the source states an order somewhere
 // (stated) and one may be stated before the sort, or a step reads its order
-// and the source has an order of its own (anyOrder says it has none).
+// and the source has an order of its own (anyOrder says it has none). The
+// first rows of a sort without the sort are the first rows: the limit stays
+// and reads the order.
 func withoutSorts(q *Query, places []sortPlace, chosen []int, stated, anyOrder bool) *Query {
 	out := Copy(q)
 	pipelines := Pipelines(out)
 	// From the last step of a pipeline to the first, so that the steps
 	// before keep their numbers.
+	limited := make([]bool, len(chosen))
 	for n := len(chosen) - 1; n >= 0; n-- {
 		at := places[chosen[n]]
 		p := pipelines[at.pipeline]
+		if top, ok := p.Stages[at.stage].(*Top); ok {
+			p.Stages[at.stage], limited[n] = &Limit{Span: top.Span, N: top.N}, true
+			continue
+		}
 		p.Stages = slices.Delete(p.Stages, at.stage, at.stage+1)
 	}
 	left := map[int]int{}
-	for _, n := range chosen {
-		at := places[n]
+	for n, place := range chosen {
+		at := places[place]
 		p := pipelines[at.pipeline]
 		stage := at.stage - left[at.pipeline]
-		left[at.pipeline]++
+		if !limited[n] {
+			left[at.pipeline]++
+		}
 		if stated && orderStated(out, p, stage) {
 			return nil
 		}
@@ -543,8 +576,9 @@ func canonical(q *Query, loose Loose) *Query {
 // keyCopiesLeft returns q without the copies of join keys that only list a
 // column (Loose.KeyCopies): the last step of the other side of a join that
 // returns both sides assigns the name of a key with a 1 behind it from that
-// key, the key has one name on both sides, and no step of the query names
-// the copy.
+// key, the key has one name on both sides, no step of the query names the
+// copy, and no other step makes a column of that name: a copy over such a
+// column is another value under the name, not a column more.
 func keyCopiesLeft(q *Query) *Query {
 	out := Copy(q)
 	pipelines := Pipelines(out)
@@ -561,7 +595,8 @@ func keyCopiesLeft(q *Query) *Query {
 			}
 			listed := func(set Assign) bool {
 				from, ok := set.Value.(*Field)
-				return ok && set.Name == from.Name+"1" && slices.Contains(join.Keys, JoinKey{Left: from.Name, Right: from.Name}) && !mentions(pipelines, set.Name)
+				return ok && set.Name == from.Name+"1" && slices.Contains(join.Keys, JoinKey{Left: from.Name, Right: from.Name}) &&
+					!mentions(pipelines, set.Name) && !madeBeside(pipelines, set.Name, copies)
 			}
 			sets := slices.DeleteFunc(slices.Clone(copies.Sets), listed)
 			switch {
@@ -994,18 +1029,26 @@ func (c *canon) stage(st Stage) []Stage {
 			// nothing then.
 			last := unended(x.Right.Stages)
 			unique := false
+			// A join that returns the rows of this side that match nothing
+			// returns its rows without a key among them: there it counts
+			// whether a step keeps those rows.
+			unmatched := x.Kind == JoinRightOuter || x.Kind == JoinFullOuter || x.Kind == JoinRightAnti
+			dropsRows := false
 			if n := len(last); n > 0 {
 				if d, ok := last[n-1].(*Dedup); ok {
 					same := *d
 					same.KeepMissing = false
-					if unique = DumpStage(&same) == DumpStage(once); unique {
+					unique = DumpStage(&same) == DumpStage(once)
+					dropsRows = unique && unmatched && !d.KeepMissing
+					if unique && !unmatched {
 						d.KeepMissing = false
 					}
 				}
 			}
 			// The first row of every key of a side that has one row for
-			// every key before that step is every row of it.
-			if n := len(last); unique && oneMatch(&Join{Keys: x.Keys, Right: &Pipeline{Stages: last[:n-1]}}) {
+			// every key before that step is every row of it, but for the
+			// rows without a key that the step drops.
+			if n := len(last); unique && !dropsRows && oneMatch(&Join{Keys: x.Keys, Right: &Pipeline{Stages: last[:n-1]}}) {
 				again := last[n-1]
 				x.Right.Stages = slices.DeleteFunc(slices.Clone(x.Right.Stages), func(st Stage) bool { return st == again })
 				last, unique = last[:n-1:n-1], false
