@@ -700,3 +700,21 @@ filter (eq $a 1)
 sort [$c asc nulls-last]
 aggregate per-row keep-missing by [b] [count=count()]
 dedup keep-missing [$b]
+
+@@ case: head then tail after a sequence is the later of the two earliest
+sequence by h [any where a == 1] [any where a == 2] | head 2 | tail 1
+@@ plan
+eql
+source none
+sequence by [h] [(eq $a 1)] [(eq $a 2)]
+limit 2
+limit tail 1
+
+@@ case: tail then head after a sequence is the earliest two of the five latest
+sequence by h [any where a == 1] [any where a == 2] | tail 5 | head 2
+@@ plan
+eql
+source none
+sequence by [h] [(eq $a 1)] [(eq $a 2)]
+limit tail 5
+limit 2

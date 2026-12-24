@@ -127,7 +127,11 @@ func orderAfter(lang string, stages []plan.Stage) timeOrder {
 	order := defaultOrder(lang)
 	for _, stage := range stages {
 		switch st := stage.(type) {
-		case *plan.Filter, *plan.Sequence, *plan.Limit, *plan.Dedup, *plan.Extend, *plan.Project:
+		case *plan.Sequence:
+			// The plan form of a limit on sequences: the first and the last
+			// by time, whatever the language lists first.
+			order = ascending
+		case *plan.Filter, *plan.Limit, *plan.Dedup, *plan.Extend, *plan.Project:
 		case *plan.Aggregate:
 			// eventstats and unique_count keep the events and their order.
 			if st.Scope != plan.PerRow || lang != plan.EQL && lang != plan.SPL {
@@ -143,6 +147,31 @@ func orderAfter(lang string, stages []plan.Stage) timeOrder {
 	}
 	return order
 }
+
+// limitsSequences reports whether a limit after these stages picks sequences
+// by their place in time.
+func limitsSequences(stages []plan.Stage) bool {
+	found := false
+	for _, stage := range stages {
+		switch st := stage.(type) {
+		case *plan.Sequence:
+			found = true
+		case *plan.Filter, *plan.Limit, *plan.Dedup:
+		case *plan.Aggregate:
+			// unique_count keeps the sequences.
+			found = found && st.Scope == plan.PerRow
+		default:
+			found = false
+		}
+	}
+	return found
+}
+
+// sequenceLimitNote: "head" returns sequences "starting with the earliest
+// matches" and "tail" "starting with the most recent matches" (the EQL pipe
+// reference). Neither it, the syntax reference nor the search API says which
+// event of a sequence places it.
+const sequenceLimitNote = "Elastic does not say which event of a sequence decides its place among the sequences head and tail take; it is taken to be its last event."
 
 // endOf names the pipe that keeps the first rows, or the last ones, of rows in
 // this order: "head" keeps the earliest events and "tail" the latest. Where
@@ -605,6 +634,9 @@ func (w *writer) pipe(group, done []plan.Stage) (string, int, *emit.Cannot) {
 			}
 			name = end
 			w.ordered(st.Span, order)
+			if limitsSequences(done) {
+				w.note(st.Span, plan.NoteSequenceMatching, sequenceLimitNote)
+			}
 		}
 		return one(name+" "+st.N, nil)
 	case *plan.Filter:

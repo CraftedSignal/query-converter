@@ -81,6 +81,9 @@ func (r *reader) pipe(toks []token, later [][]token) {
 				}
 				return
 			}
+			if limitsSequences(r.q.Root.Stages) {
+				r.say(at, plan.NoteSequenceMatching, sequenceLimitNote)
+			}
 			r.add(&plan.Limit{Span: at, N: args[0].text, Tail: name == "tail"})
 			return
 		}

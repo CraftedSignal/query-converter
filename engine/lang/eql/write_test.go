@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craftedsignal/query-converter/engine/lang/eql"
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
@@ -187,6 +188,62 @@ func TestUniqueKeepsTheEarliestInSPL(t *testing.T) {
 		at, dedup := strings.Index(out.Text, "| sort 0 _time"), strings.Index(out.Text, "| dedup b")
 		if at < 0 || dedup < at {
 			t.Errorf("%s: no time order before the dedup\n%s", q, out.Text)
+		}
+	}
+}
+
+const twoSteps = "sequence by h [any where a == 1] [any where a == 2]"
+
+// lastEventNote is what the note on a limit of sequences says.
+const lastEventNote = "last event"
+
+func sequenceNoted(notes []plan.Note) bool {
+	return slices.ContainsFunc(notes, func(n plan.Note) bool {
+		return n.Code == plan.NoteSequenceMatching && strings.Contains(n.Message, lastEventNote)
+	})
+}
+
+// Elastic says "head" starts "with the earliest matches" and "tail" "with the
+// most recent matches", and not which event of a sequence places it. The
+// reader takes its last event and says so wherever a pipe picks sequences.
+func TestSequenceLimitIsNoted(t *testing.T) {
+	for query, want := range map[string]bool{
+		twoSteps + " | head 2":                 true,
+		twoSteps + " | tail 2":                 true,
+		twoSteps + " | filter b == 1 | tail 2": true,
+		twoSteps + " | unique b | head 2":      true,
+		twoSteps + " | head 2 | tail 1":        true,
+		twoSteps:                               false,
+		twoSteps + " | sort b | head 2":        false,
+		twoSteps + " | count b | head 2":       false,
+		"any where a == 1 | head 2":            false,
+		"any where a == 1 | unique b | tail 2": false,
+	} {
+		if got := sequenceNoted(eql.Read(query).Notes); got != want {
+			t.Errorf("%s: noted %v, want %v", query, got, want)
+		}
+	}
+}
+
+// A limit on sequences keeps its end whatever language the plan came from:
+// the plan form takes the first, or the last, sequences by time.
+func TestSequenceLimitKeepsItsEnd(t *testing.T) {
+	for _, lang := range []string{plan.EQL, plan.KQL, plan.SPL, plan.LEQL} {
+		for _, pipes := range []string{"head 2", "tail 2", "head 2\n| tail 1", "tail 5\n| head 2"} {
+			q := eql.Read(twoSteps + " | " + strings.ReplaceAll(pipes, "\n", " "))
+			q.Lang, q.Notes = lang, nil
+			res := eql.Write(q)
+			got := res.Text
+			if at := strings.Index(got, "]"); at >= 0 {
+				got = strings.Join(strings.Fields(got[strings.LastIndex(got, "]")+1:]), " ")
+			}
+			want := strings.Join(strings.Fields("| "+pipes), " ")
+			if got != want || res.Lossy() {
+				t.Errorf("%s %q: pipes %q, want %q\n%s", lang, pipes, got, want, res.Text)
+			}
+			if lang != plan.EQL && !sequenceNoted(res.Notes) {
+				t.Errorf("%s %q: the writer does not note the limit", lang, pipes)
+			}
 		}
 	}
 }
