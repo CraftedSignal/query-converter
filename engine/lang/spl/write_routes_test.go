@@ -382,3 +382,34 @@ func TestWriteAntiJoinComputedKey(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteAfterSequenceCount checks the steps behind a count of transactions.
+// The count is one row, no transaction any more: the steps are written as they
+// are behind any other count.
+func TestWriteAfterSequenceCount(t *testing.T) {
+	const transaction = `index=x (a=1) OR (a=2) | transaction h startswith=eval(a=1) endswith=eval(a=2) | stats count | `
+	for _, steps := range []string{
+		"where count>1", "eval x=count", "where x=1", "rename count as n", "sort count", "table count", "where count>1 | head 2",
+		"head 2 | where count>1", "eval x=count | stats sum(x) as s | where s>1",
+		// A step kept as text there is kept by itself, as behind any count.
+		"unknowncommand z", "unknowncommand z | where count>1",
+	} {
+		_, want, _ := strings.Cut(spl.Write(spl.Read("index=x | stats count | "+steps)).Text, "stats count")
+		out := translate.Translate(plan.SPL, plan.SPL, transaction+steps, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction h ") || !strings.HasSuffix(out.Text, want) {
+			t.Errorf("%s: self-check %q, want at the end %s\n%s", steps, out.SelfCheck, want, out.Text)
+		}
+	}
+	// The same from a sequence of EQL.
+	const two = "sequence by host [any where x == 1] [any where y == 2] "
+	for steps, want := range map[string]string{
+		"| count | filter count > 1":          "| where count > 1",
+		"| head 5 | count | filter count > 1": "| where count > 1",
+		"| count | filter count > 1 | head 2": "| where count > 1\n| head 2",
+	} {
+		out := translate.Translate(plan.EQL, plan.SPL, two+steps, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction host") || !strings.HasSuffix(out.Text, want) {
+			t.Errorf("%s: self-check %q, want at the end %s\n%s", steps, out.SelfCheck, want, out.Text)
+		}
+	}
+}

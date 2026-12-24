@@ -110,22 +110,22 @@ func (r *reader) afterSequence(stages []plan.Stage, end int, by []string) (out [
 	if limits, drop, n := lastEventLimits(stages); n > 0 {
 		out, end, stages = limits, drop, stages[n:]
 	}
-	// counted rows are no transactions any more; carried steps take what the
-	// ones before them leave.
+	// counted rows are no transactions any more, and what follows is read as
+	// behind any count; carried steps take what the ones before them leave.
 	counted, carried := false, false
 	for _, st := range stages {
 		o, kept := st.(*plan.Opaque)
 		switch {
+		case counted:
+			out = append(out, st)
 		case kept && o.Carrier:
 			carried = true
 			out = append(out, st)
-		case carried || !counted && ordersOrLimits(st):
+		case carried || ordersOrLimits(st):
 			carried = true
 			out = r.kept(out, st)
 		case countsRows(st):
 			counted = true
-			out = append(out, st)
-		case counted:
 			out = append(out, st)
 		default:
 			return nil, end, false

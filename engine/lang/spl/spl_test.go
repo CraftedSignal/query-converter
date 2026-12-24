@@ -68,8 +68,8 @@ func TestWriteStable(t *testing.T) {
 func TestReadLimitNote(t *testing.T) {
 	for q, want := range map[string]bool{
 		`index=a | stats count by host | head 2`: true,
-		// A tail there is carried, and a carried step takes no rows.
-		`index=a | stats count by host | tail 2`: false,
+		`index=a | stats count by host | tail 2`: true,
+		`| inputlookup l.csv | tail 3`:           true,
 		`index=a | head 2`:                       false,
 		`index=a | sort 0 x | head 2`:            false,
 	} {
@@ -183,12 +183,24 @@ func TestReadBracketSpace(t *testing.T) {
 	}
 }
 
-// TestReadUnwrittenTail checks that a tail that is carried has no note that a
-// limit was taken.
-func TestReadUnwrittenTail(t *testing.T) {
-	for _, n := range Read(`index=a | sort 0 bytes | eval bytes=0 | where x=1 | tail 3`).Notes {
-		if strings.Contains(n.Message, "limit is taken") {
-			t.Error(n.Message)
+// TestReadUnnamedLimit checks that a head and a tail behind a step that
+// changed the column of the order both say that the order has no name there: a
+// reader does not know whether a target writes the step.
+func TestReadUnnamedLimit(t *testing.T) {
+	for q, want := range map[string]bool{
+		`index=a | eval _time=0 | where x=1 | head 3`: true,
+		`index=a | eval _time=0 | where x=1 | tail 3`: true,
+		// The rows are still sorted: head takes the first of them, but tail
+		// counts from an end that no column names any more.
+		`index=a | sort 0 bytes | eval bytes=0 | where x=1 | head 3`: false,
+		`index=a | sort 0 bytes | eval bytes=0 | where x=1 | tail 3`: true,
+	} {
+		said := false
+		for _, n := range Read(q).Notes {
+			said = said || n.Code == "assumed-definition" && strings.Contains(n.Message, "without that order")
+		}
+		if said != want {
+			t.Errorf("%s: said is %v, want %v", q, said, want)
 		}
 	}
 }
@@ -213,8 +225,8 @@ func TestReadOrderNotes(t *testing.T) {
 		`index=a | join h [search index=b | stats count by h]`:        {"assumed-definition", "is not stated"},
 		`index=a | join h [search index=b | append [search index=c]]`: {"row-order", appended},
 		`index=a | join max=0 h [search index=b | stats count by h]`:  {},
-		`index=a | stats count by h | where count>1 | tail 3`:         {},
-		`index=a | append [search index=b] | tail 3`:                  {},
+		`index=a | stats count by h | where count>1 | tail 3`:         {"assumed-definition", "is not stated"},
+		`index=a | append [search index=b] | tail 3`:                  {"row-order", appended},
 		`index=a | append [search index=b] | sort 0 - x | head 3`:     {},
 	} {
 		var said []string
@@ -235,6 +247,65 @@ func TestReadCarriedLimitNote(t *testing.T) {
 	for _, n := range Read(`index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | head 2`).Notes {
 		if n.Code == "assumed-definition" {
 			t.Error(n.Message)
+		}
+	}
+}
+
+// TestReadFirstMatchOverwritten checks that the order a join takes its first
+// match in is said where a step wrote a column after it got a fixed value: the
+// rows of one key then differ. "By default, only the first row of the subsearch
+// that matches a row of the main search is returned."
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/join).
+func TestReadFirstMatchOverwritten(t *testing.T) {
+	const (
+		stated = "sort [$@time desc nulls-last]"
+		noted  = "is not stated"
+	)
+	for step, want := range map[string]string{
+		"rename x as y":                             stated,
+		`rex field=x "(?<y>[0-9]+)"`:                stated,
+		"lookup t x OUTPUT y":                       stated,
+		"lookup t x":                                stated,
+		"spath input=x path=a output=y":             stated,
+		"mvexpand y":                                stated,
+		"eventstats max(x) as y by h":               stated,
+		"stats values(x) as y by k, h":              noted,
+		"unknowncommand y":                          noted,
+		"append [search index=c]":                   "the rows of the search come first",
+		"join max=0 k [search index=c | table k y]": noted,
+		"```NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.\n> mv-apply y```": noted,
+		// These leave y as it is, or give it one value again.
+		"where x=1":                "",
+		"sort 0 x":                 "sort [$x",
+		"mvexpand x":               "",
+		"rename x as z":            "",
+		"rename x as y | eval y=2": "",
+		"rename x as k":            "",
+		"stats count by k, y":      "",
+	} {
+		q := "index=a | join k [search index=b | eval y=1 | " + step + " | table k y]"
+		if strings.HasPrefix(step, "```") {
+			q = "index=a | join k [search index=b | eval y=1 " + step + " | table k y]"
+		}
+		got := Read(q)
+		var join *plan.Join
+		for _, st := range got.Root.Stages {
+			if x, ok := st.(*plan.Join); ok {
+				join = x
+			}
+		}
+		if join == nil {
+			t.Errorf("%s: no join\n%s", q, plan.Dump(got))
+			continue
+		}
+		said := plan.Dump(&plan.Query{Lang: plan.SPL, Root: join.Right})
+		for _, n := range got.Notes {
+			if strings.Contains(n.Message, "order") {
+				said += "\n" + n.Message
+			}
+		}
+		if want == "" && (strings.Contains(said, "sort [") || strings.Contains(said, "order")) || !strings.Contains(said, want) {
+			t.Errorf("%s: want %q\n%s", q, want, said)
 		}
 	}
 }

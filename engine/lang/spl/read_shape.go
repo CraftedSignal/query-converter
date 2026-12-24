@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -182,22 +183,16 @@ func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
 	o := c.order()
 	switch {
 	case o.state == unstated:
-		// A tail is carried where the rows have no order to count from the
-		// end of, and a carried step takes no rows.
-		if !tail {
-			c.noteOrder(unstatedOrder)
-		}
+		// Whether a target writes the limit or carries it is not known here:
+		// the note is always stated.
+		c.noteOrder(unstatedOrder)
 		return plain, nil
 	case o.state == sorted && !tail:
 		return plain, nil
 	}
 	at, o, ok := c.named(o, rowForRow)
 	if !ok {
-		// A limit without a sort names no column; a tail is then not
-		// written and is carried.
-		if tail {
-			return plain, nil
-		}
+		// A limit without a sort names no column.
 		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unnamedOrder, Span: c.span})
 		return plain, nil
 	}
@@ -228,10 +223,8 @@ func (c *command) named(o rowOrder, passes func([]plan.Stage) bool) (int, rowOrd
 // of an earlier translation may have changed it in any way. fields keeps the
 // time of the events, which the columns kept then name.
 func (c *command) order() rowOrder {
-	for _, kept := range c.r.carriers {
-		if kept.Start >= c.p.Start && kept.Start < c.span.Start {
-			return rowOrder{state: unstated, lost: -1}
-		}
+	if c.r.carriedWithin(c.p.Start, c.span.Start) {
+		return rowOrder{state: unstated, lost: -1}
 	}
 	o := orderOf(c.p.Source, c.p.Stages)
 	for o.state == inSearchOrder && o.lost >= 0 {
@@ -792,7 +785,7 @@ func (c *command) firstMatch(right *plan.Pipeline) {
 
 // anyRowAlike reports a side of a join whose rows of one key are all the same,
 // the keys and fixed values: no order says which of them is taken.
-func anyRowAlike(join *plan.Join) bool {
+func (r *reader) anyRowAlike(join *plan.Join) bool {
 	stages := join.Right.Stages
 	if len(stages) == 0 {
 		return false
@@ -801,18 +794,59 @@ func anyRowAlike(join *plan.Join) bool {
 	if !ok || keep.Mode != plan.Keep {
 		return false
 	}
-	// The rows that match share their key, however it was computed.
-	fixed, keys := map[string]bool{}, map[string]bool{}
-	for _, k := range join.Keys {
-		fixed[k.Right], keys[k.Right] = true, true
-	}
-	for _, st := range stages[:len(stages)-1] {
-		if x, ok := st.(*plan.Extend); ok {
-			for _, set := range x.Sets {
-				_, literal := set.Value.(*plan.Lit)
-				fixed[set.Name] = literal || keys[set.Name]
-			}
+	fixed, from := map[string]bool{}, join.Right.Start
+	for _, st := range stages {
+		// A step kept in the text of an earlier translation is not among the
+		// stages yet, and may have written any column.
+		if r.carriedWithin(from, st.Pos().Start) {
+			clear(fixed)
 		}
+		fixedAfter(fixed, st)
+		from = st.Pos().Start
+	}
+	// The rows that match share their key, however it was computed.
+	for _, k := range join.Keys {
+		fixed[k.Right] = true
 	}
 	return !slices.ContainsFunc(keep.Cols, func(c plan.Col) bool { return c.Glob || !fixed[c.Name] })
+}
+
+// fixedAfter follows the columns that hold one value in every row through a
+// stage: a column that the stage may write is no longer one of them.
+func fixedAfter(fixed map[string]bool, st plan.Stage) {
+	switch x := st.(type) {
+	case *plan.Filter, *plan.Sort, *plan.Top, *plan.Limit, *plan.Dedup:
+	case *plan.Extend:
+		for _, set := range x.Sets {
+			_, fixed[set.Name] = set.Value.(*plan.Lit)
+		}
+	case *plan.Aggregate:
+		if x.Scope == plan.PerGroup {
+			// Only the columns grouped by keep their values.
+			maps.DeleteFunc(fixed, func(name string, _ bool) bool {
+				return !slices.ContainsFunc(x.Keys, func(k plan.Key) bool { return k.Name == name && k.Value == nil })
+			})
+		}
+		for _, agg := range x.Aggs {
+			delete(fixed, agg.Name)
+		}
+	default:
+		// A list of columns writes none of them.
+		if p, ok := st.(*plan.Project); ok && p.Mode != plan.Rename && !slices.ContainsFunc(p.Cols, func(c plan.Col) bool { return c.From != nil }) {
+			return
+		}
+		names, all := plan.Defines(st)
+		if all {
+			clear(fixed)
+		}
+		for _, name := range names {
+			delete(fixed, name)
+		}
+	}
+}
+
+// carriedWithin reports a step kept in the text of an earlier translation
+// between two offsets.
+func (r *reader) carriedWithin(from, to int) bool {
+	return slices.ContainsFunc(r.carriers, func(o *plan.Opaque) bool { return o.Start >= from && o.Start < to })
 }

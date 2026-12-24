@@ -121,7 +121,7 @@ func (c *command) join() ([]plan.Stage, error) {
 		return nil, errSyntax
 	}
 	out.Right = right
-	if out.FirstMatch && !anyRowAlike(out) {
+	if out.FirstMatch && !c.r.anyRowAlike(out) {
 		c.firstMatch(right)
 	}
 	return []plan.Stage{out}, nil
