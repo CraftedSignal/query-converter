@@ -417,12 +417,12 @@ leql
 source none
 aggregate by [] [`percentile(95)`=?percentile(95)]
 
-@@ case: calculate bytes
+@@ case: calculate bytes adds up the sizes of the log entries (Rapid7 analytic functions page)
 calculate(bytes)
 @@ plan
 leql
 source none
-aggregate by [] [bytes=?bytes()]
+aggregate by [] [bytes=sum(len($_raw))]
 
 @@ case: calculate standard deviation has no stated sample or population form
 calculate(sd:x)
@@ -684,13 +684,52 @@ source none
 filter (eq $a 1)
 opaque not-mapped leql timeslice "timeslice(10)"
 
-@@ case: sort without a grouping is kept
+@@ case: sort without a grouping orders the entries by their time (Rapid7 log search glossary)
 where(a=1) sort(desc)
 @@ plan
 leql
 source none
 filter (eq $a 1)
-opaque not-mapped leql sort "sort(desc)"
+sort [$@time desc]
+
+@@ case: oldest first, then a limit (Rapid7 log search glossary; components page, limit)
+where(a=1) sort(asc) limit(5)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+sort [$@time asc]
+limit 5
+
+@@ case: sort by the name of a group needs a grouping
+where(a=1) sort(asc#key)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+opaque not-mapped leql sort "sort(asc#key)"
+
+@@ case: dsc is descending, as Rapid7 writes it (tips and tricks page)
+groupby(user) sort(dsc)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user] [count=count()]
+sort [$count desc]
+
+@@ case: the two halves of the address space are the block with no bits (masks are /1 to /32)
+where(ip = IP(0.0.0.0/1) OR ip = IP(128.0.0.0/1))
+@@ plan
+leql
+source none
+filter (cidr $ip "0.0.0.0/0")
+
+@@ case: outside both halves is outside the block with no bits
+where(a=1 AND ip != IP(0.0.0.0/1) AND ip != IP(128.0.0.0/1))
+@@ plan
+leql
+source none
+filter (and (eq $a 1) (not! (cidr $ip "0.0.0.0/0")))
 
 @@ case: a timeslice beside a grouping adds the time bin as the last key
 groupby(user) calculate(unique:ip) timeslice(1h)
@@ -734,3 +773,40 @@ where(active=true AND locked!=false)
 leql
 source none
 filter (and (eq $active "true") (not! (eq $locked "false")))
+
+@@ case: calculate(bytes) is the size of the log entries (Rapid7 analytic functions page)
+where(a=1) groupby(user) calculate(bytes)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+aggregate keep-missing by [user] [bytes=sum(len($_raw))]
+
+@@ case: the size of the values of a key has no documented meaning and is kept
+calculate(bytes:user)
+@@ plan
+leql
+source none
+aggregate by [] [`bytes:user`=?bytes($user)]
+
+@@ case: loose over a key comparison asks whether the first value contains the second (Rapid7 components page, loose)
+where(key1==key2, loose)
+@@ plan
+leql
+source none
+filter (contains~ $key1 $key2)
+
+@@ case: loose over a list of texts matches any part of a value (Rapid7 glossary, loose search)
+where(user IN ["adm", "root"], loose)
+@@ plan
+leql
+source none
+filter (or (contains~ $user "adm") (contains~ $user "root"))
+
+@@ case: with one grouping key the limit is the first number (Rapid7 components page, limit: a number per key)
+groupby(user) limit(17, 44)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user] [count=count()]
+limit 17

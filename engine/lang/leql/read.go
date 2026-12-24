@@ -193,7 +193,12 @@ func (r *reader) filter(s segment) filterStep {
 		if err != nil {
 			return filterStep{opaque: r.unreadable(s)}
 		}
+		list := hasList(toks)
 		if cond, ok := loosen(cond); ok {
+			if list {
+				r.q.Notes = append(r.q.Notes, plan.Notef(span, "assumed-definition",
+					"loose over a list is assumed to match any part of a value against each listed text, in any letter case."))
+			}
 			r.reads(cond)
 			return filterStep{span: span, cond: cond}
 		}
@@ -208,9 +213,9 @@ func (r *reader) filter(s segment) filterStep {
 }
 
 // loosen gives a condition its meaning under loose: a string matches any part
-// of a value, in any letter case. Rapid7 does not say what loose does to
-// numbers, lists, patterns, explicit string operators or key comparisons:
-// ok is false for those.
+// of a value, in any letter case; a key comparison asks whether the first value
+// contains the second. Rapid7 does not say what loose does to numbers,
+// patterns or explicit string operators: ok is false for those.
 func loosen(e plan.Expr) (plan.Expr, bool) {
 	all := func(items []plan.Expr) ([]plan.Expr, bool) {
 		out := make([]plan.Expr, len(items))
@@ -230,9 +235,30 @@ func loosen(e plan.Expr) (plan.Expr, bool) {
 		items, ok := all(x.Items)
 		return &plan.Or{Span: x.Span, Items: items}, ok
 	case *plan.Not:
+		// Nothing says what a negated key comparison does under loose.
+		if cmp, ok := x.X.(*plan.Cmp); ok {
+			if _, keys := cmp.R.(*plan.Field); keys {
+				return nil, false
+			}
+		}
 		inner, ok := loosen(x.X)
 		return &plan.Not{Span: x.Span, X: inner, Strict: x.Strict}, ok
+	case *plan.In:
+		items := make([]plan.Expr, len(x.Items))
+		for i, item := range x.Items {
+			var ok bool
+			if items[i], ok = loosen(&plan.Cmp{Span: x.Span, Op: plan.Eq, L: x.X, R: item}); !ok {
+				return nil, false
+			}
+		}
+		if len(items) == 1 {
+			return items[0], true
+		}
+		return &plan.Or{Span: x.Span, Items: items}, true
 	case *plan.Cmp:
+		if other, ok := x.R.(*plan.Field); ok && x.Op == plan.Eq {
+			return &plan.Match{Span: x.Span, Kind: plan.Contains, X: x.L, Pattern: other, CI: true}, true
+		}
 		lit, ok := x.R.(*plan.Lit)
 		if !ok || x.Op != plan.Eq || lit.Kind != plan.String || lit.Text == "" {
 			return nil, false
@@ -494,6 +520,10 @@ func (r *reader) assumptions(stages []plan.Stage, bin *plan.Key) {
 		switch x := st.(type) {
 		case *plan.Aggregate:
 			groupKeys = len(x.Keys)
+			if slices.ContainsFunc(x.Aggs, func(a plan.Agg) bool { return len(a.Args) == 1 && eventSize(a.Args[0]) }) {
+				r.q.Notes = append(r.q.Notes, plan.Notef(x.Span, plan.NoteFunctionNuance,
+					"calculate(bytes) counts the bytes of every entry; it is read as the number of characters, which is the same for ASCII text."))
+			}
 			if bin != nil {
 				r.q.Notes = append(r.q.Notes, plan.Notef(bin.Span, "assumed-definition",
 					"timeslice(d) is read as buckets of the event time; LEQL cuts its slices from the start of the searched range."))
@@ -563,4 +593,15 @@ func (r *reader) timeBin(segs []segment) *plan.Key {
 		Span: at, Fn: plan.FnBin, Native: clTimeslice, Lang: plan.LEQL,
 		Args: []plan.Expr{&plan.EventTime{Span: at}, &plan.Lit{Span: at, Kind: plan.Duration, Text: strings.ToLower(t.text)}},
 	}}
+}
+
+// hasList reports an IN or IIN list among the tokens of a clause. A list of one
+// value reads as a plain comparison, so the condition cannot tell.
+func hasList(toks []token) bool {
+	for i := 1; i < len(toks); i++ {
+		if toks[i].is("[") && (toks[i-1].word("in") || toks[i-1].word("iin")) {
+			return true
+		}
+	}
+	return false
 }

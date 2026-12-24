@@ -171,12 +171,17 @@ func anyText(e plan.Expr) plan.Expr {
 		for i := range x.Items {
 			x.Items[i] = anyText(x.Items[i])
 		}
+		x.Items = joinHalves(x.Items, true)
+		if len(x.Items) == 1 {
+			return x.Items[0]
+		}
 	case *plan.Not:
 		x.X = anyText(x.X)
 	case *plan.Or:
 		for i := range x.Items {
 			x.Items[i] = anyText(x.Items[i])
 		}
+		x.Items = joinHalves(x.Items, false)
 		items := make([]plan.Expr, 0, len(x.Items))
 		for i := 0; i < len(x.Items); i++ {
 			if i+1 < len(x.Items) {
@@ -194,6 +199,52 @@ func anyText(e plan.Expr) plan.Expr {
 		x.Items = items
 	}
 	return e
+}
+
+// joinHalves reads "in one of the two halves of the address space" as the
+// block with no bits, and "in neither" (negated) as outside it.
+func joinHalves(items []plan.Expr, negated bool) []plan.Expr {
+	half := func(e plan.Expr) *plan.Match {
+		if negated {
+			not, ok := e.(*plan.Not)
+			if !ok || !not.Strict {
+				return nil
+			}
+			e = not.X
+		}
+		m, ok := e.(*plan.Match)
+		if !ok || m.Kind != plan.CIDR {
+			return nil
+		}
+		return m
+	}
+	out := make([]plan.Expr, 0, len(items))
+	for i := 0; i < len(items); i++ {
+		if i+1 < len(items) {
+			a, b := half(items[i]), half(items[i+1])
+			if a != nil && b != nil && plan.DumpExpr(a.X) == plan.DumpExpr(b.X) && cidrText(a) == halves[0] && cidrText(b) == halves[1] {
+				whole, pattern := *a, *a.Pattern.(*plan.Lit)
+				pattern.Text = "0.0.0.0/0"
+				whole.Pattern = &pattern
+				var test plan.Expr = &whole
+				if negated {
+					test = &plan.Not{Span: a.Span, X: test, Strict: true}
+				}
+				out = append(out, test)
+				i++
+				continue
+			}
+		}
+		out = append(out, items[i])
+	}
+	return out
+}
+
+func cidrText(m *plan.Match) string {
+	if lit, ok := m.Pattern.(*plan.Lit); ok {
+		return lit.Text
+	}
+	return ""
 }
 
 // nonEmpty reads the two tests "no key" and "a text that is not empty".

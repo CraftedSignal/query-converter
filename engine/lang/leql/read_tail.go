@@ -102,7 +102,14 @@ func (p *parser) calculation() (plan.Agg, error) {
 		}
 	} else {
 		switch fn {
-		case fnCount, fnBytes:
+		case fnCount:
+		case fnBytes:
+			// The size of the log entries: the total length of their texts.
+			// calculate(bytes:key) has no documented meaning and keeps no Fn.
+			at := p.spanFrom(t.start)
+			agg.Fn = plan.AggSum
+			agg.Args = []plan.Expr{&plan.Call{Span: at, Fn: plan.FnLen, Native: t.text, Lang: plan.LEQL,
+				Args: []plan.Expr{&plan.Field{Span: at, Name: plan.RawName}}}}
 		case fnPercentile:
 			agg.Fn = "" // percentile of no key
 		default:
@@ -153,7 +160,8 @@ func (p *parser) having(aggs []plan.Agg) (plan.Expr, error) {
 	return plan.Simplify(truth.T), nil
 }
 
-var sortDirections = map[string]bool{"asc": false, "ascending": false, "desc": true, "descending": true}
+// dsc is the spelling of Rapid7's "tips and tricks" page.
+var sortDirections = map[string]bool{"asc": false, "ascending": false, "desc": true, "descending": true, "dsc": true}
 
 // sorting reads sort(): a direction orders by the calculated value, with #key
 // by the grouping key. Of two specifications over one key, the value orders
@@ -188,9 +196,15 @@ func (p *parser) sorting(agg *plan.Aggregate) (*plan.Sort, error) {
 	if err := p.done(); err != nil {
 		return nil, err
 	}
-	// Without a grouping the entries have no named sort value. With two keys
-	// only an order by the calculated value is read.
-	if agg == nil || len(specs) > 2 || len(specs) == 2 && (len(agg.Keys) != 1 || specs[0].byKey || !specs[1].byKey) {
+	// Without a grouping Log Search orders the entries by their time.
+	if agg == nil {
+		if len(specs) != 1 || specs[0].byKey {
+			return nil, errUnmapped
+		}
+		return &plan.Sort{Keys: []plan.SortKey{{Value: &plan.EventTime{Span: specs[0].span}, Desc: specs[0].desc}}}, nil
+	}
+	// With two keys only an order by the calculated value is read.
+	if len(specs) > 2 || len(specs) == 2 && (len(agg.Keys) != 1 || specs[0].byKey || !specs[1].byKey) {
 		return nil, errUnmapped
 	}
 	out := &plan.Sort{}
@@ -209,15 +223,26 @@ func (p *parser) sorting(agg *plan.Aggregate) (*plan.Sort, error) {
 	return out, nil
 }
 
-// limit reads a row limit. With several numbers, or over two grouping keys,
-// it limits grouping levels and not rows.
+// limit reads a row limit. Over two grouping keys it limits grouping levels and
+// not rows. Each number applies to the key in the same position, so over one key
+// only the first counts.
 func (p *parser) limit(agg *plan.Aggregate) (*plan.Limit, error) {
 	n := p.next()
 	if n.kind != tWord {
 		return nil, errSyntax
 	}
-	if p.peek(0).is(",") || !integerRe.MatchString(n.text) || n.text[0] == '-' || n.text[0] == '+' || agg != nil && len(agg.Keys) > 1 {
+	if !integerRe.MatchString(n.text) || n.text[0] == '-' || n.text[0] == '+' || agg != nil && len(agg.Keys) > 1 {
 		return nil, errUnmapped
+	}
+	for p.peek(0).is(",") {
+		// Without a grouping there is no key for a second number.
+		if agg == nil || len(agg.Keys) != 1 {
+			return nil, errUnmapped
+		}
+		p.pos++
+		if extra := p.next(); extra.kind != tWord || !integerRe.MatchString(extra.text) {
+			return nil, errSyntax
+		}
 	}
 	return &plan.Limit{N: n.text}, p.done()
 }

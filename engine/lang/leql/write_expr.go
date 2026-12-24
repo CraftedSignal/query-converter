@@ -59,10 +59,15 @@ func joinConditions(items []condition) string {
 // filter writes the conditions of one filter step, one per part of its AND.
 func (out *writer) filter(f *plan.Filter) ([]condition, *emit.Cannot) {
 	out.at = out.stage(f)
-	cond := plan.Simplify(f.Cond)
+	cond := out.spellable(plan.Simplify(f.Cond))
 	items := []plan.Expr{cond}
 	if and, ok := cond.(*plan.And); ok {
 		items = and.Items
+	}
+	// A containment between two keys has one spelling, loose, which changes
+	// every test of the where clause: it is written when it is the only one.
+	if pair, ok := out.looseKeys(cond); ok {
+		return pair, nil
 	}
 	var written []condition
 	for _, item := range items {
@@ -525,8 +530,9 @@ func (out *writer) match(m *plan.Match, negated bool) (string, *emit.Cannot) {
 		if addr, err := netip.ParseAddr(value); err == nil && addr.Zone() == "" {
 			value = netip.PrefixFrom(addr, addr.BitLen()).String()
 		}
+		// LEQL's IP() takes a block of addresses; this text is none.
 		if whole || !strings.Contains(value, "/") {
-			return "", emit.No(plan.NotMapped, wrapIP)
+			return "", refuse(wrapIP)
 		}
 		if !ipv4Network.MatchString(value) {
 			var no *emit.Cannot
@@ -587,4 +593,118 @@ func isTest(e plan.Expr) bool {
 		return true
 	}
 	return false
+}
+
+// The halves of the IPv4 address space. Rapid7 takes masks from /1 to /32, so
+// the block with no bits is written as its two halves.
+var halves = []string{"0.0.0.0/1", "128.0.0.0/1"}
+
+// everyAddress returns the two tests that say what a test of the block with no
+// bits says, or nil.
+func everyAddress(e plan.Expr) []*plan.Match {
+	m, ok := e.(*plan.Match)
+	if !ok || m.Kind != plan.CIDR {
+		return nil
+	}
+	lit, ok := m.Pattern.(*plan.Lit)
+	if !ok || lit.Text != "0.0.0.0/0" {
+		return nil
+	}
+	out := make([]*plan.Match, len(halves))
+	for i, half := range halves {
+		test, pattern := *m, *lit
+		pattern.Text = half
+		test.Pattern = &pattern
+		out[i] = &test
+	}
+	return out
+}
+
+// spellable rewrites the tests that LEQL has no single spelling for into tests
+// that say the same.
+func (out *writer) spellable(e plan.Expr) plan.Expr {
+	switch x := e.(type) {
+	case *plan.And:
+		items := make([]plan.Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = out.spellable(item)
+		}
+		return &plan.And{Span: x.Span, Items: items}
+	case *plan.Or:
+		items := make([]plan.Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = out.spellable(item)
+		}
+		return &plan.Or{Span: x.Span, Items: items}
+	case *plan.Match:
+		if tests := everyAddress(x); tests != nil {
+			return &plan.Or{Span: x.Span, Items: []plan.Expr{tests[0], tests[1]}}
+		}
+		return out.emptyPattern(x)
+	case *plan.Not:
+		if tests := everyAddress(x.X); tests != nil {
+			neither := &plan.And{Span: x.Span, Items: []plan.Expr{
+				&plan.Not{Span: x.Span, X: tests[0], Strict: true}, &plan.Not{Span: x.Span, X: tests[1], Strict: true},
+			}}
+			if names := out.missing(&plan.Not{Span: x.Span, X: x.X, Strict: x.Strict}); len(names) > 0 {
+				f := &plan.Field{Span: x.Span, Name: names[0]}
+				return &plan.Or{Span: x.Span, Items: []plan.Expr{&plan.IsNull{Span: x.Span, X: f}, neither}}
+			}
+			return neither
+		}
+		if m, ok := x.X.(*plan.Match); ok {
+			if to := out.emptyPattern(m); to != plan.Expr(m) {
+				return &plan.Not{Span: x.Span, X: to, Strict: x.Strict}
+			}
+			return x
+		}
+		return &plan.Not{Span: x.Span, X: out.spellable(x.X), Strict: x.Strict}
+	}
+	return e
+}
+
+// emptyPattern rewrites a test against the empty regular expression: for the
+// whole value it asks for empty text, anywhere in it for any value at all.
+// LEQL cannot write an empty pattern.
+func (out *writer) emptyPattern(m *plan.Match) plan.Expr {
+	lit, ok := m.Pattern.(*plan.Lit)
+	if m.Kind != plan.Regex || !ok || lit.Text != "" {
+		return m
+	}
+	f, ok := m.X.(*plan.Field)
+	if !ok {
+		return m
+	}
+	if m.Full {
+		return &plan.Cmp{Span: m.Span, Op: plan.Eq, L: f, R: &plan.Lit{Span: lit.Span, Kind: plan.String}}
+	}
+	return &plan.Not{Span: m.Span, X: &plan.IsNull{Span: m.Span, X: f}, Strict: true}
+}
+
+// looseKeys writes "the value of one key contains that of another, in any
+// letter case" as where(a==b, loose).
+func (out *writer) looseKeys(cond plan.Expr) ([]condition, bool) {
+	m, ok := cond.(*plan.Match)
+	if !ok || m.Kind != plan.Contains || !m.CI {
+		return nil, false
+	}
+	left, ok := m.X.(*plan.Field)
+	right, other := m.Pattern.(*plan.Field)
+	if !ok || !other {
+		return nil, false
+	}
+	for _, st := range out.q.Root.Stages {
+		if f, is := st.(*plan.Filter); is && out.stage(f) != out.at {
+			return nil, false
+		}
+	}
+	a, no := out.key(left.Name)
+	if no != nil {
+		return nil, false
+	}
+	b, no := out.key(right.Name)
+	if no != nil {
+		return nil, false
+	}
+	return []condition{{text: a + "==" + b + ", " + wrapLoose}}, true
 }

@@ -145,12 +145,12 @@ func (s shape) fits(st plan.Stage, extracted, more bool) *emit.Cannot {
 		}
 		return nil
 	case *plan.Sort:
-		if s.agg == nil || s.sort || s.limits {
+		if s.agg == nil && !byTime(st.Keys) || s.sort || s.limits {
 			return refuse("sort")
 		}
 		return nil
 	case *plan.Top:
-		if s.agg == nil || s.sort || s.limits {
+		if s.agg == nil && !byTime(st.Keys) || s.sort || s.limits {
 			return refuse("top")
 		}
 		return nil

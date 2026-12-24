@@ -74,6 +74,12 @@ func (out *writer) calculation(a plan.Agg) (string, *emit.Cannot) {
 	}
 	name := aggNames[a.Fn]
 	own := a.Fn == "" && out.q.Lang == plan.LEQL
+	if a.Fn == plan.AggSum && len(a.Args) == 1 && eventSize(a.Args[0]) {
+		if out.q.Lang != plan.LEQL {
+			out.w.Note(a.Span, plan.NoteEventText, "calculate(bytes) counts the bytes of the entry; the source counts its characters.")
+		}
+		return fnBytes, nil
+	}
 	switch {
 	case own:
 		name = a.Native
@@ -223,6 +229,13 @@ func (out *writer) having(f *plan.Filter) (string, *emit.Cannot) {
 // only its own text keeps an order over two keys or two specifications.
 func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.Cannot) {
 	a, own := out.agg, out.q.Lang == plan.LEQL
+	// Without a grouping sort() orders the entries by their time.
+	if a == nil && byTime(keys) {
+		if keys[0].Desc {
+			return "sort(desc)", nil
+		}
+		return "sort(asc)", nil
+	}
 	if a == nil || timeKey(a) != nil || len(keys) == 0 || len(keys) > 2 ||
 		len(keys) == 2 && (!own || len(a.Keys) != 1) || len(a.Keys) > 1 && !own {
 		return "", refuse("sort")
@@ -270,3 +283,22 @@ func (out *writer) limit(n string, tail bool) (string, *emit.Cannot) {
 
 // parser reads written text back.
 func (out *writer) parser(text string) *parser { return &parser{text: text, toks: lex(text)} }
+
+// byTime reports an order by the time of the entry alone.
+func byTime(keys []plan.SortKey) bool {
+	if len(keys) != 1 {
+		return false
+	}
+	_, ok := keys[0].Value.(*plan.EventTime)
+	return ok
+}
+
+// eventSize reports the length of the event text, which calculate(bytes) adds up.
+func eventSize(e plan.Expr) bool {
+	call, ok := e.(*plan.Call)
+	if !ok || call.Fn != plan.FnLen || len(call.Args) != 1 {
+		return false
+	}
+	f, ok := call.Args[0].(*plan.Field)
+	return ok && f.Name == plan.RawName
+}
