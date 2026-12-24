@@ -224,14 +224,13 @@ func (p *parser) sorting(agg *plan.Aggregate) (*plan.Sort, error) {
 	return out, nil
 }
 
-// allGroups reports a limit() of the most groups over a grouping: every group
-// LEQL can list, which is no step of its own.
+// allGroups reports a limit() of the most groups for every key.
 func allGroups(s segment) bool {
 	if s.broken || !s.closed || len(s.inner)%2 != 1 {
 		return false
 	}
 	for i, t := range s.inner {
-		if i%2 == 0 && (t.kind != tWord || t.text != strconv.Itoa(maxGroups)) || i%2 == 1 && !t.is(",") {
+		if i%2 == 0 && (t.kind != tWord || t.text != strconv.Itoa(plan.MostGroups)) || i%2 == 1 && !t.is(",") {
 			return false
 		}
 	}

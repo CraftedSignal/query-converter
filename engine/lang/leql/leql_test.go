@@ -20,7 +20,7 @@ func TestReadNotes(t *testing.T) {
 	}{
 		// LEQL counts bytes, the plan characters.
 		{`calculate(bytes)`, []string{plan.NoteFunctionNuance}},
-		{`where(a=1) groupby(user) calculate(bytes)`, []string{plan.NoteFunctionNuance}},
+		{`where(a=1) groupby(user) calculate(bytes) limit(5)`, []string{plan.NoteFunctionNuance}},
 		// No Rapid7 page shows loose over a list.
 		{`where(user IN ["adm", "root"], loose)`, []string{"assumed-definition"}},
 		{`where(a="x" AND user IIN ["adm"], loose)`, []string{"assumed-definition"}},
@@ -28,8 +28,17 @@ func TestReadNotes(t *testing.T) {
 		{`where(user=admin, loose)`, nil},
 		{`where(user IN ["adm", "root"])`, nil},
 		{`calculate(count)`, nil},
-		// The reading of the maximum says where it comes from.
-		{`groupby(a) limit(10000)`, []string{"group-limit"}},
+		// A grouping without limit() lists 40 groups (components, limit); the
+		// page does not say which, so only a note says it.
+		{`groupby(a)`, []string{"assumed-definition"}},
+		{`groupby(a) calculate(count) sort(desc)`, []string{"assumed-definition"}},
+		{`groupby(a) limit(5)`, nil},
+		// (a time slice has its own note).
+		{`calculate(count) timeslice(1h)`, []string{"assumed-definition"}},
+		// Over one key the number is one of rows; over several keys it is one
+		// per key, and the most of them is all groups.
+		{`groupby(a) limit(10000)`, nil},
+		{`groupby(a, b) limit(10000)`, []string{plan.NoteGroupLimit}},
 		{`where(a=1) limit(10000)`, nil},
 	} {
 		var got []string
@@ -45,8 +54,9 @@ func TestReadNotes(t *testing.T) {
 // LEQL's own text is written back as it was read.
 func TestOwnLimit(t *testing.T) {
 	for query, want := range map[string]string{
-		`groupby(a) calculate(count) limit(10000)`: `groupby(a) calculate(count) limit(10000)`,
-		`groupby(a) calculate(count)`:              `groupby(a) calculate(count)`,
+		`groupby(a) calculate(count) limit(10000)`:    `groupby(a) calculate(count) limit(10000)`,
+		`groupby(a) calculate(count)`:                 `groupby(a) calculate(count)`,
+		`groupby(a, b) calculate(count) limit(10000)`: `groupby(a, b) calculate(count) limit(10000)`,
 	} {
 		if got := Write(Read(query)).Text; got != want {
 			t.Errorf("%s: got %s, want %s", query, got, want)

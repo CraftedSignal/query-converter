@@ -458,9 +458,11 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 				c.stages = []plan.Stage{st}
 			}
 		case clLimit:
-			if grouped(agg) && allGroups(s) {
-				r.q.Notes = append(r.q.Notes, plan.Notef(plan.Span{Start: s.start, End: s.end}, noteGroupLimit,
-					"LEQL lists at most 10,000 groups for a key; limit(10000) is read as all of them."))
+			// Over several keys (a time slice is one) the number is not one
+			// of rows, and the most groups for each is every group.
+			if agg != nil && len(agg.Keys) > 1 && allGroups(s) {
+				r.q.Notes = append(r.q.Notes, plan.Notef(plan.Span{Start: s.start, End: s.end}, plan.NoteGroupLimit,
+					"LEQL lists at most 10,000 groups for each key; the translation lists all of them."))
 				coverWith(clauses, s.end)
 				break
 			}
@@ -513,6 +515,9 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 		out = append(out, c.stages...)
 	}
 	r.assumptions(out, bin)
+	if !slices.ContainsFunc(segs, func(s segment) bool { return s.name == clLimit }) {
+		r.defaultLimit(out)
+	}
 	if first < len(clauses) {
 		out = append(out, r.opaque(span, reason, what))
 	}
@@ -539,6 +544,18 @@ func (r *reader) assumptions(stages []plan.Stage, bin *plan.Key) {
 				r.q.Notes = append(r.q.Notes, plan.Notef(x.Span, "assumed-definition",
 					"sort() is read as one order of all rows: by the calculated value, then by the key."))
 			}
+		}
+	}
+}
+
+// defaultLimit notes the 40 groups LEQL lists without a limit(). Rapid7 says
+// "By default, LEQL limits each group to 40 results" (components page) and not
+// which 40, so the plan has no limit for it.
+func (r *reader) defaultLimit(stages []plan.Stage) {
+	for _, st := range stages {
+		if a, ok := st.(*plan.Aggregate); ok && grouped(a) {
+			r.q.Notes = append(r.q.Notes, plan.Notef(a.Span, "assumed-definition",
+				"LEQL lists 40 groups without limit() and does not say which; the translation lists all of them."))
 		}
 	}
 }

@@ -28,13 +28,13 @@ func TestWrite(t *testing.T) {
 		// The last entries are the first in the other time order (Log Search
 		// glossary, sort; components, limit). EQL lists oldest first (its
 		// reader says so in the plan), SPL newest first.
-		{"eql", `any where a == 1 | tail 5`, `where(a = 1) sort(desc) limit(5)`, []string{"row-order"}},
+		{"eql", `any where a == 1 | tail 5`, `where(a = 1) sort(desc) limit(5)`, []string{"list-order"}},
 		// After a tail the rows are oldest first: the first of those are not
 		// the newest ones, so a smaller head has no form; a larger one keeps
 		// every row.
 		{"eql", `any where a == 1 | tail 25 | head 5`, `where(a = 1) sort(desc) limit(25)`, nil},
 		{"eql", `any where a == 1 | tail 25 | head 427`, `where(a = 1) sort(desc) limit(25)`, nil},
-		{"spl", `a=1 | tail 5`, `where(a = 1) sort(asc) limit(5)`, []string{"row-order"}},
+		{"spl", `a=1 | tail 5`, `where(a = 1) sort(asc) limit(5)`, []string{"list-order"}},
 		// Two limits in a row are the smaller one.
 		{"spl", `a=1 | sort - _time | head 7`, `where(a = 1) sort(desc) limit(7)`, nil},
 		// "Has text" alone says the key is there (components: key != "").
@@ -93,10 +93,14 @@ func TestReadBack(t *testing.T) {
 		{"kql", `T | summarize count() by a, b`},
 		{"kql", `T | distinct a`},
 		{"kql", `T | where x == 1 | distinct a | take 88`},
-		{"kql", `T | summarize count() by a | where count_ > 5`},
 		{"kql", `T | summarize count() by bin(TimeGenerated, 1h), a`},
 		{"spl", `a=1 | stats count by h`},
 		// Array items are key.0, key.1 (components page).
+		{"kql", `T | summarize count() by a | take 10000`},
+		{"spl", `index=a | stats count by h | sort - count`},
+		{"eql", `any where a == 1 | tail 5`},
+		{"eql", `any where a == 1 | tail 25 | head 5`},
+		{"eql", `any where a == 1 | tail 25 | head 427`},
 		{"eql", `any where event.action[0] == "x"`},
 		{"eql", `any where destination.ip[2] : "egress"`},
 		{"eql", `any where process.entity_id[2] != "cmd.exe"`},
@@ -111,5 +115,15 @@ func TestReadBack(t *testing.T) {
 			}
 			t.Errorf("%s %s\n text %q, agreement %q, notes %v", c[0], c[1], got.Text, got.Agreement, codes)
 		}
+	}
+}
+
+// The comparison drops the written limit(10000) only directly after the
+// grouping, or after a sort: a test of the groups between them is a gap of
+// engine/plan.
+func TestReadBackHaving(t *testing.T) {
+	got := translate.Translate("kql", "leql", `T | summarize count() by a | where count_ > 5`, nil)
+	if got.Agreement != translate.Same {
+		t.Errorf("text %q, agreement %q", got.Text, got.Agreement)
 	}
 }

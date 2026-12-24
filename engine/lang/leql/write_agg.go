@@ -9,14 +9,9 @@ import (
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
-// noteGroupLimit says that LEQL cuts off the groups it lists.
-const noteGroupLimit = "group-limit"
-
-// maxGroups is the most groups Rapid7 documents limit() to list for a key
-// (components page); without a limit() it lists 40.
-const maxGroups = 10000
-
-var allGroupsClause = clLimit + "(" + strconv.Itoa(maxGroups) + ")"
+// allGroupsClause asks for the most groups Rapid7 documents limit() to list for
+// a key (components page); without a limit() it lists 40.
+var allGroupsClause = clLimit + "(" + strconv.Itoa(plan.MostGroups) + ")"
 
 // grouped reports an aggregation that lists groups: it has a key that is not
 // the time slice.
@@ -31,12 +26,12 @@ func (out *writer) allGroups() string {
 		return ""
 	}
 	if out.q.Lang == plan.LEQL {
-		if !slices.ContainsFunc(out.q.Notes, func(n plan.Note) bool { return n.Code == noteGroupLimit }) {
+		if !slices.ContainsFunc(out.q.Notes, func(n plan.Note) bool { return n.Code == plan.NoteGroupLimit }) {
 			return ""
 		}
 		return allGroupsClause
 	}
-	out.w.Note(out.agg.Span, noteGroupLimit, "limit(10000) is written, the most groups LEQL lists for a key (it lists 40 without one); the source lists them all.")
+	out.w.Note(out.agg.Span, plan.NoteGroupLimit, "limit(10000) is written, the most groups LEQL lists for a key (it lists 40 without one); the source lists them all.")
 	return allGroupsClause
 }
 
@@ -347,8 +342,8 @@ func (out *writer) limit(n string) (string, *emit.Cannot) {
 	case !integerRe.MatchString(n) || n[0] == '-' || n[0] == '+':
 		return "", emit.No(plan.NotMapped, "limit")
 	}
-	if count, err := strconv.Atoi(n); grouped(out.agg) && out.q.Lang != plan.LEQL && (err != nil || count > maxGroups) {
-		out.w.Note(out.agg.Span, noteGroupLimit, "LEQL lists at most 10,000 groups for a key; the source asks for %s.", n)
+	if count, err := strconv.Atoi(n); grouped(out.agg) && out.q.Lang != plan.LEQL && (err != nil || count > plan.MostGroups) {
+		out.w.Note(out.agg.Span, plan.NoteGroupLimit, "LEQL lists at most 10,000 groups for a key; the source asks for %s.", n)
 		return allGroupsClause, nil
 	}
 	return "limit(" + n + ")", nil

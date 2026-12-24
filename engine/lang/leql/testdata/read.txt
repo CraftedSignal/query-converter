@@ -832,12 +832,13 @@ leql
 source none
 filter (and (eq (index (index $a 1) "b") "x") (eq (index (index $c 2) "d") "y") (eq $version.1a "z"))
 
-@@ case: the most groups LEQL lists for a key is every group it can list (Rapid7 components page, limit)
+@@ case: the most groups LEQL lists for one key is a limit like any other (Rapid7 components page, limit)
 groupby(a) limit(10000)
 @@ plan
 leql
 source none
 aggregate keep-missing by [a] [count=count()]
+limit 10000
 
 @@ case: the same over several keys, one number for each
 groupby(a, b) calculate(count) limit(10000)
@@ -861,3 +862,10 @@ leql
 source none
 filter (eq $a 1)
 limit 10000
+
+@@ case: beside a time slice the number is one of groups, not of rows, and the most is all of them
+groupby(a) calculate(count) limit(10000) timeslice(1h)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a, @time=bin($@time span(1h))] [count=count()]

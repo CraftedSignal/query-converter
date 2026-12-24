@@ -261,7 +261,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 				no = out.aggregate(st, &c)
 			case *plan.Sort:
 				if len(c.limit) > 0 && out.agg == nil && byTime(st.Keys) && len(c.sort) > 0 {
-					out.w.Note(st.Span, plan.NoteRowOrder, "LEQL lists the entries it keeps in the order they were chosen in; the source orders them by time again.")
+					out.w.Note(st.Span, plan.NoteListOrder, "LEQL lists the entries it keeps in the order they were chosen in; the source orders them by time again.")
 					break
 				}
 				var text string
@@ -279,7 +279,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 				if text, no = out.limit(smaller(st.N, c.limit)); no == nil {
 					if order != "" {
 						c.sort = append(c.sort, order)
-						out.w.Note(st.Span, plan.NoteRowOrder, "LEQL lists the last entries newest or oldest first as its sort() says, not in the source's order.")
+						out.w.Note(st.Span, plan.NoteListOrder, "LEQL lists the last entries newest or oldest first as its sort() says, not in the source's order.")
 					}
 					c.limit = []string{text}
 				}
