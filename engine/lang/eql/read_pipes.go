@@ -21,7 +21,12 @@ var countColumns = map[string][]string{
 func (r *reader) inTimeOrder() bool {
 	stages := r.q.Root.Stages
 	for _, st := range stages {
-		switch st.(type) {
+		switch x := st.(type) {
+		case *plan.Aggregate:
+			// unique_count adds its count to the events and keeps them.
+			if x.Scope != plan.PerRow {
+				return false
+			}
 		case *plan.Filter, *plan.Dedup, *plan.Sort, *plan.Top:
 		default:
 			return false
@@ -30,11 +35,10 @@ func (r *reader) inTimeOrder() bool {
 	return orderAfter(plan.EQL, stages) == ascending
 }
 
-// oldestFirst is the sort by the time of the event, oldest first. The event
-// time is never missing, so where rows without it go says nothing; "first" is
-// what KQL says by itself for ascending order.
+// oldestFirst is the sort by the time of the event, oldest first. Events
+// without a sort key come last, as after every EQL sort.
 func oldestFirst(at plan.Span) *plan.Sort {
-	return &plan.Sort{Span: at, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Nulls: plan.NullsFirst}}}
+	return &plan.Sort{Span: at, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Nulls: plan.NullsLast}}}
 }
 
 // sortedByTime reports whether the last step so far is a sort by the time of
@@ -170,14 +174,7 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 	values := r.values(nodes)
 	if name == "unique" {
 		dedup := &plan.Dedup{Span: at, Keys: values, KeepMissing: true}
-		// "unique" returns "the first matching result", and "Unless a sort
-		// pipe exists before it, events will be ordered chronologically"
-		// (the EQL pipe reference). Other languages have other orders of
-		// their own, so the order is said.
-		if r.inTimeOrder() && !r.sortedByTime() {
-			return []plan.Stage{oldestFirst(at), dedup}, true
-		}
-		return []plan.Stage{dedup}, true
+		return r.firstPerKey(at, dedup), true
 	}
 	columns := countColumns[name]
 	// count names its group column "key", not after the field.
@@ -209,7 +206,21 @@ func (r *reader) fieldPipe(at plan.Span, name string, nodes []*node, later [][]t
 		return []plan.Stage{agg}, true
 	}
 	agg.Scope = plan.PerRow
-	return []plan.Stage{agg, &plan.Dedup{Span: at, Keys: values, KeepMissing: true}}, true
+	// "The unique_count pipe combines the filtering of unique with the stats
+	// from count" (the EQL pipe reference): it keeps the event "unique" keeps.
+	return r.firstPerKey(at, agg, &plan.Dedup{Span: at, Keys: values, KeepMissing: true}), true
+}
+
+// firstPerKey puts the order a pipe that keeps one event of each value works
+// in before its stages. "unique" returns "the first matching result", and
+// "Unless a sort pipe exists before it, events will be ordered
+// chronologically" (the EQL pipe reference). Other languages have other orders
+// of their own, so the order is said.
+func (r *reader) firstPerKey(at plan.Span, stages ...plan.Stage) []plan.Stage {
+	if r.inTimeOrder() && !r.sortedByTime() {
+		return append([]plan.Stage{oldestFirst(at)}, stages...)
+	}
+	return stages
 }
 
 // indexName is the name a column of an indexed field has.

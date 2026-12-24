@@ -342,7 +342,7 @@ source none
 filter (eq $a 1)
 top 10 [$@time asc nulls-last]
 top 5 [$@time desc nulls-last]
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
 
 @@ case: tail then head is the earliest of the latest events
 any where a == 1
@@ -353,7 +353,7 @@ eql
 source none
 filter (eq $a 1)
 top 100 [$@time desc nulls-last]
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
 top 5 [$@time asc nulls-last]
 
 @@ case: head after unique still takes the earliest, after a sort by another field it keeps that order
@@ -366,7 +366,7 @@ any where a == 1
 eql
 source none
 filter (eq $a 1)
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
 dedup keep-missing [$b]
 top 2 [$@time asc nulls-last]
 sort [$c asc nulls-last]
@@ -401,7 +401,7 @@ any where a == 1 | unique pid parent.pid
 eql
 source none
 filter (eq $a 1)
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
 dedup keep-missing [$pid $parent.pid]
 
 @@ case: unique_count counts per key and keeps the first event
@@ -410,6 +410,7 @@ any where a == 1 | unique_count user | filter count > 3
 eql
 source none
 filter (eq $a 1)
+sort [$@time asc nulls-last]
 aggregate per-row keep-missing by [user] [count=count()]
 dedup keep-missing [$user]
 filter (gt $count 3)
@@ -570,7 +571,7 @@ any where @timestamp > "2024-01-01" or `@timestamp` == null | unique @timestamp 
 eql
 source none
 filter (or (gt $@time "2024-01-01") (isnull $@time))
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
 dedup keep-missing [$@time]
 sort [$@time asc nulls-last]
 
@@ -657,7 +658,7 @@ source none
 filter (eq $a 1)
 sort [$@time asc nulls-last]
 top 2 [$@time desc nulls-last]
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
 
 @@ case: unique keeps the earliest event of each value, so the order it works in is said
 any where a == 1 | unique b
@@ -665,5 +666,37 @@ any where a == 1 | unique b
 eql
 source none
 filter (eq $a 1)
-sort [$@time asc nulls-first]
+sort [$@time asc nulls-last]
+dedup keep-missing [$b]
+
+@@ case: unique_count keeps the earliest event of each value, so the order it works in is said
+any where a == 1 | unique_count b
+@@ plan
+eql
+source none
+filter (eq $a 1)
+sort [$@time asc nulls-last]
+aggregate per-row keep-missing by [b] [count=count()]
+dedup keep-missing [$b]
+
+@@ case: unique_count leaves the events oldest first, so tail takes the latest of them
+any where a == 1 | unique_count b | tail 2
+@@ plan
+eql
+source none
+filter (eq $a 1)
+sort [$@time asc nulls-last]
+aggregate per-row keep-missing by [b] [count=count()]
+dedup keep-missing [$b]
+top 2 [$@time desc nulls-last]
+sort [$@time asc nulls-last]
+
+@@ case: unique_count after a sort keeps the first of that order, no sort is added
+any where a == 1 | sort c | unique_count b
+@@ plan
+eql
+source none
+filter (eq $a 1)
+sort [$c asc nulls-last]
+aggregate per-row keep-missing by [b] [count=count()]
 dedup keep-missing [$b]

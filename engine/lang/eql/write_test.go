@@ -21,13 +21,6 @@ import (
 // notCompared are the queries whose correct result the comparison does not
 // yet take for the source.
 var notCompared = map[string]bool{
-	// SPL's "sort" keeps 10000 rows, so the source holds two limits by time;
-	// the comparison does not take them for the smaller one.
-	`index=x a=1 | sort _time | head 5`:              true,
-	`index=x a=1 | sort - _time | head 100 | head 5`: true,
-	// LEQL lists newest first without saying so in the plan; EQL's "tail"
-	// says it.
-	`where(a=1) limit(5)`: true,
 	// "\r?$" is written "(\r)?", which reads back as another regex text.
 	`T | where c matches regex @"a(\r?$)"`:   true,
 	`T | where c matches regex @"a(-|\r?$)"`: true,
@@ -111,6 +104,8 @@ func TestWriteForms(t *testing.T) {
 		// "unique" keeps the first event in time, SPL's "dedup" the first in
 		// its search order, which is the newest.
 		{source: "eql", query: `any where a == 1 | unique b`, want: []string{"| unique b"}, not: "sort"},
+		{source: "eql", query: `any where a == 1 | unique_count b`, want: []string{"| unique_count b"}, not: "sort"},
+		{source: "eql", query: `any where a == 1 | sort @timestamp | unique_count b`, want: []string{"| sort @timestamp\n| unique_count b"}},
 
 		// length() counts UTF-16 units.
 		{source: "kql", query: `T | where strlen(a) > 5`, want: []string{`length(a) > 5`}, note: "function-nuance"},
@@ -180,6 +175,18 @@ func TestNegatedConjunctionIsStable(t *testing.T) {
 		out := translate.Translate(plan.KQL, plan.EQL, q, nil)
 		if out.SelfCheck != "" || out.Native != out.Steps {
 			t.Errorf("%s: self-check %q, %d of %d steps\n%s", q, out.SelfCheck, out.Native, out.Steps, out.Text)
+		}
+	}
+}
+
+// SPL's "dedup" keeps the first row in its search order, the newest, so the
+// order EQL's pipes work in must be said.
+func TestUniqueKeepsTheEarliestInSPL(t *testing.T) {
+	for _, q := range []string{"any where a == 1 | unique b", "any where a == 1 | unique_count b"} {
+		out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+		at, dedup := strings.Index(out.Text, "| sort 0 _time"), strings.Index(out.Text, "| dedup b")
+		if at < 0 || dedup < at {
+			t.Errorf("%s: no time order before the dedup\n%s", q, out.Text)
 		}
 	}
 }

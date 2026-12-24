@@ -128,6 +128,11 @@ func orderAfter(lang string, stages []plan.Stage) timeOrder {
 	for _, stage := range stages {
 		switch st := stage.(type) {
 		case *plan.Filter, *plan.Sequence, *plan.Limit, *plan.Dedup, *plan.Extend, *plan.Project:
+		case *plan.Aggregate:
+			// eventstats and unique_count keep the events and their order.
+			if st.Scope != plan.PerRow || lang != plan.EQL && lang != plan.SPL {
+				order = unstated // new rows
+			}
 		case *plan.Sort:
 			order = byTime(st.Keys)
 		case *plan.Top:
@@ -625,11 +630,10 @@ func (w *writer) pipe(group, done []plan.Stage) (string, int, *emit.Cannot) {
 				return one("", nil)
 			}
 		}
-		// The order "unique" works in without a sort pipe.
-		if len(group) > 1 && byTime(st.Keys) == ascending {
-			if dedup, ok := group[1].(*plan.Dedup); ok && dedup.Span == st.Span {
-				return one("", nil)
-			}
+		// The order "unique" and "unique_count" work in without a sort pipe:
+		// it comes from the pipe, so it has the pipe's place in the source.
+		if len(group) > 1 && byTime(st.Keys) == ascending && group[1].Pos() == st.Span {
+			return one("", nil)
 		}
 		return one(w.sortPipe(st))
 	case *plan.Dedup:
