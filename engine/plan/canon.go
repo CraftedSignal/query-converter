@@ -31,9 +31,10 @@ type Loose struct {
 	// GroupLimit: the target lists no more than MostGroups groups (note
 	// "group-limit"): a limit of that many groups or more is no limit.
 	GroupLimit bool
-	// Listed: the order in which the result lists its rows (note
-	// "list-order"): a sort that no later step reads is left out (see
-	// unlisted). Which rows there are still counts.
+	// Listed: the order in which the result lists its rows does not count:
+	// a sort that no later step reads is left out (see unlisted). Which
+	// rows there are still counts. Set under the note "list-order", and
+	// without a note where the source states no order of rows at all.
 	Listed bool
 	// Empty: a field without a value and a field with empty text are the
 	// same. One of the two languages cannot tell them apart: a text field of
@@ -143,6 +144,13 @@ func Canon(q *Query, loose Loose) string {
 	out := &Query{Root: c.pipeline(in.Root)}
 	if loose.Listed && out.Root != nil {
 		out.Root.Stages = unlisted(out.Root.Stages)
+	}
+	if loose.Counted && out.Root != nil {
+		// A count that only a sort read which is left out by now is read
+		// by no step.
+		for i, st := range out.Root.Stages {
+			out.Root.Stages[i] = uncounted(st, out.Root.Stages[i+1:])
+		}
 	}
 	for _, let := range in.Lets {
 		l := *let
@@ -905,7 +913,23 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 				x.Keys[i].Nulls = NullsDefault
 			}
 		}
+		// Rows sorted again by the keys they are sorted by stay in their
+		// order.
+		if sortedBy(stages, x) {
+			return stages
+		}
 	case *Limit:
+		// A list of columns and an assignment keep every row: a limit after
+		// one is the limit before it. Not where the step calls a function
+		// the plan does not know, which may read the rows around.
+		if n := len(stages); n > 0 {
+			switch last := stages[n-1].(type) {
+			case *Project, *Extend:
+				if !callsUnknown(last) {
+					return append(c.add(stages[:n-1:n-1], x), last)
+				}
+			}
+		}
 		// The first rows in an order are any rows where no order was asked.
 		for c.loose.Unordered && !x.Tail && len(stages) > 0 {
 			if _, ok := stages[len(stages)-1].(*Sort); !ok {
@@ -2507,6 +2531,22 @@ func callsUnknown(st Stage) bool {
 		})
 	}
 	return found
+}
+
+// sortedBy reports whether the rows after the steps are in the order of a
+// sort already: the last step that orders them is that sort, and only limits
+// and tests follow it.
+func sortedBy(stages []Stage, order *Sort) bool {
+	for i := len(stages) - 1; i >= 0; i-- {
+		switch x := stages[i].(type) {
+		case *Limit, *Filter:
+			continue
+		case *Sort:
+			return DumpStage(x) == DumpStage(order)
+		}
+		return false
+	}
+	return false
 }
 
 // MostGroups is the largest number of groups a language with a group limit

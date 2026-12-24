@@ -69,8 +69,11 @@ const differenceRunes = 400
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
 	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
-	// A source that states no order of rows anywhere leaves every order of
-	// its result right: the result may sort the rows it lists.
+	// An order that a query does not state is not part of what it asks for:
+	// a reader states the order of its language wherever a step reads it (a
+	// limit, a dedup, a running value). So a source that states no order of
+	// rows anywhere leaves every order of its result right, and the result
+	// may sort the rows it lists.
 	loose.Listed = !ordered(source)
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)

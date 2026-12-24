@@ -173,7 +173,6 @@ func TestItemIsOneThing(t *testing.T) {
 // because the listing order reads it, so these do not compare as the same: a
 // gap of engine/plan.
 func TestReadBackDistinct(t *testing.T) {
-	t.Skip("engine/plan: under group-count, a count that only the listing order reads is still compared")
 	for _, query := range []string{`T | distinct a`, `T | where x == 1 | distinct a | take 88`} {
 		got := translate.Translate("kql", "leql", query, nil)
 		if got.Agreement != translate.Same {
