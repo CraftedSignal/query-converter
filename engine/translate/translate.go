@@ -65,6 +65,11 @@ type Outcome struct {
 	// the check that failed; Text is then empty and the whole query is
 	// carried, so that no unchecked output reaches the user.
 	SelfCheck string
+	// Places says where the parts of Carried stand in Text: Places[i] is the
+	// span of the carrier of Carried[i]. It is empty for a part that is not
+	// in the text: the text of LEQL and FQL holds no carried parts, and a
+	// comment of the source is a comment of the result.
+	Places []plan.Span
 	// Agreement says whether Text, as the target's own reader reads it, is
 	// the same query as the source without its carried parts (plan.Canon):
 	// Same, Differs, or "" when the two were not compared (no text, or a
@@ -297,11 +302,21 @@ func join(first, next Outcome, offset int) Outcome {
 		return plan.Span{Start: span.Start + offset, End: span.End + offset}
 	}
 	out := first
+	// Where the text of next starts in the joined text.
+	at := 0
 	switch {
 	case first.Text == "":
 		out.Text = next.Text
 	case next.Text != "":
 		out.Text = first.Text + "\n\n" + next.Text
+		at = len(out.Text) - len(next.Text)
+	}
+	out.Places = append([]plan.Span(nil), first.Places...)
+	for _, place := range next.Places {
+		if !place.Empty() {
+			place = plan.Span{Start: place.Start + at, End: place.End + at}
+		}
+		out.Places = append(out.Places, place)
 	}
 	for _, note := range next.Notes {
 		if note.Code == plan.NoteNotConfirmed && noted(out.Notes, plan.NoteNotConfirmed) {
@@ -428,7 +443,9 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 	if problem != "" {
 		res = whole(q, plan.NotMapped, "self-check")
 		out = Outcome{Carried: res.Carried, SelfCheck: problem}
+		back = nil
 	}
+	out.Places = carrierPlaces(out.Carried, back)
 	out.Steps, out.Native = count(q, res)
 	switch {
 	case wholeUnread(q):
@@ -439,6 +456,33 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 		out.Fidelity = Notes
 	default:
 		out.Fidelity = Exact
+	}
+	return out
+}
+
+// carrierPlaces returns, for each carried part, the span of its carrier in the
+// translated text: where the target's own reader, which gave back, found it.
+// Equal parts take the carriers in the order of the text.
+func carrierPlaces(carried []plan.Carried, back *plan.Query) []plan.Span {
+	out := make([]plan.Span, len(carried))
+	if back == nil {
+		return out
+	}
+	found := map[carriedKey][]plan.Span{}
+	for _, o := range plan.Opaques(back) {
+		if o.Carrier && o.Reason != plan.Comment {
+			key := carriedKey{o.Lang, o.Reason, o.Text}
+			found[key] = append(found[key], o.Span)
+		}
+	}
+	for _, spans := range found {
+		sort.Slice(spans, func(i, j int) bool { return spans[i].Start < spans[j].Start })
+	}
+	for i, c := range carried {
+		key := carriedKey{c.Lang, c.Reason, c.Text}
+		if spans := found[key]; len(spans) > 0 {
+			out[i], found[key] = spans[0], spans[1:]
+		}
 	}
 	return out
 }

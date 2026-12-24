@@ -144,3 +144,119 @@ func TestTotalOnly(t *testing.T) {
 		t.Errorf("same language, total only: %+v", got)
 	}
 }
+
+// A carried part says where it stands in the output, so that a page can show
+// it there. The ways this could fail: a place holds other text than the
+// carrier of its part; a part that is not in the text has a place; two equal
+// parts share a place or stand in the wrong order; the place counts something
+// else than bytes of the output; the places of a second query are those of
+// its own text, not of the whole output; a target without comments does not
+// get its parts beside the query.
+func TestCarriedPartsHaveTheirPlace(t *testing.T) {
+	placed := func(t *testing.T, got Response, text string) []string {
+		t.Helper()
+		var out []string
+		for _, c := range got.Carried {
+			if c.Text != text {
+				continue
+			}
+			if c.Place == nil {
+				t.Fatalf("%q has no place in\n%s", text, got.Output)
+			}
+			if c.Place.Start < 0 || c.Place.End > len(got.Output) || c.Place.Start >= c.Place.End {
+				t.Fatalf("%q: place %d-%d is not in an output of %d bytes", text, c.Place.Start, c.Place.End, len(got.Output))
+			}
+			out = append(out, got.Output[c.Place.Start:c.Place.End])
+		}
+		if len(out) == 0 {
+			t.Fatalf("%q is not carried: %+v", text, got.Carried)
+		}
+		return out
+	}
+	const step = "evaluate bag_unpack(d)"
+	query := "SecurityEvent\n| where EventID == 4624\n| " + step
+
+	for target, ends := range map[string][2]string{
+		"eql": {"// NOT TRANSLATED (kql, ", "// > " + step},
+		"spl": {"```NOT TRANSLATED (kql, ", "> " + step + "```"},
+	} {
+		got := ConvertTotalForTest(Request{Source: "kql", Target: target, Query: query})
+		at := placed(t, got, step)
+		if len(at) != 1 || !strings.HasPrefix(at[0], ends[0]) || !strings.HasSuffix(at[0], ends[1]) {
+			t.Errorf("%s: the place of the step holds %q", target, at)
+		}
+		source := placed(t, got, "SecurityEvent")
+		if len(source) != 1 || strings.Contains(source[0], step) || !strings.Contains(source[0], "DATA SOURCE (kql)") {
+			t.Errorf("%s: the place of the data source holds %q", target, source)
+		}
+		if got.Beside != "" {
+			t.Errorf("%s: the parts are in the text and beside it: %q", target, got.Beside)
+		}
+	}
+
+	// A part says whether it makes the result partial, and why it is kept,
+	// in the words its carrier has after the colon.
+	eql := ConvertTotalForTest(Request{Source: "kql", Target: "eql", Query: query})
+	for _, c := range eql.Carried {
+		head, _, _ := strings.Cut(eql.Output[c.Place.Start:c.Place.End], "\n")
+		_, why, _ := strings.Cut(head, "): ")
+		switch c.Text {
+		case "SecurityEvent":
+			if c.Lossy || c.Why != "replace the placeholder with your data source." {
+				t.Errorf("the data source: lossy %v, why %q", c.Lossy, c.Why)
+			}
+		case step:
+			if !c.Lossy || c.Why == "" || c.Why != why {
+				t.Errorf("the step: lossy %v, why %q, in its carrier %q", c.Lossy, c.Why, why)
+			}
+		}
+	}
+
+	sigma := ConvertTotalForTest(Request{Source: "kql", Target: "sigma", Query: query})
+	if at := placed(t, sigma, step); len(at) != 1 || !strings.Contains(at[0], "language: kql") || !strings.Contains(at[0], "text: '"+step+"'") || strings.Contains(at[0], "SecurityEvent") {
+		t.Errorf("sigma: the place of the step holds %q", at)
+	}
+
+	for _, target := range []string{"leql", "fql"} {
+		got := ConvertTotalForTest(Request{Source: "kql", Target: target, Query: query})
+		for _, c := range got.Carried {
+			if c.Place != nil {
+				t.Errorf("%s: %q has a place in a text that holds no carried parts", target, c.Text)
+			}
+		}
+		if !strings.Contains(got.Beside, "NOT TRANSLATED (kql, ") || !strings.Contains(got.Beside, "> "+step) || !strings.Contains(got.Beside, "> SecurityEvent") {
+			t.Errorf("%s: beside the query: %q", target, got.Beside)
+		}
+	}
+
+	twice := ConvertTotalForTest(Request{Source: "kql", Target: "spl", Query: "T\n| " + step + "\n| where a == 1\n| " + step})
+	var starts []int
+	for _, c := range twice.Carried {
+		if c.Text == step && c.Place != nil {
+			starts = append(starts, c.Place.Start)
+		}
+	}
+	if len(starts) != 2 || starts[0] >= starts[1] {
+		t.Errorf("two equal steps stand at %v in\n%s", starts, twice.Output)
+	}
+
+	wide := ConvertTotalForTest(Request{Source: "kql", Target: "spl", Query: "T\n| where a == \"é→ü\"\n| " + step})
+	if at := placed(t, wide, step); !strings.HasPrefix(at[0], "```NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "> "+step+"```") {
+		t.Errorf("after text of several bytes a character, the place holds %q", at)
+	}
+
+	const second = "evaluate bag_unpack(e)"
+	both := ConvertTotalForTest(Request{Source: "kql", Target: "eql", Query: "T\n| where a == 1\n| " + step + ";\nU\n| where b == 2\n| " + second})
+	if at := placed(t, both, second); !strings.HasPrefix(at[0], "// NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "// > "+second) {
+		t.Errorf("the second query's step stands at %q in\n%s", at, both.Output)
+	}
+	if at := placed(t, both, step); !strings.HasSuffix(at[0], "// > "+step) {
+		t.Errorf("the first query's step stands at %q in\n%s", at, both.Output)
+	}
+}
+
+// ConvertTotalForTest is the total translation alone.
+func ConvertTotalForTest(request Request) Response {
+	response, _ := ConvertWith(request, TotalOnly)
+	return response
+}

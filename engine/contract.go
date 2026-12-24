@@ -32,13 +32,28 @@ type Note struct {
 // target language cannot say it. Reason is one of no-equivalent, not-mapped,
 // unreadable, external (these make the result partial), metadata, comment,
 // source, display (these do not).
+//
+// Start and End are byte offsets into the source query. Lossy says that the
+// part makes the result partial, and Why is the sentence that explains the
+// reason. Place says where the part stands in the output, nil when it is not
+// in it: the text of LEQL and FQL holds no carried parts (Response.Beside
+// has them).
 type CarriedPart struct {
 	Language string `json:"language"`
 	Text     string `json:"text"`
 	Reason   string `json:"reason"`
 	What     string `json:"what,omitempty"`
+	Lossy    bool   `json:"lossy,omitempty"`
+	Why      string `json:"why,omitempty"`
 	Start    int    `json:"start"`
 	End      int    `json:"end"`
+	Place    *Place `json:"place,omitempty"`
+}
+
+// Place is a range of the output, in byte offsets.
+type Place struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
 }
 
 // Response statuses: empty, success, warning (translated, with caveats),
@@ -57,5 +72,8 @@ type Response struct {
 	Fidelity    string            `json:"fidelity,omitempty"`
 	Notes       []Note            `json:"notes,omitempty"`
 	Carried     []CarriedPart     `json:"carried,omitempty"`
-	Tier        int               `json:"tier,omitempty"`
+	// Beside is the text of the carried parts for a target whose own text
+	// cannot hold them (LEQL, FQL): what belongs beside the output.
+	Beside string `json:"beside,omitempty"`
+	Tier   int    `json:"tier,omitempty"`
 }

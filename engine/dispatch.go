@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/craftedsignal/query-converter/engine/carry"
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
@@ -16,6 +17,20 @@ import (
 func Convert(request Request) Response {
 	response, _ := ConvertWith(request, ProvenFirst)
 	return response
+}
+
+// SourceProblems returns what the pinned parser of a language, with the
+// checks the proven subset makes of a query's own names, reports against a
+// query that it does not take for a complete and valid one: one diagnostic
+// with the code "invalid-source", "incomplete-source" or "resource-limit".
+// It returns nil for a query it accepts.
+func SourceProblems(language, query string) []Diagnostic {
+	parsed := parseWithTimeout(language, query)
+	if parsed.complete && parsed.invalid == "" {
+		return nil
+	}
+	_, problems := parseStatus(parsed)
+	return problems
 }
 
 // Engines says which of the two engines may answer a request.
@@ -122,8 +137,16 @@ func convertTotal(request Request, first Response) (response Response, made *tra
 	}
 	response.Output, response.Fidelity = out.Text, out.Fidelity
 	lossy, sources := 0, 0
-	for _, c := range out.Carried {
-		response.Carried = append(response.Carried, CarriedPart{Language: c.Lang, Text: c.Text, Reason: string(c.Reason), What: c.What, Start: c.Span.Start, End: c.Span.End})
+	for i, c := range out.Carried {
+		part := CarriedPart{
+			Language: c.Lang, Text: c.Text, Reason: string(c.Reason), What: c.What,
+			Lossy: c.Reason.Lossy(), Why: carry.Explain(request.Target, c.Reason),
+			Start: c.Span.Start, End: c.Span.End,
+		}
+		if place := out.Places[i]; !place.Empty() {
+			part.Place = &Place{Start: place.Start, End: place.End}
+		}
+		response.Carried = append(response.Carried, part)
 		if c.Reason.Lossy() {
 			lossy++
 		}
@@ -136,6 +159,7 @@ func convertTotal(request Request, first Response) (response Response, made *tra
 		line, column := position(request.Query, n.Span.Start)
 		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: n.Code, Message: n.Message, Line: line, Column: column})
 	}
+	response.Beside = carry.Beside(request.Target, out.Carried)
 	switch out.Fidelity {
 	case translate.Exact:
 		response.Status = "success"

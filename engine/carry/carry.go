@@ -66,7 +66,10 @@ func Name(lang string) string {
 // For LEQL and FQL they are returned beside it.
 func InText(target string) bool { return target != plan.LEQL && target != plan.FQL }
 
-func explain(target string, reason plan.Reason) string {
+// Explain says in one sentence why a part with this reason is kept as text
+// in a result for target: the words a carrier has after its colon. It is ""
+// for a reason that needs none.
+func Explain(target string, reason plan.Reason) string {
 	switch reason {
 	case plan.NoEquivalent:
 		return Name(target) + " has no equivalent for this step."
@@ -166,7 +169,7 @@ func head(target string, c plan.Carried, escaped bool) string {
 		fields = append(fields, escapedMark)
 	}
 	out := word + " (" + strings.Join(fields, ", ") + ")"
-	if why := explain(target, c.Reason); why != "" {
+	if why := Explain(target, c.Reason); why != "" {
 		out += ": " + why
 	}
 	return out
@@ -206,6 +209,28 @@ func Encode(target string, c plan.Carried) string {
 	out := []string{"// " + head(target, c, escaped)}
 	for _, line := range lines {
 		out = append(out, "// "+bodyLine(line))
+	}
+	return strings.Join(out, "\n")
+}
+
+// Beside returns the carried parts of a result as one text, for a target
+// whose own text cannot hold them: each part under the first line it would
+// have in a carrier, its lines marked as verbatim, in the order given.
+// Comments of the source are not parts. It is "" for a target that holds
+// carriers in its text, and when nothing is carried.
+func Beside(target string, carried []plan.Carried) string {
+	if InText(target) {
+		return ""
+	}
+	var out []string
+	for _, c := range carried {
+		if c.Reason == plan.Comment {
+			continue
+		}
+		out = append(out, head(target, c, false))
+		for _, line := range strings.Split(c.Text, "\n") {
+			out = append(out, bodyLine(line))
+		}
 	}
 	return strings.Join(out, "\n")
 }

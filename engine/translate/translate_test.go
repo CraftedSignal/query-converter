@@ -746,3 +746,32 @@ func TestAgreementOfARealTranslation(t *testing.T) {
 		t.Errorf("no text, but agreement %q", out.Agreement)
 	}
 }
+
+// TestAgree: Agree compares a translation made elsewhere with its source.
+// The ways it could fail: it calls two different queries the same; it calls
+// two forms of one query different; it compares a text of which a part was
+// not read; it ignores an assumption the translation declares.
+func TestAgree(t *testing.T) {
+	cases := []struct {
+		name                        string
+		source, query, target, text string
+		declared                    []string
+		want                        string
+	}{
+		{name: "one test in two languages", source: plan.SPL, query: `search EventCode=4624`, target: plan.KQL, text: `T | where EventCode == 4624`, want: Same},
+		{name: "another value", source: plan.SPL, query: `search EventCode=4624`, target: plan.KQL, text: `T | where EventCode == 4625`, want: Differs},
+		{name: "a step is missing", source: plan.KQL, query: `T | where a == 1 | summarize n = count() by b`, target: plan.SPL, text: `search a=1`, want: Differs},
+		{name: "a condition is missing", source: plan.KQL, query: `T | where a == 1 and b == 2`, target: plan.EQL, text: `any where a == 1`, want: Differs},
+		{name: "the order of an and", source: plan.KQL, query: `T | where a == 1 and b == 2`, target: plan.EQL, text: `any where b == 2 and a == 1`, want: Same},
+		{name: "a source that is not read whole", source: plan.KQL, query: `T | evaluate bag_unpack(d) | where a == 1`, target: plan.EQL, text: `any where a == 1`, want: ""},
+		{name: "a text that is not read whole", source: plan.KQL, query: `T | where a == 1`, target: plan.SPL, text: `search a=1 | nosuchcommand x`, want: ""},
+		{name: "letter case, not declared", source: plan.KQL, query: `T | where a == "x"`, target: plan.SPL, text: `search a="x"`, want: Differs},
+		{name: "letter case, declared", source: plan.KQL, query: `T | where a == "x"`, target: plan.SPL, text: `search a="x"`, declared: []string{plan.NoteCaseSensitivity}, want: Same},
+	}
+	for _, c := range cases {
+		got, difference := Agree(c.source, c.query, c.target, c.text, c.declared...)
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q\n%s", c.name, got, c.want, difference)
+		}
+	}
+}

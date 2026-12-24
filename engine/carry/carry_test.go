@@ -204,3 +204,38 @@ func TestHeaderOrder(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, tie)
 	}
 }
+
+// TestBeside: a target without comments gets its carried parts as one text
+// beside the query. The ways it could fail: a part is missing or out of
+// order; a line of a part is not marked as verbatim; a comment of the source
+// is listed as a part; a target that holds its carriers in the text gets
+// them twice.
+func TestBeside(t *testing.T) {
+	carried := []plan.Carried{
+		{Lang: plan.KQL, Text: "SecurityEvent", Reason: plan.DataSource},
+		{Lang: plan.KQL, Text: " why this hunt exists", Reason: plan.Comment},
+		{Lang: plan.KQL, Text: "join kind=inner (T\n| where b == 1) on a", Reason: plan.NoEquivalent, What: "join"},
+		{Lang: plan.KQL, Text: "project a, b", Reason: plan.Display, What: "columns"},
+	}
+	want := "DATA SOURCE (kql): replace the placeholder with your data source.\n" +
+		"> SecurityEvent\n" +
+		"NOT TRANSLATED (kql, no-equivalent, join): LEQL has no equivalent for this step.\n" +
+		"> join kind=inner (T\n" +
+		"> | where b == 1) on a\n" +
+		"DISPLAY ONLY (kql, columns): it only changes how results are shown.\n" +
+		"> project a, b"
+	if got := Beside(plan.LEQL, carried); got != want {
+		t.Errorf("beside a LEQL query:\n got  %q\n want %q", got, want)
+	}
+	if got := Beside(plan.FQL, carried[:2]); got != "DATA SOURCE (kql): replace the placeholder with your data source.\n> SecurityEvent" {
+		t.Errorf("beside an FQL query: %q", got)
+	}
+	for _, target := range []string{plan.KQL, plan.SPL, plan.EQL, plan.Sigma} {
+		if got := Beside(target, carried); got != "" {
+			t.Errorf("%s holds its carried parts in the text, beside it: %q", target, got)
+		}
+	}
+	if got := Beside(plan.LEQL, nil); got != "" {
+		t.Errorf("nothing carried: %q", got)
+	}
+}

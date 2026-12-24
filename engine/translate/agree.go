@@ -12,6 +12,40 @@ const (
 	Differs = "differs"
 )
 
+// Agree says whether text, a query in language target that was written
+// elsewhere, is the same query as query in language source, each as its own
+// reader reads it. It is the comparison Translate makes of its own result;
+// declared are the codes of the notes (plan.Note...) under which the text was
+// written. It returns Same, Differs with the first line in which the two
+// differ, or "" when they cannot be compared: one of them is unfinished,
+// holds several queries, or has a part its reader does not read.
+func Agree(source, query, target, text string, declared ...string) (agreement, difference string) {
+	q, back := Read(source, query), Read(target, text)
+	if !readWhole(q) || !readWhole(back) {
+		return "", ""
+	}
+	notes := make([]plan.Note, len(declared))
+	for i, code := range declared {
+		notes[i] = plan.Note{Code: code}
+	}
+	return compare(sourced(q, target), back, nil, notes)
+}
+
+// readWhole says that a reader made a plan of all of one query: nothing in it
+// is kept as text for a reason that loses meaning, and no further query
+// follows.
+func readWhole(q *plan.Query) bool {
+	if q.Draft {
+		return false
+	}
+	for _, o := range plan.Opaques(q) {
+		if o.Reason.Lossy() || o.What == plan.WhatStatement {
+			return false
+		}
+	}
+	return true
+}
+
 // differenceRunes bounds each line of Outcome.Difference.
 const differenceRunes = 400
 
@@ -64,6 +98,8 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.Nuance = true
 		case plan.NoteFlatLists:
 			loose.Lists = true
+		case plan.NoteGroupCount:
+			loose.Counted = true
 		}
 	}
 	want, got := plan.Canon(source, loose), plan.Canon(result, loose)
