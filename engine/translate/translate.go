@@ -414,7 +414,7 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 	if text != "" {
 		text = carry.Header(target, res.Carried) + text
 	}
-	notes := append(shown(q.Notes, res.Carried), res.Notes...)
+	notes := append(shown(q, res.Carried), res.Notes...)
 	if reshaped && text != "" {
 		notes = append(notes, shapeNote)
 	}
@@ -579,11 +579,33 @@ func count(q *plan.Query, res plan.Result) (steps, native int) {
 
 // shown returns the notes of a reader without the ones on a step that the
 // target carries for a lossy reason: the step is no part of the result, so
-// what the reader assumed about it says nothing there.
-func shown(notes []plan.Note, carried []plan.Carried) []plan.Note {
+// what the reader assumed about it says nothing there. A binding kept as
+// text is not its steps where they are written at a use of it (without): a
+// note on one of those stays.
+func shown(q *plan.Query, carried []plan.Carried) []plan.Note {
+	bound := map[plan.Span]bool{}
+	for _, let := range q.Lets {
+		bound[let.Span] = true
+	}
+	var result *plan.Query
+	written := func(span plan.Span) bool {
+		if result == nil {
+			result = without(q, carried)
+		}
+		for _, p := range plan.Pipelines(result) {
+			for _, st := range p.Stages {
+				if at := st.Pos(); !at.Empty() && at.Start <= span.Start && span.End <= at.End {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	var out []plan.Note
-	for _, note := range notes {
-		kept := func(c plan.Carried) bool { return c.Reason.Lossy() && c.Holds(note.Span) }
+	for _, note := range q.Notes {
+		kept := func(c plan.Carried) bool {
+			return c.Reason.Lossy() && c.Holds(note.Span) && !(bound[c.Span] && written(note.Span))
+		}
 		if !slices.ContainsFunc(carried, kept) {
 			out = append(out, note)
 		}

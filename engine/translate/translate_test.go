@@ -847,6 +847,21 @@ func TestAgree(t *testing.T) {
 		// The other way round the result keeps an order where its source
 		// has none: the two rows with the greatest t are two of the rows.
 		{name: "any two rows of a summarize, and the first two of the first rows per key", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | take 2`, target: plan.SPL, text: `search index=a | fillnull value="" k | sort 0 -t | dedup k | head 2`, want: Same},
+		// A limit before a list of columns or behind it keeps the same rows.
+		// The rows of a summarize come in no order (Kusto: "marked as
+		// nonserialized"), so each takes any five.
+		{name: "five rows of a summarize with three columns, and three columns of five rows", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | project k, t, a | take 5`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | take 5 | project k, t, a`, want: Same},
+		{name: "five rows of a summarize with a value assigned, and a value assigned to five rows", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | extend z = 1 | take 5`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | take 5 | extend z = 1`, want: Same},
+		// Kusto on arg_max: "Finds a row in the table that maximizes the
+		// specified expression." On take: "There is no guarantee which
+		// records are returned, unless the source data is sorted."
+		{name: "the row with the greatest value is not any row", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 1`, target: plan.KQL, text: `T | take 1`, want: Differs},
+		{name: "the row with the greatest value is not the row with the smallest", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 5`, target: plan.KQL, text: `T | summarize arg_min(t, *) | take 5`, want: Differs},
+		// Splunk on join: "By default, only the first row of the subsearch
+		// that matches a row of the main search is returned." A subsearch
+		// with one row for every k has one row to return for a k, with a
+		// list of its fields behind the dedup as without.
+		{name: "the first match of a side with one row per key and a list of fields, and every match of such a side", source: plan.SPL, query: `index=a | join k [search index=b | sort 0 - t | dedup k | fields k t x]`, target: plan.KQL, text: `T | join kind=inner (U | where isnotempty(k) | summarize arg_max(t, x) by k | project k, t, x) on k`, want: Same},
 		{name: "five events in search order are not any five", source: plan.SPL, query: `search a=1 | head 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "five entries in the log's order are not any five", source: plan.LEQL, query: `where(a = 1) limit(5)`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},
@@ -864,6 +879,48 @@ func TestAgree(t *testing.T) {
 		got, difference := Agree(c.source, c.query, c.target, c.text, c.declared...)
 		if got != c.want {
 			t.Errorf("%s: got %q, want %q\n%s", c.name, got, c.want, difference)
+		}
+	}
+}
+
+// A binding that the target keeps as text is not its steps where they are
+// written at a use of it (plan.InlineLets): what the reader assumed about one
+// of them is said of the result. Where no use of the binding is written, its
+// steps are text alone. The reader's note is the one of take_any(), which
+// "Arbitrarily chooses one record for each group in a summarize operator".
+// ipv4_is_in_any_range is read with a list of ranges, not with a binding: the
+// step that calls it is kept as text, and the binding with it.
+func TestNoteOfStepInBinding(t *testing.T) {
+	const binding = "let L = U | summarize take_any(*) by k;\n"
+	cases := []struct {
+		name, query string
+		shown       bool
+	}{
+		{"the binding is also the other side of a join", binding + "T | join kind=inner (L) on k | where ipv4_is_in_any_range(ip, L)", true},
+		{"the binding is read by the kept step alone", binding + "T | where ipv4_is_in_any_range(ip, L)", false},
+	}
+	at := strings.Index(binding, "summarize")
+	for _, c := range cases {
+		var stated []plan.Note
+		for _, n := range Read(plan.KQL, c.query).Notes {
+			if n.Span.Start == at && !n.Span.Empty() {
+				stated = append(stated, n)
+			}
+		}
+		if len(stated) == 0 {
+			t.Errorf("%s: the reader states no note on the summarize of the binding", c.name)
+			continue
+		}
+		out := Translate(plan.KQL, plan.SPL, c.query, nil)
+		kept, shown := false, false
+		for _, part := range out.Carried {
+			kept = kept || part.Span.Start == 0 && part.Reason.Lossy()
+		}
+		for _, n := range out.Notes {
+			shown = shown || slices.Contains(stated, n)
+		}
+		if !kept || shown != c.shown {
+			t.Errorf("%s: binding kept as text = %v, note shown = %v; want kept and shown = %v\n%s", c.name, kept, shown, c.shown, out.Text)
 		}
 	}
 }

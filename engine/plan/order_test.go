@@ -336,6 +336,21 @@ func TestOrderEnds(t *testing.T) {
 		return &Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(is("a", "x"), by("d"))}
 	}
 	end := func() Stage { return &Unsorted{} }
+	marked := func() Stage { return &Extend{Sets: []Assign{{Name: "z", Value: Str("1")}}} }
+	// otherRows: a join that returns rows of the other side, which keeps
+	// one row for every k, in the order of d.
+	otherRows := func(kind JoinKind, more ...Stage) Stage {
+		return &Join{Kind: kind, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(append([]Stage{by("d"), firstOf("k")}, more...)...)}
+	}
+	// perKey: one row for every k, and one for every k and y.
+	perKey := func(more ...Key) Stage {
+		return &Aggregate{Keys: append([]Key{{Name: "k"}}, more...), Aggs: []Agg{{Name: "n", Fn: AggCount, Native: "count"}}}
+	}
+	// asText: a column whose value is kept as text, which may read the
+	// rows around.
+	asText := func() Stage {
+		return &Extend{Sets: []Assign{{Name: "r", Value: &OpaqueExpr{Lang: KQL, Text: "prev(x)", Reason: NotMapped, What: "fn:prev"}}}}
+	}
 
 	for _, c := range []struct {
 		name           string
@@ -531,6 +546,65 @@ func TestOrderEnds(t *testing.T) {
 			one(latestFirst(), one1()), one(greatest()), Loose{}, true},
 		{"the row with the greatest value, and the first row of a sort",
 			one(greatest()), one(latestFirst(), one1()), Loose{}, true},
+
+		// --- A limit before a list of columns or behind it keeps the same
+		// rows, and so it does where the order of the rows ended before:
+		// two columns of any two rows, or any two rows with those columns.
+		{"two of the rows with the greatest value with two columns, and two columns of two of them",
+			one(greatest(k), kAndX(), two()), one(greatest(k), two(), kAndX()), Loose{}, true},
+		{"two columns of two of the rows with the greatest value, and two of them with two columns",
+			one(greatest(k), two(), kAndX()), one(greatest(k), kAndX(), two()), Loose{}, true},
+		{"two of the rows with the greatest value with a value assigned, and a value assigned to two of them",
+			one(greatest(k), marked(), two()), one(greatest(k), two(), marked()), Loose{}, true},
+		// The end of an order behind a list of columns is the end before it.
+		{"any two rows of a join with two columns: the order ends behind the columns, or before them",
+			one(by("c"), joined(), kAndX(), end(), two()), one(by("c"), joined(), end(), two(), kAndX()), Loose{}, true},
+		// The source reads the row before in the order of c, the result
+		// among two rows in no order.
+		{"a value of the row before in an order and any two rows, and any two rows and a value of the row before",
+			one(by("c"), joined(), before(), end(), two()), one(by("c"), joined(), end(), two(), before()), Loose{}, false},
+
+		{"a value kept as text in an order and any two rows, and any two rows and that value",
+			one(by("c"), joined(), asText(), end(), two()), one(by("c"), joined(), end(), two(), asText()), Loose{}, false},
+
+		// --- The first match of a row is its only match where the other
+		// side has one row for every key, and the first row of every key of
+		// such a side is every row of it.
+		{"the first match of a side with one row per key, and every match of it",
+			one(rightOf(true, perKey())), one(rightOf(false, perKey())), Loose{}, true},
+		{"the first match of a side with one row per key, and every match of its first rows per key",
+			one(rightOf(true, perKey())), one(rightOf(false, perKey(), firstOf("k"))), Loose{}, true},
+		{"every match of the first rows per key of a side with one row per key, and its first match",
+			one(rightOf(false, perKey(), firstOf("k"))), one(rightOf(true, perKey())), Loose{}, true},
+		{"every match of a side with one row per key, and of its first rows per key",
+			one(rightOf(false, perKey())), one(rightOf(false, perKey(), firstOf("k"))), Loose{}, true},
+		// A side with a row for every k and y may have several for one k.
+		{"the first match of a side with several rows per key, and every match of it",
+			one(rightOf(true, perKey(Key{Name: "y"}))), one(rightOf(false, perKey(Key{Name: "y"}))), Loose{}, false},
+		{"every match of a side with several rows per key, and of its first rows per key",
+			one(rightOf(false, perKey(Key{Name: "y"}))), one(rightOf(false, perKey(Key{Name: "y"}), firstOf("k"))), Loose{}, false},
+
+		// --- A join that returns rows of the other side returns them in the
+		// order of that side, with one row for every key as with several.
+		{"the first two rows of the other side of a right semi join, and any two",
+			one(otherRows(JoinRightSemi), two()), one(otherRows(JoinRightSemi), end(), two()), Loose{}, false},
+		{"any two rows of the other side of a right semi join, and the first two",
+			one(otherRows(JoinRightSemi), end(), two()), one(otherRows(JoinRightSemi), two()), Loose{}, true},
+		{"the first two rows of the other side of a right anti join, and any two",
+			one(otherRows(JoinRightAnti), two()), one(otherRows(JoinRightAnti), end(), two()), Loose{}, false},
+		{"the first two rows of a right outer join, and any two",
+			one(otherRows(JoinRightOuter), two()), one(otherRows(JoinRightOuter), end(), two()), Loose{}, false},
+		{"the first two rows of a full outer join, and any two",
+			one(otherRows(JoinFullOuter), two()), one(otherRows(JoinFullOuter), end(), two()), Loose{}, false},
+		// The order of the other side may end on that side.
+		{"the first two rows of the other side of a right semi join, and any two where that side ends its order",
+			one(otherRows(JoinRightSemi), two()), one(otherRows(JoinRightSemi, end()), two()), Loose{}, false},
+		{"any two rows of the other side of a right semi join that ends its order, and the first two",
+			one(otherRows(JoinRightSemi, end()), two()), one(otherRows(JoinRightSemi), two()), Loose{}, true},
+		// A join that returns rows of this side alone: each has one match
+		// at most, so the order of the other side arranges nothing.
+		{"two rows of a left outer join with one match at most, with the end of an order or without",
+			one(otherRows(JoinLeftOuter), two()), one(otherRows(JoinLeftOuter), end(), two()), Loose{}, true},
 	} {
 		want, got := CanonBoth(c.source, c.result, c.loose, c.loose)
 		if same := want == got; same != c.same {

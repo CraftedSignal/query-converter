@@ -112,9 +112,12 @@ func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (ag
 			loose.GroupLimit = true
 		}
 	}
-	// What the result may add is no leave to drop the same from the source.
+	// What the result may add is no leave to drop the same from the source:
+	// a count it asks for, the order in which it finds the row with the
+	// greatest value.
 	asked := loose
 	asked.Counted = false
+	asked.Unordered = false
 	want, got := plan.CanonBoth(source, result, asked, loose)
 	if want == got {
 		return Same, ""

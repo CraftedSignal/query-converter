@@ -65,7 +65,8 @@ type Loose struct {
 	AnyRow bool
 	// Unordered: the first rows of rows in no order are any rows. The source
 	// states no order and limits its rows, so the first rows in every order
-	// are right.
+	// are right. It is set for the result alone: a sort in the form of such
+	// a source is the one that finds a row it asks for (firstRow).
 	Unordered bool
 	// EventText: the field RawName is the text of the event (note
 	// "event-text"): a language without a field for that text is written
@@ -351,15 +352,26 @@ func stated(stages []Stage, lets []*Let, source *Source, own bool) bool {
 
 // sides reports whether the rows that a step takes from another pipeline
 // may bring an order of a kind: the rows of a branch, the matches of a row
-// of a join where a row may have several.
+// of a join where a row may have several, the rows of a join that returns
+// those of its other side.
 func sides(st Stage, gives func(Stage) bool) bool {
-	if join, ok := st.(*Join); ok && oneMatch(join) {
+	if join, ok := st.(*Join); ok && oneMatch(join) && !otherRows(join.Kind) {
 		return false
 	}
 	for _, sub := range SubPipelines(st) {
 		if stepOf(Pipelines(&Query{Root: sub}), gives) {
 			return true
 		}
+	}
+	return false
+}
+
+// otherRows reports whether a join of a kind returns rows of its other
+// side: the ones with a match or without one, or those beside its own.
+func otherRows(kind JoinKind) bool {
+	switch kind {
+	case JoinRightSemi, JoinRightAnti, JoinRightOuter, JoinFullOuter:
+		return true
 	}
 	return false
 }
@@ -909,10 +921,21 @@ func (c *canon) stage(st Stage) []Stage {
 					}
 				}
 			}
-			if unique || !x.FirstMatch && oneMatch(x) {
+			// The first row of every key of a side that has one row for
+			// every key before that step is every row of it.
+			if n := len(last); unique && oneMatch(&Join{Keys: x.Keys, Right: &Pipeline{Stages: last[:n-1]}}) {
+				again := last[n-1]
+				x.Right.Stages = slices.DeleteFunc(slices.Clone(x.Right.Stages), func(st Stage) bool { return st == again })
+				last, unique = last[:n-1:n-1], false
+			}
+			// The first match is the only one then, behind a list of
+			// columns as well. Not so the rows of a join that returns those
+			// of the other side: they come in its order.
+			single := unique || oneMatch(&Join{Keys: x.Keys, Right: x.Right})
+			if single && !otherRows(x.Kind) {
 				x.Right.Stages = last
 			}
-			if x.FirstMatch && !unique {
+			if x.FirstMatch && !single {
 				x.Right.Stages = c.other(x.Right).add(x.Right.Stages, once)
 			}
 			if x.FirstMatch || unique {
@@ -1422,12 +1445,23 @@ func (c *canon) step(stages []Stage, st Stage) []Stage {
 		// one is the limit before it. Column steps stand as late as they
 		// can in the canonical form: after the tests (place), the sort
 		// (case *Sort) and the limit. Not a step that calls a function the
-		// plan does not know, which may read the rows around.
+		// plan does not know, which may read the rows around. The end of an
+		// order behind such a step is the end before it (passes): the limit
+		// goes before the step with it.
 		if n := len(stages); n > 0 {
-			switch last := stages[n-1].(type) {
+			at := n - 1
+			end, ended := stages[at].(*Unsorted)
+			if ended && at > 0 {
+				at--
+			}
+			switch last := stages[at].(type) {
 			case *Project, *Extend:
-				if !callsUnknown(last) {
-					return append(c.add(stages[:n-1:n-1], x), last)
+				if !callsUnknown(last) && (!ended || passes(last)) {
+					rest := stages[:at:at]
+					if ended {
+						rest = c.add(rest, end)
+					}
+					return append(c.add(rest, x), last)
 				}
 			}
 		}
