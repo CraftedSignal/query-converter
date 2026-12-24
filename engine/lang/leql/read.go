@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -463,9 +464,9 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 				c.stages = []plan.Stage{st}
 			}
 		case clLimit:
-			// Over several keys (a time slice is one) the number is not one
-			// of rows, and the most groups for each is every group.
-			if agg != nil && len(agg.Keys) > 1 && allGroups(s) {
+			// The most groups LEQL lists for a key is every group. (Over several
+			// keys, a time slice among them, the number is not one of rows.)
+			if grouped(agg) && allGroups(s) {
 				r.q.Notes = append(r.q.Notes, plan.Notef(plan.Span{Start: s.start, End: s.end}, plan.NoteGroupLimit,
 					"LEQL lists at most 10,000 groups for each key; the translation lists all of them. "+approximateGroups))
 				coverWith(clauses, s.end)
@@ -554,8 +555,25 @@ func (r *reader) assumptions(stages []plan.Stage, bin *plan.Key) {
 // defaultGroups says what LEQL lists without a limit(): "By default, LEQL
 // limits each group to 40 results" (Rapid7, components page). That is how the
 // result is shown and not something the query asks for (ruling R51), so the
-// plan keeps every group.
-const defaultGroups = "LEQL lists the 40 most common groups unless the query sets limit(); the translation returns every group."
+// plan keeps every group. Which 40 it lists is stated for calculate(count)
+// over one key without sort() only.
+func defaultGroups(agg *plan.Aggregate, sorted bool) string {
+	listed := "40 groups"
+	switch calc := agg.Aggs[0]; {
+	case len(agg.Keys) > 1:
+		listed = "40 groups for each key"
+	case !sorted && calc.Fn == plan.AggCount && len(calc.Args) == 0:
+		listed = "the 40 most common groups"
+	}
+	return "LEQL lists " + listed + " unless the query sets limit(); the translation returns every group."
+}
+
+// cuts reports a number of groups below the most LEQL lists: a limit of that
+// many keeps every group, in whatever order.
+func cuts(n string) bool {
+	v, err := strconv.Atoi(n)
+	return err == nil && v < plan.MostGroups
+}
 
 // listing adds what LEQL says about the rows it lists without the query saying
 // it. The order is part of the meaning where a limit() cuts the list (ruling
@@ -585,8 +603,8 @@ func (r *reader) listing(stages []plan.Stage, segs []segment, complete bool) []p
 		}
 	case !grouped(agg):
 	case !written(clLimit):
-		r.q.Notes = append(r.q.Notes, plan.Notef(agg.Span, plan.NoteGroupLimit, defaultGroups))
-	case complete && limit != nil && len(agg.Keys) == 1 && !written(clSort):
+		r.q.Notes = append(r.q.Notes, plan.Notef(agg.Span, plan.NoteGroupLimit, "%s", defaultGroups(agg, written(clSort))))
+	case complete && limit != nil && len(agg.Keys) == 1 && !written(clSort) && cuts(limit.N):
 		// "The most common username is listed first, followed by the rest of
 		// the usernames in descending order from most common to least common"
 		// (components page, said of calculate(count)). The order takes the

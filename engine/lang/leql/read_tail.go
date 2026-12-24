@@ -84,7 +84,7 @@ func (p *parser) calculation() (plan.Agg, error) {
 		if n.kind != tWord || !numberRe.MatchString(n.text) {
 			return agg, errSyntax
 		}
-		percent = literal(value{token: n, span: plan.Span{Start: n.start, End: n.end}})
+		percent = literal(numeric(value{token: n, span: plan.Span{Start: n.start, End: n.end}}))
 		if err := p.expect(")"); err != nil {
 			return agg, err
 		}
@@ -151,7 +151,7 @@ func (p *parser) having(aggs []plan.Agg) (plan.Expr, error) {
 	for _, a := range aggs {
 		known = known || a.Name == agg.Name
 	}
-	truth, _, what := p.predicate(name, op, val, p.spanFrom(start))
+	truth, _, what := p.predicate(name, op, numeric(val), p.spanFrom(start))
 	if !known || what != "" {
 		return nil, errUnmapped
 	}

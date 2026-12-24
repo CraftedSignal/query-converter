@@ -37,6 +37,8 @@ var (
 	errSyntax = errors.New("leql: unreadable expression")
 	numberRe  = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 	integerRe = regexp.MustCompile(`^[+-]?[0-9]+$`)
+	// padRe finds the zeros before the first digit that counts.
+	padRe     = regexp.MustCompile(`^([+-]?)0+([0-9])`)
 	negatable = regexp.MustCompile(`^-[^0-9]|^-\d+\.\d+\.\d+\.\d+`)
 )
 
@@ -578,13 +580,26 @@ func kept(v value) (plan.Reason, string) {
 
 func literal(v value) *plan.Lit {
 	lit := &plan.Lit{Span: v.span, Kind: plan.String, Text: v.token.text}
-	if v.token.kind == tWord && numberRe.MatchString(v.token.text) {
+	// A value written with a leading zero (a service or event code) is text,
+	// so that no writer drops the zero. Rapid7 names the number formats and
+	// says "Otherwise, the value will be treated as a string"; it says nothing
+	// about leading zeros.
+	if v.token.kind == tWord && numberRe.MatchString(v.token.text) && !padRe.MatchString(v.token.text) {
 		lit.Kind = plan.Float
 		if integerRe.MatchString(v.token.text) {
 			lit.Kind = plan.Int
 		}
 	}
 	return lit
+}
+
+// numeric is a value where only a number is compared: without the zeros
+// before it, which change nothing there.
+func numeric(v value) value {
+	if v.token.kind == tWord && numberRe.MatchString(v.token.text) {
+		v.token.text = padRe.ReplaceAllString(v.token.text, "$1$2")
+	}
+	return v
 }
 
 // predicate builds the positive test of one key. A test on a key is unknown
@@ -669,6 +684,7 @@ func (p *parser) predicate(field *plan.Field, op wordOp, v value, span plan.Span
 	if v.token.kind == tRegex {
 		return fail(plan.NotMapped, opRegex)
 	}
+	v = numeric(v)
 	var right plan.Expr = literal(v)
 	if lit := right.(*plan.Lit); v.token.kind == tWord && lit.Kind == plan.String {
 		// A bare word is another key; a digit-led one (10MB) could be either.

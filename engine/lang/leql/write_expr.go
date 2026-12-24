@@ -27,6 +27,7 @@ type writer struct {
 	w   *emit.Writer
 	agg *plan.Aggregate // set once the aggregation is written
 	at  int             // index of the step being written
+	own bool            // the sort written is the order LEQL lists groups in
 }
 
 func (out *writer) stage(st plan.Stage) int { return slices.Index(out.q.Root.Stages, st) }

@@ -42,7 +42,7 @@ func TestReadNotes(t *testing.T) {
 		{`calculate(count) timeslice(1h)`, []string{"assumed-definition"}},
 		// Over one key the number is one of rows; over several keys it is one
 		// per key, and the most of them is all groups.
-		{`groupby(a) limit(10000)`, nil},
+		{`groupby(a) limit(10000)`, []string{plan.NoteGroupLimit}},
 		{`groupby(a, b) limit(10000)`, []string{plan.NoteGroupLimit}},
 		{`where(a=1) limit(10000)`, nil},
 	} {

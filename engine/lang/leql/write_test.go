@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craftedsignal/query-converter/engine/lang/leql"
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
@@ -70,6 +71,32 @@ func TestWrite(t *testing.T) {
 		// Without an order in the source, none is written for another
 		// calculation either: LEQL's own stands.
 		{"kql", `T | summarize sum(b) by a`, `groupby(a) calculate(sum:b) limit(10000)`, []string{"group-limit"}},
+		// select() renames keys, and where() tests the keys of the event
+		// (Rapid7 components page: "you can change the order and rename the
+		// keys"; "pair the select() clause with a where() clause"). Copies and
+		// renames are one list of aliases over the event's own keys.
+		{"spl", `a=1 | eval a=b | where a=2 | table a`, `select(b as a) where(a = 1 AND b = 2)`, nil},
+		{"spl", `a=1 | eval b=a | eval a=c | where b=1 | where a=2 | table a b`, `select(c as a, a as b) where(a = 1 AND c = 2)`, nil},
+		{"spl", `a=1 | rename a AS b | eval a=c | where b=1 | where a=2 | table a b`, `select(c as a, a as b) where(a = 1 AND c = 2)`, nil},
+		{"kql", `T | extend a=b,b=c | where a==1 and b==2 | project a,b`, `select(b as a, c as b) where(b = 1 AND c = 2)`, nil},
+		{"spl", `a=1 | eval d=a | fields - a | where d=1 | table d`, `select(a as d) where(a = 1)`, nil},
+		{"spl", `a=1 | eval d=a | fields - a | eval a=b | where d=1 | where a=2 | table d a`, `select(a as d, b as a) where(a = 1 AND b = 2)`, nil},
+		{"spl", `x=1 | eval a=b | where a=c | table a c`, `select(b as a, c) where(x = 1 AND b == c)`, nil},
+		{"kql", `T | where x == 1 | project y, z | project-rename w = y`, `select(y as w, z) where(x = 1)`, nil},
+		// A list that a later list makes unobservable is not written.
+		{"kql", `T | project a,b | where a==1 | project b`, `select(b) where(a = 1)`, nil},
+		// A computed column is not a key literal, and without where() there is
+		// no select(): both stay beside the query.
+		{"kql", `T | where x == 1 | extend y = strlen(a) | project y`, `where(x = 1)`, nil},
+		{"kql", `T | project a | project b = a`, ``, nil},
+		// A list before a grouping is not one of these.
+		{"kql", `T | where x == 1 | extend b = a | summarize count() by b | take 3`, `where(x = 1)`, nil},
+		// limit(10000) cuts nothing, so the reader adds no order for it: the
+		// source's order is written.
+		{"kql", `T | summarize count() by a | sort by count_ desc`, `groupby(a) calculate(count) sort(desc) limit(10000)`, []string{"group-limit"}},
+		// The order is left out only beside a written limit() that cuts it:
+		// here the limit is not written.
+		{"kql", `T | summarize count() by a | sort by count_ desc | top 10 by count_`, `groupby(a) calculate(count) sort(desc) limit(10000)`, []string{"group-limit"}},
 		// The entries are ordered and cut before the columns are chosen.
 		{"kql", `T | where x == 1 | sort by TimeGenerated asc | take 5 | project a`, `select(a) where(x = 1) sort(asc) limit(5)`, nil},
 		// Two cuts in one order of time are the smaller one.
@@ -231,5 +258,84 @@ func TestSelectLast(t *testing.T) {
 	sorted, listed := strings.Index(got.Text, "sort"), strings.Index(got.Text, "table x")
 	if sorted < 0 || listed < sorted || !strings.Contains(got.Text, "head 5") {
 		t.Errorf("the order does not see the event time:\n%s", got.Text)
+	}
+}
+
+// What select() cannot say is not hidden by what it can: a computed column
+// keeps every step of the chain beside the query.
+func TestSelectKeepsWholeChain(t *testing.T) {
+	got := translate.Translate("kql", "leql", `T | where x == 1 | extend b = a | extend c = strlen(b) | project b, c`, nil)
+	var kept []string
+	for _, c := range got.Carried {
+		kept = append(kept, c.Text)
+	}
+	for _, step := range []string{"extend b = a", "extend c = strlen(b)", "project b, c"} {
+		if !slices.ContainsFunc(kept, func(s string) bool { return strings.Contains(s, step) }) {
+			t.Errorf("%q is in neither the query nor beside it: %q, %v", step, got.Text, kept)
+		}
+	}
+}
+
+// The default note says what LEQL lists for this query.
+func TestDefaultNote(t *testing.T) {
+	for query, want := range map[string]string{
+		`groupby(a)`:                                "the 40 most common groups",
+		`groupby(a) calculate(count)`:               "the 40 most common groups",
+		`groupby(a) sort(asc)`:                      "lists 40 groups unless",
+		`groupby(a) sort(desc#key)`:                 "lists 40 groups unless",
+		`groupby(a) calculate(sum:b)`:               "lists 40 groups unless",
+		`groupby(a, b)`:                             "40 groups for each key",
+		`groupby(a) calculate(count) timeslice(1h)`: "40 groups for each key",
+	} {
+		said := ""
+		for _, n := range leql.Read(query).Notes {
+			if n.Code == plan.NoteGroupLimit {
+				said = n.Message
+			}
+		}
+		if !strings.Contains(said, want) {
+			t.Errorf("%s: note %q, want %q in it", query, said, want)
+		}
+	}
+}
+
+// A value with a leading zero is text, so that no writer drops the zero. An
+// ordering compares numbers, and there it is the number.
+func TestLeadingZero(t *testing.T) {
+	for query, want := range map[string]string{
+		`where(service=0365)`:   `$service "0365"`,
+		`where(service!=-0365)`: `$service "-0365"`,
+		`where(a=0365.5)`:       `$a "0365.5"`,
+		`where(a IN [0365, 7])`: `["0365" 7]`,
+		`where(a=0)`:            `$a 0)`,
+		`where(a=0.5)`:          `$a 0.5)`,
+		`where(a=-0.5)`:         `$a -0.5)`,
+		`where(a>010)`:          `$a 10)`,
+		`where(a<=-007.5)`:      `$a -7.5)`,
+	} {
+		if got := plan.Dump(leql.Read(query)); !strings.Contains(got, want) {
+			t.Errorf("%s: plan %q, want %q in it", query, got, want)
+		}
+	}
+	got := translate.Translate("leql", "kql", `where(service=0365 AND result=x)groupby(ip)`, nil)
+	if got.SelfCheck != "" || !strings.Contains(got.Text, `"0365"`) {
+		t.Errorf("self-check %q: %s", got.SelfCheck, got.Text)
+	}
+}
+
+// A limit of as many groups as there are to list adds no order to carry.
+func TestLimitThatCutsNothing(t *testing.T) {
+	got := translate.Translate("leql", "sigma", `where(x=1) groupby(a) having(count > 5) limit(10000)`, nil)
+	if len(got.Carried) != 0 {
+		t.Errorf("carried %v:\n%s", got.Carried, got.Text)
+	}
+}
+
+// LEQL's own select() is read back: a swap, and an alias beside a plain key.
+func TestSelectAliasesReadBack(t *testing.T) {
+	for _, query := range []string{`select(y as x, x as y) where(z = 1)`, `select(b as a, b) where(z = 1)`} {
+		if got := leql.Write(leql.Read(query)).Text; got != query {
+			t.Errorf("%s: got %s", query, got)
+		}
 	}
 }

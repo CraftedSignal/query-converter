@@ -833,14 +833,12 @@ leql
 source none
 filter (and (eq (index (index $a 1) "b") "x") (eq (index (index $c 2) "d") "y") (eq $version.1a "z"))
 
-@@ case: the most groups LEQL lists for one key is a limit like any other (Rapid7 components page, limit)
+@@ case: the most groups LEQL lists for one key keeps every group, as over several keys (Rapid7 components page, limit)
 groupby(a) limit(10000)
 @@ plan
 leql
 source none
 aggregate keep-missing by [a] [count=count()]
-sort [$count desc]
-limit 10000
 
 @@ case: the same over several keys, one number for each
 groupby(a, b) calculate(count) limit(10000)
@@ -944,8 +942,6 @@ leql
 source none
 filter (eq (index $a 0) "x")
 aggregate keep-missing by [a.0=(index $a 0)] [`unique:port.0`=dcount((index $port 0))]
-sort [$`unique:port.0` desc]
-limit 10000
 
 @@ case: and in a selected column, with its name or another one
 select(a.0, b.1.c as d) where(a.0="x")

@@ -314,10 +314,7 @@ func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		len(keys) == 2 && (!own || len(a.Keys) != 1) || len(a.Keys) > 1 && !own {
 		return "", refuse("sort")
 	}
-	// A sort() of LEQL's own text is written back as it is.
-	if out.q.Lang != plan.LEQL && ownOrder(a, keys) {
-		return "", nil
-	}
+	out.own = out.q.Lang != plan.LEQL && ownOrder(a, keys)
 	specs := make([]string, len(keys))
 	for i, k := range keys {
 		field, ok := fieldName(k.Value)
@@ -377,7 +374,7 @@ func (out *writer) limit(n string) (string, *emit.Cannot) {
 	case !integerRe.MatchString(n) || n[0] == '-' || n[0] == '+':
 		return "", emit.No(plan.NotMapped, "limit")
 	}
-	if count, err := strconv.Atoi(n); grouped(out.agg) && out.q.Lang != plan.LEQL && (err != nil || count > plan.MostGroups) {
+	if count, err := strconv.Atoi(n); grouped(out.agg) && out.q.Lang != plan.LEQL && (err != nil || count >= plan.MostGroups) {
 		out.w.Note(out.agg.Span, plan.NoteGroupLimit, "LEQL lists at most 10,000 groups for a key; the source asks for %s. "+approximateGroups, n)
 		return allGroupsClause, nil
 	}

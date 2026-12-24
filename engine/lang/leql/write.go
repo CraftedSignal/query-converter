@@ -44,7 +44,14 @@ func declare(_, what string) plan.Reason {
 
 // Write renders a plan as one line of LEQL.
 func Write(q *plan.Query) plan.Result {
-	return emit.WriteShape(emit.Shape{Lang: plan.LEQL, Accept: accept, Render: render, Declare: declare}, q)
+	shape := emit.Shape{Lang: plan.LEQL, Accept: accept, Render: render, Declare: declare}
+	out := emit.WriteShape(shape, q)
+	if aliased := selected(q); aliased != nil {
+		if other := emit.WriteShape(shape, aliased); asGood(other, out, aliased) {
+			return other
+		}
+	}
+	return out
 }
 
 // shape is what the taken steps have used up.
@@ -331,6 +338,12 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		if all := out.allGroups(); all != "" {
 			c.limit = []string{all}
 		}
+	}
+	// A sort() of LEQL's own text is written back as it is. Elsewhere LEQL's
+	// own order is left out beside a written limit() that cuts it, from which
+	// the reader takes it again.
+	if out.own && len(c.limit) > 0 && c.limit[0] != allGroupsClause {
+		c.sort = nil
 	}
 	var parts []string
 	if o := q.Root.Source.Origin; o != nil && o.Lang == plan.LEQL && o.Reason != plan.Unreadable {
