@@ -2,6 +2,7 @@ package kql_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,5 +65,110 @@ func TestRunningByKeyNotesRowsWithoutKey(t *testing.T) {
 		if !slices.ContainsFunc(out.Notes, func(n plan.Note) bool { return n.Code == "missing-values" }) {
 			t.Errorf("%s: want a missing-values note in %v", query, out.Notes)
 		}
+	}
+}
+
+// Splunk and Elastic keep the order of the rows through the steps that only
+// change or add columns. On the rows (c, b, u)
+//
+//	r1 (3, x, p)  r2 (1, y, q)  r3 (1, x, q)  r4 (2, -, p)  r5 (4, y, p)
+//
+// "sort 0 c | dedup b" leaves r2, r3 in that order (they tie on c; r4 has no
+// b), whatever columns are kept, dropped, renamed or added in between. Kusto's
+// project, extend, parse and lookup keep a serialized row set serialized
+// (learn.microsoft.com/kusto/query/serialize-operator), so the rows are
+// numbered before the summarize and set in that order after it.
+func TestOrderThroughColumnSteps(t *testing.T) {
+	first := []string{"| extend _row1 = row_number()", "| summarize arg_min(_row1, *) by b", "| sort by _row1 asc", "| project-away _row1"}
+	head := append(slices.Clone(first), "| take 2")
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{`index=a | sort 0 c | fields b c | dedup b | head 2`, append([]string{"| sort by c asc", "| project b, c"}, head...)},
+		{`index=a | sort 0 c | fields b | dedup b | head 2`, append([]string{"| sort by c asc", "| project b"}, head...)},
+		{`index=a | sort 0 c | fields - c | dedup b | head 2`, append([]string{"| sort by c asc", "| project-away c"}, head...)},
+		{`index=a | sort 0 c | table u b | dedup b | head 2`, append([]string{"| sort by c asc", "| project u, b"}, head...)},
+		{`index=a | sort 0 c | rename c as q | dedup b | head 2`, append([]string{"| sort by c asc", "| project-rename q = c"}, head...)},
+		{`index=a | sort 0 c | rename b as k | dedup k | head 2`, []string{"| project-rename k = b", "| extend _row1 = row_number()", "| summarize arg_min(_row1, *) by k", "| take 2"}},
+		{`index=a | sort 0 c | eval c=0 | dedup b | head 2`, append([]string{"| sort by c asc", "| extend c = 0"}, head...)},
+		{`index=a | sort 0 c | rex field=u "(?<v>\w)" | dedup b | head 2`, append([]string{"| sort by c asc", "extract("}, head...)},
+		{`index=a | sort 0 c | lookup owners b OUTPUT owner | dedup b | head 2`, append([]string{"| sort by c asc", "| lookup kind=leftouter"}, head...)},
+		{`index=a | sort 0 c | fields b c | dedup b`, first},
+		{`index=a | sort 0 c | fields b c | dedup b | tail 2`, append(slices.Clone(first), "| top 2 by c desc")},
+		// The second dedup keeps the first of the first: r2 of r2 and r3.
+		{`index=a | sort 0 c | dedup b | fields b c u | dedup u | head 1`, []string{"arg_min(_row1, *) by b", "| sort by _row1 asc", "| project b, c, u", "| extend _row2 = row_number()", "| summarize arg_min(_row2, *) by u", "| sort by _row2 asc", "| take 1"}},
+		{`index=a | sort 0 c | table b c | dedup 2 b`, []string{"| project b, c", "| extend _row1 = row_number()", "(sort by _row1 asc | take 2)", "| sort by _row1 asc"}},
+		{`index=a | sort 0 - _time | table _time k | dedup k | head 2`, []string{"| summarize arg_max(TimeGenerated, *) by k", "| sort by TimeGenerated desc", "| take 2"}},
+		// The time is not kept: the rows are numbered in the order they have.
+		{`index=a | table k | dedup k | head 2`, []string{"| project k", "| extend _row1 = row_number()", "arg_min(_row1, *) by k", "| take 2"}},
+	} {
+		out := translate.Translate(plan.SPL, plan.KQL, c.query, nil)
+		if out.SelfCheck != "" || out.Agreement == translate.Differs || strings.Contains(out.Text, "take_any") || strings.Contains(out.Text, "NOT TRANSLATED") {
+			t.Errorf("%s: self-check %q, agreement %q %s\n%s", c.query, out.SelfCheck, out.Agreement, out.Difference, out.Text)
+		}
+		wantInOrder(t, c.query, out.Text, c.want)
+	}
+}
+
+// Where the order is stated and cannot be said after a step, the dedup is kept
+// as text: a join does not keep the order, and what append adds comes after
+// the rows whatever their fields say.
+func TestOrderThatCannotBeSaid(t *testing.T) {
+	for _, query := range []string{
+		`index=a | sort 0 c | join k [search index=b | fields k v] | dedup k`,
+		`index=a | sort 0 c | append [search index=b] | dedup k`,
+	} {
+		out := translate.Translate(plan.SPL, plan.KQL, query, nil)
+		// The subsearch's own dedup stays; none is written for the last step.
+		if out.SelfCheck != "" || strings.Contains(out.Text, "arg_m") || !strings.Contains(out.Text, "NOT TRANSLATED (spl, not-mapped, dedup)") {
+			t.Errorf("%s: self-check %q\n%s", query, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// The block has one test per key: it reads back whatever their number.
+func TestFirstRowOfManyKeys(t *testing.T) {
+	for _, n := range []int{1, 3, 4, 6, 10} {
+		keys := make([]string, n)
+		for i := range keys {
+			keys[i] = "k" + strconv.Itoa(i)
+		}
+		list := strings.Join(keys, ",")
+		for _, c := range [][2]string{
+			{plan.SPL, "index=a | dedup " + list + " keepempty=true"},
+			{plan.SPL, "index=a | sort 0 c | dedup " + list + " keepempty=true"},
+			{plan.SPL, "index=a | sort 0 c | dedup " + list},
+			{plan.EQL, "process where true | unique " + strings.Join(keys, ", ")},
+			{plan.EQL, "process where true | sort c | unique " + strings.Join(keys, ", ") + " | head 2"},
+		} {
+			out := translate.Translate(c[0], plan.KQL, c[1], nil)
+			if out.SelfCheck != "" || strings.Contains(out.Text, "NOT TRANSLATED") || !strings.Contains(out.Text, "summarize arg_m") {
+				t.Errorf("%s: self-check %q\n%s", c[1], out.SelfCheck, out.Text)
+			}
+		}
+	}
+}
+
+// The note on the name of the time column is for a text that names it.
+func TestNoTimeNoteWithoutTheTime(t *testing.T) {
+	out := translate.Translate(plan.SPL, plan.KQL, `index=a | sort 0 c | dedup b | head 2`, nil)
+	for _, n := range out.Notes {
+		if strings.Contains(n.Message, "TimeGenerated") {
+			t.Errorf("%v\n%s", n, out.Text)
+		}
+	}
+}
+
+func wantInOrder(t *testing.T, query, text string, want []string) {
+	t.Helper()
+	rest := text
+	for _, part := range want {
+		i := strings.Index(rest, part)
+		if i < 0 {
+			t.Errorf("%s: want %q in order in\n%s", query, part, text)
+			return
+		}
+		rest = rest[i+len(part):]
 	}
 }

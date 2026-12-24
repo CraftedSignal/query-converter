@@ -137,7 +137,7 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 			continue
 		}
 		if order := p.r.order[dedup]; order != nil {
-			sorted := sortBefore(append(out, dedup), dedup, true)
+			sorted := sortBefore(append(out, dedup), dedup, true, nil)
 			if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: order}) {
 				out = append(out, p.origin(dedup.Span, plan.NotMapped, "partition"))
 				continue

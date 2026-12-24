@@ -27,7 +27,11 @@ const lookRow = "_row"
 func (c *speller) firstOfEach(x *plan.Dedup, names []string) ([]string, *emit.Cannot) {
 	var lines, drop []string
 	key := names[0]
-	ordered := len(c.orderBefore(x)) > 0
+	keys, unsaid := c.order(x)
+	if unsaid {
+		return nil, emit.No(plan.NotMapped, "dedup")
+	}
+	ordered := len(keys) > 0
 	rows := "take " + x.N
 	row := lookRow + strconv.Itoa(c.dedupNumber(x))
 	if ordered {
@@ -55,77 +59,145 @@ func (c *speller) firstOfEach(x *plan.Dedup, names []string) ([]string, *emit.Ca
 	return lines, nil
 }
 
-// orderBefore gives the keys of the order the rows have when they reach st:
-// only steps that keep the order stand between. Their fields need not have
-// the values the rows were sorted by.
+// orderBefore gives the keys of the order the rows have when they reach st,
+// where the rows can be numbered in it. Their fields need not have the values,
+// or still be there, by then.
 func orderBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
-	keys, _ := lastSort(stages, st, true)
-	return keys
+	o := lastSort(stages, st, true, nil)
+	if o.blocked {
+		return nil
+	}
+	return o.keys
 }
 
-// orderBefore is that of the steps written: one kept as text ends the order
-// that is known, as it does for who reads the result.
+// orderBefore is that of the steps written: where the sort itself is kept as
+// text the rows do not have it.
 func (c *speller) orderBefore(st plan.Stage) []plan.SortKey {
-	stages := c.w.Query().Root.Stages
-	keys, at := lastSort(stages, st, c.own)
-	if keys == nil || slices.ContainsFunc(stages[at:slices.Index(stages, st)], func(between plan.Stage) bool { return c.refused[between] }) {
-		return nil
-	}
+	keys, _ := c.order(st)
 	return keys
 }
 
-// sortBefore is orderBefore where a sort by the same fields at st gives that
-// order: no step between has given one of them new values.
-func sortBefore(stages []plan.Stage, st plan.Stage, own bool) []plan.SortKey {
-	keys, at := lastSort(stages, st, own)
-	if keys == nil {
+// order is orderBefore, and whether an order is stated that the rows do not
+// have in the text: the step that needs it is then not written.
+func (c *speller) order(st plan.Stage) (keys []plan.SortKey, unsaid bool) {
+	stages := c.w.Query().Root.Stages
+	o := lastSort(stages, st, c.own, c.refused)
+	switch {
+	case o.keys == nil:
+		return nil, false
+	case o.blocked || c.refused[stages[o.at]]:
+		return nil, true
+	}
+	return o.keys, false
+}
+
+// sortBefore is the order where a sort by the same fields at st gives it: every
+// step between leaves those fields as they were.
+func sortBefore(stages []plan.Stage, st plan.Stage, own bool, refused map[plan.Stage]bool) []plan.SortKey {
+	o := lastSort(stages, st, own, refused)
+	if o.keys == nil || o.appended {
 		return nil
 	}
-	var made []string
-	for _, between := range stages[at+1 : slices.Index(stages, st)] {
-		switch x := between.(type) {
-		case *plan.Extend:
-			for _, set := range x.Sets {
-				made = append(made, set.Name)
-			}
-		case *plan.Aggregate:
-			for _, agg := range x.Aggs {
-				made = append(made, agg.Name)
+	for _, key := range o.keys {
+		names := plan.Reads(key.Value)
+		if isEventTime(key.Value) {
+			names = []string{plan.TimeName}
+		}
+		for _, between := range stages[o.at+1 : slices.Index(stages, st)] {
+			if slices.ContainsFunc(names, func(name string) bool { return !leaves(between, name) }) {
+				return nil
 			}
 		}
 	}
-	for _, key := range keys {
-		if slices.ContainsFunc(plan.Reads(key.Value), func(name string) bool { return slices.Contains(made, name) }) {
-			return nil
+	return o.keys
+}
+
+// leaves reports whether the field of that name is the same after st.
+func leaves(st plan.Stage, name string) bool {
+	// A column computed or renamed from the field, or a pattern, may touch it.
+	from := func(c plan.Col) bool { return c.From != nil && slices.Contains(plan.Reads(c.From), name) }
+	named := func(c plan.Col) bool { return c.Glob || c.Name == name || from(c) }
+	switch x := st.(type) {
+	case *plan.Extend:
+		return !slices.ContainsFunc(x.Sets, func(set plan.Assign) bool { return set.Name == name })
+	case *plan.Aggregate:
+		return !slices.ContainsFunc(x.Aggs, func(agg plan.Agg) bool { return agg.Name == name })
+	case *plan.Extract:
+		return !slices.Contains(x.Names, name)
+	case *plan.Lookup:
+		return x.Out != nil && !slices.ContainsFunc(x.Out, named)
+	case *plan.Expand:
+		return x.Field != name
+	case *plan.Project:
+		switch x.Mode {
+		case plan.Keep:
+			return slices.ContainsFunc(x.Cols, func(c plan.Col) bool {
+				f, same := c.From.(*plan.Field)
+				return c.Name == name && (c.From == nil || same && f.Name == name)
+			})
+		case plan.Drop, plan.Rename:
+			return !slices.ContainsFunc(x.Cols, named)
 		}
 	}
-	return keys
+	return true
+}
+
+// rowOrder is the order the rows have when they reach a step.
+type rowOrder struct {
+	keys []plan.SortKey
+	at   int // the step that ordered them
+	// blocked: a step since then does not keep the order in KQL; appended: it
+	// added rows that come after the others.
+	blocked, appended bool
 }
 
 // lastSort finds the step that ordered the rows that reach st, in a plan that
-// KQL reads (own) or one of another language.
-func lastSort(stages []plan.Stage, st plan.Stage, own bool) ([]plan.SortKey, int) {
+// KQL reads (own) or one of another language. Every step keeps the order of its
+// rows but a sort, which states another, and an aggregation by group, which
+// ends it. Kusto's join and union do not keep a serialized row set serialized
+// (learn.microsoft.com/kusto/query/serialize-operator). A step kept as text
+// is not in the query and leaves the rows as they are, whether the writer
+// refused it or the reader finds its comment; a sort kept as text is found,
+// and the order it states is not there.
+func lastSort(stages []plan.Stage, st plan.Stage, own bool, refused map[plan.Stage]bool) rowOrder {
+	var out rowOrder
 	for i := slices.Index(stages, st) - 1; i >= 0; i-- {
+		switch stages[i].(type) {
+		case *plan.Sort, *plan.Top:
+		default:
+			if refused[stages[i]] {
+				continue
+			}
+		}
 		switch x := stages[i].(type) {
+		case *plan.Opaque:
+			if x.Lang == plan.KQL {
+				return rowOrder{}
+			}
 		case *plan.Sort:
-			return x.Keys, i
+			out.keys, out.at = x.Keys, i
+			return out
 		case *plan.Top:
-			return x.Keys, i
-		case *plan.Filter, *plan.Extend, *plan.Limit:
+			out.keys, out.at = x.Keys, i
+			return out
+		case *plan.Filter, *plan.Extend, *plan.Limit, *plan.Project, *plan.Extract, *plan.Lookup, *plan.Expand:
+		case *plan.Join:
+			out.blocked = true
+		case *plan.Union:
+			out.blocked, out.appended = true, true
 		case *plan.Dedup:
 			// The blocks that keep the first rows of each key leave them in
 			// the order they had; take_any does not.
 			if x.N == "" && own {
-				return nil, 0
+				return rowOrder{}
 			}
 		case *plan.Aggregate:
-			// A running aggregation adds columns to the rows as they are.
-			if x.Scope != plan.Running {
-				return nil, 0
+			if x.Scope != plan.Running && x.Scope != plan.PerRow {
+				return rowOrder{}
 			}
 		default:
-			return nil, 0
+			return rowOrder{}
 		}
 	}
-	return nil, 0
+	return rowOrder{}
 }

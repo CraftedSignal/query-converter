@@ -49,21 +49,23 @@ func (c *speller) firstRowOf(x *plan.Dedup, by string) (*firstRow, bool) {
 			after: []string{"project-away " + seqTime},
 		}, true
 	}
-	if len(c.orderBefore(x)) == 0 {
-		return nil, true
-	}
-	if keys := sortBefore(c.w.Query().Root.Stages, x, c.own); len(keys) == 1 {
-		if c.isTimeKey(keys[0].Value) {
-			name := c.timeName(x.Span)
-			pick, direction := "arg_min", " asc"
-			if keys[0].Desc {
-				pick, direction = "arg_max", " desc"
-			}
-			return &firstRow{
-				pick:  []string{"summarize " + pick + "(" + name + ", *) by " + by},
-				after: []string{"sort by " + name + direction},
-			}, true
+	// The time says the order also where the rows lost it.
+	if keys := sortBefore(c.w.Query().Root.Stages, x, c.own, c.refused); len(keys) == 1 && c.isTimeKey(keys[0].Value, x.Span) {
+		name := c.timeName(x.Span)
+		pick, direction := "arg_min", " asc"
+		if keys[0].Desc {
+			pick, direction = "arg_max", " desc"
 		}
+		return &firstRow{
+			pick:  []string{"summarize " + pick + "(" + name + ", *) by " + by},
+			after: []string{"sort by " + name + direction},
+		}, true
+	}
+	switch keys, unsaid := c.order(x); {
+	case unsaid:
+		return nil, false
+	case keys == nil:
+		return nil, true
 	}
 	if c.takesLookName() {
 		return nil, false
@@ -78,9 +80,11 @@ func (c *speller) firstRowOf(x *plan.Dedup, by string) (*firstRow, bool) {
 
 // isTimeKey reports whether a sort key is the time of the event: the plan's
 // own, or the column KQL holds it in while a pipeline is read.
-func (c *speller) isTimeKey(e plan.Expr) bool {
+func (c *speller) isTimeKey(e plan.Expr, span plan.Span) bool {
+	// timeName declares what it takes the column to be, so it is asked only
+	// where the text names the column.
 	if f, ok := e.(*plan.Field); ok {
-		return f.Name == c.timeName(plan.Span{})
+		return slices.Contains(eventTimeNames, f.Name) && f.Name == c.timeName(span)
 	}
 	return isEventTime(e)
 }
@@ -89,10 +93,18 @@ func (c *speller) isTimeKey(e plan.Expr) bool {
 // before: it returns the dedup and the number of parts it took, or 0. It is the
 // block only where the writer writes it back token by token.
 func (p *parser) readFirstRow(parts [][2]int, before []plan.Stage) (plan.Stage, int) {
-	at := slices.IndexFunc(parts[:min(len(parts), 6)], func(part [2]int) bool {
+	// Before the summarize stand the numbering, the name of the input and one
+	// test for each key.
+	at := -1
+	for i, part := range parts {
 		s := p.toks[part[0]:part[1]]
-		return len(s) > 1 && s[0].text == "summarize" && (s[1].text == "arg_min" || s[1].text == "arg_max")
-	})
+		if len(s) > 1 && s[0].text == "summarize" && (s[1].text == "arg_min" || s[1].text == "arg_max") {
+			at = i
+		}
+		if at >= 0 || len(s) == 0 || s[0].text != "extend" && s[0].text != "as" && s[0].text != "where" && s[0].text != "mv" {
+			break
+		}
+	}
 	if at < 0 {
 		return nil, 0
 	}
