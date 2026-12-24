@@ -16,6 +16,11 @@ const (
 	termNote   = "FQL text match ignores punctuation between words, which a whole-term test does not."
 	substrNote = "A whole-term test is written as a substring test, which also matches inside a longer word."
 	timeNote   = "The event time is read from the property \"timestamp\"; the FQL data set decides its name."
+	// nowNote and windowNote are declared where a relative time is written for
+	// another language: the endpoint the filter is sent to decides whether it
+	// is accepted.
+	nowNote    = "CrowdStrike's FQL guide says only some endpoints accept \"now\" and offsets from it."
+	windowNote = "timerange() is in neither of CrowdStrike's FQL texts used here; the endpoint the query is sent to decides whether it is accepted."
 	eventTime  = "timestamp"
 	nullWord   = "null"
 
@@ -111,7 +116,9 @@ type condWriter struct {
 	// starred is set by a "*" written into a pattern from another language,
 	// negated by one behind "!". One note covers all of them.
 	starred, negated bool
-	notes            []plan.Note
+	// relative says that a time counted from now was written.
+	relative bool
+	notes    []plan.Note
 }
 
 func (c *condWriter) note(span plan.Span, code, message string) {
@@ -127,6 +134,9 @@ func writeCondition(cond plan.Expr, span plan.Span, own bool, w *emit.Writer) (s
 	}
 	for _, note := range c.notes {
 		w.Note(note.Span, note.Code, "%s", note.Message)
+	}
+	if c.relative && !own {
+		w.Note(span, "assumed-definition", "%s", nowNote)
 	}
 	switch {
 	case c.negated:
@@ -403,6 +413,9 @@ func (c *condWriter) cmp(x *plan.Cmp, negated, strict bool) (*node, *emit.Cannot
 	right, no := orderValue(x.R, c.own)
 	if no != nil {
 		return nil, no
+	}
+	if _, moment := x.R.(*plan.Call); moment {
+		c.relative = true
 	}
 	return c.keepMissing(test(prefix+name+orderOps[op]+right), name, negated, strict), nil
 }

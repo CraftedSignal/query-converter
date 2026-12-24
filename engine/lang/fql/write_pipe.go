@@ -18,6 +18,10 @@ func splitWindows(cond plan.Expr, own bool) (rest plan.Expr, pipes []string) {
 	seen := map[string]bool{}
 	for _, item := range items {
 		duration, ok := windowOf(item, own)
+		if ok {
+			// A span with no spelling stays a condition, which is carried.
+			duration, ok = relativeSpan(duration, own)
+		}
 		if !ok {
 			others = append(others, item)
 		} else if !seen[duration] {

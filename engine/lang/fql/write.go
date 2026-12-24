@@ -104,7 +104,7 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 	var conds []plan.Expr
 	var pipes []string
 	var span plan.Span
-	limited := false
+	limited, windowed := false, false
 	own := q.Lang == plan.FQL
 	for i, group := range taken {
 		for _, st := range group {
@@ -123,6 +123,10 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 						return "", i, no
 					}
 					conds, span = append(conds, rest), x.Span
+				}
+				if len(windows) > 0 && !own && !windowed {
+					w.Note(x.Span, "assumed-definition", "%s", windowNote)
+					windowed = true
 				}
 				pipes = append(pipes, windows...)
 			case *plan.Sort:
