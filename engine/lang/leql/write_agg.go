@@ -1,12 +1,27 @@
 package leql
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
+
+// noteGroupLimit says that LEQL cuts off the groups it lists.
+const noteGroupLimit = "group-limit"
+
+// limited reports a step that sets the number of rows.
+func limited(stages []plan.Stage) bool {
+	return slices.ContainsFunc(stages, func(st plan.Stage) bool {
+		switch st.(type) {
+		case *plan.Limit, *plan.Top:
+			return true
+		}
+		return false
+	})
+}
 
 // maxGroupKeys is the number of keys Rapid7 documents for groupby().
 const maxGroupKeys = 5
@@ -123,20 +138,36 @@ func (out *writer) calculation(a plan.Agg) (string, *emit.Cannot) {
 }
 
 // aggregate writes groupby, calculate and timeslice.
-func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
+func (out *writer) aggregate(st *plan.Aggregate, c *clauses) *emit.Cannot {
+	a := st
 	switch a.Scope {
 	case plan.PerRow:
 		return refuse("eventstats")
 	case plan.Running:
 		return refuse("streamstats")
 	}
+	// A grouping without a calculation asks for one row per combination: LEQL
+	// gives it by counting each.
+	if len(a.Aggs) == 0 {
+		if len(a.Keys) == 0 {
+			return refuse("distinct")
+		}
+		counted := *a
+		counted.Aggs = []plan.Agg{{Span: a.Span, Name: fnCount, Fn: plan.AggCount, Native: fnCount}}
+		a = &counted
+		out.w.Note(a.Span, plan.NoteResultShape, "LEQL lists each combination together with the number of its entries.")
+		return out.grouping(a, out.stage(st), c)
+	}
+	return out.grouping(a, out.stage(a), c)
+}
+
+// grouping writes an aggregation that has its calculation; at is the index of
+// its step.
+func (out *writer) grouping(a *plan.Aggregate, at int, c *clauses) *emit.Cannot {
 	switch {
-	case len(a.Aggs) == 0:
-		return refuse("distinct")
 	case len(a.Aggs) > 1:
 		return refuse("multiple-aggregates")
 	}
-	at := out.stage(a)
 	var keys []string
 	slice := ""
 	for _, k := range a.Keys {
@@ -182,6 +213,10 @@ func (out *writer) aggregate(a *plan.Aggregate, c *clauses) *emit.Cannot {
 		out.w.Note(a.Span, plan.NoteColumnName, "LEQL names the result after its calculation: %s.", calc)
 	}
 	out.agg = a
+	// Over its own text LEQL lists as few groups as the source does.
+	if len(keys) > 0 && out.q.Lang != plan.LEQL && !limited(out.q.Root.Stages[at+1:]) {
+		out.w.Note(a.Span, noteGroupLimit, "LEQL lists 40 groups unless limit() sets another number (up to 10,000 for one key); the source lists them all.")
+	}
 	if len(keys) > 0 {
 		c.group = append(c.group, "groupby("+strings.Join(keys, ", ")+")")
 	}
@@ -268,11 +303,32 @@ func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.C
 	return "sort(" + strings.Join(specs, ", ") + ")", nil
 }
 
-// limit writes limit(n): of entries, or of the groups of one key.
-func (out *writer) limit(n string, tail bool) (string, *emit.Cannot) {
-	switch {
-	case tail:
+// tail says the time order in which the last entries come first. SPL lists
+// entries newest first, so its last ones are the oldest.
+func (out *writer) tail() (string, *emit.Cannot) {
+	if out.q.Lang != plan.SPL || out.agg != nil {
 		return "", refuse("tail")
+	}
+	return "sort(asc)", nil
+}
+
+// smaller is n, or the number of the limit written already when that is less.
+func smaller(n string, written []string) string {
+	if len(written) == 0 {
+		return n
+	}
+	first := strings.TrimSuffix(strings.TrimPrefix(written[0], clLimit+"("), ")")
+	a, errA := strconv.Atoi(n)
+	b, errB := strconv.Atoi(first)
+	if errA == nil && errB == nil && b < a {
+		return first
+	}
+	return n
+}
+
+// limit writes limit(n): of entries, or of the groups of one key.
+func (out *writer) limit(n string) (string, *emit.Cannot) {
+	switch {
 	case out.agg != nil && (timeKey(out.agg) != nil || len(out.agg.Keys) > 1):
 		return "", refuse("limit")
 	case !integerRe.MatchString(n) || n[0] == '-' || n[0] == '+':

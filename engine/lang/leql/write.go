@@ -52,6 +52,7 @@ type shape struct {
 	agg                  *plan.Aggregate
 	cols                 *plan.Project
 	having, sort, limits bool
+	plain                bool // the limit keeps the first rows
 }
 
 func shapeOf(taken [][]plan.Stage) shape {
@@ -75,9 +76,10 @@ func (s *shape) take(st plan.Stage) {
 	case *plan.Sort:
 		s.sort = true
 	case *plan.Limit:
-		s.limits = true
+		s.limits, s.plain = true, !st.Tail
+		s.sort = s.sort || st.Tail
 	case *plan.Top:
-		s.sort, s.limits = true, true
+		s.sort, s.limits, s.plain = true, true, true
 	}
 }
 
@@ -155,7 +157,9 @@ func (s shape) fits(st plan.Stage, extracted, more bool) *emit.Cannot {
 		}
 		return nil
 	case *plan.Limit:
-		if s.limits {
+		// A second limit keeps fewer of the same rows; anything else after a
+		// limit would not.
+		if s.limits && (st.Tail || !s.plain) {
 			return refuse("limit")
 		}
 		return nil
@@ -247,14 +251,24 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 					c.sort = append(c.sort, text)
 				}
 			case *plan.Limit:
-				var text string
-				if text, no = out.limit(st.N, st.Tail); no == nil {
-					c.limit = append(c.limit, text)
+				var order, text string
+				if st.Tail {
+					order, no = out.tail()
+				}
+				if no != nil {
+					break
+				}
+				if text, no = out.limit(smaller(st.N, c.limit)); no == nil {
+					if order != "" {
+						c.sort = append(c.sort, order)
+						out.w.Note(st.Span, plan.NoteRowOrder, "LEQL lists the last entries newest or oldest first as its sort() says, not in the source's order.")
+					}
+					c.limit = []string{text}
 				}
 			case *plan.Top:
 				var order, first string
 				if order, no = out.sorting(st.Span, st.Keys); no == nil {
-					if first, no = out.limit(st.N, false); no == nil {
+					if first, no = out.limit(st.N); no == nil {
 						c.sort, c.limit = append(c.sort, order), append(c.limit, first)
 					}
 				}

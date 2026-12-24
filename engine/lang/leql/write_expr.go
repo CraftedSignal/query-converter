@@ -46,6 +46,11 @@ func joinConditions(items []condition) string {
 			once = append(once, item)
 		}
 	}
+	// "Has text" says "has a value" too, and reads back alone.
+	once = slices.DeleteFunc(once, func(item condition) bool {
+		name, presence := strings.CutSuffix(item.text, "/")
+		return presence && slices.Contains(once, condition{text: name + ` != ""`})
+	})
 	texts := make([]string, len(once))
 	for i, item := range once {
 		texts[i] = item.text
@@ -59,7 +64,7 @@ func joinConditions(items []condition) string {
 // filter writes the conditions of one filter step, one per part of its AND.
 func (out *writer) filter(f *plan.Filter) ([]condition, *emit.Cannot) {
 	out.at = out.stage(f)
-	cond := out.spellable(plan.Simplify(f.Cond))
+	cond := out.spellable(plan.Simplify(plan.Map(f.Cond, memberFields)))
 	items := []plan.Expr{cond}
 	if and, ok := cond.(*plan.And); ok {
 		items = and.Items
@@ -564,6 +569,8 @@ func fieldName(e plan.Expr) (string, bool) {
 	switch x := e.(type) {
 	case *plan.Field:
 		return x.Name, true
+	case *plan.Index:
+		return member(x)
 	case *plan.EventTime:
 		return plan.TimeName, true
 	}
@@ -636,6 +643,10 @@ func (out *writer) spellable(e plan.Expr) plan.Expr {
 			items[i] = out.spellable(item)
 		}
 		return &plan.Or{Span: x.Span, Items: items}
+	case *plan.Cmp:
+		if m := lengthTest(x); m != nil {
+			return m
+		}
 	case *plan.Match:
 		if tests := everyAddress(x); tests != nil {
 			return &plan.Or{Span: x.Span, Items: []plan.Expr{tests[0], tests[1]}}
@@ -651,6 +662,11 @@ func (out *writer) spellable(e plan.Expr) plan.Expr {
 				return &plan.Or{Span: x.Span, Items: []plan.Expr{&plan.IsNull{Span: x.Span, X: f}, neither}}
 			}
 			return neither
+		}
+		if cmp, ok := x.X.(*plan.Cmp); ok {
+			if m := lengthTest(cmp); m != nil {
+				return &plan.Not{Span: x.Span, X: m, Strict: x.Strict}
+			}
 		}
 		if m, ok := x.X.(*plan.Match); ok {
 			if to := out.emptyPattern(m); to != plan.Expr(m) {
@@ -707,4 +723,38 @@ func (out *writer) looseKeys(cond plan.Expr) ([]condition, bool) {
 		return nil, false
 	}
 	return []condition{{text: a + "==" + b + ", " + wrapLoose}}, true
+}
+
+// memberFields reads a member of a field of the entry as the key LEQL names it
+// by.
+func memberFields(e plan.Expr) plan.Expr {
+	if x, ok := e.(*plan.Index); ok {
+		if name, ok := member(x); ok {
+			return &plan.Field{Span: x.Span, Name: name}
+		}
+	}
+	return e
+}
+
+// member is the dotted name of a member or an array item of a field of the
+// entry: obj.field1 and key.0 (Rapid7 components page).
+func member(x *plan.Index) (string, bool) {
+	base, ok := "", false
+	switch of := x.X.(type) {
+	case *plan.Field:
+		base, ok = of.Name, true
+	case *plan.Index:
+		base, ok = member(of)
+	}
+	key, isLit := x.Key.(*plan.Lit)
+	if !ok || !isLit {
+		return "", false
+	}
+	switch {
+	case key.Kind == plan.Int && integerRe.MatchString(key.Text) && key.Text[0] != '-' && key.Text[0] != '+':
+	case key.Kind == plan.String && bareKey(key.Text) && !strings.Contains(key.Text, "."):
+	default:
+		return "", false
+	}
+	return base + "." + key.Text, true
 }

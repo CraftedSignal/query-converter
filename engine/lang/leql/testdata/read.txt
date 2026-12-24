@@ -810,3 +810,10 @@ leql
 source none
 aggregate keep-missing by [user] [count=count()]
 limit 17
+
+@@ case: a whole value of N characters or more is a length test (RE2; Rapid7 components page, regular expressions)
+where(a=/^(?:(?s).{101,})$/)
+@@ plan
+leql
+source none
+filter (ge len($a) 101)

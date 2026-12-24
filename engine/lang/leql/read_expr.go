@@ -642,6 +642,9 @@ func (p *parser) regex(x plan.Expr, t token, ci bool, span plan.Span) plan.Truth
 		Span: span, Kind: plan.Regex, X: x, Flavor: plan.LEQL, CI: ci || strings.Contains(t.flags, "i"),
 		Pattern: &plan.Lit{Span: plan.Span{Start: t.start, End: t.end}, Kind: plan.String, Text: pattern},
 	}
+	if length := lengthOf(m); length != nil {
+		return plan.Strict(length)
+	}
 	if _, whole := x.(*plan.AnyField); whole {
 		// /text/i of the whole entry only asks whether the text is in it.
 		if text, ok := literalText(pattern); ok && m.CI {
