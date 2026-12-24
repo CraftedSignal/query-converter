@@ -57,17 +57,21 @@ const differenceRunes = 400
 // Otherwise it returns Same, or Differs with the first line in which the two
 // differ.
 //
-// Four things are the same on both sides without a note. A text field of
+// Five things are the same on both sides without a note. A text field of
 // KQL is never missing, it is empty: a query from or to KQL cannot keep the
 // two apart. A source that does not say where the rows without a sort key go
-// leaves every place right, and one that asks for the value of any row of a
-// group leaves every row right. And the field one side reads as the time of the
+// leaves every place right, one that does not say in which order its result is
+// listed leaves every order right, and one that asks for the value of any row
+// of a group leaves every row right. And the field one side reads as the time of the
 // event is that field on the other side too: a language without a field of
 // its own for it is written with the source's name (Query.TimeField), which
 // its reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: unordered(q.Lang) && limitsOnly(source)}
+	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
+	// A source that states no order of rows anywhere leaves every order of
+	// its result right: the result may sort the rows it lists.
+	loose.Listed = !ordered(source)
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -170,24 +174,34 @@ func takesAnyRow(q *plan.Query) bool {
 // keeps the first of that order.
 func unordered(lang string) bool { return lang == plan.KQL }
 
-// limitsOnly reports whether a query limits its rows and states no order
-// anywhere.
-func limitsOnly(q *plan.Query) bool {
-	limited := false
+// ordered reports whether a query states an order of rows anywhere: it
+// sorts, keeps the first rows of a sort or keeps the last rows.
+func ordered(q *plan.Query) bool {
 	for _, p := range plan.Pipelines(q) {
 		for _, st := range p.Stages {
 			switch x := st.(type) {
 			case *plan.Sort, *plan.Top:
-				return false
+				return true
 			case *plan.Limit:
 				if x.Tail {
-					return false
+					return true
 				}
-				limited = true
 			}
 		}
 	}
-	return limited
+	return false
+}
+
+// limits reports whether a query keeps only so many rows somewhere.
+func limits(q *plan.Query) bool {
+	for _, p := range plan.Pipelines(q) {
+		for _, st := range p.Stages {
+			if _, ok := st.(*plan.Limit); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // firstDifference shows the first line in which two texts differ.
