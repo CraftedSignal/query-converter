@@ -408,7 +408,7 @@ func wildcard(at, patternAt plan.Span, x plan.Expr, pattern string, ci bool) pla
 
 // testFunctions are the functions that are tests (lower case). Function names
 // are matched in any letter case.
-var testFunctions = set("startswith", "endswith", "stringcontains", "wildcard", "cidrmatch")
+var testFunctions = set("startswith", "endswith", "stringcontains", "wildcard", "cidrmatch", "match", "matchlite")
 
 var substringTests = map[string]plan.MatchKind{"startswith": plan.Prefix, "endswith": plan.Suffix, "stringcontains": plan.Contains}
 
@@ -425,6 +425,9 @@ func (r *reader) testCall(n *node, x *eqlparser.Call) (plan.Truth, bool) {
 		}
 		return plan.Strict(&plan.Match{Span: n.at, Kind: kind, X: r.value(n.kids[0]), Pattern: r.value(n.kids[1]), CI: x.Insensitive}), true
 	}
+	if name == "match" || name == "matchlite" {
+		return r.regexCall(n, x)
+	}
 	patterns := n.kids[1:]
 	texts, ok := stringLiterals(patterns)
 	if !ok {
@@ -438,6 +441,66 @@ func (r *reader) testCall(n *node, x *eqlparser.Call) (plan.Truth, bool) {
 		return &plan.Match{Span: n.at, Kind: plan.CIDR, X: left, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: texts[i]}}
 	}), true
 }
+
+// regexCall reads match() and matchLite(), which only Elastic Endgame's EQL
+// has: one regular expression per pattern, matched at the start of the text,
+// with "." also standing for a line break. Endgame also takes the pattern
+// first when only the first of two arguments is a string.
+func (r *reader) regexCall(n *node, x *eqlparser.Call) (plan.Truth, bool) {
+	subject, patterns := n.kids[0], n.kids[1:]
+	if len(patterns) == 1 {
+		_, first := stringLiterals(n.kids[:1])
+		if _, second := stringLiterals(patterns); first && !second {
+			subject, patterns = patterns[0], n.kids[:1]
+		}
+	}
+	texts, ok := stringLiterals(patterns)
+	if !ok {
+		return plan.Truth{}, false
+	}
+	caseless := make([]bool, len(texts))
+	for i, text := range texts {
+		if texts[i], caseless[i], ok = fromStart(text); !ok {
+			return plan.Truth{}, false
+		}
+	}
+	left := r.value(subject)
+	r.assume(n.at, matchNote)
+	return r.anyOf(n, patterns, func(i int, at plan.Span) plan.Expr {
+		return &plan.Match{Span: n.at, Kind: plan.Regex, X: left, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: texts[i]},
+			CI: x.Insensitive || caseless[i], Full: true, Flavor: plan.EQL}
+	}), true
+}
+
+// fromStart writes a pattern that is matched at the start of a text as the
+// pattern for the whole value that EQL's "regex" takes: in Lucene's syntax,
+// where "." stands for every character, followed by any text. ok is false for
+// syntax Lucene does not have.
+func fromStart(pattern string) (out string, caseless, ok bool) {
+	pattern, caseless, ok = leadingFlags(pattern)
+	if !ok {
+		return "", false, false
+	}
+	if len(topBranches(pattern)) > 1 {
+		pattern = "(?:" + pattern + ")"
+	}
+	pattern = "^" + strings.TrimPrefix(pattern, "^")
+	// The writer's own ".*" says the one the pattern ends in.
+	for _, tail := range []string{".*?", anything} {
+		if strings.HasSuffix(pattern, tail) && !escaped(pattern, len(pattern)-len(tail)) {
+			pattern = strings.TrimSuffix(pattern, tail)
+			break
+		}
+	}
+	out, ok = (&writer{}).branch(&plan.Match{}, pattern)
+	return out, caseless, ok
+}
+
+// What the reader says where the EQL reference does not.
+const (
+	memberNote = "A member of a list by its number is read as no value when the list is shorter; the EQL reference does not say."
+	matchNote  = "match() is read as Elastic Endgame's EQL defines it, from the start of the text; Elasticsearch EQL does not have the function."
+)
 
 var arithmeticFunctions = map[string]string{"add": "+", "subtract": "-", "multiply": "*", "divide": "/", "modulo": "%"}
 
@@ -461,7 +524,7 @@ func (r *reader) call(n *node, x *eqlparser.Call) plan.Expr {
 		case name == "concat" && len(args) > 0:
 			return canonical(plan.FnConcat, args)
 		case name == "substring":
-			if out, ok := substring(args); ok {
+			if out, ok := substring(n.at, args); ok {
 				return canonical(plan.FnSubstr, out)
 			}
 		}
@@ -474,30 +537,75 @@ func (r *reader) call(n *node, x *eqlparser.Call) plan.Expr {
 }
 
 // substring turns EQL's (source, start, [end]) into (source, start, [length]).
-// Positions from the end of the text have no canonical form.
-func substring(args []plan.Expr) ([]plan.Expr, bool) {
+// Both positions count from zero and a negative one from the end, as a Python
+// slice does; an end before the start gives empty text.
+func substring(at plan.Span, args []plan.Expr) ([]plan.Expr, bool) {
 	if len(args) != 2 && len(args) != 3 {
 		return nil, false
 	}
-	var at []int
-	for _, a := range args[1:] {
-		lit, ok := a.(*plan.Lit)
-		if !ok || lit.Kind != plan.Int {
+	positions := make([]plan.Expr, len(args)-1)
+	for i, a := range args[1:] {
+		p, ok := position(at, args[0], a)
+		if !ok {
 			return nil, false
 		}
-		v, err := strconv.Atoi(lit.Text)
-		if err != nil || v < 0 {
+		positions[i] = p
+	}
+	out := []plan.Expr{args[0], positions[0]}
+	if len(positions) == 1 {
+		return out, true
+	}
+	start, end := positions[0], positions[1]
+	from, fromKnown := natural(start)
+	to, toKnown := natural(end)
+	switch {
+	case fromKnown && toKnown:
+		return append(out, intLit(at, max(to-from, 0))), true
+	case fromKnown && from == 0:
+		return append(out, end), true
+	}
+	return append(out, atLeastZero(at, &plan.Arith{Span: at, Op: "-", L: end, R: start})), true
+}
+
+// position counts a position of substring from the start of the text.
+func position(at plan.Span, source, p plan.Expr) (plan.Expr, bool) {
+	length := &plan.Call{Span: at, Fn: plan.FnLen, Native: "length", Lang: plan.EQL, Args: []plan.Expr{source}}
+	if lit, ok := p.(*plan.Lit); ok {
+		if _, ok := natural(lit); ok {
+			return lit, true
+		}
+		back, ok := strings.CutPrefix(lit.Text, "-")
+		n, err := strconv.Atoi(back)
+		if lit.Kind != plan.Int || !ok || err != nil {
 			return nil, false
 		}
-		at = append(at, v)
+		return atLeastZero(at, &plan.Arith{Span: at, Op: "-", L: length, R: intLit(at, n)}), true
 	}
-	if len(at) == 1 {
-		return args, true
+	// The sign of a computed position is known only when the query runs.
+	return &plan.Call{Span: at, Fn: plan.FnIf, Native: "substring", Lang: plan.EQL, Args: []plan.Expr{
+		&plan.Cmp{Span: at, Op: plan.Lt, L: p, R: intLit(at, 0)},
+		atLeastZero(at, &plan.Arith{Span: at, Op: "+", L: length, R: p}),
+		p,
+	}}, true
+}
+
+// natural is the value of a literal whole number that is not negative.
+func natural(e plan.Expr) (int, bool) {
+	lit, ok := e.(*plan.Lit)
+	if !ok || lit.Kind != plan.Int {
+		return 0, false
 	}
-	if at[1] < at[0] {
-		return nil, false
-	}
-	return []plan.Expr{args[0], args[1], &plan.Lit{Span: args[2].Pos(), Kind: plan.Int, Text: strconv.Itoa(at[1] - at[0])}}, true
+	n, err := strconv.Atoi(lit.Text)
+	return n, err == nil && n >= 0 && lit.Text[0] != '-'
+}
+
+func intLit(at plan.Span, n int) *plan.Lit {
+	return &plan.Lit{Span: at, Kind: plan.Int, Text: strconv.Itoa(n)}
+}
+
+// atLeastZero is max_of(x, 0).
+func atLeastZero(at plan.Span, x plan.Expr) *plan.Call {
+	return &plan.Call{Span: at, Fn: plan.FnMaxOf, Native: "substring", Lang: plan.EQL, Args: []plan.Expr{x, intLit(at, 0)}}
 }
 
 func literal(at plan.Span, x *eqlparser.Literal) *plan.Lit {
@@ -535,6 +643,7 @@ func (r *reader) value(n *node) plan.Expr {
 			at := strings.LastIndexByte(field.Name, '[')
 			key := &plan.Lit{Span: n.at, Kind: plan.Int, Text: strconv.Itoa(x.Path[last].Index)}
 			field.Name = field.Name[:at]
+			r.assume(n.at, memberNote)
 			return &plan.Index{Span: n.at, X: field, Key: key}
 		}
 		return field

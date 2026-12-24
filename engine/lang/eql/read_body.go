@@ -1,6 +1,7 @@
 package eql
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -100,6 +101,8 @@ type sequenceParser struct {
 	i, end int
 	// failed is why the stage cannot be used.
 	failed plan.Reason
+	// optional are the keys written with "?".
+	optional map[string]bool
 }
 
 func (p *sequenceParser) fail(reason plan.Reason) {
@@ -149,6 +152,67 @@ steps:
 	if p.i != p.end || len(s.Steps) == 0 {
 		p.fail(plan.Unreadable)
 	}
+	if p.failed != "" {
+		return
+	}
+	// "?key" also joins the events without the key. The plan has no word for
+	// that, so it is only read where no such event can match.
+	steps := s.Steps
+	if s.Until != nil {
+		steps = append(steps[:len(steps):len(steps)], *s.Until)
+	}
+	for _, step := range steps {
+		for _, key := range append(s.By[:len(s.By):len(s.By)], step.By...) {
+			if p.optional[key] && !requires(step.Cond, key) {
+				p.fail(plan.NotMapped)
+				return
+			}
+		}
+	}
+	shareKeys(s)
+}
+
+// requires reports whether only an event with the field can satisfy cond.
+func requires(cond plan.Expr, field string) bool {
+	return plan.Present([]plan.Stage{&plan.Filter{Cond: cond}}, 1, field)
+}
+
+// shareKeys moves a key that every step names in the same place to the
+// sequence: "sequence by f" and "by f" on every step are the same query.
+func shareKeys(s *plan.Sequence) {
+	steps := make([]*plan.SeqStep, 0, len(s.Steps)+1)
+	for i := range s.Steps {
+		steps = append(steps, &s.Steps[i])
+	}
+	if s.Until != nil {
+		steps = append(steps, s.Until)
+	}
+	width := len(steps[0].By)
+	for _, step := range steps {
+		if len(step.By) != width {
+			return
+		}
+	}
+	own := make([][]string, len(steps))
+	for at := 0; at < width; at++ {
+		name, shared := steps[0].By[at], true
+		for _, step := range steps {
+			shared = shared && step.By[at] == name
+		}
+		if shared {
+			// Joining on one field twice is joining on it once.
+			if !slices.Contains(s.By, name) {
+				s.By = append(s.By, name)
+			}
+			continue
+		}
+		for i, step := range steps {
+			own[i] = append(own[i], step.By[at])
+		}
+	}
+	for i, step := range steps {
+		step.By = own[i]
+	}
 }
 
 // keys reads "by a, b". The plan names join keys as plain fields.
@@ -178,11 +242,17 @@ func (p *sequenceParser) keys() []string {
 		switch {
 		case err != nil:
 			p.fail(plan.Unreadable)
-		case !ok, field.Optional:
-			// A computed key, or "?key", which also joins events without it.
+		case !ok:
+			// A computed key.
 			p.failed = plan.NotMapped
 		default:
 			out = append(out, field.Name())
+			if field.Optional {
+				if p.optional == nil {
+					p.optional = map[string]bool{}
+				}
+				p.optional[field.Name()] = true
+			}
 		}
 		if p.i >= p.end || p.toks[p.i].text != "," {
 			return out

@@ -237,27 +237,81 @@ func (w *writer) call(c *plan.Call) (string, *emit.Cannot) {
 }
 
 // substringArgs turns (source, start, [length]) into EQL's (source, start,
-// [end]).
+// [end]). It takes the positions and lengths the reader of substring makes, so
+// that what was read is written again.
 func substringArgs(args []plan.Expr) ([]plan.Expr, bool) {
-	var at []int
-	for _, a := range args[1:] {
-		lit, ok := a.(*plan.Lit)
-		if !ok || lit.Kind != plan.Int {
+	if len(args) != 2 && len(args) != 3 {
+		return nil, false
+	}
+	source := args[0]
+	start, ok := eqlPosition(source, args[1])
+	if !ok {
+		return nil, false
+	}
+	if len(args) == 2 {
+		return []plan.Expr{source, start}, true
+	}
+	from, fromKnown := natural(start)
+	if count, ok := natural(args[2]); ok && fromKnown && from <= maxRows && count <= maxRows {
+		return []plan.Expr{source, start, intLit(plan.Span{}, from+count)}, true
+	}
+	end := args[2]
+	if !fromKnown || from != 0 {
+		difference, ok := atLeastZeroOf(end)
+		if !ok {
 			return nil, false
 		}
-		v, err := strconv.Atoi(lit.Text)
-		if err != nil || v < 0 || v > maxRows {
+		minus, ok := difference.(*plan.Arith)
+		if !ok || minus.Op != "-" || plan.DumpExpr(minus.R) != plan.DumpExpr(args[1]) {
 			return nil, false
 		}
-		at = append(at, v)
+		end = minus.L
 	}
-	switch len(at) {
-	case 1:
-		return args, true
-	case 2:
-		return []plan.Expr{args[0], args[1], &plan.Lit{Kind: plan.Int, Text: strconv.Itoa(at[0] + at[1])}}, true
+	if end, ok = eqlPosition(source, end); !ok {
+		return nil, false
 	}
-	return nil, false
+	return []plan.Expr{source, start, end}, true
+}
+
+// eqlPosition is the inverse of position.
+func eqlPosition(source, p plan.Expr) (plan.Expr, bool) {
+	if n, ok := natural(p); ok {
+		return p, n <= maxRows
+	}
+	isLength := func(e plan.Expr) bool {
+		c, ok := e.(*plan.Call)
+		return ok && c.Fn == plan.FnLen && len(c.Args) == 1 && plan.DumpExpr(c.Args[0]) == plan.DumpExpr(source)
+	}
+	if x, ok := atLeastZeroOf(p); ok {
+		if minus, ok := x.(*plan.Arith); ok && minus.Op == "-" && isLength(minus.L) {
+			if n, ok := natural(minus.R); ok && n > 0 {
+				return &plan.Lit{Kind: plan.Int, Text: "-" + strconv.Itoa(n)}, true
+			}
+		}
+		return nil, false
+	}
+	c, ok := p.(*plan.Call)
+	if !ok || c.Fn != plan.FnIf || len(c.Args) != 3 {
+		return nil, false
+	}
+	computed := c.Args[2]
+	want, _ := position(plan.Span{}, source, computed)
+	if plan.DumpExpr(want) != plan.DumpExpr(p) {
+		return nil, false
+	}
+	return computed, true
+}
+
+// atLeastZeroOf is the x of max_of(x, 0).
+func atLeastZeroOf(e plan.Expr) (plan.Expr, bool) {
+	c, ok := e.(*plan.Call)
+	if !ok || c.Fn != plan.FnMaxOf || len(c.Args) != 2 {
+		return nil, false
+	}
+	if n, ok := natural(c.Args[1]); !ok || n != 0 {
+		return nil, false
+	}
+	return c.Args[0], true
 }
 
 // noFunction are functions of other languages that none of EQL's functions
@@ -285,7 +339,7 @@ var noForm = map[string]map[string]bool{
 		"autoregress", "trendline", "predict", "anomalydetection", "cluster", "iplocation", "collect", "sendalert",
 		"outlier", "reverse", "regex", "return", "format", "strcat", "rangemap", "tags", "from", "datamodel", "pivot",
 		"inputcsv", "outputcsv", "mstats", "transpose", "gentimes", "kmeans", "subsearch", "term-wildcard"),
-	plan.LEQL: set("sort", "groupby", "calculate", "timeslice"),
+	plan.LEQL: set("sort", "groupby", "calculate", "timeslice", "having", "select"),
 }
 
 // declare says which carried steps of another language EQL cannot express.

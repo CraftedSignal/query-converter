@@ -7,6 +7,7 @@
 package eql
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,6 +21,15 @@ type reader struct {
 	toks []token // without comments
 	// close[i] is the index of the bracket that closes toks[i], or -1.
 	close []int
+}
+
+// assume states once what the reader takes for granted where the EQL reference
+// is silent.
+func (r *reader) assume(at plan.Span, message string) {
+	if slices.ContainsFunc(r.q.Notes, func(n plan.Note) bool { return n.Message == message }) {
+		return
+	}
+	r.q.Notes = append(r.q.Notes, plan.Notef(at, "assumed-definition", "%s", message))
 }
 
 // Read reads one EQL query. It never fails: what it cannot read stays in the
@@ -47,7 +57,7 @@ func Read(text string) *plan.Query {
 		span := plan.Span{End: len(text)}
 		q.Root.Stages = []plan.Stage{r.opaque(span, plan.Unreadable, "")}
 	}
-	q.Root = plan.MapPipeline(q.Root, notEmptyText)
+	q.Root = plan.MapPipeline(q.Root, func(e plan.Expr) plan.Expr { return members(notEmptyText(e)) })
 	return plan.Finish(q, eventTimeField)
 }
 
@@ -244,4 +254,99 @@ func notEmptyText(e plan.Expr) plan.Expr {
 		}
 	}
 	return plan.OrOf(out...)
+}
+
+// members adds what a negated test of an array member says without words: the
+// member has a value. A strict negation asks that of fields only.
+func members(e plan.Expr) plan.Expr {
+	switch x := e.(type) {
+	case *plan.Not:
+		if !x.Strict {
+			return e
+		}
+		items := []plan.Expr{}
+		plan.Walk(x.X, func(n plan.Expr) {
+			if at, ok := n.(*plan.Index); ok {
+				items = append(items, &plan.Not{Span: at.Span, X: &plan.IsNull{Span: at.Span, X: at}})
+			}
+		})
+		if len(items) > 0 {
+			return &plan.And{Span: x.Span, Items: append(items, x)}
+		}
+	case *plan.And:
+		// The text may name the guard itself.
+		seen := map[string]bool{}
+		var items []plan.Expr
+		changed := false
+		for _, item := range x.Items {
+			inner := []plan.Expr{item}
+			if and, ok := item.(*plan.And); ok {
+				inner, changed = and.Items, true
+			}
+			for _, one := range inner {
+				if name, ok := guarded(one); ok {
+					if seen[name] {
+						changed = true
+						continue
+					}
+					seen[name] = true
+				}
+				items = append(items, one)
+			}
+		}
+		if changed {
+			return plan.AndOf(items...)
+		}
+	case *plan.Or:
+		// Beside "the member is missing" the guard says nothing.
+		missing := map[string]bool{}
+		for _, item := range x.Items {
+			if null, ok := item.(*plan.IsNull); ok {
+				if name, ok := memberName(null.X); ok {
+					missing[name] = true
+				}
+			}
+		}
+		if len(missing) == 0 {
+			return e
+		}
+		items := make([]plan.Expr, len(x.Items))
+		for i, item := range x.Items {
+			items[i] = item
+			and, ok := item.(*plan.And)
+			if !ok {
+				continue
+			}
+			var rest []plan.Expr
+			for _, one := range and.Items {
+				if name, ok := guarded(one); !ok || !missing[name] {
+					rest = append(rest, one)
+				}
+			}
+			items[i] = plan.AndOf(rest...)
+		}
+		return plan.OrOf(items...)
+	}
+	return e
+}
+
+// guarded returns the member e says has a value.
+func guarded(e plan.Expr) (string, bool) {
+	not, ok := e.(*plan.Not)
+	if !ok {
+		return "", false
+	}
+	null, ok := not.X.(*plan.IsNull)
+	if !ok {
+		return "", false
+	}
+	return memberName(null.X)
+}
+
+func memberName(e plan.Expr) (string, bool) {
+	at, ok := e.(*plan.Index)
+	if !ok {
+		return "", false
+	}
+	return indexName(at)
 }
