@@ -2465,12 +2465,13 @@ func atLeast(count string, n uint64) bool {
 	return err == nil && value >= n
 }
 
-// endsInGroups reports whether the rows after the steps are the groups of an
-// aggregation, in whatever order.
+// endsInGroups reports whether the rows after the steps are groups of an
+// aggregation: all of them or the ones a test keeps, in whatever order and
+// with whatever columns.
 func endsInGroups(stages []Stage) bool {
 	for i := len(stages) - 1; i >= 0; i-- {
 		switch x := stages[i].(type) {
-		case *Sort:
+		case *Sort, *Filter, *Extend, *Project:
 			continue
 		case *Aggregate:
 			return x.Scope == PerGroup
