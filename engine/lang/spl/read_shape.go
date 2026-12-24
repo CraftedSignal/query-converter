@@ -196,14 +196,10 @@ func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
 		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unnamedOrder, Span: c.span})
 		return plain, nil
 	}
-	if from := expandedAt(c.p.Stages[:at]); tail && from >= 0 {
+	if tail && o.expanded > 0 {
 		// The limit counts from the end of the order as it stands, which the
 		// expansion keeps.
 		c.p.Stages = slices.Insert(c.p.Stages, at, plan.Stage(plain[0]))
-		if o.state == inSearchOrder {
-			time := orderOf(c.p.Source, c.p.Stages[:from]).time
-			c.p.Stages = slices.Insert(c.p.Stages, from, plan.Stage(&plan.Sort{Span: c.span, Keys: byTime(c.span, time, true)}))
-		}
 		return nil, nil
 	}
 	var keys []plan.SortKey
@@ -231,7 +227,9 @@ func (c *command) named(o rowOrder, passes func([]plan.Stage) bool) (int, rowOrd
 
 // order is the order of the rows this command reads. A step kept in the text
 // of an earlier translation may have changed it in any way. fields keeps the
-// time of the events, which the columns kept then name.
+// time of the events, which the columns kept then name. Search order is stated
+// in front of an expansion: behind it the time does not say which item of an
+// event comes first.
 func (c *command) order() rowOrder {
 	if c.r.carriedWithin(c.p.Start, c.span.Start) || turnedByTail(c.p.Stages) {
 		return rowOrder{state: unstated, lost: -1}
@@ -247,6 +245,15 @@ func (c *command) order() rowOrder {
 		with.Cols = append([]plan.Col{{Span: x.Span, Name: at}}, x.Cols...)
 		c.p.Stages[o.lost] = &with
 		c.r.internal[&with] = false
+		o = orderOf(c.p.Source, c.p.Stages)
+	}
+	if o.state == inSearchOrder && o.expanded > 0 {
+		at := o.expanded - 1
+		if o.lost >= 0 {
+			at = min(at, o.lost)
+		}
+		time := orderOf(c.p.Source, c.p.Stages[:at]).time
+		c.p.Stages = slices.Insert(c.p.Stages, at, plan.Stage(&plan.Sort{Span: c.span, Keys: byTime(c.span, time, true)}))
 		o = orderOf(c.p.Source, c.p.Stages)
 	}
 	return o
@@ -284,9 +291,10 @@ func (c *command) stateOrder() bool {
 	return true
 }
 
-// reverse "reverses the order of the results".
+// reverse "reverses the order of the results". Behind an expansion that is no
+// sort by the reversed keys: it turns the items of one row too.
 func (c *command) reverse() ([]plan.Stage, error) {
-	if len(c.toks) != 0 {
+	if len(c.toks) != 0 || orderOf(c.p.Source, c.p.Stages).expanded > 0 {
 		return nil, errNotMapped
 	}
 	o := c.order()

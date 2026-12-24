@@ -1963,3 +1963,126 @@ source named [] origin source spl "index=a"
 sequence by [h] [(eq $x "1")] [(eq $y "2")]
 opaque not-mapped spl eventstats "eventstats count as n"
 opaque not-mapped spl head "head 2"
+
+@@ case: head behind mvexpand takes the first items in search order: the events latest first, the items of each in their own order (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/head : "Returns the first N number of specified results in search order")
+index=a | mvexpand m | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+limit 2
+
+@@ case: dedup behind mvexpand keeps the first item in search order (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup)
+index=a | mvexpand m | dedup h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+dedup [$h]
+
+@@ case: streamstats behind mvexpand counts in search order (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | mvexpand m | streamstats count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+aggregate running by [] [count=count()]
+
+@@ case: a tail behind that count takes the last items (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/tail)
+index=a | mvexpand m | streamstats count | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+aggregate running by [] [count=count()]
+limit tail 2
+
+@@ case: a tail behind dedup of the items (same page)
+index=a | mvexpand m | dedup x | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+dedup [$x]
+limit tail 2
+
+@@ case: a tail behind head of the items (same page)
+index=a | mvexpand m | head 5 | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+limit 5
+limit tail 2
+
+@@ case: the order stands in front of the first of two expansions
+index=a | where b>1 | mvexpand m | mvexpand n | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (gt $b 1)
+sort [$@time desc nulls-last]
+expand m
+expand n
+limit 2
+
+@@ case: and in front of a step that drops the time before the expansion
+index=a | table m | mvexpand m | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+project keep [m]
+expand m
+limit 2
+
+@@ case: a head in front of the expansion has set the order already
+index=a | head 5 | mvexpand m | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 5 [$@time desc nulls-last]
+expand m
+limit 2
+
+@@ case: reverse behind mvexpand turns the items of one event too, which no order of a column says (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/reverse : "Reverses the order of the results.")
+index=a | sort 0 c | mvexpand m | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+opaque not-mapped spl reverse "reverse"
+
+@@ case: the same with head behind it (same page)
+index=a | sort 0 c | mvexpand m | reverse | head 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+opaque not-mapped spl reverse "reverse"
+limit 1
+
+@@ case: the same in search order (same page)
+index=a | mvexpand m | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand m
+opaque not-mapped spl reverse "reverse"
+
+@@ case: a sort behind the expansion orders the rows anew, and reverse turns it (same page)
+index=a | mvexpand m | sort 0 m | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand m
+sort [$m asc nulls-last]
+sort [$m desc nulls-first]

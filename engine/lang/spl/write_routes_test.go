@@ -642,3 +642,47 @@ func TestWriteExpandedTail(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteExpandedOrder checks the steps that read the order behind an
+// expansion: SPL reads the events in search order and the items of each in
+// their own order, so an order by the time behind the expansion is another one
+// and is written.
+func TestWriteExpandedOrder(t *testing.T) {
+	for _, step := range []string{
+		"head 2", "dedup h", "streamstats count", "streamstats count | tail 2", "dedup x | tail 2", "head 5 | tail 2", "eval _time=0 | head 2",
+		"mvexpand n | head 2", "stats list(m) by h", "reverse", "reverse | head 1", "head 3 | reverse",
+	} {
+		q := "index=a | mvexpand m | " + step
+		out := translate.Translate(plan.SPL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || out.Text == "" || out.Agreement == translate.Differs {
+			t.Errorf("%s: self-check %q, %s\n%s", q, out.SelfCheck, out.Difference, out.Text)
+		}
+		out = translate.Translate(plan.SPL, plan.KQL, q, nil)
+		if out.SelfCheck != "" || out.Text == "" || strings.Contains(step, "reverse") && out.Fidelity != "partial" {
+			t.Errorf("%s into KQL: %s, self-check %q\n%s", q, out.Fidelity, out.SelfCheck, out.Text)
+		}
+	}
+	for q, want := range map[string]string{
+		"T | mv-expand m | sort by TimeGenerated desc | extend n = row_number()": "| mvexpand m\n| sort 0 -_time\n| streamstats count AS n",
+		"T | sort by TimeGenerated desc | mv-expand m | extend n = row_number()": "| mvexpand m\n| streamstats count AS n",
+		"T | mv-expand m | top 2 by TimeGenerated desc":                          "| mvexpand m\n| sort 2 -_time",
+		"T | sort by TimeGenerated desc | mv-expand m | take 2":                  "| mvexpand m\n| head 2",
+		"T | mv-expand m | summarize arg_max(TimeGenerated, *) by h":             "| dedup h",
+		"T | mv-expand m | take 2":                                               "| mvexpand m\n| head 2",
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, want) || out.Agreement == translate.Differs {
+			t.Errorf("%s: self-check %q, %s, want %s\n%s", q, out.SelfCheck, out.Difference, want, out.Text)
+		}
+	}
+}
+
+// TestWriteExpandedOrderPlace checks a sort by the time that does not stand
+// where SPL's own reading of the text has it: it is written.
+func TestWriteExpandedOrderPlace(t *testing.T) {
+	q := "T | sort by TimeGenerated desc | extend z = 1 | mv-expand m | take 2"
+	out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+	if want := "| sort 0 -_time\n| eval z=1\n| mvexpand m\n| head 2"; out.SelfCheck != "" || out.Agreement == translate.Differs || !strings.Contains(out.Text, want) {
+		t.Errorf("self-check %q, %s\n%s", out.SelfCheck, out.Difference, out.Text)
+	}
+}

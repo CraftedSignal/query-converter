@@ -34,6 +34,11 @@ type rowOrder struct {
 	// lost is the first stage behind which the columns no longer say the
 	// order, which the rows still have; -1 while they do.
 	lost int
+	// expanded is the place behind the first expansion of the rows since they
+	// got the order, 0 where there is none. The items of one row share every
+	// column of the order: from there on no order of a column says which of
+	// them stands first or last.
+	expanded int
 }
 
 // lookupFile starts the commands that read a lookup file.
@@ -73,6 +78,9 @@ func orderOf(source *plan.Source, stages []plan.Stage) rowOrder {
 				o.written(col.Name, i)
 			}
 		case *plan.Expand:
+			if o.expanded == 0 {
+				o.expanded = i + 1
+			}
 			o.written(x.Field, i)
 		case *plan.Aggregate:
 			// eventstats and streamstats keep the rows and their order.
@@ -104,11 +112,12 @@ func orderOf(source *plan.Source, stages []plan.Stage) rowOrder {
 }
 
 // inOrder reports an aggregation that keeps the latest row per key of rows in
-// search order: dedup keeps it without a sort.
+// search order: dedup keeps it without a sort. Behind an expansion dedup keeps
+// the first item, and the order is stated.
 func (o rowOrder) inOrder(a *plan.Aggregate, at int) bool {
 	agg := a.Aggs[at]
 	by, ok := fieldName(agg.Args[0])
-	return ok && agg.Fn == plan.AggArgMax && o.state == inSearchOrder && o.lost < 0 && colName(by) == o.time && len(a.Keys) > 0 &&
+	return ok && agg.Fn == plan.AggArgMax && o.state == inSearchOrder && o.lost < 0 && o.expanded == 0 && colName(by) == o.time && len(a.Keys) > 0 &&
 		!slices.ContainsFunc(a.Keys, func(k plan.Key) bool {
 			return colName(k.Name) == o.time && k.Value != nil && !sameField(k.Value, k.Name)
 		})
@@ -280,32 +289,10 @@ func orderKept(stages []plan.Stage) bool {
 		case *plan.Filter, *plan.Extend, *plan.Project, *plan.Extract, *plan.Lookup, *plan.Expand, *plan.Dedup, *plan.Limit:
 			return false
 		case *plan.Aggregate:
-			return x.Scope == plan.PerGroup
+			return grouped(x)
 		}
 		return true
 	})
-}
-
-// expandedAt is the first expansion behind the step that ordered the rows, -1
-// where there is none. The items of one row share every column of the order, so
-// from there on the last rows are not the first of the reverse order.
-func expandedAt(stages []plan.Stage) int {
-	at := -1
-	for i, st := range stages {
-		switch x := st.(type) {
-		case *plan.Expand:
-			if at < 0 {
-				at = i
-			}
-		case *plan.Sort, *plan.Top:
-			at = -1
-		case *plan.Aggregate:
-			if x.Scope == plan.PerGroup {
-				at = -1
-			}
-		}
-	}
-	return at
 }
 
 // readsOrder reports whether what a stage gives depends on the order of its
@@ -378,24 +365,43 @@ func (p *printer) orderHere() rowOrder {
 
 // restated reports a sort that asks for the order the rows already have, in
 // front of a stage that reads it: a reader states it again where it can name
-// the time.
+// the time, in front of an expansion of the rows.
 // readAtEnd is that a step behind the pipeline reads its order.
 func restated(source *plan.Source, stages []plan.Stage, at int, readAtEnd bool) bool {
 	sort, ok := stages[at].(*plan.Sort)
 	if !ok {
 		return false
 	}
-	reads := at + 1
-	// A sort in front of a limit picks the rows: it is not stated again.
+	reads, expanded := at+1, false
+	// A sort in front of a limit picks the rows: it is not stated again, but
+	// for a limit on the items of an expansion.
 	for reads < len(stages) && !readsOrder(stages[reads]) && !isLimit(stages[reads]) && orderKept(stages[reads:reads+1]) {
+		_, expands := stages[reads].(*plan.Expand)
+		expanded = expanded || expands
 		reads++
 	}
-	if reads >= len(stages) && !readAtEnd || reads < len(stages) && !readsOrder(stages[reads]) {
+	if reads >= len(stages) && !readAtEnd || reads < len(stages) && !readsOrder(stages[reads]) && !(expanded && isLimit(stages[reads])) {
 		return false
 	}
 	o := orderOf(source, stages[:at])
+	if expanded {
+		// The reader states it right in front of the expansion or of the step
+		// that ends the naming of the time, and a dedup before it has stated it
+		// already.
+		next := orderOf(source, append(slices.Clone(stages[:at]), stages[at+1]))
+		if next.expanded == 0 && next.lost < 0 || slices.ContainsFunc(stages[:at], grouped) {
+			return false
+		}
+	}
 	key, byTheTime := timeKey(sort.Keys, o.time)
-	return o.state == inSearchOrder && o.lost < 0 && byTheTime && key.Desc
+	return o.state == inSearchOrder && o.lost < 0 && o.expanded == 0 && byTheTime && key.Desc
+}
+
+// grouped reports an aggregation to one row per key, which is written with dedup
+// where the rows keep their order.
+func grouped(st plan.Stage) bool {
+	a, ok := st.(*plan.Aggregate)
+	return ok && a.Scope == plan.PerGroup
 }
 
 func isLimit(st plan.Stage) bool {
@@ -412,7 +418,7 @@ func early(source *plan.Source, stages []plan.Stage, at int) int {
 		return -1
 	}
 	o := orderOf(source, stages[:at])
-	if o.state == unstated || o.state == sorted && !limit.Tail || o.lost < 0 || !rowForRow(stages[o.lost:at]) {
+	if o.state == unstated || (o.state == sorted || o.expanded > 0) && !limit.Tail || o.lost < 0 || !rowForRow(stages[o.lost:at]) {
 		return -1
 	}
 	return o.lost
