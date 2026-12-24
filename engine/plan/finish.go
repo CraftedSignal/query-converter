@@ -657,6 +657,8 @@ func respan(st Stage, span Span) {
 		x.Span = span
 	case *Limit:
 		x.Span = span
+	case *Unsorted:
+		x.Span = span
 	case *Top:
 		x.Span = span
 	case *Dedup:

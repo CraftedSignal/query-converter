@@ -42,7 +42,7 @@ func CarriedOf(o *Opaque) Carried {
 //	term-match          a whole-term test was written as a substring test, or the reverse
 //	case-sensitivity    the target cannot match the source's letter-case rule here
 //	regex-dialect       the regular expression uses syntax the target dialect may read differently
-//	row-order           which rows a limit keeps depends on an order the query does not fix
+//	row-order           which rows a step keeps depends on an order that the query does not fix or the result does not keep
 //	result-limit        the target caps this step (SPL subsearch, sort and list limits)
 //	approximate-distinct the distinct count is an estimate in one language and exact in the other
 //	assignment-order    values assigned in one step may see each other differently

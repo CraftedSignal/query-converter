@@ -1,6 +1,9 @@
 package plan
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Children returns the expressions directly inside e. Sub-pipelines (InQuery,
 // Scalar) are not entered.
@@ -162,6 +165,21 @@ func Copy(q *Query) *Query {
 	return &out
 }
 
+// OrderKept returns q with no end of an order in it (Unsorted): a query that
+// keeps the order of its rows where q ends one, which is one of the answers
+// q asks for. It returns q itself where there is nothing to leave out.
+func OrderKept(q *Query) *Query {
+	ends := func(st Stage) bool { _, ok := st.(*Unsorted); return ok }
+	if !stepOf(Pipelines(q), ends) {
+		return q
+	}
+	out := Copy(q)
+	for _, p := range Pipelines(out) {
+		p.Stages = slices.DeleteFunc(p.Stages, ends)
+	}
+	return out
+}
+
 // MapPipeline copies p with every expression in it, at any depth, mapped by fn.
 func MapPipeline(p *Pipeline, fn func(Expr) Expr) *Pipeline {
 	if p == nil {
@@ -306,6 +324,9 @@ func MapStage(st Stage, fn func(Expr) Expr) Stage {
 		}
 		return &c
 	case *Limit:
+		c := *x
+		return &c
+	case *Unsorted:
 		c := *x
 		return &c
 	case *Expand:
@@ -484,7 +505,7 @@ func StageReads(st Stage) []string {
 // dedup, join, union, sequence, opaque): nothing can be moved across it.
 func Defines(st Stage) (names []string, all bool) {
 	switch x := st.(type) {
-	case *Filter, *Sort:
+	case *Filter, *Sort, *Unsorted:
 		return nil, false
 	case *Extend:
 		for _, set := range x.Sets {

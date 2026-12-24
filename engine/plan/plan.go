@@ -377,6 +377,19 @@ type Limit struct {
 	Tail bool
 }
 
+// Unsorted says that the rows are in no order from here: whatever order a
+// step before gave them is gone, and a step after this one that reads the
+// order (a limit, the first row of a key, a running value, the list of the
+// rows) takes them in any.
+//
+// The order of rows means the same in every language's plan: a sort states
+// it, the items of a list and the matches of a sequence come in one of
+// their own, a grouping ends it, and every other step keeps it. A reader
+// states the end of an order where its language ends one that the plan
+// would keep (Kusto behind a join). A writer never sees the step: a text
+// that keeps the order is one of the answers (OrderKept).
+type Unsorted struct{ Span }
+
 // Top keeps the first N rows in the order of Keys (KQL top, SPL sort + head
 // written as one step).
 type Top struct {
@@ -505,6 +518,7 @@ func (*Project) stage()   {}
 func (*Aggregate) stage() {}
 func (*Sort) stage()      {}
 func (*Limit) stage()     {}
+func (*Unsorted) stage()  {}
 func (*Top) stage()       {}
 func (*Dedup) stage()     {}
 func (*Join) stage()      {}

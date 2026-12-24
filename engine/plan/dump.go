@@ -252,6 +252,8 @@ func DumpStage(st Stage) string {
 			return "limit tail " + x.N
 		}
 		return "limit " + x.N
+	case *Unsorted:
+		return "unsorted"
 	case *Top:
 		return "top " + x.N + " " + dumpSortKeys(x.Keys)
 	case *Dedup:

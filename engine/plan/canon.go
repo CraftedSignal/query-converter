@@ -28,6 +28,10 @@ type Loose struct {
 	// Order: where rows without a sort key go, and whether the values a step
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
+	// OrderKept: the ends of an order that this query states (Unsorted, the
+	// row with the greatest value of a key) are left out: the other side
+	// may keep an order where this one ends it. See CanonBoth.
+	OrderKept bool
 	// AnyOrder: the language of the source gives its rows no order of their
 	// own (KQL), so a step of the source that reads an order the source
 	// does not state takes any rows. See CanonBoth.
@@ -165,8 +169,27 @@ func Canon(q *Query, loose Loose) string { return Dump(canonical(q, loose)) }
 // replaces an order, it does not add one). The other way round is a
 // difference: a result that does not sort where its source does.
 //
+// The same holds for an order that ends (Unsorted): the result may keep an
+// order where its source ends one. So the source is compared as it stands,
+// and where that differs, with the ends of its orders left out. An order
+// that the result ends and its source keeps stays a difference.
+//
 // When the forms stay different, got is the form of the result as it stands.
 func CanonBoth(source, result *Query, asked, loose Loose) (want, got string) {
+	want, got = canonBoth(source, result, asked, loose)
+	if want == got {
+		return want, got
+	}
+	kept := asked
+	kept.OrderKept = true
+	if w, g := canonBoth(source, result, kept, loose); w == g {
+		return w, g
+	}
+	return want, got
+}
+
+// canonBoth is CanonBoth for one reading of the source.
+func canonBoth(source, result *Query, asked, loose Loose) (want, got string) {
 	want, got = Canon(source, asked), Canon(result, loose)
 	if want == got {
 		return want, got
@@ -260,33 +283,152 @@ func withoutSorts(q *Query, places []sortPlace, chosen []int, stated, anyOrder b
 }
 
 // orderStated reports whether an order of rows may be stated where step at
-// of p stands: by a step before it, with no step between that ends the order
-// (the groups of an aggregation and the matches of a sequence come in no
-// stated order), or by another pipeline that its rows come from (the source,
-// a branch, the other side of a join, a binding still in place).
+// of p stands: by a step before it, or by another pipeline that its rows
+// come from (the source, a binding still in place).
 func orderStated(q *Query, p *Pipeline, at int) bool {
-	for i := at - 1; i >= 0; i-- {
-		st := p.Stages[i]
-		if orders(st) {
+	return stated(p.Stages[:at], q.Lets, p.Source, false)
+}
+
+// arranges reports whether a step may give rows an order: one that states
+// it (orders), or one that comes with the step and that no sort states: the
+// items of a list in the order of the list, the matches of a sequence in
+// the order of its language.
+func arranges(st Stage) bool {
+	switch st.(type) {
+	case *Expand, *Sequence:
+		return true
+	}
+	return orders(st)
+}
+
+// stepOf reports whether one of the steps of the pipelines is of a kind.
+func stepOf(pipelines []*Pipeline, kind func(Stage) bool) bool {
+	return slices.ContainsFunc(pipelines, func(p *Pipeline) bool { return slices.ContainsFunc(p.Stages, kind) })
+}
+
+// stated reports whether the rows may be in an order after the steps of a
+// pipeline with that source: a step gives them one and no step after it
+// ends it, or they start in one (the source is a query that gives one, or a
+// binding still in place does).
+//
+// The order is one that a sort states. With own it is also one that comes
+// with a step (arranges): a step that reads the order of its rows reads
+// that one too, while the list of the rows is asked for in no order but a
+// stated one.
+//
+// The groups of an aggregation come in no order, one row is in every order,
+// and a branch and the other side of a join bring the order they have: the
+// matches of a row come in the order of that side, unless a row has one
+// match at most (oneMatch).
+func stated(stages []Stage, lets []*Let, source *Source, own bool) bool {
+	gives := orders
+	if own {
+		gives = arranges
+	}
+	for i := len(stages) - 1; i >= 0; i-- {
+		st := stages[i]
+		if gives(st) {
 			return true
 		}
 		switch x := st.(type) {
-		case *Sequence:
+		case *Sequence, *Unsorted:
 			return false
 		case *Aggregate:
 			if x.Scope == PerGroup {
 				return false
 			}
-		}
-		for _, sub := range SubPipelines(st) {
-			if sorting(Pipelines(&Query{Root: sub})) {
-				return true
+		case *Limit:
+			if x.N == "1" {
+				return false
 			}
 		}
+		if sides(st, gives) {
+			return true
+		}
 	}
-	// The rows the pipeline starts from: its source, or a binding that is
-	// still in place.
-	return sorting(Pipelines(&Query{Lets: q.Lets, Root: &Pipeline{Source: p.Source}}))
+	return stepOf(Pipelines(&Query{Lets: lets, Root: &Pipeline{Source: source}}), gives)
+}
+
+// sides reports whether the rows that a step takes from another pipeline
+// may bring an order of a kind: the rows of a branch, the matches of a row
+// of a join where a row may have several.
+func sides(st Stage, gives func(Stage) bool) bool {
+	if join, ok := st.(*Join); ok && oneMatch(join) {
+		return false
+	}
+	for _, sub := range SubPipelines(st) {
+		if stepOf(Pipelines(&Query{Root: sub}), gives) {
+			return true
+		}
+	}
+	return false
+}
+
+// oneMatch reports whether a row has one match at most on the other side of
+// a join: the join takes the first one, or that side keeps one row for
+// every combination of the keys, or of some of them, and no step after
+// that gives a key another value.
+func oneMatch(x *Join) bool {
+	if x.FirstMatch {
+		return true
+	}
+	if x.Right == nil {
+		return false
+	}
+	keys := map[string]bool{}
+	for _, key := range x.Keys {
+		keys[key.Right] = true
+	}
+	among := func(names []string) bool {
+		return !slices.ContainsFunc(names, func(name string) bool { return !keys[name] })
+	}
+	for i := len(x.Right.Stages) - 1; i >= 0; i-- {
+		switch st := x.Right.Stages[i].(type) {
+		case *Filter, *Sort, *Limit, *Unsorted:
+		case *Project:
+			if !plainKeep(st) {
+				return false
+			}
+		case *Extend:
+			for _, set := range st.Sets {
+				if !keys[set.Name] {
+					continue
+				}
+				// A key that is the copy of a field is that field.
+				from, copied := set.Value.(*Field)
+				if !copied {
+					return false
+				}
+				delete(keys, set.Name)
+				keys[from.Name] = true
+			}
+		case *Dedup:
+			names, plain := fieldNames(st.Keys)
+			return plain && (st.N == "" || st.N == "1") && among(names)
+		case *Aggregate:
+			names := make([]string, len(st.Keys))
+			for j, key := range st.Keys {
+				names[j] = key.Name
+			}
+			return st.Scope == PerGroup && among(names)
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// fieldNames returns the names of fields that are read as they are; plain
+// is false when one of the values is something else.
+func fieldNames(values []Expr) (names []string, plain bool) {
+	for _, e := range values {
+		name, ok := fieldName(e)
+		if !ok {
+			return nil, false
+		}
+		names = append(names, name)
+	}
+	return names, true
 }
 
 // orders reports whether a step may state an order of rows: a sort, the
@@ -294,21 +436,14 @@ func orderStated(q *Query, p *Pipeline, at int) bool {
 // order its rows come in or to end it.
 func orders(st Stage) bool {
 	switch st.(type) {
-	case *Filter, *Extend, *Project, *Extract, *Expand, *Lookup, *Dedup, *Limit, *Join, *Union, *Aggregate, *Sequence:
+	case *Filter, *Extend, *Project, *Extract, *Expand, *Lookup, *Dedup, *Limit, *Join, *Union, *Aggregate, *Sequence, *Unsorted:
 		return false
 	}
 	return true
 }
 
 // sorting reports whether a step of one of the pipelines may state an order.
-func sorting(pipelines []*Pipeline) bool {
-	for _, p := range pipelines {
-		if slices.ContainsFunc(p.Stages, orders) {
-			return true
-		}
-	}
-	return false
-}
+func sorting(pipelines []*Pipeline) bool { return stepOf(pipelines, orders) }
 
 // readsOrder reports whether one of the steps reads the order its rows come
 // in, before a step states another order or ends it. The list of the rows at
@@ -319,7 +454,7 @@ func sorting(pipelines []*Pipeline) bool {
 func readsOrder(stages []Stage) bool {
 	for _, st := range stages {
 		switch x := st.(type) {
-		case *Sort, *Top:
+		case *Sort, *Top, *Unsorted:
 			return false
 		case *Filter, *Extend, *Project, *Extract, *Expand, *Lookup:
 			// A function the plan does not know may read the rows around.
@@ -355,9 +490,17 @@ func inRowOrder(x *Aggregate) bool {
 
 // canonical returns the query that Canon dumps.
 func canonical(q *Query, loose Loose) *Query {
-	c := canon{loose: loose}
 	in := InlineLets(q).Query
+	c := canon{loose: loose, lets: in.Lets}
 	out := &Query{Root: c.pipeline(in.Root)}
+	if out.Root != nil {
+		// The list of the rows is asked for in the order that a sort
+		// states and in no other: the end of an order that only comes with
+		// a step (arranges) says nothing before it.
+		if i := lastEnd(out.Root.Stages); i >= 0 && !stated(out.Root.Stages[:i], in.Lets, in.Root.Source, false) {
+			out.Root.Stages = unended(out.Root.Stages)
+		}
+	}
 	if loose.Listed && out.Root != nil {
 		out.Root.Stages = unlisted(out.Root.Stages)
 	}
@@ -388,6 +531,11 @@ type canon struct {
 	// gave empty text where they have no value (see unfilled and stays);
 	// fresh, the ones the step at hand does.
 	filled, fresh map[string]bool
+	// lets are the bindings of the query that are still in place, from the
+	// source of the pipeline at hand: its rows may start in an order (see
+	// stated).
+	lets []*Let
+	from *Source
 }
 
 func (c *canon) pipeline(p *Pipeline) *Pipeline {
@@ -395,9 +543,10 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 		return nil
 	}
 	out := &Pipeline{Source: c.source(p.Source)}
-	defer func(filled, fresh, made map[string]bool, madeAny bool) {
-		c.filled, c.fresh, c.made, c.madeAny = filled, fresh, made, madeAny
-	}(c.filled, c.fresh, c.made, c.madeAny)
+	defer func(filled, fresh, made map[string]bool, madeAny bool, from *Source) {
+		c.filled, c.fresh, c.made, c.madeAny, c.from = filled, fresh, made, madeAny, from
+	}(c.filled, c.fresh, c.made, c.madeAny, c.from)
+	c.from = p.Source
 	c.filled = map[string]bool{}
 	// Only the fields of a data set are fields of the source: the rows of
 	// another query bring the columns that query made.
@@ -464,9 +613,9 @@ func brings(s *Source, made map[string]bool) (all bool) {
 }
 
 // other is the form for the steps of another pipeline: the keys filled in
-// this one say nothing there.
-func (c *canon) other() *canon {
-	return &canon{loose: c.loose, filled: map[string]bool{}, fresh: map[string]bool{}, made: map[string]bool{}}
+// this one say nothing there, and its rows start from its own source.
+func (c *canon) other(p *Pipeline) *canon {
+	return &canon{loose: c.loose, filled: map[string]bool{}, fresh: map[string]bool{}, made: map[string]bool{}, lets: c.lets, from: p.Source}
 }
 
 // stays keeps the filled keys (c.filled) across a step that follows the
@@ -490,7 +639,7 @@ func (c *canon) stays(st Stage) {
 		}
 	}
 	switch x := st.(type) {
-	case *Filter, *Sort, *Limit, *Top, *Dedup:
+	case *Filter, *Sort, *Limit, *Top, *Dedup, *Unsorted:
 	case *Join:
 		switch x.Kind {
 		case JoinInner, JoinInnerUnique, JoinLeftOuter, JoinLeftSemi, JoinLeftAnti:
@@ -746,9 +895,13 @@ func (c *canon) stage(st Stage) []Stage {
 				keys[i] = named(key.Right)
 			}
 			once := &Dedup{Keys: sorted(keys)}
+			// With one row for every key a row has one match at most: the
+			// end of an order that no step of the other side reads says
+			// nothing then.
+			last := unended(x.Right.Stages)
 			unique := false
-			if n := len(x.Right.Stages); n > 0 {
-				if d, ok := x.Right.Stages[n-1].(*Dedup); ok {
+			if n := len(last); n > 0 {
+				if d, ok := last[n-1].(*Dedup); ok {
 					same := *d
 					same.KeepMissing = false
 					if unique = DumpStage(&same) == DumpStage(once); unique {
@@ -756,8 +909,11 @@ func (c *canon) stage(st Stage) []Stage {
 					}
 				}
 			}
+			if unique || !x.FirstMatch && oneMatch(x) {
+				x.Right.Stages = last
+			}
 			if x.FirstMatch && !unique {
-				x.Right.Stages = c.other().add(x.Right.Stages, once)
+				x.Right.Stages = c.other(x.Right).add(x.Right.Stages, once)
 			}
 			if x.FirstMatch || unique {
 				x.FirstMatch = false
@@ -767,7 +923,7 @@ func (c *canon) stage(st Stage) []Stage {
 			x.Keys = append([]JoinKey(nil), x.Keys...)
 			for i, key := range x.Keys {
 				if key.Left != key.Right {
-					x.Right.Stages = c.other().add(x.Right.Stages, &Extend{Sets: []Assign{{Name: key.Left, Value: named(key.Right)}}})
+					x.Right.Stages = c.other(x.Right).add(x.Right.Stages, &Extend{Sets: []Assign{{Name: key.Left, Value: named(key.Right)}}})
 					x.Keys[i].Right = key.Left
 				}
 			}
@@ -850,10 +1006,11 @@ func lookedUp(x *Lookup) Stage {
 }
 
 // firstRow writes "the row with the greatest value, for every key" as what it
-// is: the rows by that value, greatest first, and the first row of every key,
-// or the first row of all when there is no key. A row without the value is
-// never the one, so such rows go last. Of the row either all is kept, or the
-// keys, the value and the fields that are listed.
+// is: the rows by that value, greatest first, the first row of every key, or
+// the first row of all when there is no key, and those rows in no order: the
+// groups of an aggregation come in none. A row without the value is never
+// the one, so such rows go last. Of the row either all is kept, or the keys,
+// the value and the fields that are listed.
 // A key that is computed is assigned first, unless the value or another key
 // reads a field of that name: they mean the field as it was.
 func (c *canon) firstRow(x *Aggregate) []Stage {
@@ -913,7 +1070,8 @@ func (c *canon) firstRow(x *Aggregate) []Stage {
 	if cols != nil {
 		stages = append(stages, &Project{Mode: Keep, Cols: cols})
 	}
-	return stages
+	// The order in which the row was looked for ends here.
+	return append(stages, &Unsorted{})
 }
 
 // fieldName returns the name of a field that is read as it is.
@@ -1095,7 +1253,120 @@ func (c *canon) assignments(x *Extend) []Stage {
 // (place), and the missing-key mark of an aggregation goes when every key has
 // a value.
 func (c *canon) add(stages []Stage, st Stage) []Stage {
+	if n := len(stages); n > 0 {
+		if end, ok := stages[n-1].(*Unsorted); ok && passes(st) {
+			// The end of an order stands as late as it can: behind a step
+			// that takes its rows one by one.
+			return c.ended(c.add(stages[:n-1:n-1], st), end)
+		}
+	}
+	return c.step(stages, st)
+}
+
+// ended appends the end of an order where the rows may be in one: there is
+// none to end otherwise.
+func (c *canon) ended(stages []Stage, end *Unsorted) []Stage {
+	if c.loose.OrderKept || !stated(stages, c.lets, c.from, true) {
+		return stages
+	}
+	return append(matchesEnded(stages), end)
+}
+
+// matchesEnded returns the steps with the last join taking its matches in
+// no order, where only steps that take their rows one by one follow it:
+// the end of the order behind them ends the order of the matches too, so
+// the end of the order of the other side says nothing more.
+func matchesEnded(stages []Stage) []Stage {
+	for i := len(stages) - 1; i >= 0; i-- {
+		join, ok := stages[i].(*Join)
+		if !ok {
+			if passes(stages[i]) {
+				continue
+			}
+			return stages
+		}
+		if join.Right == nil {
+			return stages
+		}
+		rest := unended(join.Right.Stages)
+		if len(rest) == len(join.Right.Stages) {
+			return stages
+		}
+		other, right := *join, *join.Right
+		right.Stages = rest
+		other.Right = &right
+		out := append([]Stage(nil), stages...)
+		out[i] = &other
+		return out
+	}
+	return stages
+}
+
+// passes reports whether the end of an order before a step is the end of
+// the order behind it: the step takes its rows one by one, reads no order
+// and gives the rows none. The rows of a branch and the matches of a row
+// come in the order of their side, so a join or a union passes only with
+// sides that have none.
+func passes(st Stage) bool {
 	switch x := st.(type) {
+	case *Filter, *Extend, *Project, *Extract:
+		return !readsOrder([]Stage{st})
+	case *Aggregate:
+		return x.Scope == PerRow && x.Window == "" && !inRowOrder(x) && !callsUnknown(st)
+	case *Join, *Union, *Lookup:
+		return !readsWholeRow(st) && !sides(st, arranges)
+	}
+	return false
+}
+
+// restates reports whether the rows are in another order behind a step
+// whatever order they came in, or in none: the end of an order before it
+// that no step has read says nothing.
+func restates(st Stage) bool {
+	if callsUnknown(st) {
+		return false
+	}
+	switch x := st.(type) {
+	case *Sort, *Unsorted:
+		return true
+	case *Aggregate:
+		return x.Scope == PerGroup && !inRowOrder(x)
+	}
+	return false
+}
+
+// lastEnd returns the place of the last end of an order among the steps,
+// where no step behind it reads the order; -1 where there is none.
+func lastEnd(stages []Stage) int {
+	for i := len(stages) - 1; i >= 0; i-- {
+		if _, ok := stages[i].(*Unsorted); ok {
+			if readsOrder(stages[i+1:]) {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+// unended returns the steps without the last end of an order that no step
+// behind it reads.
+func unended(stages []Stage) []Stage {
+	if i := lastEnd(stages); i >= 0 {
+		return append(stages[:i:i], stages[i+1:]...)
+	}
+	return stages
+}
+
+// step appends a canonical stage to stages (see add for the end of an order
+// before a step that passes it).
+func (c *canon) step(stages []Stage, st Stage) []Stage {
+	if restates(st) {
+		stages = unended(stages)
+	}
+	switch x := st.(type) {
+	case *Unsorted:
+		return c.ended(stages, x)
 	case *Filter:
 		// The tests of one filter all read the rows the filter gets: where
 		// one of them may read the rows around, they stay one test.
@@ -2331,6 +2602,10 @@ func (c *canon) node(e Expr) Expr {
 			x.Kind = anyPlace(x.Kind)
 		}
 		x.Sub = c.pipeline(x.Sub)
+		if x.Sub != nil {
+			// The values are read in no order.
+			x.Sub.Stages = unended(x.Sub.Stages)
+		}
 		// The list is the values of the column: what the column is called
 		// does not reach the test.
 		for x.Sub != nil && len(x.Sub.Stages) > 0 {
@@ -2826,7 +3101,7 @@ func unlisted(stages []Stage) []Stage {
 scan:
 	for end > 0 {
 		switch st := stages[end-1].(type) {
-		case *Sort:
+		case *Sort, *Unsorted:
 		case *Filter, *Extend, *Project:
 			if callsUnknown(st) {
 				break scan
@@ -2838,7 +3113,9 @@ scan:
 	}
 	out := stages[:end:end]
 	for _, st := range stages[end:] {
-		if _, ok := st.(*Sort); !ok {
+		switch st.(type) {
+		case *Sort, *Unsorted:
+		default:
 			out = append(out, st)
 		}
 	}
@@ -2886,7 +3163,8 @@ func sortedBy(stages []Stage, order *Sort) bool {
 	}
 	for i := len(stages) - 1; i >= 0; i-- {
 		switch x := stages[i].(type) {
-		case *Limit, *Filter:
+		case *Limit, *Filter, *Dedup:
+			// The rows they keep stay in their order.
 			continue
 		case *Sort:
 			return DumpStage(x) == DumpStage(order)

@@ -14,6 +14,7 @@ package translate
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -133,7 +134,9 @@ func whole(q *plan.Query, reason plan.Reason, what string) plan.Result {
 }
 
 // Write renders a plan in a language. For a language without a writer, and
-// for a writer that fails, everything is carried.
+// for a writer that fails, everything is carried. No writer sees the end of
+// an order (plan.Unsorted): a text that keeps the order is one of the
+// answers.
 func Write(lang string, q *plan.Query) (res plan.Result) {
 	l, ok := languages[lang]
 	if !ok || l.Write == nil {
@@ -144,7 +147,7 @@ func Write(lang string, q *plan.Query) (res plan.Result) {
 			res = whole(q, plan.NotMapped, "writer-failure")
 		}
 	}()
-	return l.Write(q)
+	return l.Write(plan.OrderKept(q))
 }
 
 func wholeUnread(q *plan.Query) bool {
@@ -382,7 +385,9 @@ func worse(a, b string) string {
 // query text first: a data source in the target's language, and a time range
 // where the target has words for one.
 func translateOne(q *plan.Query, target string, accepts Check) Outcome {
-	q = sourced(q, target)
+	// What is written keeps the order of the rows where the source ends
+	// one, and the result is compared with that.
+	q = sourced(plan.OrderKept(q), target)
 	work, places := revived(q, target)
 	res := Write(target, work)
 	if lands(res.Carried, places) {
@@ -409,7 +414,7 @@ func translateOne(q *plan.Query, target string, accepts Check) Outcome {
 	if text != "" {
 		text = carry.Header(target, res.Carried) + text
 	}
-	notes := append(append([]plan.Note(nil), q.Notes...), res.Notes...)
+	notes := append(shown(q.Notes, res.Carried), res.Notes...)
 	if reshaped && text != "" {
 		notes = append(notes, shapeNote)
 	}
@@ -570,6 +575,20 @@ func count(q *plan.Query, res plan.Result) (steps, native int) {
 		add(group[0].Pos(), !opaque || o.Reason != plan.Unreadable)
 	}
 	return steps, native
+}
+
+// shown returns the notes of a reader without the ones on a step that the
+// target carries for a lossy reason: the step is no part of the result, so
+// what the reader assumed about it says nothing there.
+func shown(notes []plan.Note, carried []plan.Carried) []plan.Note {
+	var out []plan.Note
+	for _, note := range notes {
+		kept := func(c plan.Carried) bool { return c.Reason.Lossy() && c.Holds(note.Span) }
+		if !slices.ContainsFunc(carried, kept) {
+			out = append(out, note)
+		}
+	}
+	return out
 }
 
 type carriedKey struct {

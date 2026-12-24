@@ -225,8 +225,9 @@ func TestReadBackDistinct(t *testing.T) {
 }
 
 // The 40 groups of a query without limit() are not part of it (ruling R51): no
-// target gets an order or a limit, and a note says what LEQL itself lists. A
-// written limit() is carried under its own text where a target cannot say it.
+// target gets an order or a limit, and where the grouping is written a note
+// says what LEQL itself lists. A written limit() is carried under its own
+// text where a target cannot say it.
 func TestDefaultGroups(t *testing.T) {
 	for _, target := range []string{"kql", "spl", "sigma", "eql", "fql"} {
 		got := translate.Translate("leql", target, `where(x=1) groupby(a) having(count > 5)`, nil)
@@ -236,8 +237,14 @@ func TestDefaultGroups(t *testing.T) {
 				said += n.Message
 			}
 		}
-		if !strings.Contains(said, "40") {
-			t.Errorf("%s: no note of the 40 groups: %v", target, got.Notes)
+		// EQL and FQL have no grouping: they keep it as LEQL's own text, and a
+		// note that speaks of the translated step is not shown beside it.
+		kept := slices.ContainsFunc(got.Carried, func(c plan.Carried) bool { return c.Reason.Lossy() && c.Text == "groupby(a)" })
+		if want := target == "eql" || target == "fql"; kept != want {
+			t.Errorf("%s: grouping kept as text = %v, want %v", target, kept, want)
+		}
+		if strings.Contains(said, "40") == kept {
+			t.Errorf("%s: note of the 40 groups %q, with the grouping kept as text = %v", target, said, kept)
 		}
 		for _, c := range got.Carried {
 			if c.What == "sort" || c.What == "limit" {

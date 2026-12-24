@@ -41,7 +41,7 @@ From `plan/result.go`. The page and the server do not enumerate them, so a new c
 | `term-match` | A whole-term test was written as a substring test, or the reverse. |
 | `case-sensitivity` | The target cannot match the source's letter-case rule here. |
 | `regex-dialect` | The target dialect may read the regular expression differently. |
-| `row-order` | Which rows a limit keeps depends on an order the query does not fix. |
+| `row-order` | Which rows a step keeps depends on an order that the query does not fix or that the result does not keep. |
 | `result-limit` | The target caps this step. |
 | `approximate-distinct` | The distinct count is an estimate in one language and exact in the other. |
 | `assignment-order` | Values assigned in one step may see each other differently. |

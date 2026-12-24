@@ -48,6 +48,21 @@ func TestCanonBoth(t *testing.T) {
 	pair := &Sequence{Ordered: true, Steps: []SeqStep{{Cond: &Cmp{Op: Eq, L: F("a"), R: Str("x")}}, {Cond: &Cmp{Op: Eq, L: F("a"), R: Str("y")}}}}
 	// free: the source's language gives its rows no order of their own.
 	free := Loose{AnyOrder: true}
+	// unionOf: the rows of several queries, and steps behind them.
+	unionOf := func(stages []Stage, sides ...*Pipeline) *Query {
+		return &Query{Root: &Pipeline{Source: &Source{Kind: SourceUnion, Sub: sides}, Stages: stages}}
+	}
+	// bound: the rows of a binding B that sorts them, and steps behind.
+	bound := func(stages ...Stage) *Query {
+		return &Query{
+			Lets: []*Let{{Name: "B", Table: bare(by("c"))}},
+			Root: &Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"B"}}, Stages: stages},
+		}
+	}
+	text := func() Stage { return &Opaque{Lang: KQL, Reason: NotMapped, What: "step", Text: "step"} }
+	of := func(fn, native string) Stage {
+		return &Aggregate{Keys: []Key{{Name: "k"}}, Aggs: []Agg{{Name: "v", Fn: fn, Native: native, Args: []Expr{F("y")}}}}
+	}
 
 	for _, c := range []struct {
 		name           string
@@ -219,6 +234,38 @@ func TestCanonBoth(t *testing.T) {
 		// letter x"): the two tests differ, with a sort beside one or not.
 		{"two tests that differ, and a sort beside the second",
 			one(whole(`aA+`)), one(by("b"), whole(`a\x41+`)), free, free, false},
+
+		// --- An order that may be stated before a sort of the result, in
+		// places a step of the pipeline does not show.
+
+		// The rows of one side of the source come sorted: the result lists
+		// all rows by d, the source lists that side by c.
+		{"rows of a union with a sorted side, and the same sorted",
+			unionOf(nil, bare(by("c")), bare(is("a", "x"))), unionOf([]Stage{by("d")}, bare(by("c")), bare(is("a", "x"))), Loose{}, Loose{}, false},
+		{"free: rows of a union with a sorted side, and the same sorted",
+			unionOf(nil, bare(by("c")), bare(is("a", "x"))), unionOf([]Stage{by("d")}, bare(by("c")), bare(is("a", "x"))), free, free, false},
+		// A binding that stays in place (a step defines a field of its
+		// name) sorts the rows the query starts from.
+		{"rows of a binding that sorts, and the same sorted",
+			bound(assign("B", F("x"))), bound(assign("B", F("x")), by("d")), Loose{}, Loose{}, false},
+		// A step kept as text may be a sort: a sort behind it may replace
+		// its order.
+		{"rows behind a step kept as text, and the same sorted",
+			one(is("a", "x"), text()), one(is("a", "x"), text(), by("d")), Loose{}, Loose{}, false},
+		// The first value of a group, its last one and a function the plan
+		// does not know read the order of the rows of the group.
+		{"the first value of every group, and of every group of sorted rows",
+			one(of(AggFirst, "first")), one(by("c"), of(AggFirst, "first")), Loose{}, Loose{}, false},
+		{"free: the first value of every group, and of every group of sorted rows",
+			one(of(AggFirst, "first")), one(by("c"), of(AggFirst, "first")), free, free, true},
+		{"the last value of every group, and of every group of sorted rows",
+			one(of(AggLast, "last")), one(by("c"), of(AggLast, "last")), Loose{}, Loose{}, false},
+		{"free: the last value of every group, and of every group of sorted rows",
+			one(of(AggLast, "last")), one(by("c"), of(AggLast, "last")), free, free, true},
+		{"a function of every group that the plan does not know, and of every group of sorted rows",
+			one(of("", "tdigest")), one(by("c"), of("", "tdigest")), Loose{}, Loose{}, false},
+		{"free: a function of every group that the plan does not know, and of every group of sorted rows",
+			one(of("", "tdigest")), one(by("c"), of("", "tdigest")), free, free, true},
 	} {
 		want, got := CanonBoth(c.source, c.result, c.asked, c.loose)
 		if same := want == got; same != c.same {
@@ -230,5 +277,273 @@ func TestCanonBoth(t *testing.T) {
 	_, got := CanonBoth(one(is("a", "x")), one(is("a", "y"), by("b")), Loose{}, Loose{})
 	if alone := Canon(one(is("a", "y"), by("b")), Loose{}); got != alone {
 		t.Errorf("a difference is shown as\n%s\nwant the form of the result itself\n%s", got, alone)
+	}
+}
+
+// The expectations of an order that ends are worked out by hand from what
+// Kusto documents. serialize operator, "Serialization behavior of
+// operators": "The output row set of the following operators is marked as
+// nonserialized. … join … summarize …". take: "There is no guarantee which
+// records are returned, unless the source data is sorted." take_any():
+// "Arbitrarily chooses one record for each group in a summarize operator".
+//
+// A result that ends an order which its source keeps is another query
+// wherever something reads the order after the end: a limit, the first row
+// of a key, a running value, the list of the rows. The other way round is
+// one of the answers: a result that keeps an order where its source ends
+// one.
+func TestOrderEnds(t *testing.T) {
+	bare := func(stages ...Stage) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceNone}, Stages: stages}
+	}
+	by := func(field string) Stage { return &Sort{Keys: []SortKey{{Value: F(field)}}} }
+	latestFirst := func() Stage { return &Sort{Keys: []SortKey{{Value: F("t"), Desc: true, Nulls: NullsLast}}} }
+	firstOf := func(key string) Stage { return &Dedup{Keys: []Expr{F(key)}} }
+	is := func(field, value string) Stage { return keep(&Cmp{Op: Eq, L: F(field), R: Str(value)}) }
+	// greatest: summarize arg_max(t, *) by k.
+	greatest := func(keys ...Key) Stage {
+		return &Aggregate{Keys: keys, Aggs: []Agg{{Name: "t", Fn: AggArgMax, Native: "arg_max", Args: []Expr{F("t"), &Star{}}}}}
+	}
+	k := Key{Name: "k"}
+	count := func() Stage {
+		return &Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "n", Fn: AggCount, Native: "count"}}}
+	}
+	numbered := func() Stage {
+		return &Aggregate{Scope: Running, Aggs: []Agg{{Name: "n", Fn: AggCount, Native: "count"}}}
+	}
+	joined := func() Stage {
+		return &Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(is("a", "x"))}
+	}
+	two, one1 := func() Stage { return &Limit{N: "2"} }, func() Stage { return &Limit{N: "1"} }
+	items := func() Stage { return &Expand{Field: "m"} }
+	rightOf := func(first bool, right ...Stage) Stage {
+		return &Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(right...), FirstMatch: first}
+	}
+	pair := func() Stage {
+		return &Sequence{Ordered: true, Steps: []SeqStep{{Cond: &Cmp{Op: Eq, L: F("a"), R: Str("x")}}, {Cond: &Cmp{Op: Eq, L: F("a"), R: Str("y")}}}}
+	}
+	within := func(sub ...Stage) Stage { return keep(&InQuery{X: F("x"), Sub: bare(sub...)}) }
+	xOnly := func() Stage { return &Project{Mode: Keep, Cols: []Col{{Name: "x"}}} }
+	kAndX := func() Stage { return &Project{Mode: Keep, Cols: []Col{{Name: "k"}, {Name: "x"}}} }
+	firstValue := func() Stage {
+		return &Aggregate{Keys: []Key{{Name: "y"}}, Aggs: []Agg{{Name: "v", Fn: AggFirst, Native: "first", Args: []Expr{F("x")}}}}
+	}
+	// before: a function the plan does not know, which may read the row before.
+	before := func() Stage {
+		return &Extend{Sets: []Assign{{Name: "r", Value: &Call{Native: "prev", Args: []Expr{F("x")}}}}}
+	}
+	sortedJoin := func() Stage {
+		return &Join{Kind: JoinInner, Keys: []JoinKey{{Left: "k", Right: "k"}}, Right: bare(is("a", "x"), by("d"))}
+	}
+	end := func() Stage { return &Unsorted{} }
+
+	for _, c := range []struct {
+		name           string
+		source, result *Query
+		loose          Loose
+		same           bool
+	}{
+		// --- The order ends before a step that reads it.
+
+		// sort by c | summarize take_any(*) by b | take 2: any row of every
+		// b, and any two of them. The source asks for the first row by c of
+		// every b and for the first two of those.
+		{"the first row per key and the first two, and any row per key and any two",
+			one(by("c"), firstOf("b"), two()), one(by("c"), end(), firstOf("b"), two()), Loose{}, false},
+		{"any row per key and any two, and the first row per key and the first two",
+			one(by("c"), end(), firstOf("b"), two()), one(by("c"), firstOf("b"), two()), Loose{}, true},
+		// sort by c | join … | take 2: the rows of a join come in no order.
+		{"the first two rows after a join, and any two",
+			one(by("c"), joined(), two()), one(by("c"), joined(), end(), two()), Loose{}, false},
+		{"any two rows after a join, and the first two",
+			one(by("c"), joined(), end(), two()), one(by("c"), joined(), two()), Loose{}, true},
+		// A test between the end and the limit states no order.
+		{"the first two rows after a join and a test, and any two",
+			one(by("c"), joined(), is("b", "y"), two()), one(by("c"), joined(), end(), is("b", "y"), two()), Loose{}, false},
+		{"rows numbered in their order after a join, and numbered in any",
+			one(by("c"), joined(), numbered()), one(by("c"), joined(), end(), numbered()), Loose{}, false},
+		// The list of the rows: by c in the source, in no order in the result.
+		{"rows listed in their order after a join, and listed in none",
+			one(by("c"), joined()), one(by("c"), joined(), end()), Loose{}, false},
+		{"rows listed in no order after a join, and listed in one",
+			one(by("c"), joined(), end()), one(by("c"), joined()), Loose{}, true},
+		// The note that the order of the list is not kept leaves it out.
+		{"listed: rows listed in their order after a join, and listed in none",
+			one(by("c"), joined()), one(by("c"), joined(), end()), Loose{Listed: true}, true},
+
+		// --- No order to end, or nothing that reads it.
+
+		{"no order stated: two rows after a join, with the end of an order or without",
+			one(joined(), two()), one(joined(), end(), two()), Loose{}, true},
+		{"no order stated: two rows after a join, without the end of an order or with",
+			one(joined(), end(), two()), one(joined(), two()), Loose{}, true},
+		// A count of groups reads no order, and its groups come in none.
+		{"an order that ends before the rows are counted",
+			one(by("c"), joined(), count()), one(by("c"), joined(), end(), count()), Loose{}, true},
+		{"an order that ends before the rows are counted, and two of the groups",
+			one(by("c"), joined(), count(), two()), one(by("c"), joined(), end(), count(), two()), Loose{}, true},
+		// The groups of a count come in no order: nothing ends there.
+		{"the end of an order after a count",
+			one(by("c"), count(), two()), one(by("c"), count(), end(), two()), Loose{}, true},
+		// A sort after the end states the order anew.
+		{"an order that ends and is stated anew",
+			one(by("c"), joined(), by("d"), two()), one(by("c"), joined(), end(), by("d"), two()), Loose{}, true},
+		{"an order that ends, a test, and an order stated anew",
+			one(by("c"), joined(), is("b", "y"), by("d")), one(by("c"), joined(), end(), is("b", "y"), by("d")), Loose{}, true},
+		// One row is in every order.
+		{"the first row of a sort, and the end of an order after it",
+			one(by("c"), one1()), one(by("c"), one1(), end()), Loose{}, true},
+
+		// --- The items of a list come in the order of the list: the rows
+		// that one row is expanded into have an order that no sort states.
+		// Kusto marks mv-expand nonserialized: sort by c | take 1 |
+		// mv-expand m | take 2 returns any two of the items, where Splunk's
+		// sort 0 c | head 1 | mvexpand m | head 2 returns the first two.
+		{"the first two items of the list of one row, and any two",
+			one(by("c"), one1(), items(), two()), one(by("c"), one1(), items(), end(), two()), Loose{}, false},
+		{"any two items of the list of one row, and the first two",
+			one(by("c"), one1(), items(), end(), two()), one(by("c"), one1(), items(), two()), Loose{}, true},
+		{"the first two items of the lists of the groups, and any two",
+			one(count(), items(), two()), one(count(), items(), end(), two()), Loose{}, false},
+		// "An order that a query does not state is not part of what it asks
+		// for": the order of the items is none that a sort states, so the
+		// list of the rows is asked for in no order, with the end of that
+		// order or without. Only a step that reads the order says which rows
+		// it takes (the limits above).
+		{"the items of the list of one row listed in their order, and in none",
+			one(by("c"), one1(), items()), one(by("c"), one1(), items(), end()), Loose{}, true},
+		{"the items of the lists of the groups listed in their order, and in none",
+			one(count(), items()), one(count(), items(), end()), Loose{}, true},
+		{"the items of the lists of the groups listed in no order, and in theirs",
+			one(count(), items(), end()), one(count(), items()), Loose{}, true},
+		// The same for the matches of a sequence: listed in no order that a
+		// sort states, and a limit behind them takes the first ones (R53).
+		{"the matches of a sequence, with the end of an order or without",
+			one(pair()), one(pair(), end()), Loose{}, true},
+		{"the first two matches of a sequence, and any two",
+			one(pair(), two()), one(pair(), end(), two()), Loose{}, false},
+		{"any two matches of a sequence, and the first two",
+			one(pair(), end(), two()), one(pair(), two()), Loose{}, true},
+
+		// --- The end of an order says something where the order is read:
+		// steps between that read none change nothing.
+		{"an order that ends before a join with a side in no order, and is stated anew",
+			one(by("c"), items(), end(), joined(), by("d")), one(by("c"), items(), joined(), by("d")), Loose{}, true},
+		{"the first two rows after the items of a list and a join, and any two",
+			one(by("c"), items(), joined(), two()), one(by("c"), items(), end(), joined(), two()), Loose{}, false},
+		{"an order that ends before the items of a list, and is stated anew",
+			one(by("c"), joined(), end(), items(), by("d")), one(by("c"), joined(), items(), by("d")), Loose{}, true},
+		{"an order that ends before the items of a list, and the rows counted",
+			one(by("c"), joined(), end(), items(), count()), one(by("c"), joined(), items(), count()), Loose{}, true},
+		{"an order that ends before the items of a list and after them, and after them alone",
+			one(by("c"), joined(), end(), items(), end(), two()), one(by("c"), joined(), items(), end(), two()), Loose{}, true},
+		{"an order that ends after the items of a list alone, and before them and after",
+			one(by("c"), joined(), items(), end(), two()), one(by("c"), joined(), end(), items(), end(), two()), Loose{}, true},
+		// The first items of the lists of rows in no order are not any items.
+		{"the leading items of rows in no order, and any two items",
+			one(by("c"), joined(), end(), items(), two()), one(by("c"), joined(), items(), end(), two()), Loose{}, false},
+
+		// A step that read the order before another one was stated took
+		// its rows in it.
+		{"the first two rows sorted again, and any two sorted",
+			one(by("c"), joined(), two(), by("d")), one(by("c"), joined(), end(), two(), by("d")), Loose{}, false},
+		{"the first value of every group of rows in an order, and of rows in none",
+			one(by("c"), joined(), firstValue()), one(by("c"), joined(), end(), firstValue()), Loose{}, false},
+		{"a value of the row before among rows in an order, and among rows in none",
+			one(by("c"), joined(), before(), by("d")), one(by("c"), joined(), end(), before(), by("d")), Loose{}, false},
+		{"an order that ends before a test, or behind it",
+			one(by("c"), joined(), end(), is("b", "y"), two()), one(by("c"), joined(), is("b", "y"), end(), two()), Loose{}, true},
+		// The matches of a row come in the order of the other side.
+		{"the leading matches of rows in no order, and any two matches",
+			one(by("c"), items(), end(), sortedJoin(), two()), one(by("c"), items(), sortedJoin(), end(), two()), Loose{}, false},
+
+		// --- The other side of a join. The matches of a row come in the
+		// order of that side, so the end of an order behind its last step
+		// says that they come in none. With one row for every key there is
+		// one match at most, and no order among the matches to end. The
+		// first match reads the order.
+		{"joined with the rows with the greatest value per key, or with the first rows per key of a sort",
+			one(rightOf(false, greatest(k))), one(rightOf(false, latestFirst(), firstOf("k"))), Loose{}, true},
+		{"joined with the first rows per key of a sort, or with the rows with the greatest value per key",
+			one(rightOf(false, latestFirst(), firstOf("k"))), one(rightOf(false, greatest(k))), Loose{}, true},
+		{"joined with the rows with the greatest value per key and some of their columns, or with the first rows per key of a sort",
+			one(rightOf(false, greatest(k), kAndX())), one(rightOf(false, latestFirst(), firstOf("k"), kAndX())), Loose{}, true},
+		// Kusto: the rows behind a join come in no order either.
+		{"joined with the first rows per key of a sort, or with the rows with the greatest value per key and the rows in no order",
+			one(rightOf(false, latestFirst(), firstOf("k"))), one(rightOf(false, greatest(k)), end()), Loose{}, true},
+		{"the first two rows joined with the first rows per key of a sort, and any two",
+			one(by("c"), rightOf(false, latestFirst(), firstOf("k")), two()), one(by("c"), rightOf(false, greatest(k)), end(), two()), Loose{}, false},
+		{"the matches of a row in the order of the other side, and in none",
+			one(rightOf(false, by("d"))), one(rightOf(false, by("d"), end())), Loose{}, false},
+		{"the matches of a row in no order, and in the order of the other side",
+			one(rightOf(false, by("d"), end())), one(rightOf(false, by("d"))), Loose{}, true},
+		// The end of the order behind the join ends the order of the
+		// matches too.
+		{"rows in no order behind a join, with the end of the order of the other side or without",
+			one(rightOf(false, by("d")), end()), one(rightOf(false, by("d"), end()), end()), Loose{}, true},
+		{"rows in no order behind a join and a test, with the end of the order of the other side or without",
+			one(rightOf(false, by("d"), end()), is("b", "y"), end()), one(rightOf(false, by("d")), is("b", "y"), end()), Loose{}, true},
+		// One row per key: the first match is the only one.
+		{"the first match among the first rows per key of a sort, or among the rows with the greatest value per key",
+			one(rightOf(true, latestFirst(), firstOf("k"))), one(rightOf(true, greatest(k))), Loose{}, true},
+		{"the first match in the order of the other side, and any match",
+			one(rightOf(true, by("d"))), one(rightOf(true, by("d"), end())), Loose{}, false},
+		{"any match, and the first match in the order of the other side",
+			one(rightOf(true, by("d"), end())), one(rightOf(true, by("d"))), Loose{}, true},
+		// The values of a list are read in no order.
+		{"a test for the values of the rows with the greatest value per key, or of the first rows per key of a sort",
+			one(within(greatest(k), xOnly())), one(within(latestFirst(), firstOf("k"), xOnly())), Loose{}, true},
+		{"a test for the values of the first rows per key of a sort, or of the rows with the greatest value per key",
+			one(within(latestFirst(), firstOf("k"), xOnly())), one(within(greatest(k), xOnly())), Loose{}, true},
+		// The matches of one row come in no stated order: the other side
+		// of the join states none.
+		{"two of the matches of one row, with the end of an order or without",
+			one(by("c"), one1(), joined(), two()), one(by("c"), one1(), joined(), end(), two()), Loose{}, true},
+		// The same with a side that states one.
+		{"the first two matches of one row in the order of the other side, and any two",
+			one(by("c"), one1(), sortedJoin(), two()), one(by("c"), one1(), sortedJoin(), end(), two()), Loose{}, false},
+
+		// --- The row with the greatest value of every key: summarize
+		// arg_max(t, *) by k returns one row for every k, in no order.
+
+		// Splunk sort 0 - t | dedup k lists the rows it keeps by t.
+		{"the first row per key of a sort, and the row with the greatest value per key",
+			one(latestFirst(), firstOf("k")), one(greatest(k)), Loose{}, false},
+		{"the row with the greatest value per key, and the first row per key of a sort",
+			one(greatest(k)), one(latestFirst(), firstOf("k")), Loose{}, true},
+		// … | sort by t desc: the order of the source, stated again.
+		{"the first row per key of a sort, and the row with the greatest value per key sorted again",
+			one(latestFirst(), firstOf("k")), one(greatest(k), latestFirst()), Loose{}, true},
+		// … | take 2: any two of the rows.
+		{"the first two of the first rows per key, and any two of the rows with the greatest value",
+			one(latestFirst(), firstOf("k"), two()), one(greatest(k), two()), Loose{}, false},
+		// … | top 2 by t desc: the two with the greatest t.
+		{"the first two of the first rows per key, and the first two of the rows with the greatest value sorted again",
+			one(latestFirst(), firstOf("k"), two()),
+			one(greatest(k), &Top{N: "2", Keys: []SortKey{{Value: F("t"), Desc: true, Nulls: NullsLast}}}), Loose{}, true},
+		{"the first rows per key counted, and the rows with the greatest value counted",
+			one(latestFirst(), firstOf("k"), count()), one(greatest(k), count()), Loose{}, true},
+		// The same step on both sides.
+		{"the row with the greatest value per key and two of them, twice",
+			one(greatest(k), two()), one(greatest(k), two()), Loose{}, true},
+		// Without a key it is one row.
+		{"the first row of a sort, and the row with the greatest value",
+			one(latestFirst(), one1()), one(greatest()), Loose{}, true},
+		{"the row with the greatest value, and the first row of a sort",
+			one(greatest()), one(latestFirst(), one1()), Loose{}, true},
+	} {
+		want, got := CanonBoth(c.source, c.result, c.loose, c.loose)
+		if same := want == got; same != c.same {
+			t.Errorf("%s: same = %v, want %v\nsource:\n%s\nresult:\n%s", c.name, same, c.same, want, got)
+		}
+	}
+
+	// A plan without the ends of an order keeps every other step.
+	with := one(by("c"), joined(), end(), two())
+	if got, want := Dump(OrderKept(with)), Dump(one(by("c"), joined(), two())); got != want {
+		t.Errorf("OrderKept gives\n%s\nwant\n%s", got, want)
+	}
+	if kept := one(by("c"), two()); OrderKept(kept) != kept {
+		t.Errorf("OrderKept copies a plan that ends no order")
 	}
 }

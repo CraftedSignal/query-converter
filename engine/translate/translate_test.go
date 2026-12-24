@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -828,6 +829,24 @@ func TestAgree(t *testing.T) {
 		// group"; on take: no guarantee which records are returned. A text
 		// that says which is one of the answers.
 		{name: "any row of every key and any five of them, and the same after a sort", source: plan.KQL, query: `T | summarize take_any(*) by k | take 5`, target: plan.KQL, text: `T | sort by x | summarize take_any(*) by k | take 5`, want: Same},
+		// Kusto: "The output row set of the following operators is marked as
+		// nonserialized. … summarize" (serialize operator). The row with the
+		// greatest t of every k is the row Splunk's dedup keeps after sort
+		// 0 - t, but Splunk lists those rows by t and Kusto in no order.
+		{name: "the first row per key of a sort, and the rows of a summarize in no order", source: plan.SPL, query: `index=a | sort 0 - t | dedup k`, target: plan.KQL, text: `T | sort by t desc | where isnotempty(k) | summarize arg_max(t, *) by k`, want: Differs},
+		{name: "the first row per key of a sort, and the rows of a summarize sorted again", source: plan.SPL, query: `index=a | sort 0 - t | dedup k`, target: plan.KQL, text: `T | sort by t desc | where isnotempty(k) | summarize arg_max(t, *) by k | sort by t desc`, want: Same},
+		// A sort by another column lists them by that column: not the order
+		// the source lists them in.
+		{name: "the first row per key of a sort, and the rows of a summarize sorted by another column", source: plan.SPL, query: `index=a | sort 0 - t | dedup k`, target: plan.KQL, text: `T | sort by t desc | where isnotempty(k) | summarize arg_max(t, *) by k | sort by x asc`, want: Differs},
+		// take: "There is no guarantee which records are returned, unless
+		// the source data is sorted."
+		{name: "the first two of the first rows per key, and any two rows of a summarize", source: plan.SPL, query: `index=a | sort 0 - t | dedup k | head 2`, target: plan.KQL, text: `T | sort by t desc | where isnotempty(k) | summarize arg_max(t, *) by k | take 2`, want: Differs},
+		{name: "the first two of the first rows per key, and the top two rows of a summarize", source: plan.SPL, query: `index=a | sort 0 - t | dedup k | head 2`, target: plan.KQL, text: `T | sort by t desc | where isnotempty(k) | summarize arg_max(t, *) by k | top 2 by t desc`, want: Same},
+		// A count reads no order.
+		{name: "the first rows per key counted, and the rows of a summarize counted", source: plan.SPL, query: `index=a | sort 0 - t | dedup k | stats count by y`, target: plan.KQL, text: `T | where isnotempty(k) | summarize arg_max(t, *) by k | where isnotempty(y) | summarize count = count() by y`, want: Same},
+		// The other way round the result keeps an order where its source
+		// has none: the two rows with the greatest t are two of the rows.
+		{name: "any two rows of a summarize, and the first two of the first rows per key", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | take 2`, target: plan.SPL, text: `search index=a | fillnull value="" k | sort 0 -t | dedup k | head 2`, want: Same},
 		{name: "five events in search order are not any five", source: plan.SPL, query: `search a=1 | head 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "five entries in the log's order are not any five", source: plan.LEQL, query: `where(a = 1) limit(5)`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},
@@ -845,6 +864,53 @@ func TestAgree(t *testing.T) {
 		got, difference := Agree(c.source, c.query, c.target, c.text, c.declared...)
 		if got != c.want {
 			t.Errorf("%s: got %q, want %q\n%s", c.name, got, c.want, difference)
+		}
+	}
+}
+
+// A reader states what it assumed about a step. Where the target carries
+// the step for a lossy reason, the step is not part of the result and the
+// assumption says nothing about it: the note is not shown. The three notes
+// of a Splunk limit (head: "the first N number of specified results in
+// search order"): no order is stated before it (stats states none of its
+// results), the rows come from an append, or a step changed the column the
+// rows are ordered by. Sigma has no step that limits the rows.
+func TestNoteOfCarriedStep(t *testing.T) {
+	cases := []struct {
+		query, step string
+		written     string // a target that writes the step
+	}{
+		{`index=a | stats count by k | head 2`, "head 2", plan.KQL},
+		{`index=a | append [search index=b] | head 2`, "head 2", plan.KQL},
+		{`index=a | eval _time=0 | where x=1 | tail 3`, "tail 3", plan.EQL},
+	}
+	for _, c := range cases {
+		at := strings.Index(c.query, c.step)
+		var stated []plan.Note
+		for _, n := range Read(plan.SPL, c.query).Notes {
+			if n.Span.Start == at && !n.Span.Empty() {
+				stated = append(stated, n)
+			}
+		}
+		if len(stated) == 0 {
+			t.Errorf("%s: the reader states no note on %q", c.query, c.step)
+			continue
+		}
+		about := func(target string) (shown, carried bool) {
+			out := Translate(plan.SPL, target, c.query, nil)
+			for _, part := range out.Carried {
+				carried = carried || part.Span.Start == at
+			}
+			for _, n := range out.Notes {
+				shown = shown || slices.Contains(stated, n)
+			}
+			return shown, carried
+		}
+		if shown, carried := about(c.written); carried || !shown {
+			t.Errorf("%s -> %s: step carried = %v, note shown = %v; want written and shown", c.query, c.written, carried, shown)
+		}
+		if shown, carried := about(plan.Sigma); !carried || shown {
+			t.Errorf("%s -> sigma: step carried = %v, note shown = %v; want carried and no note", c.query, carried, shown)
 		}
 	}
 }

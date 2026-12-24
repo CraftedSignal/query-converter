@@ -94,6 +94,17 @@ reference for each language's rules (`engine/null_semantics.go`, `predicates.go`
 `filter_types.go`, `scalar.go`): the plan of a query must mean what the first tier takes it to
 mean.
 
+**R7a. Order of rows.** The order of rows means the same in every plan: a `Sort` or a `Top`
+states it, the items of an `Expand` and the matches of a `Sequence` come in an order of their
+own, a per-group `Aggregate` ends it, and every other step keeps it. An order that the query
+does not state is not part of what it asks for, so state the order of your language only where
+a step reads it (a limit, a dedup, a running value, a first match): Splunk's search order
+before `head`. Where your language ends an order that the plan would keep (Kusto behind
+`join`, `mv-expand` and `union`), put a `plan.Unsorted` step there. No writer gets that step:
+a text that keeps the order is one of the answers (`plan.OrderKept`). A note in `Query.Notes`
+says what was assumed about the step at its span; the driver leaves it out where the target
+keeps that step as text.
+
 **R8. Canonical names.** Map a native function to a name of `funcs.go` only when its meaning
 matches the comment there exactly, including argument order (reorder the arguments to the
 canonical order) and index base (convert a literal index; otherwise keep the native call). Tests
