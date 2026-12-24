@@ -259,11 +259,24 @@ func (r *reader) value(n *node) plan.Expr {
 		if out, ok := pieces(a); ok {
 			return out
 		}
+		if randomFraction(a) {
+			return call(plan.FnRand, "random", span)
+		}
 		return a
 	case "call":
 		return r.function(n)
 	}
 	return plan.Simplify(r.truth(n).T)
+}
+
+// randomRange is the count of the whole numbers random() gives.
+const randomRange = "2147483648"
+
+// randomFraction reports random() scaled to a number from 0 to below 1.
+func randomFraction(a *plan.Arith) bool {
+	c, random := a.L.(*plan.Call)
+	l, written := a.R.(*plan.Lit)
+	return a.Op == "/" && random && c.Fn == "" && len(c.Args) == 0 && strings.EqualFold(c.Native, "random") && written && l.Text == randomRange
 }
 
 func textual(e plan.Expr) bool {

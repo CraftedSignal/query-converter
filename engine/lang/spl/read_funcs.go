@@ -142,8 +142,10 @@ func (r *reader) function(n *node) plan.Expr {
 			}
 		}
 	case "json_extract_exact":
+		// With one key, it is the member of exactly that name, written or
+		// given by a value.
 		if len(args) == 2 {
-			if key, ok := args[1].(*plan.Lit); ok && key.Kind == plan.String {
+			if key := args[1]; notLiteral(key) || isString(key) {
 				object := call(plan.FnParseJSON, n.name, span, args[0])
 				return &plan.Index{Span: span, X: object, Key: key}
 			}

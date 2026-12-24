@@ -1575,3 +1575,10 @@ spl
 source named [] origin source spl "index=a"
 extend h=hour_of_day($t)
 extend w=day_of_week($t)
+
+@@ case: random() over 2^31 is a random number from 0 to below 1 (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/statistical-eval-functions)
+index=a | eval r=random() / 2147483648
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend r=rand()

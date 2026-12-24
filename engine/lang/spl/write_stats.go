@@ -23,6 +23,12 @@ var percentText = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 func (p *printer) aggregate(a plan.Agg) (string, *emit.Cannot) {
 	name := aggregateNames[a.Fn]
 	args := a.Args
+	// The accuracy of dcount only sets how the source estimates.
+	if a.Fn == "" && p.lang == plan.KQL && strings.EqualFold(a.Native, "dcount") && len(args) == 2 {
+		if _, ok := intValue(args[1]); ok {
+			a.Fn, name, args = plan.AggDCount, aggregateNames[plan.AggDCount], args[:1]
+		}
+	}
 	switch {
 	case a.Fn == "":
 		if p.foreign() {

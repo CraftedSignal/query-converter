@@ -602,6 +602,10 @@ func (p *printer) value(e plan.Expr) (piece, *emit.Cannot) {
 		if shifted, ok := shift(x); ok {
 			x = shifted
 		}
+		// A number of spans is that many times the seconds of one.
+		if n, ok := seconds(x.R); ok && x.Op == "*" {
+			x = &plan.Arith{Span: x.Span, Op: x.Op, L: x.L, R: &plan.Lit{Span: x.Span, Kind: plan.Int, Text: strconv.Itoa(n)}}
+		}
 		if d, ok := x.R.(*plan.Lit); ok && d.Kind == plan.Duration {
 			if !relativeUnit.MatchString(d.Text) || x.Op != "+" && x.Op != "-" {
 				return piece{}, emit.No(plan.NotMapped, "duration")
@@ -692,7 +696,9 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 		}
 		return piece{}, emit.No(plan.NotMapped, "number")
 	case plan.Bool:
-		return atomic(l.Text + "()"), nil
+		// A field holds numbers and strings only, so a truth value is its
+		// text. A condition of its own is true() or false().
+		return atomic(quote(l.Text)), nil
 	case plan.Null:
 		return atomic("null()"), nil
 	case plan.Time:
@@ -795,6 +801,15 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 			return piece{}, no
 		}
 		return atomic("mvindex(" + items[0] + ", " + items[1] + ")"), nil
+	}
+	// A property that a value names is looked up by exactly that name.
+	if jsonText(x.X) {
+		p.json(x.Span)
+		items, no := p.args([]plan.Expr{x.X, x.Key})
+		if no != nil {
+			return piece{}, no
+		}
+		return atomic("json_extract_exact(" + items[0] + ", " + items[1] + ")"), nil
 	}
 	return piece{}, emit.No(plan.NotMapped, "index")
 }

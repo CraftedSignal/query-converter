@@ -1,0 +1,89 @@
+Expected SPL text for queries of another language (KQL). Written from Splunk's search reference.
+
+A field holds numbers and strings only: "The result of an eval expression cannot be a Boolean.",
+"Numbers and strings can be assigned to fields, while booleans cannot be assigned.", and the
+comparison operators "accept two numbers or two strings". A truth value is therefore the text
+"true" or "false", and is compared as that text.
+https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/eval
+
+@@ case: a made truth value compared with false
+T | extend f = a == "x" | where f == false
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| where f = "false"
+
+@@ case: a made truth value compared with true, and unequal to it
+T | extend f = a == "x" | where f == true and f != false
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| where f = "true" AND (isnull(f) OR f != "false")
+
+@@ case: a made truth value as a condition and negated
+T | extend f = a == "x" | where f | extend g = not(f) | where not(g)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| where f = "true"
+| eval g=if(f != "true", "true", "false")
+| where g != "true"
+
+@@ case: a made truth value inside iff and countif
+T | extend f = a == "x" | extend g = iff(f == false, 1, 2) | summarize n=countif(f == false) by g
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval g=if(f = "false", 1, 2)
+| fillnull value="" g
+| stats count(eval(f = "false")) AS n BY g
+
+@@ case: a truth value assigned to a field, and in a list
+T | extend h = true | where h in (true, false) | extend k = coalesce(b, false)
+@@ plan
+| eval h="true"
+| where h IN ("true", "false")
+| eval k=coalesce(b, "false")
+
+@@ case: rand with no argument is a number from 0 to below 1, random() a whole number to 2^31-1 (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/mathematical-functions)
+T | extend r = rand()
+@@ plan
+| eval r=random() / 2147483648
+
+@@ case: substring counted from the end, substr counts a negative start from the end (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/text-functions , https://learn.microsoft.com/en-us/kusto/query/substring-function)
+T | extend s = substring(c, -5, 5), t = substring(c, -6)
+@@ plan
+| eval s=substr(c, -5, 5), t=substr(c, -6)
+
+@@ case: datetime_diff counts the millisecond boundaries (https://learn.microsoft.com/en-us/kusto/query/datetime-diff-function)
+T | extend d = datetime_diff("Millisecond", b, a)
+@@ plan
+| eval d=floor(b * 1000) - floor(a * 1000)
+
+@@ case: a difference of times and a written timespan are numbers of seconds already
+T | extend u = totimespan(b - a), v = totimespan(1d)
+@@ plan
+| eval u=b - a, v=86400
+
+@@ case: a property named by a field is looked up by that exact name: json_extract_exact "matches literal strings" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
+T | extend w = tostring(parse_json(x)[k])
+@@ plan
+| eval w=tostring(json_extract_exact(x, k))
+
+@@ case: the accuracy of dcount only sets how it estimates (https://learn.microsoft.com/en-us/kusto/query/dcount-aggregation-function)
+T | summarize n = dcount(a, 2) by e
+@@ plan
+| fillnull value="" e
+| stats dc(a) AS n BY e
+
+@@ case: a span of zero is zero seconds
+T | extend x = 1 | where d between (0s .. 5m)
+@@ plan
+| eval x=1
+| where d >= 0 AND d <= 300
+
+@@ case: ago of a span a name holds is that many seconds before now() (https://learn.microsoft.com/en-us/kusto/query/ago-function)
+T | where t >= ago(recentWindow)
+@@ plan
+| where t >= now() - recentWindow
+
+@@ case: dayofweek is the days since Sunday as a timespan (https://learn.microsoft.com/en-us/kusto/query/dayofweek-function), %w the same days as a number (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/time-format-variables-and-modifiers/date-and-time-format-variables)
+T | extend d = dayofweek(t)
+@@ plan
+| eval d=tonumber(strftime(t, "%w")) * 86400

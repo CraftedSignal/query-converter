@@ -46,7 +46,7 @@ func seconds(e plan.Expr) (int, bool) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(l.Text[:len(l.Text)-1])
-	return n * unitSeconds[l.Text[len(l.Text)-1:]], err == nil && n > 0
+	return n * unitSeconds[l.Text[len(l.Text)-1:]], err == nil && n >= 0
 }
 
 // args writes the arguments of a call.
@@ -203,9 +203,30 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 		if len(c.Args) == 1 {
 			return form("log", c.Args[0], whole("2"))
 		}
+	case plan.FnRand:
+		// random() is a whole number from 0 to 2^31-1.
+		if len(c.Args) == 0 {
+			return piece{text: "random() / " + randomRange, bind: bindProduct}, nil
+		}
+	case plan.FnToSpan:
+		// A timespan is its number of seconds, which a written one and a
+		// difference of times already are.
+		if len(c.Args) == 1 {
+			_, written := seconds(c.Args[0])
+			a, arith := c.Args[0].(*plan.Arith)
+			if written || arith && a.Op == "-" && p.subtracted(a) {
+				return p.value(c.Args[0])
+			}
+		}
 	case plan.FnAgo:
 		if spec, ok := relative(c); ok {
 			return atomic(`relative_time(now(), "` + spec + `")`), nil
+		}
+		// A span that a value holds is its number of seconds.
+		if len(c.Args) == 1 {
+			if l, ok := c.Args[0].(*plan.Lit); !ok || l.Kind != plan.Duration {
+				return p.value(&plan.Arith{Span: c.Span, Op: "-", L: &plan.Call{Span: c.Span, Fn: plan.FnNow}, R: c.Args[0]})
+			}
 		}
 	case plan.FnStartOfDay, plan.FnStartOfHour, plan.FnStartOfWeek, plan.FnStartOfMon, plan.FnStartOfYear:
 		if len(c.Args) == 1 {
@@ -320,11 +341,31 @@ var kqlPrivateNetworks = privateNetworks[:3]
 // when the function is not one of them.
 func (p *printer) kqlCall(c *plan.Call) (piece, bool, *emit.Cannot) {
 	switch strings.ToLower(c.Native) {
+	case "substring":
+		// A start counted from the end of the text is the same in substr.
+		if len(c.Args) < 2 || len(c.Args) > 3 {
+			break
+		}
+		if start, ok := intValue(c.Args[1]); !ok || start >= 0 {
+			break
+		}
+		items, no := p.args(c.Args)
+		if no != nil {
+			return piece{}, true, no
+		}
+		return atomic("substr(" + strings.Join(items, ", ") + ")"), true, nil
 	case "datetime_diff":
 		if len(c.Args) != 3 {
 			break
 		}
 		unit, ok := c.Args[0].(*plan.Lit)
+		if ok && strings.EqualFold(unit.Text, "millisecond") {
+			items, no := p.args(c.Args[1:])
+			if no != nil {
+				return piece{}, true, no
+			}
+			return piece{text: "floor(" + items[0] + " * 1000) - floor(" + items[1] + " * 1000)", bind: bindSum}, true, nil
+		}
 		if !ok || kqlDiffUnits[strings.ToLower(unit.Text)] == 0 {
 			break
 		}
