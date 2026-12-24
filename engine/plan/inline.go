@@ -273,9 +273,9 @@ func (in *inliner) note(let *Let) {
 }
 
 // collectMade records the names of the columns the query makes, at any depth:
-// those a step creates, replaces, renames or removes (Defines) or gives a
-// value (outputs), and those the rows of a source are declared with. A step
-// that only names a column makes none.
+// those a step creates, replaces or renames to (madeColumns, outputs), and
+// those the rows of a source are declared with. A step that only names a
+// column makes none, and a column a step removes or renames from is gone.
 func (in *inliner) collectMade(q *Query) {
 	in.made = map[string]bool{}
 	for _, p := range Pipelines(q) {
@@ -285,8 +285,7 @@ func (in *inliner) collectMade(q *Query) {
 			}
 		}
 		for _, st := range p.Stages {
-			names, _ := Defines(st)
-			for _, name := range names {
+			for _, name := range madeColumns(st) {
 				in.made[name] = true
 			}
 			for _, o := range outputs(st) {
@@ -296,6 +295,28 @@ func (in *inliner) collectMade(q *Query) {
 			}
 		}
 	}
+}
+
+// madeColumns lists the columns a step makes: those it creates, replaces or
+// renames to. A column it removes or renames from is gone, not made. A
+// project keep or reorder names columns that exist; the new name of a rename
+// is given by outputs.
+func madeColumns(st Stage) []string {
+	switch x := st.(type) {
+	case *Project:
+		return nil
+	case *Aggregate:
+		names := make([]string, 0, len(x.Keys)+len(x.Aggs))
+		for _, key := range x.Keys {
+			names = append(names, key.Name)
+		}
+		for _, agg := range x.Aggs {
+			names = append(names, agg.Name)
+		}
+		return names
+	}
+	names, _ := Defines(st)
+	return names
 }
 
 // bind returns the body of a function binding with its parameters replaced

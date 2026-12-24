@@ -37,6 +37,14 @@ type Shape struct {
 // could write, were the carried step before it there.
 const AfterCarried = "after-carried-step"
 
+// sameStep reports whether two carried parts are the same step: the same
+// place in the text and the same text. A reader may state a stage of a step
+// apart from it, with the place of the step in the text; the stage and the
+// step carry the same text.
+func sameStep(a, b plan.Carried) bool {
+	return !a.Span.Empty() && a.Span == b.Span && a.Text == b.Text
+}
+
 // fit splits the steps of the root pipeline into taken and refused.
 //
 // blocked says that the rows the steps see are not the ones the output reads
@@ -58,7 +66,11 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, p
 			if o, ok := group[0].(*plan.Opaque); ok && len(group) == 1 {
 				c := plan.CarriedOf(o)
 				c.Reason = declare(s.Declare, o.Lang, o.Reason, o.What)
-				refused = append(refused, c)
+				if at := slices.IndexFunc(refused, func(r plan.Carried) bool { return sameStep(r, c) }); at >= 0 {
+					refused[at] = c
+				} else {
+					refused = append(refused, c)
+				}
 				// A step that does not change the rows (presentation, an
 				// empty tuning macro) does not stand in the way of the
 				// steps after it.
@@ -73,7 +85,7 @@ func fit(s Shape, q *plan.Query, kept map[string]bool, failed map[int]*Cannot, p
 			// that a limit reads, in front of an expansion), with the place
 			// of the step in the text: the step is one part, and the reason
 			// is its own, which is looked at last.
-			if at := slices.IndexFunc(refused, func(r plan.Carried) bool { return !c.Span.Empty() && r.Span == c.Span }); at >= 0 {
+			if at := slices.IndexFunc(refused, func(r plan.Carried) bool { return sameStep(r, c) }); at >= 0 {
 				refused[at] = c
 				return
 			}
