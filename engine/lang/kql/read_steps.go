@@ -349,9 +349,6 @@ func (p *parser) assignment(unnamed *int) (name string, value plan.Expr, named b
 	}
 	value = n.value()
 	if named {
-		if f, ok := value.(*plan.Field); !ok || f.Name != name {
-			p.r.made[name] = true
-		}
 	}
 	if !named {
 		if name = p.resultName(value, at); name == "" {
@@ -677,7 +674,6 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 	}
 	var out []plan.Stage
 	f, plain := value.(*plan.Field)
-	defer func() { p.r.made[name] = true }()
 	switch {
 	case plain && !named:
 		name = f.Name

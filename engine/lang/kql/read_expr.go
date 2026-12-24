@@ -574,7 +574,7 @@ func (p *parser) postfix() node {
 			}
 			at := p.pos
 			name := p.name()
-			if f, ok := out.v.(*plan.Field); ok && !p.r.made[f.Name] && !strings.Contains(name, ".") {
+			if f, ok := out.v.(*plan.Field); ok && !p.r.isMade(f.Name) && !strings.Contains(name, ".") {
 				out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + name})
 				continue
 			}
@@ -586,7 +586,7 @@ func (p *parser) postfix() node {
 				inner.fail()
 			}
 			// d["k"] is the path d.k when the key can be part of one.
-			if f, ok := out.v.(*plan.Field); ok && !p.r.made[f.Name] {
+			if f, ok := out.v.(*plan.Field); ok && !p.r.isMade(f.Name) {
 				if lit, ok := key.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text != "" && !strings.ContainsAny(lit.Text, ". ") {
 					out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + lit.Text})
 					continue

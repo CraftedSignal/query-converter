@@ -11,7 +11,7 @@ import (
 // sequence reads the steps that start parts as the sequence that was written
 // as them, and returns how many it took. It returns nil where they are
 // anything else.
-func (p *parser) sequence(parts [][2]int) (plan.Stage, int) {
+func (p *parser) sequence(parts [][2]int, before []plan.Stage) (plan.Stage, int) {
 	if len(parts) < 3 {
 		return nil, 0
 	}
@@ -23,7 +23,7 @@ func (p *parser) sequence(parts [][2]int) (plan.Stage, int) {
 	notes := len(p.r.q.Notes)
 	var out *plan.Sequence
 	n := 0
-	if try(func() { out, n = p.readSequence(parts) }) != "" {
+	if try(func() { out, n = p.readSequence(parts, before) }) != "" {
 		p.r.q.Notes = p.r.q.Notes[:notes]
 		return nil, 0
 	}
@@ -45,7 +45,7 @@ func (p *parser) end1() {
 	}
 }
 
-func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
+func (p *parser) readSequence(parts [][2]int, before []plan.Stage) (*plan.Sequence, int) {
 	at := 0
 	seg := func() *parser {
 		if at >= len(parts) {
@@ -253,6 +253,9 @@ func (p *parser) readSequence(parts [][2]int) (*plan.Sequence, int) {
 	s.words("where " + seqStep + " == " + strconv.Itoa(total))
 	s.end1()
 	out.Span = p.span(parts[0][0], parts[at-1][1])
+	if !p.isWritten(out, before, parts[:at]) {
+		p.fail()
+	}
 	return out, at
 }
 

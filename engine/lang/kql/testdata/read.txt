@@ -1579,11 +1579,13 @@ filter (not (isempty $k))
 dedup 4 [$k]
 
 @@ case: after a sort, sort and take in each partition keeps the first N of that order; two keys are packed into one
-T | sort by b desc | extend _dedupkey = tostring(pack_array(k, j)) | partition hint.strategy=native by _dedupkey (sort by b desc | take 4) | project-away _dedupkey
+T | sort by b desc | where isnotempty(k) | where isnotempty(j) | extend _dedupkey = tostring(pack_array(k, j)) | partition hint.strategy=native by _dedupkey (sort by b desc | take 4) | project-away _dedupkey
 @@ plan
 kql
 source named [T] origin source kql "T"
 sort [$b desc nulls-last]
+filter (not (isempty $k))
+filter (not (isempty $j))
 dedup 4 [$k $j]
 
 @@ case: a partition sorted otherwise than the rows before it is not that
@@ -1594,7 +1596,7 @@ source named [T] origin source kql "T"
 opaque not-mapped kql partition "partition hint.strategy=native by k (sort by b desc | take 4)"
 
 @@ case: a lookup of the row before by key and row number is the value of the last row before that has it (learn.microsoft.com/kusto/query/row-cumsum-function, lookup-operator)
-T | sort by k asc, t asc | extend _seq1_1 = row_cumsum(toint(isnotempty(x)), k != prev(k)) - toint(isnotempty(x)) | as _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) and isnotempty(x) | project k, _seq1_1 = _seq1_1 + 1, p = x) on k, _seq1_1 | project-away _seq1_1 | sort by k asc, t asc
+T | sort by k asc, t asc | extend _seq1_1 = row_cumsum(toint(isnotempty(x)), k != prev(k)) - toint(isnotempty(x)) | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) and isnotempty(x) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x) on k, _seq1_1 | extend p = _look1_1 | project-away _seq1_1, _look1_1 | sort by k asc, t asc
 @@ plan
 kql
 source named [T] origin source kql "T"
@@ -1602,7 +1604,7 @@ sort [$k asc nulls-first, $t asc nulls-first]
 aggregate running before by [k] [p=last($x)]
 
 @@ case: by row number restarting with the key it is the row before of the same key; a sort the block needs for itself is not a step (learn.microsoft.com/kusto/query/row-number-function)
-T | sort by t asc | sort by k asc, t asc | extend _seq1_1 = row_number(1, k != prev(k)) | as _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, p = x, q = y) on k, _seq1_1 | project-away _seq1_1 | sort by t asc
+T | sort by t asc | sort by k asc, t asc | extend _seq1_1 = row_number(1, k != prev(k)) | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x, _look1_2 = y) on k, _seq1_1 | extend p = _look1_1, q = _look1_2 | project-away _seq1_1, _look1_1, _look1_2 | sort by t asc
 @@ plan
 kql
 source named [T] origin source kql "T"
@@ -1610,7 +1612,7 @@ sort [$t asc nulls-first]
 aggregate running window=1 before by [k] [p=last($x), q=last($y)]
 
 @@ case: by the row number over all rows it is the row before where its key is the same
-T | sort by t asc | extend _seq1_1 = row_number() | as _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, p = x) on k, _seq1_1 | project-away _seq1_1 | sort by t asc
+T | sort by t asc | extend _seq1_1 = row_number() | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x) on k, _seq1_1 | extend p = _look1_1 | project-away _seq1_1, _look1_1 | sort by t asc
 @@ plan
 kql
 source named [T] origin source kql "T"
@@ -1630,3 +1632,26 @@ T | extend seq_key = set_union(pack_array(iff(isnotempty(h) and isnotempty(id), 
 kql
 source named [T] origin source kql "T"
 sequence by [h] [(eq $a 1) by [id]] [(eq $b 2) by [parent]]
+
+@@ case: a rename, a projection and a join make columns, and a member of one is an index (learn.microsoft.com/kusto/query/project-rename-operator)
+T | project-rename d = raw | where d["k"] == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+project rename [d=$raw]
+filter (eq (index $d "k") 1)
+
+@@ case: after a step that may make any column every base is a made one
+T | project d, e | where d.k == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+project keep [d, e]
+filter (eq (index $d "k") 1)
+
+@@ case: partition keeps the rows without a key as a group of their own, which a dedup does not say (learn.microsoft.com/kusto/query/partition-operator)
+T | partition hint.strategy=native by k (take 4)
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql partition "partition hint.strategy=native by k (take 4)"

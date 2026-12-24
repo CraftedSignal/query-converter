@@ -17,6 +17,7 @@ import (
 
 const (
 	lookSeq    = "_seq"    // the number of the row: _seq<step>_<n>
+	lookLook   = "_look"   // the column looked up: _look<step>_<n>
 	lookStream = "_stream" // the rows that are looked up in: _stream<step>
 )
 
@@ -28,7 +29,7 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 		return refuse()
 	}
 	order := sortBefore(c.w.Query().Root.Stages, x)
-	if len(order) == 0 {
+	if len(order) == 0 || c.takesLookName() {
 		// Which row is before which is not said.
 		return refuse()
 	}
@@ -55,13 +56,22 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 		lines = append(lines, "sort by "+strings.Join(keys, " asc, ")+" asc, "+c.sortKeys(order))
 	}
 
-	var numbers, seqs, lookups []string
+	// The values go into columns of the block's own and then into their
+	// names: a lookup renames a column of the right side whose name the left
+	// side has, and whether it has one is not known here.
+	var numbers, seqs, lookups, looks, sets []string
 	for i, a := range x.Aggs {
-		if a.Fn != plan.AggLast || a.Cond != nil || len(a.Args) != 1 || slices.ContainsFunc(x.Keys, func(k plan.Key) bool { return k.Name == a.Name }) || slices.Contains(plan.Reads(a.Args[0]), a.Name) {
+		// Whether one aggregation of a command reads what another writes is
+		// not said by the source: such a value is not written.
+		if a.Fn != plan.AggLast || a.Cond != nil || len(a.Args) != 1 || slices.ContainsFunc(x.Keys, func(k plan.Key) bool { return k.Name == a.Name }) ||
+			slices.ContainsFunc(x.Aggs, func(other plan.Agg) bool { return slices.Contains(plan.Reads(a.Args[0]), other.Name) }) {
 			return refuse()
 		}
 		value := c.value(a.Args[0])
-		out := c.column(a.Name, x.Span) + " = " + value
+		look := lookLook + step + "_" + strconv.Itoa(i+1)
+		out := look + " = " + value
+		looks = append(looks, look)
+		sets = append(sets, c.column(a.Name, x.Span)+" = "+look)
 		if x.Window == "" {
 			has := "toint(isnotempty(" + value + "))"
 			numbers = append(numbers, seq(i)+" = row_cumsum("+has+", "+strings.Join(restart, " or ")+") - "+has)
@@ -82,9 +92,12 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	if x.Window == rowBefore {
 		lookups = []string{c.lookup1(name, keys, seq(0), guards, lookups)}
 	}
-	lines = append(lines, "extend "+strings.Join(numbers, ", "), "as "+name)
+	// Without the hint a name is computed again for each use (as operator),
+	// and two numberings of tied rows may differ. The cache it is held in
+	// has a size limit of 5 GB for each node (materialize function).
+	lines = append(lines, "extend "+strings.Join(numbers, ", "), "as hint.materialized=true "+name)
 	lines = append(lines, lookups...)
-	return append(lines, "project-away "+strings.Join(seqs, ", "), sorted), nil
+	return append(lines, "extend "+strings.Join(sets, ", "), "project-away "+strings.Join(append(seqs, looks...), ", "), sorted), nil
 }
 
 // lookup1 looks up, for a row numbered n, the columns of the row numbered
@@ -93,6 +106,21 @@ func (c *speller) lookup1(rows string, keys []string, seq string, guards, outs [
 	return "lookup kind=leftouter (" + rows + " | where " + strings.Join(guards, " and ") +
 		" | project " + strings.Join(keys, ", ") + ", " + seq + " = " + seq + " + 1, " + strings.Join(outs, ", ") +
 		") on " + strings.Join(keys, ", ") + ", " + seq
+}
+
+// takesLookName reports whether the query has a column with a name of the
+// kind the block makes.
+func (c *speller) takesLookName() bool {
+	taken := false
+	c.walkStages(func(_ []plan.Stage, _ int, st plan.Stage) {
+		reads := plan.StageReads(st)
+		for _, e := range plan.StageExprs(st) {
+			reads = append(reads, plan.Reads(e)...)
+		}
+		defines, _ := plan.Defines(st)
+		taken = taken || slices.ContainsFunc(append(reads, defines...), numbered.MatchString)
+	})
+	return taken
 }
 
 // lookNumber counts the running aggregations with keys up to x.

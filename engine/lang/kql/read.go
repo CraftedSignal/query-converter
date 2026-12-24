@@ -47,6 +47,8 @@ type reader struct {
 	// made holds the columns the query made so far: "column.member" reads a
 	// member of such a column, and a column of that name of any other.
 	made map[string]bool
+	// madeAll: a step may have made any column (plan.Defines).
+	madeAll bool
 	// order holds the sort inside the partition that a dedup was read from.
 	order map[*plan.Dedup][]plan.SortKey
 	// failed names what made the step being read fail, when that is more

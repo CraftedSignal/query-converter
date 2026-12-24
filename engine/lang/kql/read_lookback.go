@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -73,11 +74,8 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 	}
 	s = seg()
 	s.expect("as")
-	if !strings.HasPrefix(s.next().text, lookStream) {
-		s.fail()
-	}
-
 	s = seg()
+	var values []plan.Expr
 	for s.accept("lookup") {
 		s.words("kind = leftouter")
 		right := s.group()
@@ -96,8 +94,6 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 			for _, key := range keys {
 				agg.Keys = append(agg.Keys, plan.Key{Span: p.span(parts[at-1][0], parts[at-1][1]), Name: key})
 			}
-		} else if len(keys) != len(agg.Keys) {
-			right.fail()
 		}
 		project := right.sub(halves[2][0], halves[2][1])
 		project.expect("project")
@@ -105,20 +101,27 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 			if i <= len(keys) {
 				continue // the keys and the number
 			}
-			from := item.pos
-			name, named := item.alias()
-			if !named {
+			if _, named := item.alias(); !named {
 				item.fail()
 			}
-			value := item.expr().value()
-			item.end1()
-			agg.Aggs = append(agg.Aggs, plan.Agg{Span: p.span(from, item.pos), Name: name, Fn: plan.AggLast, Native: "prev", Args: []plan.Expr{value}})
+			values = append(values, item.expr().value())
 		}
 		s = seg()
 	}
-	if len(agg.Aggs) == 0 || all == (agg.Window == rowBefore) {
+	// "extend p = _look1_1" names what was looked up.
+	s.expect("extend")
+	for i, item := range s.items() {
+		from := item.pos
+		name, named := item.alias()
+		if !named || i >= len(values) {
+			item.fail()
+		}
+		agg.Aggs = append(agg.Aggs, plan.Agg{Span: p.span(from, item.end), Name: name, Fn: plan.AggLast, Native: "prev", Args: []plan.Expr{values[i]}})
+	}
+	if len(agg.Aggs) == 0 || len(agg.Aggs) != len(values) || all == (agg.Window == rowBefore) {
 		s.fail()
 	}
+	s = seg()
 	if s.word() != "project-away" {
 		s.fail()
 	}
@@ -128,20 +131,16 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 
 	// A sort before the block that is not the order after it is the block's
 	// own; one that is the same was a step of the source.
-	if lead != nil {
-		if plan.DumpStage(&plan.Sort{Keys: lead}) == plan.DumpStage(&plan.Sort{Keys: after}) {
-			out = append(out, &plan.Sort{Span: p.span(parts[0][0], parts[0][1]), Keys: lead})
-			before = append(before[:len(before):len(before)], out...)
-		}
-	}
-	sorted := sortBefore(append(before[:len(before):len(before)], agg), agg)
-	if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: after}) {
-		s.fail()
-	}
 	start := 0
-	if len(out) > 0 {
+	if lead != nil && plan.DumpStage(&plan.Sort{Keys: lead}) == plan.DumpStage(&plan.Sort{Keys: after}) {
+		out = append(out, &plan.Sort{Span: p.span(parts[0][0], parts[0][1]), Keys: lead})
+		before = append(slices.Clone(before), out...)
 		start = 1
 	}
 	agg.Span = p.span(parts[start][0], parts[at-1][1])
+	sorted := sortBefore(append(slices.Clone(before), agg), agg)
+	if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: after}) || !p.isWritten(agg, before, parts[start:at]) {
+		s.fail()
+	}
 	return append(out, agg), at
 }

@@ -1,6 +1,10 @@
 package kql
 
-import "github.com/craftedsignal/query-converter/engine/plan"
+import (
+	"slices"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+)
 
 // apply reads "mv-apply items on (steps)" where the steps go row by row
 // (where, extend): the sub-query sees the items of one row, so it is mv-expand
@@ -12,6 +16,7 @@ func (p *parser) apply(span plan.Span) []plan.Stage {
 		p.notMapped()
 	}
 	out := p.sub(p.pos, on).expand(span)
+	p.r.define(out)
 	p.pos = on + 1
 	inner := p.group()
 	if inner.done() || !p.done() {
@@ -22,7 +27,9 @@ func (p *parser) apply(span plan.Span) []plan.Stage {
 		if seg.done() {
 			p.notMapped()
 		}
-		for _, st := range seg.step() {
+		stages := seg.step()
+		p.r.define(stages)
+		for _, st := range stages {
 			switch st.(type) {
 			case *plan.Filter, *plan.Extend:
 				out = append(out, st)
@@ -111,6 +118,12 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 			dedup.Keys = keys
 			i++
 		}
+		// partition takes rows of the group without a key too; a dedup drops
+		// them, so the keys must be known to have a value.
+		if !allPresent(append(slices.Clone(out), dedup), len(out), dedup.Keys) {
+			out = append(out, p.origin(dedup.Span, plan.NotMapped, "partition"))
+			continue
+		}
 		if order := p.r.order[dedup]; order != nil {
 			sorted := sortBefore(append(out, dedup), dedup)
 			if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: order}) {
@@ -123,6 +136,18 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 		out = append(out, dedup)
 	}
 	return out
+}
+
+// allPresent reports whether every key has a value in the rows that reach
+// stages[i].
+func allPresent(stages []plan.Stage, i int, keys []plan.Expr) bool {
+	for _, key := range keys {
+		f, ok := key.(*plan.Field)
+		if !ok || !plan.Present(stages, i, f.Name) {
+			return false
+		}
+	}
+	return true
 }
 
 // packedKeys returns the keys that the step before packs into the key of the

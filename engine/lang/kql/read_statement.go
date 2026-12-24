@@ -198,11 +198,17 @@ func (p *parser) param() plan.Param {
 // pipeline reads "source | step | step".
 func (p *parser) pipeline() *plan.Pipeline {
 	out := &plan.Pipeline{Span: p.span(p.pos, p.end)}
+	// The columns made are those of this pipeline.
+	made, madeAll := p.r.made, p.r.madeAll
+	p.r.made, p.r.madeAll = map[string]bool{}, false
+	defer func() { p.r.made, p.r.madeAll = made, madeAll }()
 	parts := p.split(p.pos, p.end, "|")
 	for i := 0; i < len(parts); i++ {
 		seg := p.sub(parts[i][0], parts[i][1])
 		if i == 0 {
 			out.Source, out.Stages = seg.source()
+			p.r.defineSource(out.Source, 0)
+			p.r.define(out.Stages)
 			continue
 		}
 		if seg.done() {
@@ -210,15 +216,19 @@ func (p *parser) pipeline() *plan.Pipeline {
 		}
 		if stages, n := p.lookedBack(parts[i:], out.Stages); n > 0 {
 			out.Stages = append(out.Stages, stages...)
+			p.r.define(stages)
 			i += n - 1
 			continue
 		}
-		if stage, n := p.sequence(parts[i:]); stage != nil {
+		if stage, n := p.sequence(parts[i:], out.Stages); stage != nil {
 			out.Stages = append(out.Stages, stage)
+			p.r.define([]plan.Stage{stage})
 			i += n - 1
 			continue
 		}
-		out.Stages = append(out.Stages, seg.step()...)
+		stages := seg.step()
+		out.Stages = append(out.Stages, stages...)
+		p.r.define(stages)
 	}
 	out.Stages = p.dedups(p.partitioned(perRow(tails(out.Stages))))
 	p.pos = p.end
