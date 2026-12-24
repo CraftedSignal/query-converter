@@ -91,9 +91,30 @@ func unanchored(pattern string, full bool) string {
 	}
 	branches := topBranches(pattern)
 	for i, branch := range branches {
+		if !full {
+			branch = openEnds(branch)
+		}
 		branches[i] = between(atEnd(atStart(branch, full), full))
 	}
 	return strings.Join(branches, "|")
+}
+
+// openEnds drops ".*" between a word boundary and an end of a pattern that is
+// searched for anywhere in a value: any text may stand there anyway, so the
+// boundary is what is left, and atStart and atEnd write it.
+func openEnds(branch string) string {
+	for _, start := range []string{"^.*" + edge, ".*" + edge} {
+		if rest, ok := strings.CutPrefix(branch, start); ok {
+			branch = edge + rest
+			break
+		}
+	}
+	for _, end := range []string{edge + ".*$", edge + ".*"} {
+		if rest, ok := strings.CutSuffix(branch, end); ok && !escaped(branch, len(rest)) {
+			return rest + edge
+		}
+	}
+	return branch
 }
 
 // group returns the inside of a pattern that is one group.
@@ -110,27 +131,28 @@ func group(pattern string) (string, bool) {
 
 // ends splits the alternatives of a group at an edge of a pattern: whether
 // the text may end there (anchor), at a word boundary, or go on with one of
-// the others. ok is false for a group that has no anchor and no boundary.
-func ends(inner, anchor string) (others []string, at, boundary, ok bool) {
+// the others. cr is set when it may also end after a carriage return
+// ("\r?$"). ok is false for a group that has no anchor and no boundary.
+func ends(inner, anchor string) (others []string, at, boundary, cr, ok bool) {
 	for _, branch := range topBranches(inner) {
 		switch branch {
 		case anchor:
 			at = true
 		case `\r?$`:
 			if anchor != "$" {
-				return nil, false, false, false
+				return nil, false, false, false, false
 			}
-			at, others = true, append(others, `\r`)
+			at, cr = true, true
 		case edge:
 			boundary = true
 		default:
 			if strings.ContainsAny(branch, "^$") && !strings.Contains(branch, "[") {
-				return nil, false, false, false
+				return nil, false, false, false, false
 			}
 			others = append(others, branch)
 		}
 	}
-	return others, at, boundary, at || boundary
+	return others, at, boundary, cr, at || boundary
 }
 
 // apart is the alternatives beside an edge as one item, in parentheses of its
@@ -201,7 +223,7 @@ func atStart(branch string, full bool) string {
 	if !ok {
 		return branch
 	}
-	others, _, boundary, ok := ends(inner, "^")
+	others, _, boundary, _, ok := ends(inner, "^")
 	if !ok || boundary && !wordFirst(rest[close+1:]) {
 		return branch
 	}
@@ -247,7 +269,7 @@ func atEnd(branch string, full bool) string {
 	if !ok {
 		return branch
 	}
-	others, at, boundary, ok := ends(inner, "$")
+	others, at, boundary, cr, ok := ends(inner, "$")
 	before := rest[:open]
 	if !ok || boundary && !wordLast(before) {
 		return branch
@@ -256,6 +278,18 @@ func atEnd(branch string, full bool) string {
 		others = append([]string{other}, others...)
 	}
 	switch {
+	case cr:
+		// The value may end here, after a carriage return that ends it, or
+		// go on with one of the others.
+		tail := `\r`
+		if len(others) > 0 {
+			more := apart(others)
+			if !full {
+				more += ".*"
+			}
+			tail = more + "|" + tail
+		}
+		return closed(before, "("+tail+")?")
 	case len(others) == 0 && at:
 		return closed(before, "")
 	case full:

@@ -96,6 +96,11 @@ func (w *writer) join(items []plan.Expr, operator string, level int) (string, in
 // null writes "?f == null" and "?f != null"; the "?" keeps the test valid
 // when the field is not in the index mapping.
 func (w *writer) null(x plan.Expr, test string) (string, *emit.Cannot) {
+	if at, ok := x.(*plan.Index); ok {
+		if field, ok := w.stored(at); ok {
+			x = field
+		}
+	}
 	if f, ok := x.(*plan.Field); ok {
 		text, no := w.optional(f.Name)
 		return text + test, no
@@ -111,6 +116,35 @@ func (w *writer) null(x plan.Expr, test string) (string, *emit.Cannot) {
 		text = "?" + text
 	}
 	return text + test, no
+}
+
+// reads lists the fields a test reads, a member of an array or of a stored
+// text as the one field it is written as.
+func (w *writer) reads(e plan.Expr) []string {
+	var out []string
+	within := map[plan.Expr]bool{}
+	plan.Walk(e, func(n plan.Expr) {
+		if within[n] {
+			return
+		}
+		switch x := n.(type) {
+		case *plan.Field:
+			out = append(out, x.Name)
+		case *plan.Index:
+			name, ok := "", false
+			if field, stored := w.stored(x); stored {
+				name, ok = field.Name, true
+			} else {
+				name, ok = indexName(x)
+			}
+			if ok {
+				out = append(out, name)
+				// What the member is taken from is not read by itself.
+				plan.Walk(x, func(part plan.Expr) { within[part] = true })
+			}
+		}
+	})
+	return out
 }
 
 // or writes a disjunction. Neighbouring ":" tests of one value, of which one
@@ -227,8 +261,10 @@ func (w *writer) not(n *plan.Not) (string, int, *emit.Cannot) {
 	return strings.Join(append(guards, rest), " or "), levelOr, nil
 }
 
-// regroup is plan.Regroup, except for a negation of an empty-text test: that
-// one does not read back from inside "not (...)", so its disjunction stays.
+// regroup is plan.Regroup, except where "not (...)" behind the missing-field
+// tests would not read back: a negation of an empty-text test, and a test of
+// a function of a field. The reader folds those tests into a negation only
+// where it reads the field itself, so the disjunction stays.
 func regroup(e plan.Expr) plan.Expr {
 	switch x := e.(type) {
 	case *plan.And:
@@ -239,20 +275,36 @@ func regroup(e plan.Expr) plan.Expr {
 		return &plan.And{Span: x.Span, Items: items}
 	case *plan.Or:
 		items := make([]plan.Expr, len(x.Items))
-		testsEmpty := false
+		stays := false
 		for i, item := range x.Items {
 			items[i] = regroup(item)
-			if n, ok := items[i].(*plan.Not); ok && isEmptyTest(n.X) {
-				testsEmpty = true
+			if n, ok := items[i].(*plan.Not); ok && (isEmptyTest(n.X) || testsFunction(n.X)) {
+				stays = true
 			}
 		}
 		or := &plan.Or{Span: x.Span, Items: items}
-		if testsEmpty {
+		if stays {
 			return or
 		}
 		return plan.Regroup(or)
 	}
 	return e
+}
+
+// testsFunction reports whether the test, as it is written, calls a function.
+// A function inside a member that is written as a stored field is not written.
+func testsFunction(e plan.Expr) bool {
+	found := false
+	within := map[plan.Expr]bool{}
+	plan.Walk(caseless(e), func(n plan.Expr) {
+		switch n.(type) {
+		case *plan.Index:
+			plan.Walk(n, func(part plan.Expr) { within[part] = true })
+		case *plan.Call:
+			found = found || !within[n]
+		}
+	})
+	return found
 }
 
 func isEmptyTest(e plan.Expr) bool {
@@ -281,16 +333,7 @@ func (w *writer) negation(n *plan.Not) (guards []string, rest string, no *emit.C
 			case *plan.IsNull, *plan.IsEmpty:
 				continue // never unknown
 			}
-			// A missing member of an array is guarded by itself.
-			named := plan.Map(item, func(e plan.Expr) plan.Expr {
-				if at, ok := e.(*plan.Index); ok {
-					if name, ok := indexName(at); ok {
-						return &plan.Field{Name: name}
-					}
-				}
-				return e
-			})
-			for _, name := range plan.Reads(named) {
+			for _, name := range w.reads(item) {
 				// The event time is never missing.
 				if !seen[name] && name != plan.TimeName {
 					seen[name] = true

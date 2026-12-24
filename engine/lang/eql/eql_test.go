@@ -15,7 +15,7 @@ func TestFixedPoint(t *testing.T) { langtest.FixedPoint(t, plan.EQL, Read, Write
 // Dumps do not show notes, so what the reader assumes is stated here.
 func TestNotes(t *testing.T) {
 	const (
-		member = "A member of a list by its number is read as no value when the list is shorter; the EQL reference does not say."
+		member = "A member of a list by its number is read as no value when the list is shorter; Elasticsearch rejects an array index in EQL (\"Array indexes are not supported\")."
 		match  = "match() is read as Elastic Endgame's EQL defines it, from the start of the text; Elasticsearch EQL does not have the function."
 	)
 	for query, want := range map[string][]string{

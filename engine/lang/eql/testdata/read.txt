@@ -332,7 +332,7 @@ block not-mapped kql mv-apply carrier "mv-apply x on (where x > 1)"
 source none
 filter (eq $a 1)
 
-@@ case: head and tail
+@@ case: head is the earliest events and tail the latest, both listed oldest first, each pipe on what the one before kept
 any where a == 1
 | head 10
 | tail 5
@@ -340,17 +340,36 @@ any where a == 1
 eql
 source none
 filter (eq $a 1)
-limit 10
-limit tail 5
+top 10 [$@time asc nulls-last]
+top 5 [$@time desc nulls-last]
+sort [$@time asc nulls-first]
 
-@@ case: tail on an event query is the newest rows by the time of the event
+@@ case: tail then head is the earliest of the latest events
 any where a == 1
-| tail 5
+| tail 100
+| head 5
 @@ plan
 eql
 source none
 filter (eq $a 1)
-top 5 [$@time desc nulls-last]
+top 100 [$@time desc nulls-last]
+sort [$@time asc nulls-first]
+top 5 [$@time asc nulls-last]
+
+@@ case: head after unique still takes the earliest, after a sort by another field it keeps that order
+any where a == 1
+| unique b
+| head 2
+| sort c
+| head 1
+@@ plan
+eql
+source none
+filter (eq $a 1)
+dedup keep-missing [$b]
+top 2 [$@time asc nulls-last]
+sort [$c asc nulls-last]
+limit 1
 
 @@ case: a whole-value pattern that only spells what may stand at an edge is that edge
 any where a regex """.*\.c((\s).*)?""" and b regex """(.*[^0-9A-Za-z_])?foo([^0-9A-Za-z_].*)?""" and c regex """.*Create[^0-9A-Za-z_](.*[^0-9A-Za-z_])?System.*""" and d regex """(.*(\&))?r=x.*""" and e regex """.*u(\#.*)?"""

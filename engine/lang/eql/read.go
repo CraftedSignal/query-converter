@@ -25,11 +25,14 @@ type reader struct {
 
 // assume states once what the reader takes for granted where the EQL reference
 // is silent.
-func (r *reader) assume(at plan.Span, message string) {
+func (r *reader) assume(at plan.Span, message string) { r.say(at, "assumed-definition", message) }
+
+// say notes once what a reader of the query has to know.
+func (r *reader) say(at plan.Span, code, message string) {
 	if slices.ContainsFunc(r.q.Notes, func(n plan.Note) bool { return n.Message == message }) {
 		return
 	}
-	r.q.Notes = append(r.q.Notes, plan.Notef(at, "assumed-definition", "%s", message))
+	r.q.Notes = append(r.q.Notes, plan.Notef(at, code, "%s", message))
 }
 
 // Read reads one EQL query. It never fails: what it cannot read stays in the

@@ -17,9 +17,17 @@ var countColumns = map[string][]string{
 	"unique_count": {"percent"},
 }
 
-// filtersOnly reports whether the query so far only selects events.
-func (r *reader) filtersOnly() bool {
-	return filtersOnly(r.q.Root.Stages)
+// inTimeOrder reports whether the query so far lists events oldest first.
+func (r *reader) inTimeOrder() bool {
+	stages := r.q.Root.Stages
+	for _, st := range stages {
+		switch st.(type) {
+		case *plan.Filter, *plan.Dedup, *plan.Sort, *plan.Top:
+		default:
+			return false
+		}
+	}
+	return orderAfter(plan.EQL, stages) == ascending
 }
 
 // pipe reads one pipe; later are the segments after it.
@@ -37,10 +45,25 @@ func (r *reader) pipe(toks []token, later [][]token) {
 	switch name {
 	case "head", "tail":
 		if len(args) == 1 && args[0].kind == tNumber && strings.Trim(args[0].text, "0123456789") == "" {
-			// "tail" keeps the most recent matches: on the events of a query
-			// those are the newest rows by the time of the event.
-			if name == "tail" && r.filtersOnly() {
-				r.add(&plan.Top{Span: at, N: args[0].text, Keys: []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: true, Nulls: plan.NullsLast}}})
+			// An event query lists its events oldest first. "head" returns
+			// them "starting with the earliest matches" and "tail" "starting
+			// with the most recent matches" (the EQL pipe reference). That a
+			// pipe works on what the one before kept, still oldest first, is
+			// inferred from the pipes being applied in order; the page does
+			// not say it.
+			if r.inTimeOrder() {
+				byTime := func(desc bool) []plan.SortKey {
+					return []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: desc, Nulls: plan.NullsLast}}
+				}
+				r.add(&plan.Top{Span: at, N: args[0].text, Keys: byTime(name == "tail")})
+				if name == "tail" {
+					// The event time is never missing, so where rows
+					// without it go says nothing; "first" is what KQL says
+					// by itself for ascending order.
+					keys := byTime(false)
+					keys[0].Nulls = plan.NullsFirst
+					r.add(&plan.Sort{Span: at, Keys: keys})
+				}
 				return
 			}
 			r.add(&plan.Limit{Span: at, N: args[0].text, Tail: name == "tail"})

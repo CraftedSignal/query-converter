@@ -31,11 +31,10 @@ const (
 // pipes. Elasticsearch EQL has head and tail only; a plan that was read from
 // EQL also gets back the other pipes it came with.
 func Write(q *plan.Query) plan.Result {
-	own := q != nil && q.Lang == plan.EQL
 	return emit.WriteShape(emit.Shape{
 		Lang: plan.EQL,
 		Accept: func(group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
-			return accept(own, q.Root.Stages, group, taken)
+			return accept(q.Lang, q.Root.Stages, group, taken)
 		},
 		Render:  render,
 		Declare: declare,
@@ -71,20 +70,80 @@ func stepName(st plan.Stage) string {
 	return "step"
 }
 
-// newest names the pipe that keeps the rows a sort by these keys puts first:
-// "tail" keeps the most recent events and "head" the earliest, and no pipe
-// orders by anything but the time of the event.
-func newest(keys []plan.SortKey) (string, bool) {
+// timeOrder is what the order of a query's rows is, as far as head and tail
+// care: they take rows in the order of the event time.
+type timeOrder int
+
+const (
+	// unstated: the query says no order, so a limit asks for any rows.
+	unstated timeOrder = iota
+	ascending
+	descending
+	// otherOrder: fixed by something else than the event time alone.
+	otherOrder
+)
+
+// defaultOrder is the order in which a language lists events that no step has
+// put in another one. EQL lists them oldest first, the head and tail pipes
+// too; SPL's search order and LEQL's default are newest first. The others
+// state none.
+func defaultOrder(lang string) timeOrder {
+	switch lang {
+	case plan.EQL:
+		return ascending
+	case plan.SPL, plan.LEQL:
+		return descending
+	}
+	return unstated
+}
+
+// byTime is the order that sort keys put rows in, otherOrder when it is not an
+// order by the time of the event alone.
+func byTime(keys []plan.SortKey) timeOrder {
 	if len(keys) != 1 {
-		return "", false
+		return otherOrder
 	}
 	if _, ok := keys[0].Value.(*plan.EventTime); !ok {
-		return "", false
+		return otherOrder
 	}
 	if keys[0].Desc {
-		return whatTail, true
+		return descending
 	}
-	return whatHead, true
+	return ascending
+}
+
+// orderAfter is the order of the rows once the stages of a language's query
+// have run.
+func orderAfter(lang string, stages []plan.Stage) timeOrder {
+	order := defaultOrder(lang)
+	for _, stage := range stages {
+		switch st := stage.(type) {
+		case *plan.Filter, *plan.Sequence, *plan.Limit, *plan.Dedup, *plan.Extend, *plan.Project:
+		case *plan.Sort:
+			order = byTime(st.Keys)
+		case *plan.Top:
+			order = byTime(st.Keys)
+		default:
+			order = unstated // new rows
+		}
+	}
+	return order
+}
+
+// endOf names the pipe that keeps the first rows, or the last ones, of rows in
+// this order: "head" keeps the earliest events and "tail" the latest. Where
+// no order is stated any N rows answer, and the earliest are N rows.
+func endOf(order timeOrder, last bool) (string, bool) {
+	switch order {
+	case otherOrder:
+		return "", false
+	case unstated:
+		return whatHead, true
+	}
+	if (order == ascending) != last {
+		return whatHead, true
+	}
+	return whatTail, true
 }
 
 // rows reports whether s is a number of rows head and tail take.
@@ -93,37 +152,57 @@ func rows(s string) bool {
 	return err == nil && n >= 0 && n <= maxRows
 }
 
-// orderedLimit returns the pipe for a limit that the sort by time before it
-// picks the rows of.
-func orderedLimit(stages []plan.Stage, limit plan.Stage) (string, bool) {
-	l, ok := limit.(*plan.Limit)
-	if !ok || l.Tail || !rows(l.N) {
-		return "", false
+// sortsByTime reports whether a stage only orders the rows by the time of the
+// event.
+func sortsByTime(stage plan.Stage) bool {
+	s, ok := stage.(*plan.Sort)
+	return ok && byTime(s.Keys) != otherOrder
+}
+
+// limited reports whether a limit follows a stage with only filters, sorts and
+// limits between, so that the order the stage gives picks the limit's rows.
+func limited(stages []plan.Stage, stage plan.Stage) bool {
+	at := slices.Index(stages, stage)
+	if at < 0 {
+		return false
 	}
-	i := slices.Index(stages, limit)
-	if i < 1 {
-		return "", false
+	for _, next := range stages[at+1:] {
+		switch next.(type) {
+		case *plan.Limit:
+			return true
+		case *plan.Filter, *plan.Sort:
+		default:
+			return false
+		}
 	}
-	s, ok := stages[i-1].(*plan.Sort)
-	if !ok {
-		return "", false
+	return false
+}
+
+// selects reports whether the stages only select events and order them by
+// time, which an EQL event query, oldest first, needs no pipe for.
+func selects(group []plan.Stage) bool {
+	for _, st := range group {
+		if _, ok := st.(*plan.Filter); !ok && !sortsByTime(st) {
+			return false
+		}
 	}
-	return newest(s.Keys)
+	return true
 }
 
 // accept takes a source step only when every stage it reads into can be
 // written: a step is written or carried as a whole.
-func accept(own bool, stages, group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
+func accept(lang string, stages, group []plan.Stage, taken [][]plan.Stage) *emit.Cannot {
+	own := lang == plan.EQL
 	// Whether the query so far is nothing but filters, which join into one
 	// event query.
 	onlyFilters := true
 	for _, g := range taken {
-		onlyFilters = onlyFilters && filtersOnly(g)
+		onlyFilters = onlyFilters && selects(g)
 	}
 	for i, stage := range group {
 		switch st := stage.(type) {
 		case *plan.Filter:
-			if !own && (!onlyFilters || !filtersOnly(group[:i])) {
+			if !own && (!onlyFilters || !selects(group[:i])) {
 				return emit.No(plan.NoEquivalent, whatFilter)
 			}
 		case *plan.Sequence:
@@ -131,8 +210,17 @@ func accept(own bool, stages, group []plan.Stage, taken [][]plan.Stage) *emit.Ca
 				return emit.No(plan.NotMapped, whatSequence)
 			}
 		case *plan.Limit:
+			// head and tail cannot take rows in another order than time's.
+			before := append(slices.Concat(taken...), group[:i]...)
+			if !own && orderAfter(lang, before) == otherOrder {
+				name := whatHead
+				if st.Tail {
+					name = whatTail
+				}
+				return emit.No(plan.NoEquivalent, name)
+			}
 		case *plan.Top:
-			if _, ok := newest(st.Keys); !ok || !rows(st.N) {
+			if byTime(st.Keys) == otherOrder || !rows(st.N) {
 				return emit.No(plan.NoEquivalent, stepName(st))
 			}
 		case *plan.Opaque:
@@ -140,14 +228,12 @@ func accept(own bool, stages, group []plan.Stage, taken [][]plan.Stage) *emit.Ca
 				return emit.No(st.Reason, st.What)
 			}
 		case *plan.Sort, *plan.Dedup, *plan.Aggregate:
-			// A sort by time that a limit follows is written with the limit.
+			// Events oldest first are what the event query lists; newest
+			// first is only there to pick the rows of a limit.
 			if s, sorted := st.(*plan.Sort); sorted && !own {
-				if at := slices.Index(stages, stage); at >= 0 && at+1 < len(stages) {
-					if _, ok := orderedLimit(stages, stages[at+1]); ok {
-						continue
-					}
+				if o := byTime(s.Keys); o == ascending || o == descending && limited(stages, stage) {
+					continue
 				}
-				return emit.No(plan.NoEquivalent, stepName(s))
 			}
 			if !own {
 				return emit.No(plan.NoEquivalent, stepName(st))
@@ -180,13 +266,19 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 		return "any where true", -1, nil
 	}
 	own := q.Lang == plan.EQL
-	out := &writer{lang: q.Lang, stages: q.Root.Stages}
+	out := &writer{lang: q.Lang, stages: q.Root.Stages, emit: w}
 	var lines []string
 	next := 0
 	var conds []plan.Expr
-	for next < len(taken) && filtersOnly(taken[next]) && (!own || next == 0) {
+	var done []plan.Stage // the stages written so far
+	for next < len(taken) && (own && next == 0 && filtersOnly(taken[next]) || !own && selects(taken[next])) {
 		for _, st := range taken[next] {
-			cond := st.(*plan.Filter).Cond
+			done = append(done, st)
+			filter, ok := st.(*plan.Filter)
+			if !ok {
+				continue
+			}
+			cond := filter.Cond
 			if _, no := out.eventQuery(cond); no != nil {
 				return "", next, no
 			}
@@ -202,6 +294,8 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 			return "", 0, no
 		}
 		lines = []string{text}
+	case next > 0:
+		lines = []string{"any where true"}
 	default:
 		switch st := taken[0][0].(type) {
 		case *plan.Sequence:
@@ -209,10 +303,10 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 			if no != nil {
 				return "", 0, no
 			}
-			lines, next = []string{text}, 1
+			lines, next, done = []string{text}, 1, taken[0]
 		case *plan.Opaque:
 			if len(taken[0]) == 1 {
-				lines, next = []string{st.Text}, 1
+				lines, next, done = []string{st.Text}, 1, taken[0]
 			}
 		default:
 			// EQL text that starts with a pipe stays without an event query.
@@ -221,15 +315,31 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 			}
 		}
 	}
+	last := -1 // the line of the last head or tail of another language
 	for ; next < len(taken); next++ {
 		for group := taken[next]; len(group) > 0; {
-			text, used, no := out.pipe(group)
+			text, used, no := out.pipe(group, done)
 			if no != nil {
 				return "", next, no
 			}
 			if text != "" {
-				lines = append(lines, "| "+text)
+				line := "| " + text
+				if !own && limits(group[0]) {
+					// Of one end twice, the smaller number is what is left.
+					if last == len(lines)-1 && last >= 0 {
+						if smaller, ok := smallerLimit(lines[last], line); ok {
+							lines[last], line = smaller, ""
+						}
+					}
+					if line != "" {
+						last = len(lines)
+					}
+				}
+				if line != "" {
+					lines = append(lines, line)
+				}
 			}
+			done = append(done, group[:used]...)
 			group = group[used:]
 		}
 	}
@@ -239,11 +349,38 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 	return strings.Join(lines, "\n"), -1, nil
 }
 
+func limits(stage plan.Stage) bool {
+	switch stage.(type) {
+	case *plan.Limit, *plan.Top:
+		return true
+	}
+	return false
+}
+
+// smallerLimit returns the pipe with the smaller number of two that keep the
+// same end.
+func smallerLimit(a, b string) (string, bool) {
+	i, j := strings.LastIndexByte(a, ' '), strings.LastIndexByte(b, ' ')
+	if a[:i] != b[:j] {
+		return "", false
+	}
+	n, errN := strconv.ParseInt(a[i+1:], 10, 64)
+	m, errM := strconv.ParseInt(b[j+1:], 10, 64)
+	if errN != nil || errM != nil {
+		return "", false
+	}
+	if m < n {
+		return b, true
+	}
+	return a, true
+}
+
 // writer spells one query.
 type writer struct {
 	lang   string       // of the plan
 	stages []plan.Stage // of the plan's root pipeline
 	notes  []plan.Note
+	emit   *emit.Writer
 }
 
 func (w *writer) note(span plan.Span, code, format string, args ...any) {
@@ -406,7 +543,8 @@ func maxSpan(l *plan.Lit) (string, bool) {
 
 // pipe writes the pipe for the first stages of a step and returns how many it
 // covers.
-func (w *writer) pipe(group []plan.Stage) (string, int, *emit.Cannot) {
+// done are the stages written before them.
+func (w *writer) pipe(group, done []plan.Stage) (string, int, *emit.Cannot) {
 	one := func(text string, no *emit.Cannot) (string, int, *emit.Cannot) { return text, 1, no }
 	switch st := group[0].(type) {
 	case *plan.Opaque:
@@ -419,28 +557,38 @@ func (w *writer) pipe(group []plan.Stage) (string, int, *emit.Cannot) {
 		if !rows(st.N) {
 			return one("", emit.No(plan.NotMapped, name))
 		}
-		if kind, ok := orderedLimit(w.stages, st); ok && w.lang != plan.EQL {
-			if kind == whatHead {
-				w.note(st.Span, plan.NoteRowOrder, "EQL lists events oldest first, so head keeps the oldest ones.")
+		if w.lang != plan.EQL {
+			order := orderAfter(w.lang, done)
+			end, ok := endOf(order, st.Tail)
+			if !ok {
+				return one("", emit.No(plan.NoEquivalent, name))
 			}
-			return one(kind+" "+st.N, nil)
-		}
-		if w.lang == plan.SPL {
-			w.note(st.Span, "row-order", "SPL lists events newest first and EQL oldest first, so %s keeps other events.", name)
+			name = end
+			w.ordered(st.Span, order)
 		}
 		return one(name+" "+st.N, nil)
 	case *plan.Filter:
 		text, _, no := w.test(regroup(st.Cond))
 		return one(whatFilter+" "+text, no)
 	case *plan.Top:
-		name, _ := newest(st.Keys)
-		if name == whatHead {
-			w.note(st.Span, plan.NoteRowOrder, "EQL lists events oldest first, so head keeps the oldest ones.")
+		order := byTime(st.Keys)
+		name, ok := endOf(order, false)
+		if !ok {
+			return one("", emit.No(plan.NoEquivalent, stepName(st)))
+		}
+		if w.lang != plan.EQL {
+			w.ordered(st.Span, order)
 		}
 		return one(name+" "+st.N, nil)
 	case *plan.Sort:
 		if w.lang != plan.EQL {
-			return one("", nil) // said by the limit after it
+			return one("", nil) // said by the event query or the limit after it
+		}
+		// The order in which EQL's own "tail" lists what it keeps.
+		if n := len(done); n > 0 && byTime(st.Keys) == ascending {
+			if top, ok := done[n-1].(*plan.Top); ok && byTime(top.Keys) == descending {
+				return one("", nil)
+			}
 		}
 		return one(w.sortPipe(st))
 	case *plan.Dedup:
@@ -471,6 +619,14 @@ func (w *writer) sortPipe(s *plan.Sort) (string, *emit.Cannot) {
 		keys[i] = text
 	}
 	return "sort " + strings.Join(keys, ", "), nil
+}
+
+// ordered notes that EQL lists the rows a limit keeps in another order than a
+// source that has them newest first.
+func (w *writer) ordered(span plan.Span, order timeOrder) {
+	if order == descending {
+		w.note(span, plan.NoteRowOrder, "The source orders these events newest first; EQL lists the ones it keeps oldest first.")
+	}
 }
 
 // countPipe writes "count" and "unique_count", the only aggregations of the

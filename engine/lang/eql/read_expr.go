@@ -502,7 +502,9 @@ func fromStart(pattern string) (out string, caseless, ok bool) {
 
 // What the reader says where the EQL reference does not.
 const (
-	memberNote = "A member of a list by its number is read as no value when the list is shorter; the EQL reference does not say."
+	memberNote = "A member of a list by its number is read as no value when the list is shorter; Elasticsearch rejects an array index in EQL (\"Array indexes are not supported\")."
+	// Elasticsearch computes length() with Java's String.length().
+	lengthNote = "length() in Elasticsearch counts UTF-16 code units: a character outside the Basic Multilingual Plane counts as two."
 	matchNote  = "match() is read as Elastic Endgame's EQL defines it, from the start of the text; Elasticsearch EQL does not have the function."
 )
 
@@ -522,6 +524,9 @@ func (r *reader) call(n *node, x *eqlparser.Call) plan.Expr {
 			return &plan.Arith{Span: n.at, Op: op, L: args[0], R: args[1]}
 		}
 		if fn, ok := oneArgument[name]; ok && len(args) == 1 {
+			if fn == plan.FnLen {
+				r.say(n.at, plan.NoteFunctionNuance, lengthNote)
+			}
 			return canonical(fn, args)
 		}
 		switch {

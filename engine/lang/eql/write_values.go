@@ -105,6 +105,15 @@ func (w *writer) paths(list []string) (string, *emit.Cannot) {
 	return strings.Join(out, ", "), nil
 }
 
+// stored returns the field for a member of a text with JSON that EQL cannot
+// write as it stands (emit.Writer.StoredMember).
+func (w *writer) stored(x *plan.Index) (*plan.Field, bool) {
+	if _, own := indexName(x); own && w.lang == plan.EQL {
+		return nil, false
+	}
+	return w.emit.StoredMember(x)
+}
+
 // quote writes a string literal.
 func quote(s string) string {
 	var b strings.Builder
@@ -192,6 +201,9 @@ func (w *writer) value(e plan.Expr) (string, int, *emit.Cannot) {
 		text, level, no := w.value(x.X)
 		return "-" + wrap(text, level, levelValue), levelValue, no
 	case *plan.Index:
+		if field, ok := w.stored(x); ok {
+			return w.value(field)
+		}
 		if name, ok := indexName(x); ok {
 			spell := w.path
 			if x.X.(*plan.Field).Optional {
@@ -242,6 +254,9 @@ var functions = map[string]string{plan.FnLen: "length", plan.FnConcat: "concat",
 
 func (w *writer) call(c *plan.Call) (string, *emit.Cannot) {
 	name, args := functions[c.Fn], c.Args
+	if c.Fn == plan.FnLen && w.lang != plan.EQL {
+		w.note(c.Span, plan.NoteFunctionNuance, lengthNote)
+	}
 	switch {
 	case name != "":
 	case c.Fn == plan.FnSubstr:
