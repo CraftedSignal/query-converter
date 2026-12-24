@@ -177,7 +177,8 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 	c.filled = map[string]bool{}
 	// Only the fields of a data set are fields of the source: the rows of
 	// another query bring the columns that query made.
-	c.made, c.madeAny = map[string]bool{}, p.Source != nil && p.Source.Kind != SourceNone && p.Source.Kind != SourceNamed
+	c.made = map[string]bool{}
+	c.madeAny = brings(p.Source, c.made)
 	for i, st := range p.Stages {
 		if c.loose.Counted {
 			st = uncounted(st, p.Stages[i+1:])
@@ -203,6 +204,39 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 		out.Stages = unnamed(out.Stages)
 	}
 	return out
+}
+
+// brings puts the columns that the rows of a source bring beyond the fields
+// of its data into made, and reports whether they may bring any column. A
+// data set brings none, a union what the steps of its sides make.
+func brings(s *Source, made map[string]bool) (all bool) {
+	if s == nil {
+		return false
+	}
+	switch s.Kind {
+	case SourceNone, SourceNamed:
+		return false
+	case SourceUnion:
+		for _, sub := range s.Sub {
+			if sub == nil {
+				continue
+			}
+			if brings(sub.Source, made) {
+				return true
+			}
+			for _, st := range sub.Stages {
+				names, all := Defines(st)
+				if all {
+					return true
+				}
+				for _, name := range names {
+					made[name] = true
+				}
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // other is the form for the steps of another pipeline: the keys filled in

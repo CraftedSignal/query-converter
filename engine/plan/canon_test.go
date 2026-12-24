@@ -15,6 +15,15 @@ func one(stages ...Stage) *Query {
 
 func keep(e Expr) Stage { return &Filter{Cond: e} }
 
+// united is a query over the union of two named data sets; the second one
+// runs the steps of side first.
+func united(side []Stage, stages ...Stage) *Query {
+	sub := func(name string, steps []Stage) *Pipeline {
+		return &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{name}}, Stages: steps}
+	}
+	return &Query{Lang: KQL, Root: &Pipeline{Source: &Source{Kind: SourceUnion, Sub: []*Pipeline{sub("A", nil), sub("B", side)}}, Stages: stages}}
+}
+
 func glob(field string, ci bool, tokens ...GlobTok) Expr {
 	return &Match{Kind: Glob, X: F(field), Glob: tokens, CI: ci}
 }
@@ -244,6 +253,15 @@ func TestCanon(t *testing.T) {
 			one(keep(&Cmp{Op: Eq, L: F("n"), R: &Lit{Kind: Int, Text: "99999999999999999999"}})),
 			one(keep(&Cmp{Op: Eq, L: F("n"), R: &Lit{Kind: Int, Text: "99999999999999999998"}})), Loose{}, false},
 
+		{"a member of a field of the source after a union of plain data sets",
+			united(nil, keep(&Cmp{Op: Eq, L: &Index{X: &Call{Fn: FnParseJSON, Args: []Expr{F("x")}}, Key: Str("a")}, R: Str("v")})),
+			united(nil, keep(&Cmp{Op: Eq, L: F("x.a"), R: Str("v")})), Loose{}, true},
+		{"a member of a column that one side of a union made is not a field of the source",
+			united([]Stage{&Extend{Sets: []Assign{set("x", &Call{Fn: FnLower, Args: []Expr{F("raw")}})}}}, keep(&Cmp{Op: Eq, L: &Index{X: F("x"), Key: Str("a")}, R: Str("v")})),
+			united([]Stage{&Extend{Sets: []Assign{set("x", &Call{Fn: FnLower, Args: []Expr{F("raw")}})}}}, keep(&Cmp{Op: Eq, L: F("x.a"), R: Str("v")})), Loose{}, false},
+		{"a member of a column after a union one side of which counts groups is not a field of the source",
+			united([]Stage{counted(false)}, keep(&Cmp{Op: Eq, L: &Index{X: F("x"), Key: Str("a")}, R: Str("v")})),
+			united([]Stage{counted(false)}, keep(&Cmp{Op: Eq, L: F("x.a"), R: Str("v")})), Loose{}, false},
 		{"an item by its number is not a field of that name",
 			one(keep(&Cmp{Op: Eq, L: &Index{X: F("x"), Key: &Lit{Kind: Int, Text: "1"}}, R: Str("v")})),
 			one(keep(&Cmp{Op: Eq, L: F("x.1"), R: Str("v")})), Loose{}, false},
