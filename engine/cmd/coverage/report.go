@@ -29,8 +29,11 @@ const (
 	maxExamples     = 10
 	topDifferences  = 12
 	notCompared     = "not-compared"
-	carriedRunes    = 100
-	sourceRunes     = 200
+	// gradeProven is the row of the read-back counts that holds the answers
+	// of the proven subset; they are graded exact or notes like the others.
+	gradeProven  = "proven"
+	carriedRunes = 100
+	sourceRunes  = 200
 
 	releaseBar = 0.02
 )
@@ -59,8 +62,13 @@ type tally struct {
 	Lossy int `json:"lossyCarried"`
 	// Agreement counts the tier-two results with text by grade and by
 	// whether the text, read back by the target's reader, is the same query
-	// as the source: translate.Same, translate.Differs or notCompared.
-	Agreement  map[string]map[string]int `json:"agreement"`
+	// as the source: translate.Same, translate.Differs or notCompared. A run
+	// that reads back the proven subset counts its answers under gradeProven.
+	Agreement map[string]map[string]int `json:"agreement"`
+	// Alone counts the answers of the proven subset that were read back, by
+	// that reading and by the grade the total translation gives the same
+	// conversion when it answers alone.
+	Alone      map[string]map[string]int `json:"provenAlone,omitempty"`
 	SelfChecks int                       `json:"selfChecks"`
 	// Regraded counts conversions that were graded exact or notes although
 	// they carry a lossy part or show no output; they count as partial.
@@ -186,10 +194,16 @@ type summary struct {
 	// kinds are the differences of each pair by the place where the two
 	// queries part; nil when the run writes no differences file.
 	kinds map[string]*kindTable
+	// selfChecked lists every conversion that did not pass its own check
+	// (pair, check, query), for the differences file.
+	selfChecked []string
+	// readProven: the answers of the proven subset were read back as well.
+	readProven bool
 }
 
-func newSummary(kinds bool) *summary {
+func newSummary(kinds, readProven bool) *summary {
 	s := &summary{
+		readProven: readProven,
 		r: &report{
 			Total: newTally(totalName), Carried: map[string][]carriedRow{}, Notes: map[string][]countRow{},
 			SelfChecks: map[string]int{}, SelfCheckExamples: []example{}, FailureExamples: []example{},
@@ -314,37 +328,54 @@ func (s *summary) add(j job, got result) {
 			selfChecked = true
 			r.SelfChecks[name]++
 			checkNames[got.selfCheck]++
+			if s.kinds != nil {
+				s.selfChecked = append(s.selfChecked, name+"\t"+got.selfCheck+"\t"+strings.ReplaceAll(j.query.Query, "\n", " ⏎ "))
+			}
 			if len(r.SelfCheckExamples) < maxExamples {
 				r.SelfCheckExamples = append(r.SelfCheckExamples, example{Pair: name, Source: short(j.query.Query, sourceRunes), Message: d.Message})
 			}
 		}
 
-		agreement := ""
-		if response.Tier == 2 && response.Output != "" && !selfChecked {
+		agreement, grade := "", fidelity
+		switch {
+		case response.Output == "" || selfChecked:
+		case response.Tier == tierProven && s.readProven:
+			grade = gradeProven
+			fallthrough
+		case response.Tier == tierTotal:
 			if agreement = got.agreement; agreement == "" {
 				agreement = notCompared
 			}
 		}
 		if agreement == translate.Differs {
-			kind := differenceKind(got.difference) + " (" + fidelity + ")"
+			kind := differenceKind(got.difference) + " (" + grade + ")"
 			if differences[name] == nil {
 				differences[name] = map[string]*differenceRow{}
 			}
 			row := differences[name][kind]
 			if row == nil {
-				row = &differenceRow{Kind: kind, Grade: fidelity, Source: short(j.query.Query, sourceRunes), Example: got.difference}
+				row = &differenceRow{Kind: kind, Grade: grade, Source: short(j.query.Query, sourceRunes), Example: got.difference}
 				differences[name][kind] = row
 			}
 			row.Count++
-			s.kind(name, fidelity, j.query.Query, got)
+			s.kind(name, grade, j.query.Query, got)
 		}
 
 		for _, t := range []*tally{pair, r.Total} {
 			if agreement != "" {
-				if t.Agreement[fidelity] == nil {
-					t.Agreement[fidelity] = map[string]int{}
+				if t.Agreement[grade] == nil {
+					t.Agreement[grade] = map[string]int{}
 				}
-				t.Agreement[fidelity][agreement]++
+				t.Agreement[grade][agreement]++
+				if grade == gradeProven {
+					if t.Alone == nil {
+						t.Alone = map[string]map[string]int{}
+					}
+					if t.Alone[agreement] == nil {
+						t.Alone[agreement] = map[string]int{}
+					}
+					t.Alone[agreement][got.alone]++
+				}
 			}
 			t.Conversions++
 			t.Status[status]++
@@ -544,6 +575,10 @@ func (s *summary) kindsText(pairs []*tally) string {
 		if table.more > 0 {
 			fmt.Fprintf(&b, "       and %d differences of kinds beyond the first %d\n", table.more, maxKinds)
 		}
+	}
+	if len(s.selfChecked) > 0 {
+		slices.Sort(s.selfChecked)
+		fmt.Fprintf(&b, "=== translations that did not pass their own check: %d (pair, check, query)\n%s\n", len(s.selfChecked), strings.Join(s.selfChecked, "\n"))
 	}
 	return b.String()
 }
@@ -774,6 +809,26 @@ func (r *report) print(w io.Writer) {
 		agreed = append(agreed, row)
 	}
 	table(w, []string{"pair", "exact: same", "differs", "not compared", "notes: same", "differs", "not compared", "partial: same", "differs", "not compared"}, agreed)
+	if len(r.Total.Agreement[gradeProven]) > 0 {
+		fmt.Fprintf(w, "\n  The answers of the proven subset, read the same way (not compared: a part of the source or of the answer is not read)\n")
+		var proven [][]string
+		for _, t := range all {
+			counts := t.Agreement[gradeProven]
+			compared := counts[translate.Same] + counts[translate.Differs]
+			proven = append(proven, []string{t.Pair, fmt.Sprintf("%d of %d", counts[translate.Same], compared), fmt.Sprint(counts[translate.Differs]), fmt.Sprint(counts[notCompared])})
+		}
+		table(w, []string{"pair", "same", "differs", "not compared"}, proven)
+		fmt.Fprintf(w, "\n  The same answers by the grade of the total translation alone (answers read the same / read differently / not compared)\n")
+		var alone [][]string
+		for _, t := range all {
+			row := []string{t.Pair}
+			for _, grade := range []string{translate.Exact, translate.Notes, translate.Partial, translate.Unread, ""} {
+				row = append(row, fmt.Sprintf("%d / %d / %d", t.Alone[translate.Same][grade], t.Alone[translate.Differs][grade], t.Alone[notCompared][grade]))
+			}
+			alone = append(alone, row)
+		}
+		table(w, []string{"pair", "exact", "notes", "partial", "unread", "no grade"}, alone)
+	}
 	for _, t := range r.Pairs {
 		rows := r.Differences[t.Pair]
 		if len(rows) == 0 || (len(r.Pairs) > maxBlockerPairs && !slices.Contains(barPairs, t.Pair)) {

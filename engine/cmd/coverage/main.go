@@ -3,8 +3,8 @@
 // is translated natively and what is carried as text instead.
 //
 //	GOWORK=off go run ./cmd/coverage [-corpora DIR | -corpus LANG=FILE ...] [-source LANG] [-target LANG]
-//	    [-sample N] [-one-target] [-engine both|total] [-out FILE] [-differences FILE] [-results FILE]
-//	    [-workers N]
+//	    [-sample N] [-one-target] [-engine both|total] [-read-proven] [-out FILE] [-differences FILE]
+//	    [-results FILE] [-workers N]
 //
 // It exits with 1 when a conversion panicked, timed out, failed in the engine
 // or did not pass its self-check, and with 2 when it could not measure.
@@ -52,6 +52,9 @@ const (
 	exitBroken  = 1
 	exitNoStart = 2
 
+	// tierProven and tierTotal are converter.Response.Tier.
+	tierProven, tierTotal = 1, 2
+
 	codeSelfCheck     = "self-check"
 	codeEngineFailure = "engine-failure"
 )
@@ -68,7 +71,7 @@ type options struct {
 	corpora, source, target, out, differences, results, engine string
 	corpus                                                     files
 	sample, workers                                            int
-	oneTarget                                                  bool
+	oneTarget, readProven                                      bool
 }
 
 type query struct {
@@ -91,8 +94,12 @@ type result struct {
 	// passed.
 	selfCheck string
 	// agreement and difference are translate.Outcome's: whether the text read
-	// back is the same query as the source.
+	// back is the same query as the source. For an answer of the proven
+	// subset they are translate.Agree's, and set only when the run asks for
+	// them.
 	agreement, difference string
+	// alone is answer.alone.
+	alone string
 }
 
 const (
@@ -109,6 +116,7 @@ func main() {
 	flag.IntVar(&o.sample, "sample", 0, "take every k-th query so that about N remain per language (0: all)")
 	flag.BoolVar(&o.oneTarget, "one-target", false, "convert each query into one other language, taken in turn, instead of into all")
 	flag.StringVar(&o.engine, "engine", engineBoth, engineBoth+": the proven subset answers first; "+engineTotal+": the total translation alone")
+	flag.BoolVar(&o.readProven, "read-proven", false, "also read back what the proven subset answers: is its text, as the total translation reads it, the same query as the source")
 	flag.StringVar(&o.out, "out", "", "also write the numbers as JSON to this file")
 	flag.StringVar(&o.differences, "differences", "", "also write every kind of read-back difference, with its shortest query, to this file")
 	flag.StringVar(&o.results, "results", "", "also write one line for every conversion (pair, query, grade, parts kept as text, output) to this file, sorted: two runs compare line by line")
@@ -164,7 +172,7 @@ func run(o options, stdout, stderr io.Writer) int {
 	}
 
 	start := time.Now()
-	sum := newSummary(o.differences != "")
+	sum := newSummary(o.differences != "", o.readProven)
 	said := start
 	var lines []string
 	each := sum.add
@@ -174,7 +182,7 @@ func run(o options, stdout, stderr io.Writer) int {
 			lines = append(lines, resultLine(j, got))
 		}
 	}
-	convertAll(jobs, o.workers, engines, each, func(done int) {
+	convertAll(jobs, o.workers, engines, o.readProven, each, func(done int) {
 		if now := time.Now(); now.Sub(said) >= progressEvery {
 			said = now
 			fmt.Fprintf(stderr, "coverage: %d of %d conversions, %.0f a second\n", done, len(jobs), float64(done)/now.Sub(start).Seconds())
@@ -370,7 +378,7 @@ func read(name, lang string, add func(query)) error {
 // convertAll runs the jobs on a pool and hands every result to each in the
 // order of the jobs, so that the report does not depend on scheduling. After
 // each batch it tells progress how many are done.
-func convertAll(jobs []job, workers int, engines converter.Engines, each func(job, result), progress func(done int)) {
+func convertAll(jobs []job, workers int, engines converter.Engines, readProven bool, each func(job, result), progress func(done int)) {
 	results := make([]result, batch)
 	for start := 0; start < len(jobs); start += batch {
 		part := jobs[start:min(start+batch, len(jobs))]
@@ -381,7 +389,7 @@ func convertAll(jobs []job, workers int, engines converter.Engines, each func(jo
 			go func() {
 				defer group.Done()
 				for i := range next {
-					results[i] = convert(int64(start+i), part[i], engines)
+					results[i] = convert(int64(start+i), part[i], engines, readProven)
 				}
 			}()
 		}
@@ -398,20 +406,38 @@ func convertAll(jobs []job, workers int, engines converter.Engines, each func(jo
 	}
 }
 
-// answer is what the engine returns for one conversion.
+// answer is what the engine returns for one conversion. agreement and
+// difference are the read-back of an answer of the proven subset.
 type answer struct {
-	response converter.Response
-	made     *translate.Outcome
+	response              converter.Response
+	made                  *translate.Outcome
+	agreement, difference string
+	// alone is the grade the total translation gives the same conversion
+	// when it answers alone; set with the read-back of the proven subset.
+	alone string
 }
 
-func convert(id int64, j job, engines converter.Engines) (r result) {
+func convert(id int64, j job, engines converter.Engines, readProven bool) (r result) {
 	var got answer
 	got, r.failure, r.message = guarded(func() answer {
 		response, made := converter.ConvertWith(converter.Request{ID: id, Source: j.query.Lang, Target: j.target, Query: j.query.Query}, engines)
-		return answer{response, made}
+		a := answer{response: response, made: made}
+		if readProven && response.Tier == tierProven && response.Output != "" {
+			// What the proven subset declares it says with the codes of its
+			// diagnostics; the ones the plan knows loosen the comparison.
+			var declared []string
+			for _, d := range response.Diagnostics {
+				declared = append(declared, d.Code)
+			}
+			a.agreement, a.difference = translate.Agree(j.query.Lang, j.query.Query, j.target, response.Output, declared...)
+			alone, _ := converter.ConvertWith(converter.Request{ID: id, Source: j.query.Lang, Target: j.target, Query: j.query.Query}, converter.TotalOnly)
+			a.alone = alone.Fidelity
+		}
+		return a
 	})
 	r.response = got.response
-	if r.failure != "" || r.response.Tier != 2 || got.made == nil {
+	r.agreement, r.difference, r.alone = got.agreement, got.difference, got.alone
+	if r.failure != "" || r.response.Tier != tierTotal || got.made == nil {
 		return r
 	}
 	out := got.made
