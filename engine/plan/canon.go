@@ -28,6 +28,11 @@ type Loose struct {
 	// Order: where rows without a sort key go, and whether the values a step
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
+	// KeyCopies: one of the two queries is Kusto's, whose join lists the
+	// key of the other side as the key's name with a 1 behind it. A copy
+	// of a key under that name, as the last step of the other side, is
+	// left out where no step names it. See keyCopiesLeft.
+	KeyCopies bool
 	// OrderKept: the ends of an order that this query states (Unsorted, the
 	// row with the greatest value of a key) are left out: the other side
 	// may keep an order where this one ends it. See CanonBoth.
@@ -503,6 +508,9 @@ func inRowOrder(x *Aggregate) bool {
 // canonical returns the query that Canon dumps.
 func canonical(q *Query, loose Loose) *Query {
 	in := InlineLets(q).Query
+	if loose.KeyCopies {
+		in = keyCopiesLeft(in)
+	}
 	c := canon{loose: loose, lets: in.Lets}
 	out := &Query{Root: c.pipeline(in.Root)}
 	if out.Root != nil {
@@ -530,6 +538,80 @@ func canonical(q *Query, loose Loose) *Query {
 		out.Lets = append(out.Lets, &l)
 	}
 	return out
+}
+
+// keyCopiesLeft returns q without the copies of join keys that only list a
+// column (Loose.KeyCopies): the last step of the other side of a join that
+// returns both sides assigns the name of a key with a 1 behind it from that
+// key, the key has one name on both sides, and no step of the query names
+// the copy.
+func keyCopiesLeft(q *Query) *Query {
+	out := Copy(q)
+	pipelines := Pipelines(out)
+	for _, p := range pipelines {
+		for _, st := range p.Stages {
+			join, ok := st.(*Join)
+			if !ok || join.Right == nil || !bothSides(join.Kind) || len(join.Right.Stages) == 0 {
+				continue
+			}
+			last := len(join.Right.Stages) - 1
+			copies, ok := join.Right.Stages[last].(*Extend)
+			if !ok {
+				continue
+			}
+			listed := func(set Assign) bool {
+				from, ok := set.Value.(*Field)
+				return ok && set.Name == from.Name+"1" && slices.Contains(join.Keys, JoinKey{Left: from.Name, Right: from.Name}) && !mentions(pipelines, set.Name)
+			}
+			sets := slices.DeleteFunc(slices.Clone(copies.Sets), listed)
+			switch {
+			case len(sets) == len(copies.Sets):
+			case len(sets) == 0:
+				join.Right.Stages = join.Right.Stages[:last:last]
+			default:
+				rest := *copies
+				rest.Sets = sets
+				join.Right.Stages[last] = &rest
+			}
+		}
+	}
+	return out
+}
+
+// bothSides reports whether a join of a kind returns the columns of both of
+// its sides.
+func bothSides(kind JoinKind) bool {
+	switch kind {
+	case JoinInner, JoinInnerUnique, JoinLeftOuter, JoinRightOuter, JoinFullOuter:
+		return true
+	}
+	return false
+}
+
+// mentions reports whether a step of the pipelines names a column: it reads
+// it, lists it, joins on it, or may read any column there is (a step kept as
+// text, a list of columns by pattern, a function over the whole row).
+func mentions(pipelines []*Pipeline, name string) bool {
+	for _, p := range pipelines {
+		for _, st := range p.Stages {
+			if slices.Contains(StageReads(st), name) || readsWholeRow(st) {
+				return true
+			}
+			switch x := st.(type) {
+			case *Opaque:
+				return true
+			case *Project:
+				if slices.ContainsFunc(x.Cols, func(col Col) bool { return col.Glob }) {
+					return true
+				}
+			case *Join:
+				if slices.ContainsFunc(x.Keys, func(key JoinKey) bool { return key.Right == name }) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 type canon struct {

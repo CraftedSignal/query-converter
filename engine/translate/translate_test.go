@@ -862,6 +862,11 @@ func TestAgree(t *testing.T) {
 		// with one row for every k has one row to return for a k, with a
 		// list of its fields behind the dedup as without.
 		{name: "the first match of a side with one row per key and a list of fields, and every match of such a side", source: plan.SPL, query: `index=a | join k [search index=b | sort 0 - t | dedup k | fields k t x]`, target: plan.KQL, text: `T | join kind=inner (U | where isnotempty(k) | summarize arg_max(t, x) by k | project k, t, x) on k`, want: Same},
+		// Kusto on join: "All columns from both tables, including the
+		// matching keys"; the key of the other side is listed with a 1
+		// behind its name (the leftouter page: Key, Value1, Key1, Value2).
+		{name: "the key of the other side that a Kusto join lists by itself, stated in the result", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k]`, want: Same},
+		{name: "a copy of the key under another name is another column", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k2=k]`, want: Differs},
 		{name: "five events in search order are not any five", source: plan.SPL, query: `search a=1 | head 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "five entries in the log's order are not any five", source: plan.LEQL, query: `where(a = 1) limit(5)`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},

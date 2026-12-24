@@ -57,7 +57,7 @@ const differenceRunes = 400
 // Otherwise it returns Same, or Differs with the first line in which the two
 // differ.
 //
-// Five things are the same on both sides without a note. A text field of
+// Six things are the same on both sides without a note. A text field of
 // KQL is never missing, it is empty: a query from or to KQL cannot keep the
 // two apart. A source that does not say where the rows without a sort key go
 // leaves every place right, and one that asks for the value of any row of a
@@ -70,10 +70,15 @@ const differenceRunes = 400
 // take any (plan.CanonBoth). And the field one side reads as the time of
 // the event is that field on the other side too: a language without a field
 // of its own for it is written with the source's name (Query.TimeField),
-// which its reader takes for any other field.
+// which its reader takes for any other field. And a join of Kusto returns
+// "All columns from both tables, including the matching keys", the key of
+// the other side under its name with a 1 behind it: where one of the two is
+// KQL, a copy of a key under that name that no step names is a column both
+// list (plan.Loose.KeyCopies).
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), AnyOrder: unordered(q.Lang), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
+	kusto := q.Lang == plan.KQL || back.Lang == plan.KQL
+	loose := plan.Loose{Empty: kusto, KeyCopies: kusto, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), AnyOrder: unordered(q.Lang), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
