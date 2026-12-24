@@ -1655,3 +1655,48 @@ T | partition hint.strategy=native by k (take 4)
 kql
 source named [T] origin source kql "T"
 opaque not-mapped kql partition "partition hint.strategy=native by k (take 4)"
+
+@@ case: a re-sort with nulls last is not how the last events are written: the order it asks is kept (learn.microsoft.com/kusto/query/sort-operator)
+T | top 5 by TimeGenerated desc | sort by TimeGenerated asc nulls last
+@@ plan
+kql
+source named [T] origin source kql "T"
+top 5 [$@time desc nulls-last]
+sort [$@time asc nulls-last]
+
+@@ case: nor is a top that takes rows without a time first
+T | top 5 by TimeGenerated desc nulls first | sort by TimeGenerated asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+top 5 [$@time desc nulls-first]
+sort [$@time asc nulls-first]
+
+@@ case: a partition by row number after a sort keeps the first N of the order the rows had, which is restored by that number (learn.microsoft.com/kusto/query/row-number-function, partition-operator)
+T | sort by t asc | where isnotempty(h) | extend _row1 = row_number() | partition hint.strategy=native by h (sort by _row1 asc | take 2) | sort by _row1 asc | project-away _row1
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$t asc nulls-first]
+filter (not (isempty $h))
+dedup 2 [$h]
+
+@@ case: the same with two keys packed into one
+T | sort by t asc | where isnotempty(k) | where isnotempty(j) | extend _row1 = row_number() | extend _dedupkey = tostring(pack_array(k, j)) | partition hint.strategy=native by _dedupkey (sort by _row1 asc | take 2) | sort by _row1 asc | project-away _row1, _dedupkey
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$t asc nulls-first]
+filter (not (isempty $k))
+filter (not (isempty $j))
+dedup 2 [$k $j]
+
+@@ case: a partition sorted by a field that a step after the sort has given new values does not keep the rows of the sort
+T | sort by t asc | where isnotempty(h) | extend t = x | partition hint.strategy=native by h (sort by t asc | take 2)
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$t asc nulls-first]
+filter (not (isempty $h))
+extend t=$x
+opaque not-mapped kql partition "partition hint.strategy=native by h (sort by t asc | take 2)"

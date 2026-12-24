@@ -98,6 +98,11 @@ func compare(span plan.Span, op plan.CmpOp, l, r plan.Expr, ci bool) *plan.Cmp {
 	return &plan.Cmp{Span: span, Op: op, L: l, R: r, CI: ci}
 }
 
+// A bare "null" is read as Kusto reads it, a name: "The null value of a scalar
+// type T is represented in the query language by the null literal T(null)"
+// (learn.microsoft.com/kusto/query/scalar-data-types/null-values).
+const bareNull = "null is read as the name of a column: a missing value is tested with isnull() and written with its type, as T(null)."
+
 // textOf returns the field whose value or text e is: a function that gives a
 // text for a value and none for none keeps what is missing missing.
 func textOf(e plan.Expr) (*plan.Field, bool) {
@@ -710,6 +715,9 @@ func (p *parser) primary() node {
 		if strings.HasPrefix(t.text, "!") {
 			p.fail()
 		}
+		if t.text == "null" && !p.typedNull(start) {
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(p.since(start), "assumed-definition", bareNull))
+		}
 		return value(&plan.Field{Span: p.since(start), Name: t.text})
 	case tOp:
 		switch t.text {
@@ -733,6 +741,15 @@ func (p *parser) primary() node {
 	}
 	p.fail()
 	return node{}
+}
+
+// typedNull reports whether the "null" at start is that of T(null).
+func (p *parser) typedNull(start int) bool {
+	if start < 2 || p.toks[start-1].text != "(" || p.pos >= len(p.toks) || p.toks[p.pos].text != ")" {
+		return false
+	}
+	_, typed := typedLiterals[p.toks[start-2].text]
+	return typed
 }
 
 // rawLiteral reads datetime(...), time(...) and guid(...).

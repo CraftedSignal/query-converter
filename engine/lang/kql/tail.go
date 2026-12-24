@@ -55,8 +55,8 @@ func (c *speller) tail(x *plan.Limit) ([]string, *emit.Cannot) {
 func tails(stages []plan.Stage) []plan.Stage {
 	var out []plan.Stage
 	for i := 0; i < len(stages); i++ {
-		if top, ok := stages[i].(*plan.Top); ok && i+1 < len(stages) && byTime(top.Keys, true) && eventsOnly(out) {
-			if sorted, ok := stages[i+1].(*plan.Sort); ok && byTime(sorted.Keys, false) {
+		if top, ok := stages[i].(*plan.Top); ok && i+1 < len(stages) && byTime(top.Keys, true, plan.NullsLast) && eventsOnly(out) {
+			if sorted, ok := stages[i+1].(*plan.Sort); ok && byTime(sorted.Keys, false, plan.NullsFirst) {
 				out = append(out, &plan.Limit{Span: plan.Span{Start: top.Start, End: sorted.End}, N: top.N, Tail: true})
 				i++
 				continue
@@ -68,9 +68,9 @@ func tails(stages []plan.Stage) []plan.Stage {
 }
 
 // byTime reports whether keys order by the event time alone, in the direction
-// given.
-func byTime(keys []plan.SortKey, desc bool) bool {
-	if len(keys) != 1 || keys[0].Desc != desc {
+// given, with rows without a time where Kusto puts them unless told.
+func byTime(keys []plan.SortKey, desc bool, nulls plan.NullOrder) bool {
+	if len(keys) != 1 || keys[0].Desc != desc || keys[0].Nulls != nulls {
 		return false
 	}
 	switch x := keys[0].Value.(type) {

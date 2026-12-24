@@ -7,6 +7,7 @@ package kql
 // (row_number restarting with it), or all rows (row_number).
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	if !x.SkipCurrent || x.Window != "" && x.Window != rowBefore || x.Window == "" && x.AcrossKeys || len(x.Aggs) == 0 {
 		return refuse()
 	}
-	if len(sortBefore(c.w.Query().Root.Stages, x)) == 0 || c.takesLookName() {
+	if len(orderBefore(c.w.Query().Root.Stages, x)) == 0 || c.takesLookName() {
 		// Which row is before which is not said.
 		return refuse()
 	}
@@ -133,13 +134,89 @@ func (c *speller) noteKeptValue(x *plan.Aggregate) {
 	}
 	var kept []string
 	for _, a := range x.Aggs {
-		if madeBefore(c.w.Query().Root, x, a.Name) {
+		if existing(c.w.Query().Root, x)[a.Name] {
 			kept = append(kept, a.Name)
 		}
 	}
 	if len(kept) > 0 {
 		c.w.Note(x.Span, "assumed-definition", "Where no row before gives a value, %s is left empty; whether streamstats current=f then keeps the value the field already had is not said by its documentation.", strings.Join(kept, ", "))
 	}
+}
+
+// existing are the columns known to be in the rows that reach the step st of
+// p (nil: at its end): those a step before made or named. A step that
+// replaces the columns leaves only those it lists.
+func existing(p *plan.Pipeline, st plan.Stage) map[string]bool {
+	out := map[string]bool{}
+	if p == nil {
+		return out
+	}
+	add := func(other map[string]bool) { maps.Copy(out, other) }
+	if p.Source != nil {
+		for _, sub := range p.Source.Sub {
+			add(existing(sub, nil))
+		}
+	}
+	for _, have := range p.Stages {
+		if have == st {
+			break
+		}
+		switch x := have.(type) {
+		case *plan.Extend:
+			for _, set := range x.Sets {
+				out[set.Name] = true
+			}
+		case *plan.Extract:
+			for _, name := range x.Names {
+				out[name] = true
+			}
+		case *plan.Expand:
+			out[x.Field] = true
+		case *plan.Project:
+			switch x.Mode {
+			case plan.Keep:
+				kept := map[string]bool{}
+				for _, col := range x.Cols {
+					if col.Glob {
+						maps.Copy(kept, out)
+					} else {
+						kept[col.Name] = true
+					}
+				}
+				out = kept
+			case plan.Drop, plan.Rename:
+				for _, col := range x.Cols {
+					if from, ok := col.From.(*plan.Field); ok {
+						delete(out, from.Name)
+						out[col.Name] = true
+					} else if x.Mode == plan.Drop {
+						delete(out, col.Name)
+					}
+				}
+			}
+		case *plan.Aggregate:
+			if x.Scope == plan.PerGroup {
+				out = map[string]bool{}
+				for _, key := range x.Keys {
+					out[key.Name] = true
+				}
+			}
+			for _, agg := range x.Aggs {
+				out[agg.Name] = true
+			}
+		case *plan.Join:
+			add(existing(x.Right, nil))
+		case *plan.Union:
+			for _, branch := range x.Branches {
+				add(existing(branch, nil))
+			}
+		case *plan.Lookup:
+			for _, col := range x.Out {
+				out[col.Name] = true
+			}
+		}
+	}
+	return out
 }
 
 // lookNumber counts the running aggregations with keys up to x.

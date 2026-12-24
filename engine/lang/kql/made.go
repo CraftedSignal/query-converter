@@ -2,7 +2,6 @@ package kql
 
 import (
 	"maps"
-	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -16,15 +15,6 @@ import (
 type madeColumns struct {
 	names map[string]bool
 	all   bool
-}
-
-// madeBefore reports whether the query made the column name before the step
-// st of p.
-func madeBefore(p *plan.Pipeline, st plan.Stage, name string) bool {
-	r := &reader{made: map[string]bool{}, named: map[string]madeColumns{}}
-	r.defineSource(p.Source, 0)
-	r.define(p.Stages[:slices.Index(p.Stages, st)])
-	return r.isMade(name)
 }
 
 // define records the columns that stages make.

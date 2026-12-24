@@ -2,6 +2,7 @@ package kql
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -65,6 +66,13 @@ func combine(level int, items []frag) frag {
 			continue
 		}
 		add(item.at(level))
+	}
+	if level == lvlAnd {
+		// A value that is not empty is not null.
+		parts = slices.DeleteFunc(parts, func(part string) bool {
+			value, ok := strings.CutPrefix(part, "isnotnull(")
+			return ok && seen["isnotempty("+value]
+		})
 	}
 	if len(parts) == 1 {
 		return leveled(parts[0], lvlTest)
@@ -319,9 +327,24 @@ func (c *speller) noValue(e plan.Expr) frag {
 // operandFields are the fields a test reads.
 func operandFields(e plan.Expr) []plan.Expr {
 	var out []plan.Expr
-	for _, name := range plan.Reads(e) {
-		out = append(out, plan.F(name))
+	seen := map[string]bool{}
+	var walk func(plan.Expr)
+	walk = func(e plan.Expr) {
+		switch e.(type) {
+		// A member can be missing where its column is not: it is the value
+		// the test reads.
+		case *plan.Field, *plan.EventTime, *plan.Index:
+			if key := plan.DumpExpr(e); !seen[key] {
+				seen[key] = true
+				out = append(out, e)
+			}
+			return
+		}
+		for _, child := range plan.Children(e) {
+			walk(child)
+		}
 	}
+	walk(e)
 	return out
 }
 

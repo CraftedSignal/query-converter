@@ -108,7 +108,15 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 	var out []plan.Stage
 	for i := 0; i < len(stages); i++ {
 		dedup, ok := stages[i].(*plan.Dedup)
-		if !ok || dedup.N == "" {
+		if ok && p.r.placed[dedup] {
+			// The block numbers the rows of the order a sort before gave.
+			all := append(slices.Clone(out), dedup)
+			if orderBefore(all, dedup) == nil || !allPresent(all, len(out), dedup.Keys) {
+				out = append(out, p.origin(dedup.Span, plan.NotMapped, "partition"))
+				continue
+			}
+		}
+		if !ok || dedup.N == "" || p.r.placed[dedup] {
 			out = append(out, stages[i])
 			continue
 		}

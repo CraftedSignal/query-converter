@@ -12,15 +12,22 @@ import (
 // stages read so far.
 func (p *parser) lookedBack(parts [][2]int, before []plan.Stage) ([]plan.Stage, int) {
 	first := p.toks[parts[0][0]].text
-	if first != "extend" || !slices.ContainsFunc(p.toks[parts[0][0]:parts[0][1]], func(t token) bool {
-		return strings.HasPrefix(t.text, lookSeq)
-	}) {
+	has := func(prefix string) bool {
+		return slices.ContainsFunc(p.toks[parts[0][0]:parts[0][1]], func(t token) bool { return strings.HasPrefix(t.text, prefix) })
+	}
+	read := p.readLookBack
+	switch {
+	case first != "extend":
+		return nil, 0
+	case has(lookRow):
+		read = p.readFirstOfEach
+	case !has(lookSeq):
 		return nil, 0
 	}
 	notes := len(p.r.q.Notes)
 	var out []plan.Stage
 	n := 0
-	if try(func() { out, n = p.readLookBack(parts, before) }) != "" {
+	if try(func() { out, n = read(parts, before) }) != "" {
 		p.r.q.Notes = p.r.q.Notes[:notes]
 		return nil, 0
 	}
@@ -123,4 +130,51 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 		s.fail()
 	}
 	return []plan.Stage{agg}, at
+}
+
+// readFirstOfEach reads the block that firstOfEach writes after a sort: the
+// rows numbered, the partition that takes by that number, and the order
+// restored from it.
+func (p *parser) readFirstOfEach(parts [][2]int, before []plan.Stage) ([]plan.Stage, int) {
+	at := 0
+	seg := func() *parser {
+		if at >= len(parts) {
+			p.fail()
+		}
+		at++
+		return p.sub(parts[at-1][0], parts[at-1][1])
+	}
+	seg().expect("extend")
+	stages := seg().step()
+	var packed []plan.Stage
+	if _, ok := stages[0].(*plan.Extend); ok {
+		packed, stages = stages, seg().step()
+	}
+	dedup, ok := stages[0].(*plan.Dedup)
+	if !ok || dedup.N == "" {
+		p.fail()
+	}
+	if packed != nil {
+		if dedup.Keys, ok = packedKeys(packed, dedup); !ok {
+			p.fail()
+		}
+	}
+	seg().words("sort by")
+	if s := seg(); s.word() != "project-away" {
+		s.fail()
+	}
+	dedup.Span = p.span(parts[0][0], parts[at-1][1])
+	// The writer is asked for the block after a sort and after filters that
+	// give the keys a value, so that it needs no guard of its own. Whether the
+	// steps read do both is known only when the pipeline is whole
+	// (partitioned).
+	ordered := []plan.Stage{&plan.Sort{Keys: []plan.SortKey{{Value: plan.F(dedupKey)}}}}
+	for _, key := range dedup.Keys {
+		ordered = append(ordered, &plan.Filter{Cond: &plan.Not{X: &plan.IsEmpty{X: key}}})
+	}
+	if !p.isWritten(dedup, ordered, parts[:at]) {
+		p.fail()
+	}
+	p.r.placed[dedup] = true
+	return []plan.Stage{dedup}, at
 }

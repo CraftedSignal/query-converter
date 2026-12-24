@@ -160,3 +160,81 @@ func TestMadeUnderAName(t *testing.T) {
 		}
 	}
 }
+
+// The first N rows of each key are those of the order the rows had: no block
+// reads it from the sort's fields, which a step between may have given new
+// values, and the rows stay in that order.
+func TestDedupWritten(t *testing.T) {
+	for _, query := range []string{
+		`index=a | sort 0 t | eval t=x | dedup 2 h`,
+		`index=a | sort 0 t | streamstats current=f last(x) as t by k | dedup 2 h`,
+		`index=a | sort 0 -t | dedup 2 h | head 1`,
+	} {
+		text := Write(spl.Read(query)).Text
+		row := "_row1"
+		for _, want := range []string{"| extend " + row + " = row_number()", "(sort by " + row + " asc | take 2)", "| sort by " + row + " asc\n| project-away " + row} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s\nwant %q in\n%s", query, want, text)
+			}
+		}
+		if strings.Contains(text, "(sort by t ") {
+			t.Errorf("%s\nsorted by the field again:\n%s", query, text)
+		}
+		if back := Read(text); !slices.ContainsFunc(back.Root.Stages, func(st plan.Stage) bool {
+			d, ok := st.(*plan.Dedup)
+			return ok && d.N == "2"
+		}) {
+			t.Errorf("%s: not read back:\n%s", query, text)
+		}
+	}
+	for name, text := range map[string]string{
+		"the last rows of the order": "T | sort by t asc | extend _row1 = row_number() | partition hint.strategy=native by h (sort by _row1 desc | take 2) | sort by _row1 asc | project-away _row1",
+		"another order after":        "T | sort by t asc | extend _row1 = row_number() | partition hint.strategy=native by h (sort by _row1 asc | take 2) | sort by _row1 desc | project-away _row1",
+		"another numbering":          "T | sort by t asc | extend _row1 = row_number(5, h != prev(h)) | partition hint.strategy=native by h (sort by _row1 asc | take 2) | sort by _row1 asc | project-away _row1",
+	} {
+		if q := Read(text); slices.ContainsFunc(q.Root.Stages, func(st plan.Stage) bool { _, ok := st.(*plan.Dedup); return ok }) {
+			t.Errorf("%s: read as a dedup: %s", name, text)
+		}
+	}
+}
+
+// The note on a value kept where no row is before is for a column that exists
+// before the step: after a step that replaces the columns, only those it
+// lists.
+func TestKeptValueNoteAfterReplacedColumns(t *testing.T) {
+	for query, noted := range map[string]bool{
+		`index=a | stats count by h t | sort 0 t | streamstats current=f last(t) as y by h`:                false,
+		`index=a | eval y="old" | stats count by h t | sort 0 t | streamstats current=f last(t) as y by h`: false,
+		`index=a | stats count by h t | sort 0 t | streamstats current=f last(t) as count by h`:            true,
+		`index=a | table t h y | sort 0 t | streamstats current=f last(t) as y by h`:                       true,
+		`index=a | eval y="old" | fields - y | sort 0 t | streamstats current=f last(x) as y by k`:         false,
+	} {
+		notes := Write(spl.Read(query)).Notes
+		got := slices.ContainsFunc(notes, func(n plan.Note) bool {
+			return n.Code == "assumed-definition" && strings.Contains(n.Message, "current=f")
+		})
+		if got != noted {
+			t.Errorf("%s: noted %v, want %v: %v", query, got, noted, notes)
+		}
+	}
+}
+
+// A bare "null" is a name in KQL, not the missing value
+// (learn.microsoft.com/kusto/query/scalar-data-types/null-values: the null
+// value of a type T is written T(null)).
+func TestBareNullNote(t *testing.T) {
+	for query, noted := range map[string]bool{
+		`T | where score == null`:       true,
+		`T | where score == ['null']`:   false,
+		`T | where score == long(null)`: false,
+		`T | where isnull(score)`:       false,
+	} {
+		q := Read(query)
+		got := slices.ContainsFunc(q.Notes, func(n plan.Note) bool {
+			return strings.Contains(n.Message, "isnull()") && strings.Contains(n.Message, "T(null)")
+		})
+		if got != noted {
+			t.Errorf("%s: noted %v, want %v: %v", query, got, noted, q.Notes)
+		}
+	}
+}

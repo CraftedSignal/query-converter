@@ -20,7 +20,7 @@ const (
 func Read(text string) *plan.Query {
 	r := &reader{
 		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
-		lets: map[string]*plan.Let{}, made: map[string]bool{}, named: map[string]madeColumns{}, order: map[*plan.Dedup][]plan.SortKey{},
+		lets: map[string]*plan.Let{}, made: map[string]bool{}, named: map[string]madeColumns{}, order: map[*plan.Dedup][]plan.SortKey{}, placed: map[*plan.Dedup]bool{},
 		rest: -1,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
@@ -53,6 +53,8 @@ type reader struct {
 	named map[string]madeColumns
 	// order holds the sort inside the partition that a dedup was read from.
 	order map[*plan.Dedup][]plan.SortKey
+	// placed are the dedups read from the block that numbers the rows.
+	placed map[*plan.Dedup]bool
 	// failed names what made the step being read fail, when that is more
 	// precise than its command.
 	failed string

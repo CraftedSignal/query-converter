@@ -605,7 +605,8 @@ func (c *speller) dedup(x *plan.Dedup) ([]string, *emit.Cannot) {
 		if !x.KeepMissing {
 			guards = c.keyGuards(x, keys)
 		}
-		return append(guards, c.firstOfEach(x, names)...), nil
+		lines, no := c.firstOfEach(x, names)
+		return append(guards, lines...), no
 	}
 	c.w.Note(x.Span, "row-order", "KQL keeps any one row of each combination of keys, not the first one.")
 	one := "summarize take_any(*) by " + strings.Join(names, ", ")
