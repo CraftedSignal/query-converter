@@ -137,52 +137,52 @@ func (c *speller) restores(st plan.Stage) bool {
 		return false
 	}
 	stages := c.pipelineOf(st)
-	behind := stages[slices.Index(stages, st)+1:]
 	o := lastSort(stages, st, c.blocks, c.refused)
+	reader := orderReader(stages[slices.Index(stages, st)+1:])
 	if _, union := st.(*plan.Union); union && o.keys == nil && !o.blocked {
-		return c.own || takesByPlace(behind)
+		return c.own || reader == aStep
 	}
 	if o.keys == nil || o.blocked || c.refused[stages[o.at]] {
 		return false
 	}
-	return orderRead(behind)
+	// A block that was read is written again, whatever is left behind it.
+	return c.own || reader != noReader
 }
 
-// takesByPlace reports whether a step behind takes the first rows, or counts
-// them one after another, before anything sets them in another order.
-func takesByPlace(stages []plan.Stage) bool {
-	for _, st := range stages {
-		switch x := st.(type) {
-		case *plan.Limit:
-			return !x.Tail
-		case *plan.Aggregate:
-			if x.Scope != plan.PerRow {
-				return x.Scope == plan.Running
-			}
-		case *plan.Filter, *plan.Extend, *plan.Project, *plan.Extract, *plan.Lookup:
-		default:
-			return false
-		}
-	}
-	return false
-}
+// What reads the order the rows have at some place.
+type readsOrder int
 
-// orderRead reports whether a step behind, or the list of the rows, reads the
-// order the rows have.
-func orderRead(stages []plan.Stage) bool {
+const (
+	noReader readsOrder = iota // another order is set, or none matters, first
+	aStep                      // a step takes rows by their place
+	theList                    // the list of the rows shows it
+)
+
+// orderReader says what behind reads the order. A step that takes rows by
+// their place reads it, whatever sorts or groups behind that step.
+func orderReader(stages []plan.Stage) readsOrder {
 	for _, st := range stages {
 		switch x := st.(type) {
-		case *plan.Sort, *plan.Top:
-			return false
+		case *plan.Limit, *plan.Dedup:
+			return aStep
+		case *plan.Sort, *plan.Top, *plan.Sequence:
+			return noReader
 		case *plan.Aggregate:
-			if x.Scope == plan.PerGroup {
-				return slices.ContainsFunc(x.Aggs, func(a plan.Agg) bool {
-					return a.Fn == "" || a.Fn == plan.AggFirst || a.Fn == plan.AggLast || a.Fn == plan.AggList
-				})
+			switch {
+			case x.Scope == plan.Running || slices.ContainsFunc(x.Aggs, readsPlace):
+				return aStep
+			case x.Scope == plan.PerGroup:
+				return noReader
 			}
 		}
 	}
-	return true
+	return theList
+}
+
+// readsPlace reports whether the value of the aggregation depends on the order
+// of the rows.
+func readsPlace(a plan.Agg) bool {
+	return a.Fn == "" || a.Fn == plan.AggFirst || a.Fn == plan.AggLast || a.Fn == plan.AggList
 }
 
 // ordNumber counts the operators that can stand in such a block up to and
@@ -203,7 +203,7 @@ func (c *speller) ordNumber(x plan.Stage) string {
 	return strconv.Itoa(found)
 }
 
-// numbered puts the block around the text of a join or of mv-expand: inside
+// keptOrder puts the block around the text of a join or of mv-expand: inside
 // are the sort keys that stand behind the number of the row.
 func (c *speller) keptOrder(x plan.Stage, lines []string, inside ...string) []string {
 	row := lookOrd + c.ordNumber(x)
@@ -384,13 +384,18 @@ func (p *parser) copyKeys(x *plan.Join, from, to int) {
 	if !bothSides(x.Kind) {
 		return
 	}
-	on := p.span(from, to)
 	var sets []plan.Assign
+	var named map[string]bool
 	for _, key := range x.Keys {
 		name := keyCopy(key.Left)
-		if key.Left == key.Right && slices.ContainsFunc(lexChunk(p.r.q.Text, 0).toks, func(t token) bool {
-			return t.text == name && (t.kind == tIdent || t.kind == tString) && (t.start < on.Start || t.start >= on.End)
-		}) {
+		// A key of the join is a column of both sides, never a copy.
+		if key.Left != key.Right || slices.ContainsFunc(x.Keys, func(k plan.JoinKey) bool { return k.Left == name || k.Right == name }) {
+			continue
+		}
+		if named == nil {
+			named = p.namesOutside(p.span(from, to))
+		}
+		if named[name] {
 			sets = append(sets, plan.Assign{Name: name, Value: &plan.Field{Span: x.Span, Name: key.Left}})
 		}
 	}
@@ -399,6 +404,34 @@ func (p *parser) copyKeys(x *plan.Join, from, to int) {
 		p.r.copies[copied] = true
 		x.Right.Stages = append(x.Right.Stages, copied)
 	}
+}
+
+// namesOutside gives the names the query writes outside the text at on: the
+// identifiers, and the names in brackets (["k1"]). A string is not a name, nor
+// is one in a member access (a["k1"]) or in a dynamic literal.
+func (p *parser) namesOutside(on plan.Span) map[string]bool {
+	names := map[string]bool{}
+	toks := lexChunk(p.r.q.Text, 0).toks
+	depth := 0 // brackets open inside dynamic(
+	for i, t := range toks {
+		switch {
+		case depth == 0 && t.text == "dynamic" && i+1 < len(toks) && toks[i+1].text == "(":
+			depth = -1
+		case depth != 0 && t.text == "(":
+			depth = max(depth, 0) + 1
+		case depth > 0 && t.text == ")":
+			depth--
+		}
+		if t.start >= on.Start && t.start < on.End {
+			continue
+		}
+		bracketed := t.kind == tString && depth == 0 && i > 0 && i+1 < len(toks) && toks[i-1].text == "[" && toks[i+1].text == "]" &&
+			(i < 2 || toks[i-2].end != toks[i-1].start || toks[i-2].kind != tIdent && toks[i-2].text != ")" && toks[i-2].text != "]")
+		if t.kind == tIdent || bracketed {
+			names[t.text] = true
+		}
+	}
+	return names
 }
 
 // clashingCopies takes back a copy of a key where a column of its name is
@@ -434,14 +467,34 @@ func (p *parser) clashingCopies(pipeline *plan.Pipeline) {
 			}
 			x.Right.Stages = kept
 		}
-		p.stepColumns(st, made, 0)
+		p.leftColumns(st, made, 0)
 	}
 }
 
-// sourceColumns adds the columns the source of a pipeline is known to have
-// made: those of the table a let binds, or of the inputs of a union.
+// leftColumns is stepColumns for a step on the way to the left side of a
+// join: a column it reads is there.
+func (p *parser) leftColumns(st plan.Stage, made map[string]bool, depth int) {
+	reads := plan.StageReads(st)
+	for _, e := range plan.StageExprs(st) {
+		reads = append(reads, plan.Reads(e)...)
+	}
+	for _, name := range reads {
+		made[name] = true
+	}
+	p.stepColumns(st, made, depth)
+}
+
+// sourceColumns adds the columns the source of a pipeline is known to have:
+// those of rows written in the query, of the table a let binds, or of the
+// inputs of a union.
 func (p *parser) sourceColumns(source *plan.Source, made map[string]bool, depth int) {
 	if source == nil || depth >= maxTableDepth {
+		return
+	}
+	if source.Kind == plan.SourceRows {
+		for _, name := range source.Names {
+			made[name] = true
+		}
 		return
 	}
 	inputs := slices.Clone(source.Sub)
@@ -461,7 +514,7 @@ func (p *parser) addColumns(pipeline *plan.Pipeline, made map[string]bool, depth
 	own := map[string]bool{}
 	p.sourceColumns(pipeline.Source, own, depth)
 	for _, st := range pipeline.Stages {
-		p.stepColumns(st, own, depth)
+		p.leftColumns(st, own, depth)
 	}
 	maps.Copy(made, own)
 }

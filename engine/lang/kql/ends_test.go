@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craftedsignal/query-converter/engine/lang/kql"
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
@@ -135,10 +136,29 @@ func TestJoinKeyCopy(t *testing.T) {
 		{`A | ` + clash, nil, nil},
 		{`A | join kind=inner (B | project k) on k | join kind=inner (C | project m) on m | project k1, m1`,
 			[]string{"project keep [k] | extend k1=$k}", "project keep [m] | extend m1=$m}"}, nil},
+		// A key is a column of both sides: its name is never that of a copy.
+		{`T | join kind=inner (U) on k, k1 | project k, k1, v`, nil, nil},
+		{`T | join kind=inner (U) on k, k1 | where k1 == "x"`, nil, nil},
+		// The columns of rows written in the query are made by it.
+		{`datatable(k:string, k1:string)["a","b"] | join kind=inner (U | project k, v) on k | project k, k1`,
+			nil, []string{`join kind=inner (U | project k, v) on k`}},
+		{`print k="a", k1="b" | join kind=inner (U | project k, v) on k | project k, k1`,
+			nil, []string{`join kind=inner (U | project k, v) on k`}},
+		// A name read on the left before the join is a column there, until a
+		// step drops it.
+		{`T | where k1 == "x" | join kind=inner (U | project k, v) on k | project k, k1`,
+			nil, []string{`join kind=inner (U | project k, v) on k`}},
+		{`T | where k1 == "x" | project k | join kind=inner (U | project k, v) on k | project k, k1`,
+			[]string{"project keep [k, v] | extend k1=$k}"}, nil},
+		// A string is not a name; a name in brackets is one.
+		{`T | join kind=inner (U | project k, v) on k | where msg == "k1"`, nil, nil},
+		{`T | join kind=inner (U | project k, v) on k | where msg in (dynamic(["k1"]))`, nil, nil},
+		{`T | join kind=inner (U | project k, v) on k | where ["k1"] == "a"`,
+			[]string{"project keep [k, v] | extend k1=$k}"}, nil},
 	} {
 		q := translate.Read(plan.KQL, c.query)
 		dump := plan.Dump(q)
-		made := strings.Count(dump, "k1=") + strings.Count(dump, "m1=")
+		made := strings.Count(dump, "k1=$") + strings.Count(dump, "m1=$") // columns set, not the keys of a join
 		if made != len(c.copies) {
 			t.Errorf("%s: %d columns k1, m1, want %d\n%s", c.query, made, len(c.copies), dump)
 		}
@@ -161,5 +181,55 @@ func TestJoinKeyCopy(t *testing.T) {
 	back := translate.Translate(plan.SPL, plan.KQL, copied, nil)
 	if strings.Contains(back.Text, "extend k1") || back.Agreement != translate.Same {
 		t.Errorf("%q %s\n%s", back.Agreement, back.Difference, back.Text)
+	}
+}
+
+// A step behind that takes rows by their place reads the order, whatever sorts
+// or groups behind it: Splunk's head is "the first N number of specified
+// results in search order", and of Kusto's take "There is no guarantee which
+// records are returned, unless the source data is sorted".
+func TestOrderTakenBeforeItEnds(t *testing.T) {
+	const join, items = `index=a | sort 0 c | join k [search index=z | fields k v]`, `index=a | sort 0 c | mvexpand m`
+	joined := []string{"| extend _ord1 = row_number()", "| join ", "| sort by _ord1 asc", "| project-away _ord1"}
+	expanded := []string{"| extend _ord1 = row_number()", "| mv-expand with_itemindex=_item1 m", "| sort by _ord1 asc, _item1 asc", "| project-away _ord1, _item1"}
+	appended := []string{"| extend _side1 = 0, _ord1 = row_number()", "_side1 = 1", "| sort by _side1 asc, _ord1 asc", "| project-away _side1, _ord1"}
+	for _, c := range []struct {
+		query       string
+		block, then []string
+	}{
+		{join + ` | head 2 | sort 0 v`, joined, []string{"| take 2", "| sort by v asc"}},
+		{join + ` | head 5 | stats count by v`, joined, []string{"| take 5", "summarize count = count() by v"}},
+		{items + ` | head 2 | stats count by m`, expanded, []string{"| take 2", "summarize count = count() by m"}},
+		{items + ` | streamstats count | stats sum(count) by m`, expanded, []string{"row_number()", "summarize"}},
+		{join + ` | streamstats count | sort 0 - count | head 1`, joined, []string{"row_number()", "count desc"}},
+		{`index=a | sort 0 c | append [search index=z] | head 3 | stats count by v`, appended, []string{"| take 3", "summarize count = count() by v"}},
+		{`index=a | sort 0 c | append [search index=z] | head 2 | sort 0 v`, appended, []string{"| take 2", "| sort by v asc"}},
+		// The step that would read the order is not written: the result still
+		// reads back as itself.
+		{items + ` | eventstats first(v) as f by u | sort 0 v`, expanded, []string{"NOT TRANSLATED (spl, not-mapped, fn:first)", "| sort by v asc"}},
+	} {
+		out := translate.Translate(plan.SPL, plan.KQL, c.query, nil)
+		if out.SelfCheck != "" || out.Agreement == translate.Differs {
+			t.Errorf("%s: self-check %q, agreement %q %s\n%s", c.query, out.SelfCheck, out.Agreement, out.Difference, out.Text)
+		}
+		wantInOrder(t, c.query, out.Text, slices.Concat(c.block, c.then))
+	}
+}
+
+// All items of one row have its sort keys: a sort by the reversed keys would
+// pick any of them as the last.
+func TestTailBehindExpandIsNotATop(t *testing.T) {
+	const text = `index=a | sort 0 c | mvexpand m | tail 2`
+	q := &plan.Query{Lang: plan.SPL, Text: text, Root: &plan.Pipeline{
+		Source: &plan.Source{Kind: plan.SourceNone},
+		Stages: []plan.Stage{
+			&plan.Sort{Span: plan.Span{Start: 10, End: 18}, Keys: []plan.SortKey{{Value: plan.F("c")}}},
+			&plan.Expand{Span: plan.Span{Start: 21, End: 31}, Field: "m"},
+			&plan.Limit{Span: plan.Span{Start: 34, End: 40}, N: "2", Tail: true},
+		},
+	}}
+	out := kql.Write(q)
+	if !strings.Contains(out.Text, "NOT TRANSLATED (spl, not-mapped, tail)") || strings.Contains(out.Text, "top ") || strings.Contains(out.Text, "take ") {
+		t.Errorf("%s", out.Text)
 	}
 }
