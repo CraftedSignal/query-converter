@@ -881,6 +881,11 @@ func (c *canon) assignments(x *Extend) []Stage {
 func (c *canon) add(stages []Stage, st Stage) []Stage {
 	switch x := st.(type) {
 	case *Filter:
+		// The tests of one filter all read the rows the filter gets: where
+		// one of them may read the rows around, they stay one test.
+		if callsUnknown(x) {
+			return c.place(stages, x.Cond)
+		}
 		for _, item := range conjuncts(x.Cond) {
 			stages = c.place(stages, item)
 		}
@@ -919,23 +924,18 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 			return stages
 		}
 	case *Limit:
-		// A list of columns and an assignment keep every row: a limit after
-		// one is the limit before it. Not where the step calls a function
-		// the plan does not know, which may read the rows around.
-		if n := len(stages); n > 0 {
-			switch last := stages[n-1].(type) {
-			case *Project, *Extend:
-				if !callsUnknown(last) {
-					return append(c.add(stages[:n-1:n-1], x), last)
-				}
-			}
-		}
 		// The first rows in an order are any rows where no order was asked.
-		for c.loose.Unordered && !x.Tail && len(stages) > 0 {
-			if _, ok := stages[len(stages)-1].(*Sort); !ok {
+		// The order is the last sort before the limit, with only column
+		// steps between (shaped).
+		for c.loose.Unordered && !x.Tail {
+			at := shaped(stages)
+			if at == 0 {
 				break
 			}
-			stages = stages[:len(stages)-1]
+			if _, ok := stages[at-1].(*Sort); !ok {
+				break
+			}
+			stages = append(stages[:at-1:at-1], stages[at:]...)
 		}
 		// A limit of as many groups as the target lists at most is no limit.
 		if c.loose.GroupLimit && !x.Tail && atLeast(x.N, MostGroups) && endsInGroups(stages) {
@@ -958,7 +958,14 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 			}
 		}
 	case *Project:
+		if rest, limit, ok := beforeLimit(stages, x); ok {
+			return c.add(c.add(rest, x), limit)
+		}
 		return listFirst(c.columns(stages, x))
+	case *Extend:
+		if rest, limit, ok := beforeLimit(stages, x); ok {
+			return c.add(c.add(rest, x), limit)
+		}
 	case *Join:
 		// A row without a key finds no match: where the join needs one, a
 		// step right before it that leaves one row for every key says the
@@ -982,6 +989,42 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 		}
 	}
 	return append(stages, st)
+}
+
+// beforeLimit takes the limit off the end of the steps when a column step
+// follows it. A list of columns and an assignment keep every row and work
+// row by row: after a limit they say what they say before it, and the
+// canonical form has them before, where the list stands next to the sort or
+// the aggregation it lists. Not a step that calls a function the plan does
+// not know, which may read the rows around.
+func beforeLimit(stages []Stage, column Stage) (rest []Stage, limit Stage, ok bool) {
+	n := len(stages)
+	if n == 0 || callsUnknown(column) {
+		return nil, nil, false
+	}
+	if limit, ok := stages[n-1].(*Limit); ok {
+		return stages[: n-1 : n-1], limit, true
+	}
+	return nil, nil, false
+}
+
+// shaped returns where the column steps at the end of the steps begin: the
+// lists of columns and the assignments that only shape the rows the step
+// before them gives. A step that calls a function the plan does not know is
+// none of them.
+func shaped(stages []Stage) int {
+	at := len(stages)
+	for at > 0 {
+		switch stages[at-1].(type) {
+		case *Project, *Extend:
+			if !callsUnknown(stages[at-1]) {
+				at--
+				continue
+			}
+		}
+		break
+	}
+	return at
 }
 
 // listFirst puts a list of plain columns before the sort it follows, when it
@@ -1128,11 +1171,27 @@ func (c *canon) columns(stages []Stage, x *Project) []Stage {
 // keeps the same rows, in the one filter of that place. A test keeps the same
 // rows before a step that works row by row and sets nothing the test reads
 // (Commutes), and before or after another test.
+//
+// Not a test that calls a function the plan does not know: it may read the
+// rows around (prev, next), and a test before it changes which rows those
+// are. Such a test stays where it is, in a filter of its own. A plain test
+// after it is one test with it (the function still reads the rows that
+// reach it), and moves no further.
 func (c *canon) place(stages []Stage, item Expr) []Stage {
 	probe := &Filter{Cond: item}
+	if callsUnknown(probe) {
+		if value, ok := truth(item); ok && value {
+			return stages
+		}
+		return append(stages, probe)
+	}
 	i := len(stages)
 	for ; i > 0; i-- {
-		if _, ok := stages[i-1].(*Filter); ok {
+		if at, ok := stages[i-1].(*Filter); ok {
+			if callsUnknown(at) {
+				i--
+				break
+			}
 			continue
 		}
 		if !rowByRow(stages[i-1]) || !Commutes(probe, stages[i-1:i]) {
@@ -2537,6 +2596,11 @@ func callsUnknown(st Stage) bool {
 // sort already: the last step that orders them is that sort, and only limits
 // and tests follow it.
 func sortedBy(stages []Stage, order *Sort) bool {
+	// A key that a function the plan does not know computes may read the
+	// order the rows are in: sorting by it again computes other keys.
+	if callsUnknown(order) {
+		return false
+	}
 	for i := len(stages) - 1; i >= 0; i-- {
 		switch x := stages[i].(type) {
 		case *Limit, *Filter:

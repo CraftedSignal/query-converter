@@ -572,8 +572,11 @@ func underAny(read string, columns map[string]bool) bool {
 // Commutes reports whether a filter that follows the skipped stages keeps the
 // same rows when it runs before them: none of them may change the set of rows
 // beyond row-by-row effects, and none may define a field the filter reads, or
-// the column of a member it reads (Under). A skipped Filter always commutes.
-// A filter that calls a function the plan does not know never does.
+// the column of a member it reads (Under). A skipped Filter always commutes
+// here: the canonical form keeps a test behind a filter that calls a function
+// the plan does not know itself (canon.place), and a writer asks this for a
+// test whose filter before it is carried. A filter that calls such a
+// function never commutes.
 func Commutes(f *Filter, skipped []Stage) bool {
 	reads := map[string]bool{}
 	for _, name := range Reads(f.Cond) {
