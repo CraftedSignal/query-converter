@@ -64,14 +64,16 @@ const differenceRunes = 400
 // group leaves every row right. An order that a query does not state is not
 // part of what it asks for (a reader states the order of its language
 // wherever a step reads it: a limit, a dedup, a running value), so the
-// result may sort rows that its source leaves in no order
-// (plan.CanonBoth). And the field one side reads as the time of the event
-// is that field on the other side too: a language without a field of its
-// own for it is written with the source's name (Query.TimeField), which its
-// reader takes for any other field.
+// result may list in an order the rows that its source lists in none; and
+// where the rows of the source's language have no order of their own (KQL,
+// unordered), it may also say which rows a step takes that the source lets
+// take any (plan.CanonBoth). And the field one side reads as the time of
+// the event is that field on the other side too: a language without a field
+// of its own for it is written with the source's name (Query.TimeField),
+// which its reader takes for any other field.
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
-	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
+	loose := plan.Loose{Empty: q.Lang == plan.KQL || back.Lang == plan.KQL, Nulls: !placesNulls(source), AnyRow: takesAnyRow(source), AnyOrder: unordered(q.Lang), Unordered: unordered(q.Lang) && !ordered(source) && limits(source)}
 	if back.TimeField != "" {
 		plan.Finish(source, back.TimeField)
 	}
@@ -224,21 +226,6 @@ func firstDifference(want, got string) string {
 	return ""
 }
 
-// copied returns a deep copy of q: its bindings and every pipeline in it.
-func copied(q *plan.Query) *plan.Query {
-	same := func(e plan.Expr) plan.Expr { return e }
-	out := *q
-	out.Root = plan.MapPipeline(q.Root, same)
-	out.Lets = make([]*plan.Let, len(q.Lets))
-	for i, let := range q.Lets {
-		l := *let
-		l.Value = plan.Map(let.Value, same)
-		l.Table = plan.MapPipeline(let.Table, same)
-		out.Lets[i] = &l
-	}
-	return &out
-}
-
 // without returns a copy of q without the parts that are carried as text: a
 // binding nothing could put in place (and with it the data of a query that
 // starts from it), a step, one condition of a filter, a data source the model
@@ -277,7 +264,7 @@ func without(q *plan.Query, carried []plan.Carried) *plan.Query {
 		return false
 	}
 	held := func(span plan.Span) bool { return at(span, false, false) }
-	out := copied(plan.InlineLets(q).Query)
+	out := plan.Copy(plan.InlineLets(q).Query)
 	var lets []*plan.Let
 	gone := map[string]bool{}
 	for _, let := range out.Lets {
@@ -339,7 +326,7 @@ func conditions(e plan.Expr) []plan.Expr {
 // native returns a copy of q, a plan read from translated text, without the
 // carried parts its reader decoded.
 func native(q *plan.Query) *plan.Query {
-	out := copied(q)
+	out := plan.Copy(q)
 	var lets []*plan.Let
 	for _, let := range out.Lets {
 		if let.Opaque == nil || !let.Opaque.Carrier {

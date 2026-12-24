@@ -147,6 +147,21 @@ func Map(e Expr, fn func(Expr) Expr) Expr {
 	return fn(e)
 }
 
+// Copy returns a deep copy of q: its bindings and every pipeline in it.
+func Copy(q *Query) *Query {
+	same := func(e Expr) Expr { return e }
+	out := *q
+	out.Root = MapPipeline(q.Root, same)
+	out.Lets = make([]*Let, len(q.Lets))
+	for i, let := range q.Lets {
+		l := *let
+		l.Value = Map(let.Value, same)
+		l.Table = MapPipeline(let.Table, same)
+		out.Lets[i] = &l
+	}
+	return &out
+}
+
 // MapPipeline copies p with every expression in it, at any depth, mapped by fn.
 func MapPipeline(p *Pipeline, fn func(Expr) Expr) *Pipeline {
 	if p == nil {

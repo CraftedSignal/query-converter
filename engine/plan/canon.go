@@ -28,6 +28,10 @@ type Loose struct {
 	// Order: where rows without a sort key go, and whether the values a step
 	// assigns see each other (notes "row-order" and "assignment-order").
 	Order bool
+	// AnyOrder: the language of the source gives its rows no order of their
+	// own (KQL), so a step of the source that reads an order the source
+	// does not state takes any rows. See CanonBoth.
+	AnyOrder bool
 	// GroupLimit: the target lists no more than MostGroups groups (note
 	// "group-limit"): a limit of that many groups or more is no limit.
 	GroupLimit bool
@@ -144,143 +148,207 @@ func Canon(q *Query, loose Loose) string { return Dump(canonical(q, loose)) }
 // to be the same query: Canon of each, with one more thing the same. The
 // result may state an order of rows that its source does not ask for.
 //
-// A step that reads its rows in no stated order takes any of them: a reader
-// states the order of its language wherever a step reads it. So a result
-// that sorts its rows where no order is stated returns one of the answers
-// that the same result without the sort allows. Where the two forms differ,
-// such a sort of the result is left out, one at a time, and the form is made
-// again: if the source is the same query as what is left, the result returns
-// what the source asks for. The other way round stays a difference (a result
-// that does not sort where its source does), and so does a sort that
-// replaces an order stated before it.
+// A sort that nothing reads but the list of the rows gives that list one of
+// the orders its source leaves open. A sort that a step reads (a dedup, a
+// limit, a running value, the values of a group in row order) says which
+// rows that step takes, and the result may say so only where the source
+// takes any rows there: where the language of the source gives its rows no
+// order of their own (Loose.AnyOrder). A source in another language that
+// states no order before such a step has the order of its language there (a
+// reader states it wherever it can name it), and the rows of that order are
+// not known to be the rows of the result's.
 //
-// A sort directly before a limit is never left out. Which rows a limit keeps
-// is the one thing a reader must not leave open, and a source that limits
-// its rows in no order says so itself (Loose.Unordered).
+// Where the two forms differ, sorts of the result are left out of the plan
+// as it was read, and the form is made of what is left: if the source is
+// the same query as that, the result returns what the source asks for. A
+// sort stays where an order stated before it may still hold (it then
+// replaces an order, it does not add one). The other way round is a
+// difference: a result that does not sort where its source does.
 //
 // When the forms stay different, got is the form of the result as it stands.
 func CanonBoth(source, result *Query, asked, loose Loose) (want, got string) {
-	target, form := canonical(source, asked), canonical(result, loose)
-	want, got = Dump(target), Dump(form)
-	eased := got
-	for rounds := len(sorts(form)); want != eased && rounds > 0; rounds-- {
-		if !unasked(target, form) {
-			break
-		}
-		form = canonical(form, loose)
-		eased = Dump(form)
+	want, got = Canon(source, asked), Canon(result, loose)
+	if want == got {
+		return want, got
 	}
-	if want == eased {
-		return want, eased
+	in := InlineLets(result).Query
+	places := sortPlaces(in)
+	// A source that states no order anywhere has none that a sort of the
+	// result could replace.
+	stated := sorting(Pipelines(source))
+	for _, chosen := range choices(len(places)) {
+		if spared := withoutSorts(in, places, chosen, stated, loose.AnyOrder); spared != nil && Canon(spared, loose) == want {
+			return want, want
+		}
 	}
 	return want, got
 }
 
-// sorts returns the sorts of every pipeline of q.
-func sorts(q *Query) []*Sort {
-	var out []*Sort
-	for _, p := range Pipelines(q) {
-		for _, st := range p.Stages {
-			if sort, ok := st.(*Sort); ok {
-				out = append(out, sort)
+// sortPlace is the place of a sort in a query: its pipeline, counted as
+// Pipelines lists them, and its step in that pipeline.
+type sortPlace struct{ pipeline, stage int }
+
+// sortPlaces returns the places of the sorts of q.
+func sortPlaces(q *Query) []sortPlace {
+	var out []sortPlace
+	for n, p := range Pipelines(q) {
+		for i, st := range p.Stages {
+			if _, ok := st.(*Sort); ok {
+				out = append(out, sortPlace{n, i})
 			}
 		}
 	}
 	return out
 }
 
-// unasked leaves out of got, a canonical form, one sort that want, the
-// canonical form it is compared with, does not have at its place, and
-// reports whether it did. The pipelines inside a step come before the
-// pipeline of the step, so that a step differs only by what stands beside it.
-func unasked(want, got *Query) bool {
-	w, g := Pipelines(want), Pipelines(got)
-	if len(w) != len(g) {
-		return false
-	}
-	for n := len(g) - 1; n >= 0; n-- {
-		if unsorted(w[n], g[n]) {
-			return true
+// mostSortsTried bounds the sorts of which every combination is tried.
+const mostSortsTried = 6
+
+// choices returns the sets of n sorts to leave out, each as the list of the
+// sorts in it: every set of up to mostSortsTried sorts, and of more only all
+// of them and each one alone.
+func choices(n int) [][]int {
+	var out [][]int
+	if n > mostSortsTried {
+		all := make([]int, n)
+		for i := range all {
+			all[i] = i
+			out = append(out, []int{i})
 		}
+		return append(out, all)
 	}
-	return false
+	for set := 1; set < 1<<n; set++ {
+		var chosen []int
+		for i := 0; i < n; i++ {
+			if set&(1<<i) != 0 {
+				chosen = append(chosen, i)
+			}
+		}
+		out = append(out, chosen)
+	}
+	return out
 }
 
-// unsorted leaves out the first sort of got, from the step in which got
-// stops being want, that want does not have from there on. It leaves a sort
-// where an order stated before may still hold (the sort then replaces an
-// order, it does not add one) and directly before a limit.
-func unsorted(want, got *Pipeline) bool {
-	at := 0
-	for at < len(want.Stages) && at < len(got.Stages) && DumpStage(want.Stages[at]) == DumpStage(got.Stages[at]) {
-		at++
+// withoutSorts returns a copy of q without the chosen of its sorts, or nil
+// when one of them may not be left out: the source states an order somewhere
+// (stated) and one may be stated before the sort, or a step reads its order
+// and the source has an order of its own (anyOrder says it has none).
+func withoutSorts(q *Query, places []sortPlace, chosen []int, stated, anyOrder bool) *Query {
+	out := Copy(q)
+	pipelines := Pipelines(out)
+	// From the last step of a pipeline to the first, so that the steps
+	// before keep their numbers.
+	for n := len(chosen) - 1; n >= 0; n-- {
+		at := places[chosen[n]]
+		p := pipelines[at.pipeline]
+		p.Stages = slices.Delete(p.Stages, at.stage, at.stage+1)
 	}
-	asked := map[string]bool{}
-	for _, st := range want.Stages[min(at, len(want.Stages)):] {
-		if _, ok := st.(*Sort); ok {
-			asked[DumpStage(st)] = true
+	left := map[int]int{}
+	for _, n := range chosen {
+		at := places[n]
+		p := pipelines[at.pipeline]
+		stage := at.stage - left[at.pipeline]
+		left[at.pipeline]++
+		if stated && orderStated(out, p, stage) {
+			return nil
+		}
+		if !anyOrder && (p != out.Root || readsOrder(p.Stages[stage:])) {
+			return nil
 		}
 	}
-	for i := at; i < len(got.Stages); i++ {
-		if _, ok := got.Stages[i].(*Sort); !ok || asked[DumpStage(got.Stages[i])] {
-			continue
-		}
-		if orderedBefore(got, i) || limitedNext(got.Stages[i+1:]) {
-			continue
-		}
-		got.Stages = slices.Delete(slices.Clone(got.Stages), i, i+1)
-		return true
-	}
-	return false
+	return out
 }
 
-// orderedBefore reports whether an order of rows may hold before step at of
-// p: a sort or the last rows of something, with no aggregation after it (the
-// groups of an aggregation come in no stated order), or rows that the
-// pipeline takes from other pipelines that sort.
-func orderedBefore(p *Pipeline, at int) bool {
+// orderStated reports whether an order of rows may be stated where step at
+// of p stands: by a step before it, with no step between that ends the order
+// (the groups of an aggregation and the matches of a sequence come in no
+// stated order), or by another pipeline that its rows come from (the source,
+// a branch, the other side of a join, a binding still in place).
+func orderStated(q *Query, p *Pipeline, at int) bool {
 	for i := at - 1; i >= 0; i-- {
-		switch x := p.Stages[i].(type) {
-		case *Aggregate:
-			return false
-		case *Sort, *Top:
+		st := p.Stages[i]
+		if orders(st) {
 			return true
-		case *Limit:
-			if x.Tail {
+		}
+		switch x := st.(type) {
+		case *Sequence:
+			return false
+		case *Aggregate:
+			if x.Scope == PerGroup {
+				return false
+			}
+		}
+		for _, sub := range SubPipelines(st) {
+			if sorting(Pipelines(&Query{Root: sub})) {
 				return true
 			}
 		}
 	}
-	if p.Source == nil {
+	// The rows the pipeline starts from: its source, or a binding that is
+	// still in place.
+	return sorting(Pipelines(&Query{Lets: q.Lets, Root: &Pipeline{Source: p.Source}}))
+}
+
+// orders reports whether a step may state an order of rows: a sort, the
+// first rows of one, and a step of a kind that is not known to keep the
+// order its rows come in or to end it.
+func orders(st Stage) bool {
+	switch st.(type) {
+	case *Filter, *Extend, *Project, *Extract, *Expand, *Lookup, *Dedup, *Limit, *Join, *Union, *Aggregate, *Sequence:
 		return false
 	}
-	from := &Query{Root: &Pipeline{Source: p.Source}}
-	for _, sub := range Pipelines(from)[1:] {
-		for _, st := range sub.Stages {
-			switch x := st.(type) {
-			case *Sort, *Top:
-				return true
-			case *Limit:
-				if x.Tail {
-					return true
-				}
-			}
+	return true
+}
+
+// sorting reports whether a step of one of the pipelines may state an order.
+func sorting(pipelines []*Pipeline) bool {
+	for _, p := range pipelines {
+		if slices.ContainsFunc(p.Stages, orders) {
+			return true
 		}
 	}
 	return false
 }
 
-// limitedNext reports whether the first of the steps that does more than
-// handle rows one by one is a limit.
-func limitedNext(stages []Stage) bool {
+// readsOrder reports whether one of the steps reads the order its rows come
+// in, before a step states another order or ends it. The list of the rows at
+// the end reads no order that anything asks for. A sort states an order by
+// its keys alone: the order among rows that are equal in them is no part of
+// it, on either side. A step of a kind that is not known here may read the
+// order.
+func readsOrder(stages []Stage) bool {
 	for _, st := range stages {
-		switch st.(type) {
-		case *Filter, *Extend, *Project:
-			continue
-		case *Limit:
+		switch x := st.(type) {
+		case *Sort, *Top:
+			return false
+		case *Filter, *Extend, *Project, *Extract, *Expand, *Lookup:
+			// A function the plan does not know may read the rows around.
+			if readsWholeRow(st) {
+				return true
+			}
+		case *Aggregate:
+			if x.Scope == Running || inRowOrder(x) {
+				return true
+			}
+			if x.Scope == PerGroup {
+				return false
+			}
+		default:
 			return true
 		}
-		return false
+	}
+	return false
+}
+
+// inRowOrder reports whether an aggregation computes a value from the order
+// of the rows of a group: its first or last row, its values one after
+// another, or a function the plan does not know.
+func inRowOrder(x *Aggregate) bool {
+	for _, a := range x.Aggs {
+		switch a.Fn {
+		case AggFirst, AggLast, AggList, "":
+			return true
+		}
 	}
 	return false
 }

@@ -793,6 +793,41 @@ func TestAgree(t *testing.T) {
 		{name: "a result may list its rows in an order of its own where the source states none", source: plan.SPL, query: `search a=1`, target: plan.KQL, text: "T\n| where a == 1\n| sort by b asc", want: Same},
 		{name: "a result may not list its rows in another order than the source states", source: plan.KQL, query: "T | where a == 1 | sort by b asc", target: plan.KQL, text: "T\n| where a == 1\n| sort by b desc", want: Differs},
 		{name: "a result that sorts before it limits keeps other rows than a source that only limits", source: plan.SPL, query: `search a=1 | head 5`, target: plan.KQL, text: "T\n| where a == 1\n| sort by b asc\n| take 5", want: Differs},
+		// A count beside every row keeps the rows in the order of x: the
+		// result lists them by y.
+		{name: "an order holds through a value every row gets, and a second sort replaces it", source: plan.SPL, query: `index=a | sort 0 x | eventstats count by k`, target: plan.SPL, text: `index=a | sort 0 x | eventstats count by k | sort 0 y`, want: Differs},
+		{name: "an order holds through a running count, and a second sort replaces it", source: plan.SPL, query: `index=a | sort 0 x | streamstats count as n`, target: plan.SPL, text: `index=a | sort 0 x | streamstats count as n | sort 0 y`, want: Differs},
+		// Splunk on append: the rows of the subsearch come after the rows
+		// of the search, here in the order of x. The result lists every
+		// row by y.
+		{name: "the order of appended rows is not replaced by a sort of all rows", source: plan.SPL, query: `index=a | append [search index=b | sort 0 x]`, target: plan.SPL, text: `index=a | append [search index=b | sort 0 x] | sort 0 y`, want: Differs},
+		// With no event in a and six in b, the source keeps the first five
+		// that the subsearch returns and the result the five with the
+		// smallest x.
+		{name: "five rows after appended rows, and after appended rows that are sorted", source: plan.SPL, query: `index=a | append [search index=b] | head 5`, target: plan.SPL, text: `index=a | append [search index=b | sort 0 x] | head 5`, want: Differs},
+		// Splunk on join: "only the first row from the subsearch that
+		// matches" is joined. Two rows of b with one k: the subsearch as it
+		// is returns one of them first, sorted by x descending it returns
+		// the one with the greater x first.
+		{name: "the first match of a subsearch, and of a subsearch that is sorted", source: plan.SPL, query: `index=a | join k [search index=b]`, target: plan.SPL, text: `index=a | join k [search index=b | sort 0 - x]`, want: Differs},
+		// Groups (a, 2) and (b, 2): the source keeps the one stats returns
+		// first, the result the one with the greater k.
+		{name: "one row per count as stats returns them, and after a sort", source: plan.SPL, query: `index=a | stats count by k | dedup count`, target: plan.SPL, text: `index=a | stats count by k | sort 0 - k | dedup count`, want: Differs},
+		{name: "one row per count and five of them, and the same after a sort", source: plan.SPL, query: `index=a | stats count by k | dedup count | head 5`, target: plan.SPL, text: `index=a | stats count by k | sort 0 - k | dedup count | head 5`, want: Differs},
+		{name: "groups numbered as stats returns them, and after a sort", source: plan.SPL, query: `index=a | stats count by k | streamstats count as n`, target: plan.SPL, text: `index=a | stats count by k | sort 0 count | streamstats count as n`, want: Differs},
+		{name: "one row per key of appended rows, and after a sort", source: plan.SPL, query: `index=a | append [search index=b] | dedup k`, target: plan.SPL, text: `index=a | append [search index=b] | sort 0 x | dedup k`, want: Differs},
+		// Nothing reads the order of the groups but the list of them.
+		{name: "groups in no stated order, and listed by their count", source: plan.SPL, query: `index=a | stats count by k`, target: plan.SPL, text: `index=a | stats count by k | sort 0 - count`, want: Same},
+		// Kusto: the output of summarize is in no order, whatever order
+		// arg_max looked for its row in. Listing the groups by x is one
+		// order of them.
+		{name: "the latest row of every key, and those rows listed by a field", source: plan.KQL, query: `T | summarize arg_max(t, *) by k`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | sort by x`, want: Same},
+		// row_cumsum adds up in the order of x and keeps the rows in it.
+		{name: "a running sum in a stated order, and a second sort", source: plan.KQL, query: `T | sort by x | extend r = row_cumsum(y)`, target: plan.KQL, text: `T | sort by x | extend r = row_cumsum(y) | sort by z`, want: Differs},
+		// Kusto on take_any: "Arbitrarily chooses one record for each
+		// group"; on take: no guarantee which records are returned. A text
+		// that says which is one of the answers.
+		{name: "any row of every key and any five of them, and the same after a sort", source: plan.KQL, query: `T | summarize take_any(*) by k | take 5`, target: plan.KQL, text: `T | sort by x | summarize take_any(*) by k | take 5`, want: Same},
 		{name: "five events in search order are not any five", source: plan.SPL, query: `search a=1 | head 5`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "five entries in the log's order are not any five", source: plan.LEQL, query: `where(a = 1) limit(5)`, target: plan.EQL, text: "any where a == 1\n| head 5", want: Differs},
 		{name: "any five rows are not any four", source: plan.KQL, query: `T | where a == 1 | take 5`, target: plan.EQL, text: "any where a == 1\n| head 4", want: Differs},
