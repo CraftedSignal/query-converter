@@ -406,13 +406,20 @@ func testsInOrder(q *plan.Query) string {
 // must be complete (nothing lossy carried), must read back to the same plan,
 // and must write to the same text again.
 //
+// The writer is given what the driver gives it: no writer is handed the end
+// of an order (plan.OrderKept). So the plan it has to give back is that one,
+// and the ends are compared apart, as the driver compares them: the written
+// text may end or keep an order only where no step reads it (plan.Canon). A
+// lookup written as a join ends an order in Kusto; a limit behind it would
+// take other rows.
+//
 // The same plan allows one difference: a writer may write the tests of one
 // filter as several commands in a row, in an order of its own (SPL writes
 // the tests that ignore letter case with search and the others with where).
 // Tests in a row are one condition, whatever their order (testsInOrder).
 func FixedPoint(t *testing.T, lang string, read func(string) *plan.Query, write func(*plan.Query) plan.Result) {
 	t.Helper()
-	var checked, carried, changed, unstable int
+	var checked, carried, changed, reordered, unstable int
 	report := func(count int, format string, args ...any) {
 		if count <= 8 {
 			t.Errorf(format, args...)
@@ -427,7 +434,7 @@ func FixedPoint(t *testing.T, lang string, read func(string) *plan.Query, write 
 			continue
 		}
 		checked++
-		first := write(q)
+		first := write(plan.OrderKept(q))
 		if first.Lossy() || first.Text == "" {
 			carried++
 			what := ""
@@ -441,15 +448,21 @@ func FixedPoint(t *testing.T, lang string, read func(string) *plan.Query, write 
 			continue
 		}
 		back := read(first.Text)
-		if got, want := plan.Dump(back), plan.Dump(q); got != want && testsInOrder(back) != testsInOrder(q) {
+		given, again := plan.OrderKept(q), plan.OrderKept(back)
+		if got, want := plan.Dump(again), plan.Dump(given); got != want && testsInOrder(again) != testsInOrder(given) {
 			changed++
 			report(changed, "written text reads back to another plan\n query: %s\n written: %s\n plan of the query:\n%s plan of the written text:\n%s", short(text), short(first.Text), want, got)
 			continue
 		}
-		if second := write(back); second.Text != first.Text {
+		if got, want := plan.Canon(back, plan.Loose{}), plan.Canon(q, plan.Loose{}); got != want {
+			reordered++
+			report(reordered, "written text keeps or ends an order that a step reads where the query does not\n query: %s\n written: %s\n form of the query:\n%s form of the written text:\n%s", short(text), short(first.Text), want, got)
+			continue
+		}
+		if second := write(again); second.Text != first.Text {
 			unstable++
 			report(unstable, "writing is not stable\n first:  %s\n second: %s", short(first.Text), short(second.Text))
 		}
 	}
-	t.Logf("fixed point %s: %d queries checked, %d not written completely, %d read back differently, %d unstable", lang, checked, carried, changed, unstable)
+	t.Logf("fixed point %s: %d queries checked, %d not written completely, %d read back differently, %d with another order, %d unstable", lang, checked, carried, changed, reordered, unstable)
 }
