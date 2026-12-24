@@ -508,6 +508,28 @@ func TestCanonBetweenLanguages(t *testing.T) {
 		{"a sum of some rows: by a condition, or by a value that is missing in the others", one(where(AggSum, a, F("n"))), one(agg(AggSum, orNothing(a, F("n")))), Loose{}, true},
 		{"rows counted by a condition, or by a value that is missing in the others", one(where(AggCount, a)), one(agg(AggCount, orNothing(a, one3))), Loose{}, true},
 
+		// A search of the whole event reads every column, the count too: a
+		// group whose count is 5 matches "5", the key alone does not.
+		{"a count that a search of the whole event reads is not dropped by a list of the keys",
+			one(by(false, k), keep(&Match{Kind: Contains, X: &AnyField{}, Pattern: Str("5")}), columns(Col{Name: "k"})),
+			one(distinct(false, k), keep(&Match{Kind: Contains, X: &AnyField{}, Pattern: Str("5")})), Loose{}, false},
+		{"a count that a search of the whole event reads is not dropped by a list after a limit",
+			one(by(false, k), keep(&Match{Kind: Contains, X: &AnyField{}, Pattern: Str("5")}), &Limit{N: "5"}, columns(Col{Name: "k"})),
+			one(distinct(false, k), keep(&Match{Kind: Contains, X: &AnyField{}, Pattern: Str("5")}), &Limit{N: "5"}), Loose{}, false},
+		{"a count that a test with a function the plan does not know may read is not dropped by a list of the keys",
+			one(by(false, k), keep(&Match{Kind: Contains, X: &Call{Native: "pack_all"}, Pattern: Str("5")}), columns(Col{Name: "k"})),
+			one(distinct(false, k), keep(&Match{Kind: Contains, X: &Call{Native: "pack_all"}, Pattern: Str("5")})), Loose{}, false},
+		{"a count that a function the plan does not know may read is not dropped by a list of the keys",
+			one(by(false, k), assign("p", &Call{Native: "pack_all"}), columns(Col{Name: "k"}, Col{Name: "p"})),
+			one(distinct(false, k), assign("p", &Call{Native: "pack_all"}), columns(Col{Name: "k"}, Col{Name: "p"})), Loose{}, false},
+		{"a count that a sort before the limit reads is not dropped by a list of the keys",
+			one(by(false, k), &Sort{Keys: []SortKey{{Value: F("n")}}}, &Limit{N: "5"}, columns(Col{Name: "k"})),
+			one(distinct(false, k), &Limit{N: "5"}), Loose{}, false},
+		{"a sort does not move before a list that drops its key",
+			one(&Sort{Keys: []SortKey{{Value: F("t")}}}, drop("t")), one(drop("t"), &Sort{Keys: []SortKey{{Value: F("t")}}}), Loose{}, false},
+		{"a sort does not move before a list that computes its key",
+			one(&Sort{Keys: []SortKey{{Value: F("t")}}}, columns(Col{Name: "t", From: F("u")}, Col{Name: "x"})),
+			one(columns(Col{Name: "t", From: F("u")}, Col{Name: "x"}), &Sort{Keys: []SortKey{{Value: F("t")}}}), Loose{}, false},
 		{"rows without a key kept after a limit, or the keys filled after it",
 			one(&Limit{N: "100"}, by(true, k, j)), one(&Limit{N: "100"}, fill("k", ""), fill("j", ""), by(false, k, j)), Loose{}, true},
 		// A test that the grouping makes needless is no step: but before a

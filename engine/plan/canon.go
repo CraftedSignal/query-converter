@@ -1070,9 +1070,14 @@ func (c *canon) columns(stages []Stage, x *Project) []Stage {
 	for _, col := range x.Cols {
 		listed[col.Name] = true
 	}
-	// used are the results a step between still reads.
+	// used are the results a step between still reads. A step that reads
+	// the whole row reads them all: a search of every field, a part kept as
+	// text, a function the plan does not know.
 	used := map[string]bool{}
 	for _, st := range stages[at+1:] {
+		if readsWholeRow(st) {
+			return append(stages, x)
+		}
 		MapStage(st, func(e Expr) Expr {
 			for _, name := range Reads(e) {
 				used[name] = true
@@ -2546,6 +2551,22 @@ scan:
 		}
 	}
 	return out
+}
+
+// readsWholeRow reports whether a step may read every column of its rows,
+// whatever names it reads: it searches the whole event, holds a part kept
+// as text, or calls a function the plan has no name for.
+func readsWholeRow(st Stage) bool {
+	whole := callsUnknown(st)
+	for _, e := range StageExprs(st) {
+		Walk(e, func(x Expr) {
+			switch x.(type) {
+			case *AnyField, *OpaqueExpr:
+				whole = true
+			}
+		})
+	}
+	return whole
 }
 
 // callsUnknown reports whether a step calls a function the plan has no name
