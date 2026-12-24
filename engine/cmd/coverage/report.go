@@ -60,6 +60,10 @@ type tally struct {
 	Native      int            `json:"nativeSteps"`
 	// Lossy counts conversions that carry at least one part with a lossy reason.
 	Lossy int `json:"lossyCarried"`
+	// Unread counts the ones of them in which every lossy part is one the
+	// reader could not read: a source that is no query of its language, or a
+	// gap of the reader.
+	Unread int `json:"lossyUnreadableOnly"`
 	// Agreement counts the tier-two results with text by grade and by
 	// whether the text, read back by the target's reader, is the same query
 	// as the source: translate.Same, translate.Differs or notCompared. A run
@@ -233,7 +237,7 @@ func (s *summary) add(j job, got result) {
 			pairs[name] = pair
 		}
 
-		lossy := false
+		lossy, unread := false, true
 		kinds := map[carriedKey]bool{}
 		shown := map[string]bool{}
 		for _, part := range response.Carried {
@@ -248,6 +252,7 @@ func (s *summary) add(j job, got result) {
 			// step is carried is a consequence, never the blocker.
 			if part.What != emit.AfterCarried {
 				kinds[carriedKey{reason: part.Reason, what: part.What}] = true
+				unread = unread && plan.Reason(part.Reason) == plan.Unreadable
 			}
 			key := carriedKey{part.Reason, part.What, part.Language}
 			if carried[j.target] == nil {
@@ -388,6 +393,9 @@ func (s *summary) add(j job, got result) {
 			}
 			if lossy {
 				t.Lossy++
+				if unread {
+					t.Unread++
+				}
 			}
 			if selfChecked {
 				t.SelfChecks++
@@ -735,6 +743,8 @@ func (r *report) print(w io.Writer) {
 		fmt.Fprintf(w, "  %s with a lossy part:   %s (%d of %d); not exact or notes: %s; bar under %.0f%%: %s\n",
 			name, percent(t.Lossy, t.Conversions), t.Lossy, t.Conversions,
 			percent(t.Conversions-translated, t.Conversions), 100*releaseBar, verdict)
+		fmt.Fprintf(w, "    of these, with only parts the reader could not read: %d; the others: %s (%d of %d)\n",
+			t.Unread, percent(t.Lossy-t.Unread, t.Conversions), t.Lossy-t.Unread, t.Conversions)
 	}
 
 	fmt.Fprintf(w, "\n3. Carried parts with a lossy reason, by target (top %d; count of parts)\n", topCarried)
