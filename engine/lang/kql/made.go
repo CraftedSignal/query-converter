@@ -1,6 +1,8 @@
 package kql
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -10,9 +12,28 @@ import (
 // column it is part of the name. Which columns a step makes is what
 // plan.Defines says, the rule the comparison of plans uses too.
 
+// madeColumns are the columns made up to an "as" step.
+type madeColumns struct {
+	names map[string]bool
+	all   bool
+}
+
+// madeBefore reports whether the query made the column name before the step
+// st of p.
+func madeBefore(p *plan.Pipeline, st plan.Stage, name string) bool {
+	r := &reader{made: map[string]bool{}, named: map[string]madeColumns{}}
+	r.defineSource(p.Source, 0)
+	r.define(p.Stages[:slices.Index(p.Stages, st)])
+	return r.isMade(name)
+}
+
 // define records the columns that stages make.
 func (r *reader) define(stages []plan.Stage) {
 	for _, st := range stages {
+		if name, ok := asName(st); ok {
+			// "as" passes the columns on under a name.
+			r.named[name] = madeColumns{maps.Clone(r.made), r.madeAll}
+		}
 		names, all := plan.Defines(st)
 		r.madeAll = r.madeAll || all
 		for _, name := range names {
@@ -37,6 +58,11 @@ func (r *reader) defineSource(s *plan.Source, depth int) {
 	for _, branch := range s.Sub {
 		r.defineSource(branch.Source, depth+1)
 		r.define(branch.Stages)
+	}
+	for _, name := range s.Names {
+		under := r.named[name]
+		r.madeAll = r.madeAll || under.all
+		maps.Copy(r.made, under.names)
 	}
 	if s.Kind != plan.SourceLet || len(s.Names) != 1 {
 		return

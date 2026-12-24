@@ -124,11 +124,12 @@ func asName(st plan.Stage) (string, bool) {
 	if !ok || o.What != "as" || o.Lang != plan.KQL {
 		return "", false
 	}
+	// The name is the last word, after any hints.
 	words := strings.Fields(o.Text)
-	if len(words) != 2 || words[0] != "as" {
+	if len(words) < 2 || words[0] != "as" {
 		return "", false
 	}
-	return words[1], true
+	return words[len(words)-1], true
 }
 
 func constantKey(st plan.Stage) bool {

@@ -12,16 +12,9 @@ import (
 // stages read so far.
 func (p *parser) lookedBack(parts [][2]int, before []plan.Stage) ([]plan.Stage, int) {
 	first := p.toks[parts[0][0]].text
-	if first != "sort" && first != "extend" {
-		return nil, 0
-	}
-	numbered := false
-	for _, part := range parts[:min(2, len(parts))] {
-		for i := part[0]; i < part[1]; i++ {
-			numbered = numbered || strings.HasPrefix(p.toks[i].text, lookSeq)
-		}
-	}
-	if !numbered {
+	if first != "extend" || !slices.ContainsFunc(p.toks[parts[0][0]:parts[0][1]], func(t token) bool {
+		return strings.HasPrefix(t.text, lookSeq)
+	}) {
 		return nil, 0
 	}
 	notes := len(p.r.q.Notes)
@@ -43,12 +36,11 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 		at++
 		return p.sub(parts[at-1][0], parts[at-1][1])
 	}
-	var out []plan.Stage
-	var lead []plan.SortKey
+	// The rows are numbered and set in the order of the keys: the comparison
+	// with what the writer writes checks both steps.
+	seg().expect("extend")
 	s := seg()
 	if s.accept("sort") {
-		s.expect("by")
-		lead = s.sortKeys()
 		s = seg()
 	}
 
@@ -121,26 +113,14 @@ func (p *parser) readLookBack(parts [][2]int, before []plan.Stage) ([]plan.Stage
 	if len(agg.Aggs) == 0 || len(agg.Aggs) != len(values) || all == (agg.Window == rowBefore) {
 		s.fail()
 	}
+	seg().words("sort by")
 	s = seg()
 	if s.word() != "project-away" {
 		s.fail()
 	}
-	s = seg()
-	s.words("sort by")
-	after := s.sortKeys()
-
-	// A sort before the block that is not the order after it is the block's
-	// own; one that is the same was a step of the source.
-	start := 0
-	if lead != nil && plan.DumpStage(&plan.Sort{Keys: lead}) == plan.DumpStage(&plan.Sort{Keys: after}) {
-		out = append(out, &plan.Sort{Span: p.span(parts[0][0], parts[0][1]), Keys: lead})
-		before = append(slices.Clone(before), out...)
-		start = 1
-	}
-	agg.Span = p.span(parts[start][0], parts[at-1][1])
-	sorted := sortBefore(append(slices.Clone(before), agg), agg)
-	if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: after}) || !p.isWritten(agg, before, parts[start:at]) {
+	agg.Span = p.span(parts[0][0], parts[at-1][1])
+	if !p.isWritten(agg, before, parts[:at]) {
 		s.fail()
 	}
-	return append(out, agg), at
+	return []plan.Stage{agg}, at
 }

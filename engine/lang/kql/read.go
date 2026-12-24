@@ -20,7 +20,7 @@ const (
 func Read(text string) *plan.Query {
 	r := &reader{
 		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
-		lets: map[string]*plan.Let{}, made: map[string]bool{}, order: map[*plan.Dedup][]plan.SortKey{},
+		lets: map[string]*plan.Let{}, made: map[string]bool{}, named: map[string]madeColumns{}, order: map[*plan.Dedup][]plan.SortKey{},
 		rest: -1,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
@@ -49,6 +49,8 @@ type reader struct {
 	made map[string]bool
 	// madeAll: a step may have made any column (plan.Defines).
 	madeAll bool
+	// named are the columns made before each "as" step.
+	named map[string]madeColumns
 	// order holds the sort inside the partition that a dedup was read from.
 	order map[*plan.Dedup][]plan.SortKey
 	// failed names what made the step being read fail, when that is more

@@ -28,8 +28,7 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	if !x.SkipCurrent || x.Window != "" && x.Window != rowBefore || x.Window == "" && x.AcrossKeys || len(x.Aggs) == 0 {
 		return refuse()
 	}
-	order := sortBefore(c.w.Query().Root.Stages, x)
-	if len(order) == 0 || c.takesLookName() {
+	if len(sortBefore(c.w.Query().Root.Stages, x)) == 0 || c.takesLookName() {
 		// Which row is before which is not said.
 		return refuse()
 	}
@@ -48,12 +47,13 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	name := lookStream + step
 	seq := func(n int) string { return lookSeq + step + "_" + strconv.Itoa(n+1) }
 
-	// The rows of a key stand together, in the order they had.
-	var lines []string
-	sorted := "sort by " + c.sortKeys(order)
-	contiguous := x.AcrossKeys || leadsWith(order, x.Keys)
-	if !contiguous {
-		lines = append(lines, "sort by "+strings.Join(keys, " asc, ")+" asc, "+c.sortKeys(order))
+	// The rows are numbered in the order they have: the block restores it by
+	// that number, not by the fields of the sort before, which an output may
+	// take the name of. The rows of a key stand together.
+	position := lookSeq + step + "_0"
+	lines := []string{"extend " + position + " = row_number()"}
+	if !x.AcrossKeys {
+		lines = append(lines, "sort by "+strings.Join(keys, " asc, ")+" asc, "+position+" asc")
 	}
 
 	// The values go into columns of the block's own and then into their
@@ -97,7 +97,9 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	// has a size limit of 5 GB for each node (materialize function).
 	lines = append(lines, "extend "+strings.Join(numbers, ", "), "as hint.materialized=true "+name)
 	lines = append(lines, lookups...)
-	return append(lines, "extend "+strings.Join(sets, ", "), "project-away "+strings.Join(append(seqs, looks...), ", "), sorted), nil
+	c.noteKeptValue(x)
+	drop := append([]string{position}, append(seqs, looks...)...)
+	return append(lines, "extend "+strings.Join(sets, ", "), "sort by "+position+" asc", "project-away "+strings.Join(drop, ", ")), nil
 }
 
 // lookup1 looks up, for a row numbered n, the columns of the row numbered
@@ -123,6 +125,23 @@ func (c *speller) takesLookName() bool {
 	return taken
 }
 
+// noteKeptValue says what is not known of a value of another language's
+// "rows before": what a column that had a value holds where no row is before.
+func (c *speller) noteKeptValue(x *plan.Aggregate) {
+	if c.own {
+		return
+	}
+	var kept []string
+	for _, a := range x.Aggs {
+		if madeBefore(c.w.Query().Root, x, a.Name) {
+			kept = append(kept, a.Name)
+		}
+	}
+	if len(kept) > 0 {
+		c.w.Note(x.Span, "assumed-definition", "Where no row before gives a value, %s is left empty; whether streamstats current=f then keeps the value the field already had is not said by its documentation.", strings.Join(kept, ", "))
+	}
+}
+
 // lookNumber counts the running aggregations with keys up to x.
 func (c *speller) lookNumber(x *plan.Aggregate) string {
 	n, found := 0, 0
@@ -134,21 +153,4 @@ func (c *speller) lookNumber(x *plan.Aggregate) string {
 		}
 	})
 	return strconv.Itoa(found)
-}
-
-// leadsWith reports whether the order starts with the keys, so that the rows
-// of one key stand together.
-func leadsWith(order []plan.SortKey, keys []plan.Key) bool {
-	if len(order) < len(keys) {
-		return false
-	}
-	for _, key := range keys {
-		if !slices.ContainsFunc(order[:len(keys)], func(s plan.SortKey) bool {
-			f, ok := s.Value.(*plan.Field)
-			return ok && f.Name == key.Name
-		}) {
-			return false
-		}
-	}
-	return true
 }

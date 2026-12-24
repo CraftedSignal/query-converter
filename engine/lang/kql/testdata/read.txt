@@ -1596,7 +1596,7 @@ source named [T] origin source kql "T"
 opaque not-mapped kql partition "partition hint.strategy=native by k (sort by b desc | take 4)"
 
 @@ case: a lookup of the row before by key and row number is the value of the last row before that has it (learn.microsoft.com/kusto/query/row-cumsum-function, lookup-operator)
-T | sort by k asc, t asc | extend _seq1_1 = row_cumsum(toint(isnotempty(x)), k != prev(k)) - toint(isnotempty(x)) | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) and isnotempty(x) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x) on k, _seq1_1 | extend p = _look1_1 | project-away _seq1_1, _look1_1 | sort by k asc, t asc
+T | sort by k asc, t asc | extend _seq1_0 = row_number() | sort by k asc, _seq1_0 asc | extend _seq1_1 = row_cumsum(toint(isnotempty(x)), k != prev(k)) - toint(isnotempty(x)) | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) and isnotempty(x) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x) on k, _seq1_1 | extend p = _look1_1 | sort by _seq1_0 asc | project-away _seq1_0, _seq1_1, _look1_1
 @@ plan
 kql
 source named [T] origin source kql "T"
@@ -1604,7 +1604,7 @@ sort [$k asc nulls-first, $t asc nulls-first]
 aggregate running before by [k] [p=last($x)]
 
 @@ case: by row number restarting with the key it is the row before of the same key; a sort the block needs for itself is not a step (learn.microsoft.com/kusto/query/row-number-function)
-T | sort by t asc | sort by k asc, t asc | extend _seq1_1 = row_number(1, k != prev(k)) | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x, _look1_2 = y) on k, _seq1_1 | extend p = _look1_1, q = _look1_2 | project-away _seq1_1, _look1_1, _look1_2 | sort by t asc
+T | sort by t asc | extend _seq1_0 = row_number() | sort by k asc, _seq1_0 asc | extend _seq1_1 = row_number(1, k != prev(k)) | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x, _look1_2 = y) on k, _seq1_1 | extend p = _look1_1, q = _look1_2 | sort by _seq1_0 asc | project-away _seq1_0, _seq1_1, _look1_1, _look1_2
 @@ plan
 kql
 source named [T] origin source kql "T"
@@ -1612,7 +1612,7 @@ sort [$t asc nulls-first]
 aggregate running window=1 before by [k] [p=last($x), q=last($y)]
 
 @@ case: by the row number over all rows it is the row before where its key is the same
-T | sort by t asc | extend _seq1_1 = row_number() | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x) on k, _seq1_1 | extend p = _look1_1 | project-away _seq1_1, _look1_1 | sort by t asc
+T | sort by t asc | extend _seq1_0 = row_number() | extend _seq1_1 = row_number() | as hint.materialized=true _stream1 | lookup kind=leftouter (_stream1 | where isnotempty(k) | project k, _seq1_1 = _seq1_1 + 1, _look1_1 = x) on k, _seq1_1 | extend p = _look1_1 | sort by _seq1_0 asc | project-away _seq1_0, _seq1_1, _look1_1
 @@ plan
 kql
 source named [T] origin source kql "T"
