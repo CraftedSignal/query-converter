@@ -1188,7 +1188,25 @@ func (c *canon) add(stages []Stage, st Stage) []Stage {
 			}
 		}
 	case *Project:
+		// A list of plain columns after an assignment of one of them from
+		// columns the list keeps is the list first and the assignment after
+		// it: a column step stands as late as it can, an assignment last.
+		if n := len(stages); n > 0 {
+			if set, ok := stages[n-1].(*Extend); ok && setsKept(x, set) {
+				return c.add(c.add(stages[:n-1:n-1], unset(x, set)), set)
+			}
+		}
 		return c.columns(stages, x)
+	case *Extend:
+		// A column that an assignment sets without reading it is none the
+		// list of columns before it has to keep.
+		if n := len(stages); n > 0 {
+			if list, ok := stages[n-1].(*Project); ok && plainKeep(list) && !readsWholeRow(x) {
+				if rest := unset(list, x); len(rest.Cols) > 0 && len(rest.Cols) < len(list.Cols) {
+					return append(c.add(stages[:n-1:n-1], rest), st)
+				}
+			}
+		}
 	case *Join:
 		// A row without a key finds no match: where the join needs one, a
 		// step right before it that leaves one row for every key says the
@@ -1234,6 +1252,64 @@ func keepsKeys(list *Project, order *Sort) bool {
 		}
 	}
 	return true
+}
+
+// plainKeep reports whether a step keeps a list of columns as they are, none
+// computed and none named by a pattern.
+func plainKeep(list *Project) bool {
+	if list.Mode != Keep {
+		return false
+	}
+	for _, col := range list.Cols {
+		if col.From != nil || col.Glob {
+			return false
+		}
+	}
+	return true
+}
+
+// setsKept reports whether an assignment before a list of plain columns sets
+// columns the list keeps, from columns the list keeps: it then computes the
+// same values after the list. Not an assignment that may read the whole row
+// or the rows around, or one with a query of its own.
+func setsKept(list *Project, x *Extend) bool {
+	if !plainKeep(list) || readsWholeRow(x) || len(SubPipelines(x)) > 0 {
+		return false
+	}
+	for _, set := range x.Sets {
+		if !keeps(list, set.Name) {
+			return false
+		}
+		for _, name := range Reads(set.Value) {
+			if !slices.ContainsFunc(list.Cols, func(col Col) bool { return Under(name, col.Name) }) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// unset returns a list of plain columns without the ones an assignment after
+// it sets and does not read: the list keeps nothing of them.
+func unset(list *Project, x *Extend) *Project {
+	read := map[string]bool{}
+	for _, set := range x.Sets {
+		for _, name := range Reads(set.Value) {
+			for _, col := range list.Cols {
+				if Under(name, col.Name) {
+					read[col.Name] = true
+				}
+			}
+		}
+	}
+	out := *list
+	out.Cols = nil
+	for _, col := range list.Cols {
+		if read[col.Name] || !slices.ContainsFunc(x.Sets, func(set Assign) bool { return set.Name == col.Name }) {
+			out.Cols = append(out.Cols, col)
+		}
+	}
+	return &out
 }
 
 // columns appends a list of columns in its one form.

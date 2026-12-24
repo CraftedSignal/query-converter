@@ -508,6 +508,41 @@ func TestCanonBetweenLanguages(t *testing.T) {
 		{"a sum of some rows: by a condition, or by a value that is missing in the others", one(where(AggSum, a, F("n"))), one(agg(AggSum, orNothing(a, F("n")))), Loose{}, true},
 		{"rows counted by a condition, or by a value that is missing in the others", one(where(AggCount, a)), one(agg(AggCount, orNothing(a, one3))), Loose{}, true},
 
+		// A list of columns and then a copy of one of them, or one list with
+		// the copy in it (LEQL select(a, b, a as x)): the same columns with
+		// the same values.
+		{"a list of columns and then a copy of one of them, or one list with the copy in it",
+			one(columns(Col{Name: "a"}, Col{Name: "b"}), assign("x", F("a"))),
+			one(columns(Col{Name: "a"}, Col{Name: "b"}, Col{Name: "x", From: F("a")})), Loose{}, true},
+		{"a list of columns and then two copies, or one list with both",
+			one(columns(Col{Name: "a"}, Col{Name: "b"}), assign("x", F("a")), assign("y", F("b"))),
+			one(columns(Col{Name: "a"}, Col{Name: "b"}, Col{Name: "x", From: F("a")}, Col{Name: "y", From: F("b")})), Loose{}, true},
+		{"a list of columns and then a value computed from one of them, or one list with it",
+			one(columns(Col{Name: "a"}), assign("x", lower(F("a")))),
+			one(columns(Col{Name: "a"}, Col{Name: "x", From: lower(F("a"))})), Loose{}, true},
+		// After the list b is gone: the copy has no value. In one list the
+		// copy is made from b as it was.
+		{"a copy of a column the list dropped is not the copy made in the list",
+			one(columns(Col{Name: "a"}), assign("x", F("b"))),
+			one(columns(Col{Name: "a"}, Col{Name: "x", From: F("b")})), Loose{}, false},
+		// The copy overwrites a kept column either way.
+		{"a kept column overwritten after the list, or computed in it",
+			one(columns(Col{Name: "a"}, Col{Name: "x"}), assign("x", F("a"))),
+			one(columns(Col{Name: "a"}, Col{Name: "x", From: F("a")})), Loose{}, true},
+		// The keys of a grouping filled after a list of columns that keeps
+		// them (Splunk: table k j | fillnull value="" k j | stats count by k
+		// j): the rows without a key are kept, as with the fill before the
+		// list.
+		{"rows without a key kept after a list of columns, or the keys filled after the list",
+			one(columns(Col{Name: "k"}, Col{Name: "j"}), by(true, k, j)),
+			one(columns(Col{Name: "k"}, Col{Name: "j"}), fill("k", ""), fill("j", ""), by(false, k, j)), Loose{}, true},
+		{"the keys filled before a list of columns that keeps them, or after it",
+			one(fill("k", ""), fill("j", ""), columns(Col{Name: "k"}, Col{Name: "j"}), by(false, k, j)),
+			one(columns(Col{Name: "k"}, Col{Name: "j"}), fill("k", ""), fill("j", ""), by(false, k, j)), Loose{}, true},
+		// Without the fill the grouping leaves the rows without a key out.
+		{"the keys filled after a list of columns are not the keys as they are",
+			one(columns(Col{Name: "k"}, Col{Name: "j"}), by(false, k, j)),
+			one(columns(Col{Name: "k"}, Col{Name: "j"}), fill("k", ""), fill("j", ""), by(false, k, j)), Loose{}, false},
 		// A search of the whole event reads every column, the count too: a
 		// group whose count is 5 matches "5", the key alone does not.
 		{"a count that a search of the whole event reads is not dropped by a list of the keys",
