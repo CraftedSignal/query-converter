@@ -46,10 +46,11 @@ func joinConditions(items []condition) string {
 			once = append(once, item)
 		}
 	}
-	// "Has text" says "has a value" too, and reads back alone.
+	// A test that only a value can pass says "has a value" too, and reads back
+	// alone.
 	once = slices.DeleteFunc(once, func(item condition) bool {
 		name, presence := strings.CutSuffix(item.text, "/")
-		return presence && slices.Contains(once, condition{text: name + ` != ""`})
+		return presence && slices.ContainsFunc(once, func(other condition) bool { return !other.or && needsValue(other.text, name) })
 	})
 	texts := make([]string, len(once))
 	for i, item := range once {
@@ -64,7 +65,7 @@ func joinConditions(items []condition) string {
 // filter writes the conditions of one filter step, one per part of its AND.
 func (out *writer) filter(f *plan.Filter) ([]condition, *emit.Cannot) {
 	out.at = out.stage(f)
-	cond := out.spellable(plan.Simplify(plan.Map(f.Cond, memberFields)))
+	cond := out.spellable(plan.Simplify(plan.Map(f.Cond, out.memberFields)))
 	items := []plan.Expr{cond}
 	if and, ok := cond.(*plan.And); ok {
 		items = and.Items
@@ -725,10 +726,13 @@ func (out *writer) looseKeys(cond plan.Expr) ([]condition, bool) {
 	return []condition{{text: a + "==" + b + ", " + wrapLoose}}, true
 }
 
-// memberFields reads a member of a field of the entry as the key LEQL names it
-// by.
-func memberFields(e plan.Expr) plan.Expr {
+// memberFields reads a member of a field of the entry, or of the JSON a stored
+// field holds, as the key LEQL names it by.
+func (out *writer) memberFields(e plan.Expr) plan.Expr {
 	if x, ok := e.(*plan.Index); ok {
+		if f, ok := out.w.StoredMember(x); ok {
+			return f
+		}
 		if name, ok := member(x); ok {
 			return &plan.Field{Span: x.Span, Name: name}
 		}
@@ -757,4 +761,11 @@ func member(x *plan.Index) (string, bool) {
 		return "", false
 	}
 	return base + "." + key.Text, true
+}
+
+// needsValue reports a written test of the key name that no entry without the
+// key passes: every comparison but a negated one, and "has text".
+func needsValue(test, name string) bool {
+	rest, ok := strings.CutPrefix(test, name+" ")
+	return ok && (!strings.HasPrefix(rest, "!") || rest == `!= ""`)
 }

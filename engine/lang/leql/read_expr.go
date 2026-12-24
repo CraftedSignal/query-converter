@@ -118,7 +118,45 @@ func expression(text string, toks []token) (plan.Expr, error) {
 	if err != nil || p.pos != len(p.toks) || len(toks) == 0 {
 		return nil, errSyntax
 	}
-	return anyText(plan.Simplify(truth.T)), nil
+	return plan.Map(anyText(plan.Simplify(truth.T)), itemByPosition), nil
+}
+
+// itemByPosition reads a numbered segment of a key as the array item at that
+// position: key.0 is the first item of key (Rapid7 components page).
+func itemByPosition(e plan.Expr) plan.Expr {
+	f, ok := e.(*plan.Field)
+	if !ok {
+		return e
+	}
+	parts := strings.Split(f.Name, ".")
+	var out plan.Expr
+	from := 0
+	for i := 1; i < len(parts); i++ {
+		if !integerRe.MatchString(parts[i]) || parts[i][0] == '-' || parts[i][0] == '+' {
+			continue
+		}
+		out = underKey(out, f, strings.Join(parts[from:i], "."))
+		out = &plan.Index{Span: f.Span, X: out, Key: &plan.Lit{Span: f.Span, Kind: plan.Int, Text: parts[i]}}
+		from = i + 1
+	}
+	if out == nil {
+		return f
+	}
+	if from < len(parts) {
+		out = underKey(out, f, strings.Join(parts[from:], "."))
+	}
+	return out
+}
+
+// underKey is the field named name, or the member of that name of an item.
+func underKey(of plan.Expr, f *plan.Field, name string) plan.Expr {
+	if of == nil {
+		return &plan.Field{Span: f.Span, Name: name, Optional: f.Optional}
+	}
+	if name == "" {
+		return of
+	}
+	return &plan.Index{Span: f.Span, X: of, Key: &plan.Lit{Span: f.Span, Kind: plan.String, Text: name}}
 }
 
 func (p *parser) or() (plan.Truth, error) {

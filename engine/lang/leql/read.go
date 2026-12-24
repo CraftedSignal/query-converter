@@ -237,7 +237,7 @@ func loosen(e plan.Expr) (plan.Expr, bool) {
 	case *plan.Not:
 		// Nothing says what a negated key comparison does under loose.
 		if cmp, ok := x.X.(*plan.Cmp); ok {
-			if _, keys := cmp.R.(*plan.Field); keys {
+			if isKey(cmp.R) {
 				return nil, false
 			}
 		}
@@ -256,8 +256,8 @@ func loosen(e plan.Expr) (plan.Expr, bool) {
 		}
 		return &plan.Or{Span: x.Span, Items: items}, true
 	case *plan.Cmp:
-		if other, ok := x.R.(*plan.Field); ok && x.Op == plan.Eq {
-			return &plan.Match{Span: x.Span, Kind: plan.Contains, X: x.L, Pattern: other, CI: true}, true
+		if isKey(x.R) && x.Op == plan.Eq {
+			return &plan.Match{Span: x.Span, Kind: plan.Contains, X: x.L, Pattern: x.R, CI: true}, true
 		}
 		lit, ok := x.R.(*plan.Lit)
 		if !ok || x.Op != plan.Eq || lit.Kind != plan.String || lit.Text == "" {
@@ -458,6 +458,12 @@ func (r *reader) tail(segs []segment) []plan.Stage {
 				c.stages = []plan.Stage{st}
 			}
 		case clLimit:
+			if grouped(agg) && allGroups(s) {
+				r.q.Notes = append(r.q.Notes, plan.Notef(plan.Span{Start: s.start, End: s.end}, noteGroupLimit,
+					"LEQL lists at most 10,000 groups for a key; limit(10000) is read as all of them."))
+				coverWith(clauses, s.end)
+				break
+			}
 			var st *plan.Limit
 			if st, err = r.parser(s.inner).limit(agg); err == nil {
 				st.Span = plan.Span{Start: s.start, End: s.end}
@@ -569,6 +575,9 @@ func (r *reader) aggregatePart(a *plan.Aggregate, s segment) error {
 // having, sort and limit act on the slices in a way the model does not say:
 // those keep the whole aggregation as text. segs is in execution order.
 func (r *reader) timeBin(segs []segment) *plan.Key {
+	if slices.ContainsFunc(segs, func(s segment) bool { return s.name == clGroupby }) {
+		segs = slices.DeleteFunc(slices.Clone(segs), func(s segment) bool { return s.name == clLimit && allGroups(s) })
+	}
 	n := len(segs)
 	if n < 2 {
 		return nil
@@ -604,4 +613,33 @@ func hasList(toks []token) bool {
 		}
 	}
 	return false
+}
+
+// isKey reports a value that the text of a key reads into.
+func isKey(e plan.Expr) bool {
+	switch e.(type) {
+	case *plan.Field, *plan.Index:
+		return true
+	}
+	return false
+}
+
+// coverWith makes the last step read so far own the text up to end: a clause
+// that is no step of its own says something about that step.
+func coverWith(clauses []tailClause, end int) {
+	for i := len(clauses) - 1; i >= 0; i-- {
+		if len(clauses[i].stages) == 0 {
+			continue
+		}
+		switch x := clauses[i].stages[len(clauses[i].stages)-1].(type) {
+		case *plan.Aggregate:
+			x.End = max(x.End, end)
+		case *plan.Filter:
+			x.End = max(x.End, end)
+		case *plan.Sort:
+			x.End = max(x.End, end)
+		}
+		clauses[i].seg.end = max(clauses[i].seg.end, end)
+		return
+	}
 }

@@ -28,6 +28,9 @@ func TestReadNotes(t *testing.T) {
 		{`where(user=admin, loose)`, nil},
 		{`where(user IN ["adm", "root"])`, nil},
 		{`calculate(count)`, nil},
+		// The reading of the maximum says where it comes from.
+		{`groupby(a) limit(10000)`, []string{"group-limit"}},
+		{`where(a=1) limit(10000)`, nil},
 	} {
 		var got []string
 		for _, n := range Read(c.query).Notes {
@@ -35,6 +38,18 @@ func TestReadNotes(t *testing.T) {
 		}
 		if !slices.Equal(got, c.notes) {
 			t.Errorf("%s: notes %v, want %v", c.query, got, c.notes)
+		}
+	}
+}
+
+// LEQL's own text is written back as it was read.
+func TestOwnLimit(t *testing.T) {
+	for query, want := range map[string]string{
+		`groupby(a) calculate(count) limit(10000)`: `groupby(a) calculate(count) limit(10000)`,
+		`groupby(a) calculate(count)`:              `groupby(a) calculate(count)`,
+	} {
+		if got := Write(Read(query)).Text; got != want {
+			t.Errorf("%s: got %s, want %s", query, got, want)
 		}
 	}
 }

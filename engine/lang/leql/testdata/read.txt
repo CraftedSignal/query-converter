@@ -817,3 +817,47 @@ where(a=/^(?:(?s).{101,})$/)
 leql
 source none
 filter (ge len($a) 101)
+
+@@ case: a numbered segment of a key is an array item (Rapid7 components page: key.0 = value)
+where(key.0="x")
+@@ plan
+leql
+source none
+filter (eq (index $key 0) "x")
+
+@@ case: items inside items, and a segment that only starts with a digit is a name
+where(a.1.b="x" AND c.2.d="y" AND version.1a="z")
+@@ plan
+leql
+source none
+filter (and (eq (index (index $a 1) "b") "x") (eq (index (index $c 2) "d") "y") (eq $version.1a "z"))
+
+@@ case: the most groups LEQL lists for a key is every group it can list (Rapid7 components page, limit)
+groupby(a) limit(10000)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a] [count=count()]
+
+@@ case: the same over several keys, one number for each
+groupby(a, b) calculate(count) limit(10000)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a, b] [count=count()]
+
+@@ case: a smaller number of groups is a limit
+groupby(a) limit(9999)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a] [count=count()]
+limit 9999
+
+@@ case: without a grouping the number counts entries
+where(a=1) limit(10000)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+limit 10000

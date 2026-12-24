@@ -12,15 +12,32 @@ import (
 // noteGroupLimit says that LEQL cuts off the groups it lists.
 const noteGroupLimit = "group-limit"
 
-// limited reports a step that sets the number of rows.
-func limited(stages []plan.Stage) bool {
-	return slices.ContainsFunc(stages, func(st plan.Stage) bool {
-		switch st.(type) {
-		case *plan.Limit, *plan.Top:
-			return true
+// maxGroups is the most groups Rapid7 documents limit() to list for a key
+// (components page); without a limit() it lists 40.
+const maxGroups = 10000
+
+var allGroupsClause = clLimit + "(" + strconv.Itoa(maxGroups) + ")"
+
+// grouped reports an aggregation that lists groups: it has a key that is not
+// the time slice.
+func grouped(a *plan.Aggregate) bool {
+	return a != nil && slices.ContainsFunc(a.Keys, func(k plan.Key) bool { return eventBin(k.Value) == nil })
+}
+
+// allGroups is the limit() to write after a grouping that no limit is written
+// for. LEQL's own text says so itself, by the reader's note.
+func (out *writer) allGroups() string {
+	if !grouped(out.agg) {
+		return ""
+	}
+	if out.q.Lang == plan.LEQL {
+		if !slices.ContainsFunc(out.q.Notes, func(n plan.Note) bool { return n.Code == noteGroupLimit }) {
+			return ""
 		}
-		return false
-	})
+		return allGroupsClause
+	}
+	out.w.Note(out.agg.Span, noteGroupLimit, "limit(10000) is written, the most groups LEQL lists for a key (it lists 40 without one); the source lists them all.")
+	return allGroupsClause
 }
 
 // maxGroupKeys is the number of keys Rapid7 documents for groupby().
@@ -155,7 +172,7 @@ func (out *writer) aggregate(st *plan.Aggregate, c *clauses) *emit.Cannot {
 		counted := *a
 		counted.Aggs = []plan.Agg{{Span: a.Span, Name: fnCount, Fn: plan.AggCount, Native: fnCount}}
 		a = &counted
-		out.w.Note(a.Span, plan.NoteResultShape, "LEQL lists each combination together with the number of its entries.")
+		out.w.Note(a.Span, plan.NoteGroupCount, "LEQL lists each combination together with the number of its entries.")
 		return out.grouping(a, out.stage(st), c)
 	}
 	return out.grouping(a, out.stage(a), c)
@@ -213,10 +230,6 @@ func (out *writer) grouping(a *plan.Aggregate, at int, c *clauses) *emit.Cannot 
 		out.w.Note(a.Span, plan.NoteColumnName, "LEQL names the result after its calculation: %s.", calc)
 	}
 	out.agg = a
-	// Over its own text LEQL lists as few groups as the source does.
-	if len(keys) > 0 && out.q.Lang != plan.LEQL && !limited(out.q.Root.Stages[at+1:]) {
-		out.w.Note(a.Span, noteGroupLimit, "LEQL lists 40 groups unless limit() sets another number (up to 10,000 for one key); the source lists them all.")
-	}
 	if len(keys) > 0 {
 		c.group = append(c.group, "groupby("+strings.Join(keys, ", ")+")")
 	}
@@ -333,6 +346,10 @@ func (out *writer) limit(n string) (string, *emit.Cannot) {
 		return "", refuse("limit")
 	case !integerRe.MatchString(n) || n[0] == '-' || n[0] == '+':
 		return "", emit.No(plan.NotMapped, "limit")
+	}
+	if count, err := strconv.Atoi(n); grouped(out.agg) && out.q.Lang != plan.LEQL && (err != nil || count > maxGroups) {
+		out.w.Note(out.agg.Span, noteGroupLimit, "LEQL lists at most 10,000 groups for a key; the source asks for %s.", n)
+		return allGroupsClause, nil
 	}
 	return "limit(" + n + ")", nil
 }

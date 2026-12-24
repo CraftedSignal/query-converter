@@ -1,6 +1,7 @@
 package leql
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -221,6 +222,20 @@ func (p *parser) sorting(agg *plan.Aggregate) (*plan.Sort, error) {
 		out.Keys = append(out.Keys, plan.SortKey{Value: &plan.Field{Span: s.span, Name: name}, Desc: s.desc})
 	}
 	return out, nil
+}
+
+// allGroups reports a limit() of the most groups over a grouping: every group
+// LEQL can list, which is no step of its own.
+func allGroups(s segment) bool {
+	if s.broken || !s.closed || len(s.inner)%2 != 1 {
+		return false
+	}
+	for i, t := range s.inner {
+		if i%2 == 0 && (t.kind != tWord || t.text != strconv.Itoa(maxGroups)) || i%2 == 1 && !t.is(",") {
+			return false
+		}
+	}
+	return true
 }
 
 // limit reads a row limit. Over two grouping keys it limits grouping levels and

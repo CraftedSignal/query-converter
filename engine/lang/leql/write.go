@@ -53,6 +53,14 @@ type shape struct {
 	cols                 *plan.Project
 	having, sort, limits bool
 	plain                bool // the limit keeps the first rows
+	timed                bool // the rows are in the order of their time
+}
+
+// reorders reports a sort by time of the entries that a limit chose by their
+// time: the same entries, listed in another order. LEQL cannot say that second
+// order.
+func (s shape) reorders(st *plan.Sort) bool {
+	return s.agg == nil && s.limits && s.timed && byTime(st.Keys)
 }
 
 func shapeOf(taken [][]plan.Stage) shape {
@@ -74,12 +82,15 @@ func (s *shape) take(st plan.Stage) {
 	case *plan.Filter:
 		s.having = s.having || s.agg != nil
 	case *plan.Sort:
-		s.sort = true
+		// After a second order the first rows are no longer the ones a limit
+		// kept.
+		s.plain = s.plain && !s.reorders(st)
+		s.sort, s.timed = true, byTime(st.Keys)
 	case *plan.Limit:
 		s.limits, s.plain = true, !st.Tail
 		s.sort = s.sort || st.Tail
 	case *plan.Top:
-		s.sort, s.limits, s.plain = true, true, true
+		s.sort, s.limits, s.plain, s.timed = true, true, true, byTime(st.Keys)
 	}
 }
 
@@ -147,6 +158,9 @@ func (s shape) fits(st plan.Stage, extracted, more bool) *emit.Cannot {
 		}
 		return nil
 	case *plan.Sort:
+		if s.reorders(st) {
+			return nil
+		}
 		if s.agg == nil && !byTime(st.Keys) || s.sort || s.limits {
 			return refuse("sort")
 		}
@@ -246,6 +260,10 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 			case *plan.Aggregate:
 				no = out.aggregate(st, &c)
 			case *plan.Sort:
+				if len(c.limit) > 0 && out.agg == nil && byTime(st.Keys) && len(c.sort) > 0 {
+					out.w.Note(st.Span, plan.NoteRowOrder, "LEQL lists the entries it keeps in the order they were chosen in; the source orders them by time again.")
+					break
+				}
 				var text string
 				if text, no = out.sorting(st.Span, st.Keys); no == nil {
 					c.sort = append(c.sort, text)
@@ -282,6 +300,11 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 	}
 	if len(conds) > 0 {
 		c.where = append([]string{"where(" + joinConditions(conds) + ")"}, c.where...)
+	}
+	if len(c.limit) == 0 {
+		if all := out.allGroups(); all != "" {
+			c.limit = []string{all}
+		}
 	}
 	var parts []string
 	if o := q.Root.Source.Origin; o != nil && o.Lang == plan.LEQL && o.Reason != plan.Unreadable {
