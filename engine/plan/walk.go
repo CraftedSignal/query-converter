@@ -573,6 +573,7 @@ func underAny(read string, columns map[string]bool) bool {
 // same rows when it runs before them: none of them may change the set of rows
 // beyond row-by-row effects, and none may define a field the filter reads, or
 // the column of a member it reads (Under). A skipped Filter always commutes.
+// A filter that calls a function the plan does not know never does.
 func Commutes(f *Filter, skipped []Stage) bool {
 	reads := map[string]bool{}
 	for _, name := range Reads(f.Cond) {
@@ -580,9 +581,15 @@ func Commutes(f *Filter, skipped []Stage) bool {
 	}
 	free := true
 	Walk(f.Cond, func(n Expr) {
-		switch n.(type) {
+		switch x := n.(type) {
 		case *AnyField, *InQuery, *Scalar, *OpaqueExpr:
 			free = false
+		case *Call:
+			// What a function the plan has no name for reads is not known:
+			// it may be the row before.
+			if x.Fn == "" {
+				free = false
+			}
 		}
 	})
 	if !free {

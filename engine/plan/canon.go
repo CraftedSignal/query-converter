@@ -2468,16 +2468,23 @@ func uncounted(st Stage, after []Stage) Stage {
 // unlisted leaves out the sorts that say only in which order the rows of the
 // result are listed: the ones after which the pipeline has nothing but tests,
 // assignments and column lists. A step of any other kind may read the order
-// (a limit, a dedup, a running value, a join), so a sort before one stays.
+// (a limit, a dedup, a running value, a join), so a sort before one stays;
+// so does a sort before a step that calls a function the plan does not know
+// (the value of the row before, a row number).
 func unlisted(stages []Stage) []Stage {
 	end := len(stages)
+scan:
 	for end > 0 {
-		switch stages[end-1].(type) {
-		case *Sort, *Filter, *Extend, *Project:
-			end--
-			continue
+		switch st := stages[end-1].(type) {
+		case *Sort:
+		case *Filter, *Extend, *Project:
+			if callsUnknown(st) {
+				break scan
+			}
+		default:
+			break scan
 		}
-		break
+		end--
 	}
 	out := stages[:end:end]
 	for _, st := range stages[end:] {
@@ -2486,6 +2493,20 @@ func unlisted(stages []Stage) []Stage {
 		}
 	}
 	return out
+}
+
+// callsUnknown reports whether a step calls a function the plan has no name
+// for: what such a function reads is not known.
+func callsUnknown(st Stage) bool {
+	found := false
+	for _, e := range StageExprs(st) {
+		Walk(e, func(x Expr) {
+			if call, ok := x.(*Call); ok && call.Fn == "" {
+				found = true
+			}
+		})
+	}
+	return found
 }
 
 // MostGroups is the largest number of groups a language with a group limit
