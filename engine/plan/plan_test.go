@@ -829,7 +829,23 @@ filter has_any($x $column)
 //     as one list. in over that list ("Nested arrays are flattened into a
 //     single list of values") is in over the rows of that column ("a
 //     tabular expression that produces a set of values. If a tabular
-//     expression has multiple columns, the first column is used").
+//     expression has multiple columns, the first column is used"). Both
+//     functions leave out the rows without a value ("Null values are
+//     ignored and don't factor into the calculation"), and such a row
+//     counts in the list of a table ("The !in operator behaves like a
+//     logical AND of inequality comparisons", "Applying the inequality
+//     operator to two null values yields bool(null)", and where drops the
+//     "Records for which the predicate returns the null value"): the rows
+//     are those that have a value in the column.
+//   - The query makes a column where a step creates, replaces, renames or
+//     removes one, or where the rows of a source are declared with one. A
+//     step that only names a column makes none. A call is the function: no
+//     column is called.
+//   - A parameter of a function "can appear in the FunctionBody and is
+//     bound to a particular value when the user defined function is
+//     invoked", and of a name bound twice "the innermost let statement
+//     applies": inside the body the name is what the call gives it,
+//     whatever is bound outside under that name.
 func TestInlineLetsTables(t *testing.T) {
 	from := func(table string, stages ...Stage) *Pipeline {
 		return &Pipeline{Source: &Source{Kind: SourceNamed, Names: []string{table}}, Stages: stages}
@@ -865,6 +881,12 @@ func TestInlineLetsTables(t *testing.T) {
 	hasAny := func(fn string, list Expr) Stage {
 		return &Filter{Cond: &Call{Fn: fn, Native: fn, Args: []Expr{F("x"), list}}}
 	}
+	// one: the k of every row of U. listed: a test of x against a list that
+	// is that name alone, where a table and a column can both stand.
+	one := func() *Pipeline { return from("U", &Project{Mode: Keep, Cols: []Col{{Name: "k"}}}) }
+	const oneText = `{source named [U] | project keep [k]}`
+	listed := func(name string) Stage { return &Filter{Cond: &In{X: F("x"), Items: []Expr{F(name)}}} }
+	ten := &Lit{Kind: Int, Text: "10"}
 	cases := []struct {
 		name string
 		lets []*Let
@@ -907,15 +929,15 @@ func TestInlineLetsTables(t *testing.T) {
 		{"in over the list of the values of a column",
 			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues)}}},
 			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
-			"source named [T]\nfilter (inquery $x {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+			"source named [T]\nfilter (inquery $x {source named [U] | filter (gt $n 1) | filter (not (isnull $k)) | project keep [k]})\n"},
 		{"in over the list of every value of a column, letter case ignored",
 			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggList)}}},
 			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}, CI: true}}),
-			"source named [T]\nfilter (inquery~ $x {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+			"source named [T]\nfilter (inquery~ $x {source named [U] | filter (gt $n 1) | filter (not (isnull $k)) | project keep [k]})\n"},
 		{"in over that list without a binding",
 			nil,
 			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{&Scalar{Sub: all(AggValues)}}}}),
-			"source named [T]\nfilter (inquery $x {source named [U] | filter (gt $n 1) | project keep [k]})\n"},
+			"source named [T]\nfilter (inquery $x {source named [U] | filter (gt $n 1) | filter (not (isnull $k)) | project keep [k]})\n"},
 		// The greatest value is one value, not a list of the column's.
 		{"in over one value of a sub-query",
 			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggMax)}}},
@@ -982,6 +1004,55 @@ func TestInlineLetsTables(t *testing.T) {
 			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues)}}},
 			from("T", hasAny(FnHasAll, F("S"))),
 			"source named [T]\nfilter has_all($x (scalar {source named [U] | filter (gt $n 1) | aggregate by [] [s=values($k)]}))\n"},
+
+		// The name of a table in a list where the query makes no column of
+		// that name: the table.
+		{"a table in a list, no column of its name made",
+			[]*Let{{Name: "A", Table: one()}},
+			from("T", listed("A")),
+			"source named [T]\nfilter (inquery $x " + oneText + ")\n"},
+		// mv-expand A takes a column.
+		{"a table in a list, behind a step that expands a column of that name",
+			[]*Let{{Name: "A", Table: one()}},
+			from("T", &Expand{Field: "A"}, listed("A")),
+			"let A = " + oneText + "\nsource named [T]\nexpand A\nfilter (in $x [$A])\n"},
+		// datatable(A:string, x:string)[...] and print A = ..., x = ...
+		{"a table in a list, over rows that are declared with a column of that name",
+			[]*Let{{Name: "A", Table: one()}},
+			&Pipeline{Source: &Source{Kind: SourceRows, Names: []string{"A", "x"}, Rows: [][]Expr{{Str("1"), Str("2")}}}, Stages: []Stage{listed("A")}},
+			"let A = " + oneText + "\nsource rows [A, x] [(\"1\" \"2\")]\nfilter (in $x [$A])\n"},
+		// A step that only names a column makes none: a value bound under
+		// that name is put in place as before.
+		{"a value named as a column a step only names",
+			[]*Let{{Name: "k", Value: &Lit{Kind: Int, Text: "5"}}},
+			from("T", &Filter{Cond: &Cmp{Op: Gt, L: F("m"), R: F("k")}}, &Project{Mode: Keep, Cols: []Col{{Name: "k"}, {Name: "m"}}}),
+			"source named [T]\nfilter (gt $m 5)\nproject keep [k, m]\n"},
+		// x in (f(1)): no column is called, so the call is the function, and
+		// while the call stays the function stays.
+		{"a function named as a column a step makes, called inside a test",
+			[]*Let{{Name: "f", Params: []Param{{Name: "n", Type: "long"}},
+				Table: from("U", &Filter{Cond: &Cmp{Op: Gt, L: F("c"), R: F("n")}}, &Project{Mode: Keep, Cols: []Col{{Name: "k"}}})}},
+			from("T", &Extend{Sets: []Assign{{Name: "f", Value: F("z")}}},
+				&Filter{Cond: &In{X: F("x"), Items: []Expr{&Call{Native: "f", Lang: KQL, Args: []Expr{&Lit{Kind: Int, Text: "1"}}}}}}),
+			"let f(n:long) = {source named [U] | filter (gt $c $n) | project keep [k]}\nsource named [T]\nextend f=$z\nfilter (in $x [?kql:f(1)])\n"},
+
+		// let k = 5; let big = (k:long) { k > 10 }; T | where big(n) | where m > k
+		{"a parameter named as a value bound before the function",
+			[]*Let{
+				{Name: "k", Value: &Lit{Kind: Int, Text: "5"}},
+				{Name: "big", Params: []Param{{Name: "k", Type: "long"}}, Value: &Cmp{Op: Gt, L: F("k"), R: ten}},
+			},
+			from("T", &Filter{Cond: &Call{Native: "big", Lang: KQL, Args: []Expr{F("n")}}}, &Filter{Cond: &Cmp{Op: Gt, L: F("m"), R: F("k")}}),
+			"source named [T]\nfilter (gt $n 10)\nfilter (gt $m 5)\n"},
+		// let A = U | project k; let f = (A:dynamic) { V | where k in (A) };
+		// f(dynamic(["z"])) | where x in (A)
+		{"a parameter that takes a list, named as a table bound before the function",
+			[]*Let{
+				{Name: "A", Table: one()},
+				{Name: "f", Params: []Param{{Name: "A", Type: "dynamic"}}, Table: from("V", &Filter{Cond: &In{X: F("k"), Items: []Expr{F("A")}}})},
+			},
+			&Pipeline{Source: &Source{Kind: SourceLet, Names: []string{"f"}, Args: []Expr{&Call{Fn: FnArray, Args: []Expr{Str("z")}}}}, Stages: []Stage{listed("A")}},
+			"source named [V]\nfilter (in $k [\"z\"])\nfilter (inquery $x " + oneText + ")\n"},
 	}
 	for _, c := range cases {
 		got := InlineLets(&Query{Lang: KQL, Lets: c.lets, Root: c.root})
@@ -1008,6 +1079,16 @@ func TestInlineLetsTables(t *testing.T) {
 		Root: from("T", &Extend{Sets: []Assign{{Name: "L", Value: F("z")}}}, &Filter{Cond: &Call{Fn: FnHasAny, Native: "has_any", Args: []Expr{F("L"), F("other")}}})})
 	if dump, want := Dump(before.Query), "kql\nsource named [T]\nextend L=$z\nfilter has_any($L $other)\n"; dump != want || len(before.Unused) != 1 {
 		t.Errorf("a column before has_any:\n got (%d unused)\n%s\n want (1 unused)\n%s", len(before.Unused), dump, want)
+	}
+
+	// let end = f(); T | where t < end: the reader takes the result of a
+	// function it does not know for a table. Nothing makes a column of that
+	// name, so the read is of the binding, and the binding stays.
+	guessed := &Let{Name: "end", Table: &Pipeline{Source: &Source{Kind: SourceOpaque, Origin: &Opaque{Lang: KQL, Text: "f()", Reason: External, What: "fn:f"}}}}
+	read := InlineLets(&Query{Lang: KQL, Lets: []*Let{guessed}, Root: from("T", &Filter{Cond: &Cmp{Op: Lt, L: F("t"), R: F("end")}})})
+	if names := LetNames(read.Query); !names["end"] || len(read.Unused) != 0 || !UsesLet(read.Query.Root.Stages[0], names) {
+		t.Errorf("a binding read as a value where no step makes a column of its name: kept %v, unused %d, the test uses it %v; want true, 0, true",
+			names["end"], len(read.Unused), UsesLet(read.Query.Root.Stages[0], names))
 	}
 }
 

@@ -1,6 +1,9 @@
 package plan
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // Inlined is the result of InlineLets.
 type Inlined struct {
@@ -25,26 +28,19 @@ type Inlined struct {
 //     and a sub-query test when Name is tabular; has_any and has_all over a
 //     literal list become Or and And of term tests;
 //   - "x in (v)" where v is the one list of the values of a column that a
-//     sub-query makes of all its rows becomes a sub-query test over that
-//     column (rowsOfList).
+//     sub-query makes of all its rows becomes a sub-query test over the rows
+//     that have a value in that column (rowsOfList).
 //
 // A binding is left alone when it could not be read, when it has a tabular
-// parameter, or when a step defines a field of the same name. For a tabular
-// binding that last rule holds only where a table and a column can both
-// stand (tableUses): a source is the binding, since a column is no source,
-// and a field in any other place is the column, since a table is no value of
-// a row.
+// parameter, or when the query makes a column of the same name (collectMade).
+// For a tabular binding that last rule holds only where a table and a column
+// can both stand (uses.table): a source is the binding, since a column is no
+// source, and a field in any other place is the column, since a table is no
+// value of a row. Inside the body of a function a parameter is what the call
+// gives it, whatever is bound outside under that name.
 func InlineLets(q *Query) Inlined {
-	in := inliner{lets: map[string]*Let{}, shadowed: map[string]bool{}}
-	in.collectDefined(q.Root)
-	for _, let := range q.Lets {
-		if let.Table != nil {
-			in.collectDefined(let.Table)
-		}
-	}
-	for name := range in.defined {
-		in.shadowed[name] = true
-	}
+	in := inliner{lets: map[string]*Let{}}
+	in.collectMade(q)
 
 	// What is put in place is new: its tests get the plain form that the
 	// tests a reader made have (Finish), as a lower-case value against a
@@ -75,12 +71,21 @@ func InlineLets(q *Query) Inlined {
 	inlinable := map[*Let]bool{}
 	for _, let := range q.Lets {
 		c := *let
+		// A parameter hides what is bound outside under its name.
+		outer := map[string]*Let{}
+		for _, param := range let.Params {
+			if bound, ok := in.lets[param.Name]; ok {
+				outer[param.Name] = bound
+				delete(in.lets, param.Name)
+			}
+		}
 		c.Value = value(let.Value)
 		if let.Table != nil {
 			c.Table = MapPipeline(in.splice(let.Table), placed)
 		}
+		maps.Copy(in.lets, outer)
 		all = append(all, &c)
-		if c.Opaque == nil && !tabularParam(c.Params) && (c.Table != nil || !in.shadowed[c.Name]) {
+		if c.Opaque == nil && !tabularParam(c.Params) && (c.Table != nil || !in.made[c.Name]) {
 			// A name bound again: what follows reads this binding.
 			in.lets[c.Name], inlinable[&c] = &c, true
 		}
@@ -92,7 +97,7 @@ func InlineLets(q *Query) Inlined {
 	used := uses{}
 	used.pipeline(out.Root)
 	kept := func(let *Let) bool {
-		if let.Table != nil && in.shadowed[let.Name] {
+		if let.Table != nil && in.made[let.Name] {
 			return used.table[let.Name]
 		}
 		return used.any[let.Name]
@@ -167,7 +172,8 @@ func tabularParam(params []Param) bool {
 // uses are the names a query refers to: any holds every name read as a field,
 // a call or a source, table those that stand where a table can stand (the
 // source of a pipeline, an item of an in, the list of has_any and has_all,
-// an argument of a function the plan does not know or of a source).
+// an argument of a function the plan does not know or of a source) or where
+// no column can (a call).
 type uses struct{ any, table map[string]bool }
 
 func (u *uses) mark(name string, table bool) {
@@ -196,7 +202,8 @@ func (u *uses) expr(n Expr) {
 	case *Call:
 		switch {
 		case x.Fn == "":
-			u.mark(x.Native, false)
+			// No column is called: the name is the function.
+			u.mark(x.Native, true)
 			u.tables(x.Args)
 		case (x.Fn == FnHasAny || x.Fn == FnHasAll) && len(x.Args) > 1:
 			u.tables(x.Args[1:])
@@ -250,9 +257,9 @@ func (u *uses) pipeline(p *Pipeline) {
 }
 
 type inliner struct {
-	lets     map[string]*Let // bindings that may be replaced, already resolved
-	shadowed map[string]bool
-	defined  map[string]bool
+	lets map[string]*Let // bindings that may be replaced, already resolved
+	// made holds the names of the columns the query makes (collectMade).
+	made map[string]bool
 	// replaced holds the bindings whose value was put in place somewhere. A
 	// name may be bound more than once: each binding counts for itself.
 	replaced map[*Let]bool
@@ -265,47 +272,28 @@ func (in *inliner) note(let *Let) {
 	in.replaced[let] = true
 }
 
-// collectDefined records every field name a stage defines, at any depth.
-func (in *inliner) collectDefined(p *Pipeline) {
-	if p == nil {
-		return
-	}
-	if in.defined == nil {
-		in.defined = map[string]bool{}
-	}
-	if p.Source != nil {
-		for _, sub := range p.Source.Sub {
-			in.collectDefined(sub)
-		}
-	}
-	for _, st := range p.Stages {
-		switch x := st.(type) {
-		case *Extend:
-			for _, set := range x.Sets {
-				in.defined[set.Name] = true
-			}
-		case *Project:
-			for _, col := range x.Cols {
-				if col.From != nil {
-					in.defined[col.Name] = true
-				}
-			}
-		case *Aggregate:
-			for _, key := range x.Keys {
-				if key.Value != nil {
-					in.defined[key.Name] = true
-				}
-			}
-			for _, agg := range x.Aggs {
-				in.defined[agg.Name] = true
-			}
-		case *Extract:
-			for _, name := range x.Names {
-				in.defined[name] = true
+// collectMade records the names of the columns the query makes, at any depth:
+// those a step creates, replaces, renames or removes (Defines) or gives a
+// value (outputs), and those the rows of a source are declared with. A step
+// that only names a column makes none.
+func (in *inliner) collectMade(q *Query) {
+	in.made = map[string]bool{}
+	for _, p := range Pipelines(q) {
+		if s := p.Source; s != nil && s.Kind == SourceRows {
+			for _, name := range s.Names {
+				in.made[name] = true
 			}
 		}
-		for _, sub := range SubPipelines(st) {
-			in.collectDefined(sub)
+		for _, st := range p.Stages {
+			names, _ := Defines(st)
+			for _, name := range names {
+				in.made[name] = true
+			}
+			for _, o := range outputs(st) {
+				if o.set {
+					in.made[o.name] = true
+				}
+			}
 		}
 	}
 }
@@ -443,8 +431,8 @@ func (in *inliner) expr(e Expr) Expr {
 		case *Field:
 			// A scalar binding was already replaced (children come first);
 			// what is left here can only be a tabular binding, or a column
-			// where a step makes one of that name.
-			if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil && !in.shadowed[item.Name] {
+			// where the query makes one of that name.
+			if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil && !in.made[item.Name] {
 				in.note(let)
 				return &InQuery{Span: x.Span, X: x.X, CI: x.CI, Sub: MapPipeline(let.Table, func(n Expr) Expr { return n })}
 			}
@@ -460,9 +448,10 @@ func (in *inliner) expr(e Expr) Expr {
 // rowsOfList returns the rows of the one column whose values p makes one list of:
 // p without its last step, where that step puts the values of one column of
 // all rows into one list (KQL make_set and make_list, without a size and
-// without a condition), with that column alone. It is nil for any other
-// pipeline. "x in (toscalar(p))" then is "x in (the rows of that column)": in
-// reads the values of a list one by one, and of a table the first column.
+// without a condition), with that column alone, of the rows that have a value
+// in it: both functions leave the others out. It is nil for any other
+// pipeline. "x in (toscalar(p))" then is "x in (those rows of that column)":
+// in reads the values of a list one by one, and of a table the first column.
 func rowsOfList(p *Pipeline) *Pipeline {
 	if p == nil || len(p.Stages) == 0 {
 		return nil
@@ -480,7 +469,10 @@ func rowsOfList(p *Pipeline) *Pipeline {
 	if !ok {
 		return nil
 	}
+	value := *column
 	out := *p
-	out.Stages = append(slices.Clone(p.Stages[:n]), &Project{Span: agg.Span, Mode: Keep, Cols: []Col{{Span: column.Span, Name: column.Name}}})
+	out.Stages = append(slices.Clone(p.Stages[:n]),
+		&Filter{Span: agg.Span, Cond: &Not{Span: column.Span, X: &IsNull{Span: column.Span, X: &value}}},
+		&Project{Span: agg.Span, Mode: Keep, Cols: []Col{{Span: column.Span, Name: column.Name}}})
 	return &out
 }
