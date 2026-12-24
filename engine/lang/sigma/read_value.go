@@ -313,6 +313,11 @@ func (spec fieldSpec) tests(n *yaml.Node, span plan.Span) ([]plan.Expr, *keptVal
 		if tag != "!!str" {
 			return nil, unreadable(whatModifier + "re")
 		}
+		if spec.dotAll && !spec.multiline && !spec.ignoreCase {
+			if test, ok := lengthTest(n.Value, subject, span); ok {
+				return one(test)
+			}
+		}
 		flags := ""
 		if spec.multiline {
 			flags += "m"

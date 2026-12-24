@@ -8,6 +8,9 @@ within the timeframe, in any order.
 Sigma specification version 1, "Rule Collections": a document with
 "action: global" is merged into every document after it, and each of those is
 a rule. A match of any of them is a match of the collection.
+The "re" modifier with "s" (Sigma specification, appendix "Modifiers"): a
+regular expression that is only a count of any characters between the two
+anchors says how long the value is.
 
 @@ case: a rule with metadata, a data source and one equality
 title: Test
@@ -1409,3 +1412,27 @@ correlation:
 sigma
 source none
 sequence within span(1m) [(eq $a 1)] [(eq $b 2)]
+
+@@ case: a regular expression that only counts characters is a length test
+detection:
+    s:
+        a|re|s: '^.{500}.+$'
+        b|re|s: '^.{0,4}$'
+        c|re|s: '^.{32}$'
+        d|re|s: '^.{24,}$'
+        e|re|s: '^(?:.{0,49})$'
+    condition: s
+@@ plan
+sigma
+source none
+filter (and (gt len($a) 500) (le len($b) 4) (eq len($c) 32) (ge len($d) 24) (lt len($e) 50))
+
+@@ case: without the s flag the dot stops at a line break, so it is no length
+detection:
+    s:
+        a|re: '^.{501,}$'
+    condition: s
+@@ plan
+sigma
+source none
+filter (regex $a "^.{501,}$")

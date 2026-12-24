@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -93,6 +94,10 @@ func (b *builder) build(e plan.Expr) (*node, *emit.Cannot) {
 		return b.or(x.Items)
 	case *plan.Not:
 		if x.Strict {
+			// A length test holds only for a value, as its opposite does.
+			if cmp, ok := opposite(x.X); ok {
+				return b.build(cmp)
+			}
 			return b.and([]plan.Expr{x})
 		}
 		if _, ok := x.X.(*plan.IsEmpty); ok {
@@ -247,7 +252,7 @@ func guarded(e plan.Expr) (string, bool) {
 func (b *builder) and(items []plan.Expr) (*node, *emit.Cannot) {
 	var out []*node
 	var open *node
-	for _, it := range withPresence(items) {
+	for _, it := range withPresence(opposites(items)) {
 		n, c := b.build(it)
 		if c != nil {
 			return nil, c
@@ -407,6 +412,9 @@ func scalar(lit *plan.Lit) (string, *emit.Cannot) {
 		}
 	case plan.Bool:
 		return lit.Text, nil
+	case plan.Time:
+		// The comparison modifiers take numbers only.
+		return "", no("time-comparison")
 	}
 	return "", unruled("literal")
 }
@@ -438,6 +446,9 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 	case *plan.Cmp:
 		if isEventTime(x.L) || isEventTime(x.R) {
 			return fail(no(whatTimeWindow))
+		}
+		if ent, ok, c := b.length(x); ok {
+			return ent, c
 		}
 		field, c := b.fieldName(x.L)
 		if c != nil {
@@ -582,10 +593,16 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 		}
 		return done(cased(x.CI), quote(text))
 	}
+	kind := x.Kind
+	switch kind {
+	case plan.Term, plan.TermPrefix, plan.TermSuffix:
+		b.note(noteTerm, "Sigma has no whole-term test: the term is matched as a substring.")
+		kind = plan.Contains
+	}
 	lit, ok := x.Pattern.(*plan.Lit)
 	if !ok {
 		other, isField := x.Pattern.(*plan.Field)
-		word := positionWords[x.Kind]
+		word := positionWords[kind]
 		if !isField || word == "" || keyword {
 			return fail(no("computed-value"))
 		}
@@ -598,12 +615,6 @@ func (b *builder) match(x *plan.Match) (atom, *emit.Cannot) {
 	}
 	if lit.Kind != plan.String || !utf8.ValidString(lit.Text) {
 		return fail(no("binary-value"))
-	}
-	kind := x.Kind
-	switch kind {
-	case plan.Term, plan.TermPrefix, plan.TermSuffix:
-		b.note(noteTerm, "Sigma has no whole-term test: the term is matched as a substring.")
-		kind = plan.Contains
 	}
 	regex := func(pattern string, dotAll bool) (atom, *emit.Cannot) {
 		mods := "|re"
@@ -798,4 +809,59 @@ func hasDot(pattern string) bool {
 	found := false
 	scan(pattern, func(c byte, _ int) { found = found || c == '.' })
 	return found
+}
+
+// length writes a test of how long a value is. ok is false when x is none.
+func (b *builder) length(x *plan.Cmp) (ent atom, ok bool, c *emit.Cannot) {
+	call, ok := x.L.(*plan.Call)
+	if !ok || call.Fn != plan.FnLen || len(call.Args) != 1 {
+		return atom{}, false, nil
+	}
+	lit, ok := x.R.(*plan.Lit)
+	if !ok || lit.Kind != plan.Int {
+		return atom{}, false, nil
+	}
+	n, err := strconv.Atoi(lit.Text)
+	pattern, fits := lengthRegex(x.Op, n)
+	if err != nil || !fits {
+		return atom{}, false, nil
+	}
+	field, c := b.fieldName(call.Args[0])
+	if c != nil {
+		return atom{}, true, c
+	}
+	return atom{field: field, mods: "|re|s", values: []string{quote(pattern)}, spans: []plan.Span{x.Span}}, true, nil
+}
+
+// opposite is the length test that holds where x is false for a value.
+func opposite(x plan.Expr) (*plan.Cmp, bool) {
+	cmp, ok := x.(*plan.Cmp)
+	if !ok {
+		return nil, false
+	}
+	call, ok := cmp.L.(*plan.Call)
+	if !ok || call.Fn != plan.FnLen {
+		return nil, false
+	}
+	ops := map[plan.CmpOp]plan.CmpOp{plan.Gt: plan.Le, plan.Le: plan.Gt, plan.Ge: plan.Lt, plan.Lt: plan.Ge}
+	op, ok := ops[cmp.Op]
+	if !ok {
+		return nil, false
+	}
+	out := *cmp
+	out.Op = op
+	return &out, true
+}
+
+// opposites writes a strict negation of a length test as the opposite test.
+func opposites(items []plan.Expr) []plan.Expr {
+	out := slices.Clone(items)
+	for i, it := range out {
+		if not, ok := it.(*plan.Not); ok && not.Strict {
+			if cmp, ok := opposite(not.X); ok {
+				out[i] = cmp
+			}
+		}
+	}
+	return out
 }

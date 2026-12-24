@@ -67,7 +67,7 @@ func Write(q *plan.Query) plan.Result {
 // correlation and a list of output fields; these commands of other languages
 // are none of them.
 var noSigmaForm = map[string]bool{
-	"append": true, "appendcols": true, "bin": true, "collect": true, "dedup": true, "eval": true,
+	"append": true, "appendcols": true, "bin": true, "child_of": true, "collect": true, "dedup": true, "descendant_of": true, "event_of": true, "eval": true,
 	"eventstats": true, "extend": true, "fillnull": true, "head": true, "inputlookup": true,
 	"iplocation": true, "join": true, "limit": true, "lookup": true, "make-series": true,
 	"mv-apply": true, "mv-expand": true, "mvexpand": true, "outputlookup": true, "parse": true,
