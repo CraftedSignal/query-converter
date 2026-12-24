@@ -148,6 +148,20 @@ func itemByPosition(e plan.Expr) plan.Expr {
 	return out
 }
 
+// readKey is what the key of a condition, a grouping, a calculation or a
+// selected column names: a field, or an item of one.
+func readKey(span plan.Span, name string) plan.Expr {
+	return itemByPosition(&plan.Field{Span: span, Name: name})
+}
+
+// keyValue is readKey where it is more than the field of that name, or nil.
+func keyValue(span plan.Span, name string) plan.Expr {
+	if x, ok := readKey(span, name).(*plan.Index); ok {
+		return x
+	}
+	return nil
+}
+
 // underKey is the field named name, or the member of that name of an item.
 func underKey(of plan.Expr, f *plan.Field, name string) plan.Expr {
 	if of == nil {

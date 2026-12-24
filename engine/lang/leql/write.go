@@ -54,6 +54,7 @@ type shape struct {
 	having, sort, limits bool
 	plain                bool // the limit keeps the first rows
 	timed                bool // the rows are in the order of their time
+	newest               bool // that order has the latest first
 }
 
 // reorders reports a sort by time of the entries that a limit chose by their
@@ -62,6 +63,9 @@ type shape struct {
 func (s shape) reorders(st *plan.Sort) bool {
 	return s.agg == nil && s.limits && s.timed && byTime(st.Keys)
 }
+
+// latestFirst reports an order by time with the latest entry first.
+func latestFirst(keys []plan.SortKey) bool { return byTime(keys) && keys[0].Desc }
 
 func shapeOf(taken [][]plan.Stage) shape {
 	var s shape
@@ -85,12 +89,12 @@ func (s *shape) take(st plan.Stage) {
 		// After a second order the first rows are no longer the ones a limit
 		// kept.
 		s.plain = s.plain && !s.reorders(st)
-		s.sort, s.timed = true, byTime(st.Keys)
+		s.sort, s.timed, s.newest = true, byTime(st.Keys), latestFirst(st.Keys)
 	case *plan.Limit:
 		s.limits, s.plain = true, !st.Tail
 		s.sort = s.sort || st.Tail
 	case *plan.Top:
-		s.sort, s.limits, s.plain, s.timed = true, true, true, byTime(st.Keys)
+		s.sort, s.limits, s.plain, s.timed, s.newest = true, true, true, byTime(st.Keys), latestFirst(st.Keys)
 	}
 }
 
@@ -166,6 +170,11 @@ func (s shape) fits(st plan.Stage, extracted, more bool) *emit.Cannot {
 		}
 		return nil
 	case *plan.Top:
+		// The first rows of the first rows, in the same time order, are the
+		// smaller number of them.
+		if s.agg == nil && s.plain && s.timed && byTime(st.Keys) && s.newest == latestFirst(st.Keys) {
+			return nil
+		}
 		if s.agg == nil && !byTime(st.Keys) || s.sort || s.limits {
 			return refuse("top")
 		}
@@ -264,8 +273,12 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 					out.w.Note(st.Span, plan.NoteListOrder, "LEQL lists the entries it keeps in the order they were chosen in; the source orders them by time again.")
 					break
 				}
+				// The order the reader added to a grouping is LEQL's own.
+				if out.q.Lang == plan.LEQL && out.agg != nil && st.Span == out.agg.Span {
+					break
+				}
 				var text string
-				if text, no = out.sorting(st.Span, st.Keys); no == nil {
+				if text, no = out.sorting(st.Span, st.Keys); no == nil && text != "" {
 					c.sort = append(c.sort, text)
 				}
 			case *plan.Limit:
@@ -286,8 +299,13 @@ func render(q *plan.Query, taken [][]plan.Stage, _ []plan.Carried, w *emit.Write
 			case *plan.Top:
 				var order, first string
 				if order, no = out.sorting(st.Span, st.Keys); no == nil {
-					if first, no = out.limit(st.N); no == nil {
-						c.sort, c.limit = append(c.sort, order), append(c.limit, first)
+					if first, no = out.limit(smaller(st.N, c.limit)); no == nil {
+						// LEQL's own limit() already keeps the latest entries.
+						own := out.q.Lang == plan.LEQL && out.agg == nil && latestFirst(st.Keys)
+						if order != "" && !own && !slices.Contains(c.sort, order) {
+							c.sort = append(c.sort, order)
+						}
+						c.limit = []string{first}
 					}
 				}
 			default:

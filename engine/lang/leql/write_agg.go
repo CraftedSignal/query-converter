@@ -19,6 +19,25 @@ func grouped(a *plan.Aggregate) bool {
 	return a != nil && slices.ContainsFunc(a.Keys, func(k plan.Key) bool { return eventBin(k.Value) == nil })
 }
 
+// approximateGroups is what Rapid7 says beyond the number of groups listed
+// (components page).
+const approximateGroups = "Above 10,000 groups LEQL returns a statistical approximation instead of literal counts, and possibly no groups."
+
+// keptRows is the number of rows a step after the first aggregation keeps, or
+// "".
+func keptRows(stages []plan.Stage) string {
+	at := slices.IndexFunc(stages, func(st plan.Stage) bool { _, ok := st.(*plan.Aggregate); return ok })
+	for _, st := range stages[at+1:] {
+		switch x := st.(type) {
+		case *plan.Limit:
+			return x.N
+		case *plan.Top:
+			return x.N
+		}
+	}
+	return ""
+}
+
 // allGroups is the limit() to write after a grouping that no limit is written
 // for. LEQL's own text says so itself, by the reader's note.
 func (out *writer) allGroups() string {
@@ -31,7 +50,15 @@ func (out *writer) allGroups() string {
 		}
 		return allGroupsClause
 	}
-	out.w.Note(out.agg.Span, plan.NoteGroupLimit, "limit(10000) is written, the most groups LEQL lists for a key (it lists 40 without one); the source lists them all.")
+	listed := "them all"
+	if n := keptRows(out.q.Root.Stages); n != "" {
+		listed = n + " of them"
+	}
+	verb := "lists"
+	if listed != "them all" {
+		verb = "keeps"
+	}
+	out.w.Note(out.agg.Span, plan.NoteGroupLimit, "limit(10000) is written, the most groups LEQL lists for a key (it lists 40 without one); the source %s %s. "+approximateGroups, verb, listed)
 	return allGroupsClause
 }
 
@@ -283,6 +310,9 @@ func (out *writer) sorting(span plan.Span, keys []plan.SortKey) (string, *emit.C
 		len(keys) == 2 && (!own || len(a.Keys) != 1) || len(a.Keys) > 1 && !own {
 		return "", refuse("sort")
 	}
+	if ownOrder(a, keys) {
+		return "", nil
+	}
 	specs := make([]string, len(keys))
 	for i, k := range keys {
 		field, ok := fieldName(k.Value)
@@ -343,7 +373,7 @@ func (out *writer) limit(n string) (string, *emit.Cannot) {
 		return "", emit.No(plan.NotMapped, "limit")
 	}
 	if count, err := strconv.Atoi(n); grouped(out.agg) && out.q.Lang != plan.LEQL && (err != nil || count > plan.MostGroups) {
-		out.w.Note(out.agg.Span, plan.NoteGroupLimit, "LEQL lists at most 10,000 groups for a key; the source asks for %s.", n)
+		out.w.Note(out.agg.Span, plan.NoteGroupLimit, "LEQL lists at most 10,000 groups for a key; the source asks for %s. "+approximateGroups, n)
 		return allGroupsClause, nil
 	}
 	return "limit(" + n + ")", nil
@@ -369,4 +399,16 @@ func eventSize(e plan.Expr) bool {
 	}
 	f, ok := call.Args[0].(*plan.Field)
 	return ok && f.Name == plan.RawName
+}
+
+// ownOrder reports the order LEQL lists the groups of one key in without a
+// sort(): from the most common down (components page, said of
+// calculate(count)).
+func ownOrder(a *plan.Aggregate, keys []plan.SortKey) bool {
+	if len(a.Keys) != 1 || len(keys) != 1 || !keys[0].Desc {
+		return false
+	}
+	calc := a.Aggs[0]
+	field, ok := fieldName(keys[0].Value)
+	return ok && field == calc.Name && calc.Fn == plan.AggCount && len(calc.Args) == 0
 }

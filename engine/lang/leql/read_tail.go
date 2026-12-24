@@ -96,7 +96,7 @@ func (p *parser) calculation() (plan.Agg, error) {
 		if key.kind != tWord && key.kind != tString || key.kind == tWord && strings.Contains(key.text, "*") {
 			return agg, errSyntax
 		}
-		agg.Args = []plan.Expr{&plan.Field{Span: plan.Span{Start: key.start, End: key.end}, Name: key.text}}
+		agg.Args = []plan.Expr{readKey(plan.Span{Start: key.start, End: key.end}, key.text)}
 		agg.Name += ":" + key.text
 		if fn == fnBytes {
 			agg.Fn = ""
@@ -202,7 +202,7 @@ func (p *parser) sorting(agg *plan.Aggregate) (*plan.Sort, error) {
 		if len(specs) != 1 || specs[0].byKey {
 			return nil, errUnmapped
 		}
-		return &plan.Sort{Keys: []plan.SortKey{{Value: &plan.EventTime{Span: specs[0].span}, Desc: specs[0].desc}}}, nil
+		return &plan.Sort{Keys: []plan.SortKey{{Value: &plan.EventTime{Span: specs[0].span}, Desc: specs[0].desc, Nulls: plan.NullsLast}}}, nil
 	}
 	// With two keys only an order by the calculated value is read.
 	if len(specs) > 2 || len(specs) == 2 && (len(agg.Keys) != 1 || specs[0].byKey || !specs[1].byKey) {

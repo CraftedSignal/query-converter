@@ -315,6 +315,8 @@ leql
 source none
 filter (contains~ $user "admin")
 aggregate by [user] [count=count()]
+sort [$count desc]
+limit 40
 
 @@ case: bare search expression is a filter
 dessert="banana pudding"
@@ -330,6 +332,8 @@ leql
 source none
 filter (or (eq $a 1) (eq $b 2))
 aggregate keep-missing by [c] [count=count()]
+sort [$count desc]
+limit 40
 
 @@ case: two where clauses are two steps
 where(a=1) where(b=2)
@@ -353,6 +357,8 @@ leql
 source none
 filter (eq $a 1)
 aggregate keep-missing by [user] [`sum:bytes_in`=sum($bytes_in)]
+sort [$`sum:bytes_in` desc]
+limit 40
 
 @@ case: calculate alone
 calculate(COUNT)
@@ -449,6 +455,7 @@ source none
 aggregate keep-missing by [a] [`unique:ip`=dcount($ip)]
 filter (ge $`unique:ip` 5)
 sort [$`unique:ip` asc]
+limit 40
 
 @@ case: sort by key
 groupby(a) sort(asc#key)
@@ -457,6 +464,7 @@ leql
 source none
 aggregate keep-missing by [a] [count=count()]
 sort [$a asc]
+limit 40
 
 @@ case: two sort specifications order by the calculated value, then by the key
 groupby(a) calculate(count) sort(desc, asc#key) limit(5)
@@ -525,7 +533,7 @@ where(a=1) limit(10)
 leql
 source none
 filter (eq $a 1)
-limit 10
+top 10 [$@time desc nulls-last]
 
 @@ case: a timeslice of a duration is a time bin of the aggregation
 where(a=1) calculate(count) timeslice(30m)
@@ -550,6 +558,8 @@ leql
 source none
 opaque not-mapped leql select "select(user as u)"
 aggregate keep-missing by [u] [count=count()]
+sort [$count desc]
+limit 40
 
 @@ case: clause names ignore case, group_by and timeSlice
 WHERE(a=1) Group_By(b)
@@ -558,6 +568,8 @@ leql
 source none
 filter (eq $a 1)
 aggregate keep-missing by [b] [count=count()]
+sort [$count desc]
+limit 40
 
 @@ case: where is applied first whatever the text order
 groupby(b) where(a=1)
@@ -566,6 +578,8 @@ leql
 source none
 filter (eq $a 1)
 aggregate keep-missing by [b] [count=count()]
+sort [$count desc]
+limit 40
 
 @@ case: from selects the data
 from(event_type="vpn") where(a=1)
@@ -582,6 +596,8 @@ source none
 extract $* "(?i)user (?P<u>\\w+) (?:x|y)" [u]
 filter (regex~ $* "user (?P<u>\\w+) (x|y)")
 aggregate keep-missing by [u] [count=count()]
+sort [$count desc]
+limit 40
 
 @@ case: named capture tested in the same where
 where(/(?P<c>[A-Z]+)/ c=ACCESS)
@@ -690,7 +706,7 @@ where(a=1) sort(desc)
 leql
 source none
 filter (eq $a 1)
-sort [$@time desc]
+sort [$@time desc nulls-last]
 
 @@ case: oldest first, then a limit (Rapid7 log search glossary; components page, limit)
 where(a=1) sort(asc) limit(5)
@@ -698,7 +714,7 @@ where(a=1) sort(asc) limit(5)
 leql
 source none
 filter (eq $a 1)
-sort [$@time asc]
+sort [$@time asc nulls-last]
 limit 5
 
 @@ case: sort by the name of a group needs a grouping
@@ -716,6 +732,7 @@ leql
 source none
 aggregate keep-missing by [user] [count=count()]
 sort [$count desc]
+limit 40
 
 @@ case: the two halves of the address space are the block with no bits (masks are /1 to /32)
 where(ip = IP(0.0.0.0/1) OR ip = IP(128.0.0.0/1))
@@ -781,6 +798,8 @@ leql
 source none
 filter (eq $a 1)
 aggregate keep-missing by [user] [bytes=sum(len($_raw))]
+sort [$bytes desc]
+limit 40
 
 @@ case: the size of the values of a key has no documented meaning and is kept
 calculate(bytes:user)
@@ -809,6 +828,7 @@ groupby(user) limit(17, 44)
 leql
 source none
 aggregate keep-missing by [user] [count=count()]
+sort [$count desc]
 limit 17
 
 @@ case: a whole value of N characters or more is a length test (RE2; Rapid7 components page, regular expressions)
@@ -838,6 +858,7 @@ groupby(a) limit(10000)
 leql
 source none
 aggregate keep-missing by [a] [count=count()]
+sort [$count desc]
 limit 10000
 
 @@ case: the same over several keys, one number for each
@@ -853,6 +874,7 @@ groupby(a) limit(9999)
 leql
 source none
 aggregate keep-missing by [a] [count=count()]
+sort [$count desc]
 limit 9999
 
 @@ case: without a grouping the number counts entries
@@ -861,7 +883,7 @@ where(a=1) limit(10000)
 leql
 source none
 filter (eq $a 1)
-limit 10000
+top 10000 [$@time desc nulls-last]
 
 @@ case: beside a time slice the number is one of groups, not of rows, and the most is all of them
 groupby(a) calculate(count) limit(10000) timeslice(1h)
@@ -869,3 +891,89 @@ groupby(a) calculate(count) limit(10000) timeslice(1h)
 leql
 source none
 aggregate keep-missing by [a, @time=bin($@time span(1h))] [count=count()]
+
+@@ case: groups are listed from the most common down, 40 of them (Rapid7 components page, groupby and limit)
+where(a=1) groupby(user) calculate(count)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+aggregate keep-missing by [user] [count=count()]
+sort [$count desc]
+limit 40
+
+@@ case: a written number of groups takes the place of the 40 (Rapid7 components page, limit)
+groupby(user) limit(5)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user] [count=count()]
+sort [$count desc]
+limit 5
+
+@@ case: sort() sets another order, by the name of the group with #key (Rapid7 search your logs page)
+groupby(user) sort(asc#key) limit(5)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user] [count=count()]
+sort [$user asc]
+limit 5
+
+@@ case: the same order is read for another calculation
+groupby(user) calculate(sum:bytes)
+@@ plan
+leql
+source none
+aggregate keep-missing by [user] [`sum:bytes`=sum($bytes)]
+sort [$`sum:bytes` desc]
+limit 40
+
+@@ case: over several keys the numbers are per key and no order or row limit is read
+groupby(a, b)
+@@ plan
+leql
+source none
+aggregate keep-missing by [a, b] [count=count()]
+
+@@ case: a calculation over no grouping is one row, in no order and with no limit
+calculate(count)
+@@ plan
+leql
+source none
+aggregate by [] [count=count()]
+
+@@ case: a limit of entries keeps the most recent ones (Rapid7 search your logs page: most recent event time first)
+where(a=1) limit(5)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+top 5 [$@time desc nulls-last]
+
+@@ case: the columns are chosen after the entries are
+select(user) where(a=1) limit(5)
+@@ plan
+leql
+source none
+filter (eq $a 1)
+top 5 [$@time desc nulls-last]
+project keep [user]
+
+@@ case: a numbered key is the item in a group key and a calculation too
+where(a.0="x") groupby(a.0) calculate(unique:port.0) limit(10000)
+@@ plan
+leql
+source none
+filter (eq (index $a 0) "x")
+aggregate keep-missing by [a.0=(index $a 0)] [`unique:port.0`=dcount((index $port 0))]
+sort [$`unique:port.0` desc]
+limit 10000
+
+@@ case: and in a selected column, with its name or another one
+select(a.0, b.1.c as d) where(a.0="x")
+@@ plan
+leql
+source none
+filter (eq (index $a 0) "x")
+project keep [a.0=(index $a 0), d=(index (index $b 1) "c")]
