@@ -36,16 +36,21 @@ func (r *reader) carried(e *entry) []plan.Stage {
 	var steps []plan.Stage
 	for i, item := range n.Content {
 		span := spans[i]
-		switch {
-		case i == 0:
-			span.Start = e.span.Start
-		case !isFlow(n):
+		if !isFlow(n) {
 			span.Start = r.dashBefore(span.Start)
+		}
+		node, ok := decodeCarried(resolve(item))
+		if i == 0 {
+			if ok {
+				// The key of the list is no part of an entry.
+				r.q.Skipped = append(r.q.Skipped, plan.Span{Start: e.span.Start, End: span.Start})
+			} else {
+				span.Start = e.span.Start
+			}
 		}
 		if i == len(n.Content)-1 {
 			span.End = e.span.End
 		}
-		node, ok := decodeCarried(resolve(item))
 		if !ok {
 			steps = append(steps, r.opaque(span, plan.Unreadable, carriedKey))
 			continue

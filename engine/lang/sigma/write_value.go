@@ -100,3 +100,35 @@ func sigmaText(pieces []piece) (string, bool) {
 	}
 	return b.String(), utf8.ValidString(b.String())
 }
+
+var wholeNumber = regexp.MustCompile(`^-?[0-9]+$`)
+
+// withoutZeros drops the zeros in front of a whole number: YAML 1.1 reads
+// them as an octal number.
+func withoutZeros(text string) string {
+	digits := strings.TrimPrefix(text, "-")
+	sign := text[:len(text)-len(digits)]
+	if digits = strings.TrimLeft(digits, "0"); digits == "" {
+		return "0"
+	}
+	return sign + digits
+}
+
+// yamlFloat spells a number so that YAML 1.1 reads a number: with a point, and
+// a signed exponent.
+func yamlFloat(text string) string {
+	if yaml11Float.MatchString(text) {
+		return text
+	}
+	mantissa, exponent := text, ""
+	if at := strings.IndexAny(text, "eE"); at >= 0 {
+		mantissa, exponent = text[:at], text[at:]
+	}
+	if !strings.Contains(mantissa, ".") {
+		mantissa += ".0"
+	}
+	if len(exponent) > 1 && exponent[1] != '+' && exponent[1] != '-' {
+		exponent = exponent[:1] + "+" + exponent[1:]
+	}
+	return mantissa + exponent
+}

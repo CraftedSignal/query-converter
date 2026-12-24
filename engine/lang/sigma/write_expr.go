@@ -77,7 +77,7 @@ type builder struct {
 
 func buildCondition(cond plan.Expr, span plan.Span, t timeField, w *emit.Writer) (*node, *emit.Cannot) {
 	b := &builder{time: t, w: w, span: span}
-	return b.build(plan.Regroup(tidy(cond)))
+	return b.build(plan.Regroup(tidy(b.stored(cond))))
 }
 
 func (b *builder) note(code, message string) {
@@ -154,6 +154,17 @@ func emptyContains(e plan.Expr) (plan.Expr, bool) {
 // the first negated test of that field, which is where reading the text back
 // puts it; a test without such a negation keeps its place.
 func withPresence(items []plan.Expr) []plan.Expr {
+	// A test beside them that already needs a value of the field makes "has a
+	// value" say nothing: reading back drops it.
+	required := requiredFields(items)
+	items = slices.DeleteFunc(slices.Clone(items), func(it plan.Expr) bool {
+		x, ok := emptyContains(it)
+		if !ok {
+			return false
+		}
+		field, ok := x.(*plan.Field)
+		return ok && required[field.Name]
+	})
 	explicit := map[string]bool{}
 	for _, it := range items {
 		if name, ok := guarded(it); ok {
@@ -190,6 +201,11 @@ func withPresence(items []plan.Expr) []plan.Expr {
 	var out []plan.Expr
 	guard := func(e plan.Expr) {
 		for _, name := range plan.Reads(e) {
+			// Reading back keeps "has a value" only beside a negation of plain
+			// operands: that of a length drops it where a test needs one.
+			if required[name] && !plainTest(e) {
+				continue
+			}
 			if !written[name] && (joined[name] || !explicit[name]) {
 				written[name] = true
 				out = append(out, &plan.Not{X: &plan.IsNull{X: plan.F(name)}})
@@ -219,6 +235,43 @@ func withPresence(items []plan.Expr) []plan.Expr {
 		out = append(out, n)
 	}
 	return out
+}
+
+// requiredFields names the fields that a test among items holds only with a
+// value of: a test of fields and literals that is not negated.
+func requiredFields(items []plan.Expr) map[string]bool {
+	out := map[string]bool{}
+	for _, it := range items {
+		if _, ok := emptyContains(it); ok {
+			continue
+		}
+		if oneTest(it) && plainTest(it) {
+			for _, name := range plan.Reads(it) {
+				out[name] = true
+			}
+		}
+	}
+	return out
+}
+
+func plainTest(e plan.Expr) bool {
+	switch x := e.(type) {
+	case *plan.Cmp:
+		return plainValue(x.L) && plainValue(x.R)
+	case *plan.Match:
+		return plainValue(x.X) && plainValue(x.Pattern)
+	case *plan.In:
+		return plainValue(x.X) && !slices.ContainsFunc(x.Items, func(item plan.Expr) bool { return !plainValue(item) })
+	}
+	return plainValue(e)
+}
+
+func plainValue(x plan.Expr) bool {
+	switch x.(type) {
+	case nil, *plan.Field, *plan.Lit:
+		return true
+	}
+	return false
 }
 
 // oneTest says whether a negated expression is a single test of values.
@@ -285,6 +338,10 @@ func addEntry(sel *node, ent atom) bool {
 	for i, have := range sel.entries {
 		if !have.same(ent) {
 			continue
+		}
+		if len(ent.values) == 1 && !ent.all && (len(have.values) == 1 || have.all) && slices.Contains(have.values, ent.values[0]) {
+			// Said once already: it must not be listed twice.
+			return true
 		}
 		single := len(have.values) == 1 || have.all
 		if i != len(sel.entries)-1 || !single || have.list || ent.list || len(ent.values) != 1 || ent.all || ent.values[0] == nullValue || have.values[0] == nullValue {
@@ -387,6 +444,16 @@ func (b *builder) fieldName(e plan.Expr) (string, *emit.Cannot) {
 		return b.time.spell(plan.TimeName)
 	case *plan.OpaqueExpr:
 		return "", emit.No(x.Reason, x.What)
+	case *plan.Index:
+		// A member of the JSON of a stored field is that field (ruling R44).
+		if b.w == nil {
+			// Only whether the step is taken: writing it decides for good.
+			if ofStoredJSON(x) {
+				return placeholderMember, nil
+			}
+		} else if field, ok := b.w.StoredMember(x); ok {
+			return b.time.spell(field.Name)
+		}
 	}
 	return "", no("computed-value")
 }
@@ -403,12 +470,12 @@ func scalar(lit *plan.Lit) (string, *emit.Cannot) {
 		}
 		return quote(text), nil
 	case plan.Int:
-		if decimalInt.MatchString(lit.Text) {
-			return lit.Text, nil
+		if wholeNumber.MatchString(lit.Text) {
+			return withoutZeros(lit.Text), nil
 		}
 	case plan.Float:
 		if decimalFloat.MatchString(lit.Text) && strings.ContainsAny(lit.Text, ".eE") {
-			return lit.Text, nil
+			return yamlFloat(lit.Text), nil
 		}
 	case plan.Bool:
 		return lit.Text, nil
@@ -455,7 +522,8 @@ func (b *builder) leaf(e plan.Expr) (atom, *emit.Cannot) {
 			return fail(c)
 		}
 		mods := compareWords[x.Op]
-		if other, ok := x.R.(*plan.Field); ok {
+		switch other := x.R.(type) {
+		case *plan.Field, *plan.Index:
 			name, c := b.fieldName(other)
 			if c != nil {
 				return fail(c)
@@ -709,6 +777,14 @@ func tidy(e plan.Expr) plan.Expr {
 			items[i] = tidy(it)
 		}
 		return plan.OrOf(items...)
+	case *plan.Not:
+		// "has a value and is not one of the empty text" is "has text", which
+		// is how it reads back.
+		if in, ok := x.X.(*plan.In); ok && x.Strict && len(in.Items) == 1 {
+			if lit, ok := in.Items[0].(*plan.Lit); ok && lit.Kind == plan.String && lit.Text == "" {
+				return &plan.Not{Span: x.Span, X: &plan.IsEmpty{Span: in.Span, X: in.X}}
+			}
+		}
 	}
 	return e
 }
@@ -830,6 +906,9 @@ func (b *builder) length(x *plan.Cmp) (ent atom, ok bool, c *emit.Cannot) {
 	if c != nil {
 		return atom{}, true, c
 	}
+	if x.Op != plan.Gt && x.Op != plan.Ge {
+		b.note(noteDialect, "Where \"$\" also matches before a final line break (PCRE, Python), a value with one more line break passes this length test.")
+	}
 	return atom{field: field, mods: "|re|s", values: []string{quote(pattern)}, spans: []plan.Span{x.Span}}, true, nil
 }
 
@@ -864,4 +943,78 @@ func opposites(items []plan.Expr) []plan.Expr {
 		}
 	}
 	return out
+}
+
+// placeholderMember stands for the name of a member while a step is only
+// checked.
+const placeholderMember = "member"
+
+// ofStoredJSON says whether x reads a member of the JSON text of a field.
+func ofStoredJSON(x *plan.Index) bool {
+	if inner, ok := x.X.(*plan.Index); ok {
+		return ofStoredJSON(inner)
+	}
+	call, ok := x.X.(*plan.Call)
+	if !ok || call.Fn != plan.FnParseJSON || len(call.Args) != 1 {
+		return false
+	}
+	_, field := call.Args[0].(*plan.Field)
+	return field
+}
+
+// stored gives the members of the JSON of stored fields as those fields, so
+// that what is said about a field a test reads is said about the member.
+func (b *builder) stored(e plan.Expr) plan.Expr {
+	all := func(items []plan.Expr) []plan.Expr {
+		out := make([]plan.Expr, len(items))
+		for i, item := range items {
+			out[i] = b.stored(item)
+		}
+		return out
+	}
+	switch x := e.(type) {
+	case *plan.Index:
+		if b.w != nil {
+			if field, ok := b.w.StoredMember(x); ok {
+				return field
+			}
+		}
+	case *plan.And:
+		c := *x
+		c.Items = all(x.Items)
+		return &c
+	case *plan.Or:
+		c := *x
+		c.Items = all(x.Items)
+		return &c
+	case *plan.Not:
+		c := *x
+		c.X = b.stored(x.X)
+		return &c
+	case *plan.Cmp:
+		c := *x
+		c.L, c.R = b.stored(x.L), b.stored(x.R)
+		return &c
+	case *plan.Match:
+		c := *x
+		c.X = b.stored(x.X)
+		return &c
+	case *plan.In:
+		c := *x
+		c.X, c.Items = b.stored(x.X), all(x.Items)
+		return &c
+	case *plan.IsNull:
+		c := *x
+		c.X = b.stored(x.X)
+		return &c
+	case *plan.IsEmpty:
+		c := *x
+		c.X = b.stored(x.X)
+		return &c
+	case *plan.Call:
+		c := *x
+		c.Args = all(x.Args)
+		return &c
+	}
+	return e
 }
