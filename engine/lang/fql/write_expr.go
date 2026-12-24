@@ -3,6 +3,7 @@ package fql
 import (
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -399,7 +400,7 @@ func (c *condWriter) cmp(x *plan.Cmp, negated, strict bool) (*node, *emit.Cannot
 	if orderOps[op] == "" {
 		return nil, emit.No(plan.NotMapped, "comparison")
 	}
-	right, no := orderValue(x.R)
+	right, no := orderValue(x.R, c.own)
 	if no != nil {
 		return nil, no
 	}
@@ -453,7 +454,7 @@ func equals(name string, value plan.Expr, ci, negated bool) (*node, *emit.Cannot
 // timeEquals writes "the instant t" as both bounds: FQL equality on a quoted
 // value is a text test, the ordering operators compare timestamps.
 func timeEquals(name string, lit *plan.Lit, negated bool) (*node, *emit.Cannot) {
-	at, no := orderValue(lit)
+	at, no := orderValue(lit, false)
 	if no != nil {
 		return nil, no
 	}
@@ -482,18 +483,53 @@ func bare(lit *plan.Lit) (string, *emit.Cannot) {
 	return text, nil
 }
 
+// vendorUnits are the units, largest first, that CrowdStrike's public FQL
+// texts count a time before now in. Their FQL reference page names none; their
+// provider guide shows 'now-15d' and their falcon-mcp guides 'now-24h' too.
+var vendorUnits = []string{"d", "h"}
+
+// unitMillis is the length of each unit a span can carry.
+var unitMillis = map[string]int64{"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_800_000}
+
+// relativeSpan spells the span of 'now-…'. A query from FQL keeps its own
+// unit. Another span is written in a vendor unit, and only where it is a whole
+// number of them: rounding would select other events.
+func relativeSpan(span string, own bool) (string, bool) {
+	m := window.FindStringSubmatch(span)
+	if m == nil {
+		return "", false
+	}
+	if own || slices.Contains(vendorUnits, m[1]) {
+		return span, true
+	}
+	total, ok := new(big.Int).SetString(strings.TrimSuffix(span, m[1]), 10)
+	if !ok {
+		return "", false
+	}
+	total.Mul(total, big.NewInt(unitMillis[m[1]]))
+	for _, unit := range vendorUnits {
+		count, rest := new(big.Int).QuoRem(total, big.NewInt(unitMillis[unit]), new(big.Int))
+		if rest.Sign() == 0 {
+			return count.String() + unit, true
+		}
+	}
+	return "", false
+}
+
 // orderValue spells the right side of >, >=, < and <=.
-func orderValue(e plan.Expr) (string, *emit.Cannot) {
+func orderValue(e plan.Expr, own bool) (string, *emit.Cannot) {
 	switch x := e.(type) {
 	case *plan.Call:
 		if x.Fn == plan.FnNow && len(x.Args) == 0 {
 			return quote("now"), nil
 		}
-		if d, ok := agoOf(x); ok && relativeTime.MatchString("now-"+d) {
-			return quote("now-" + d), nil
+		if d, ok := agoOf(x); ok {
+			if d, ok = relativeSpan(d, own); ok {
+				return quote("now-" + d), nil
+			}
 		}
 		if x.Fn == plan.FnAgo {
-			// Only a literal whole duration can stand in 'now-…'.
+			// Only a literal whole number of a vendor unit can stand in 'now-…'.
 			return "", emit.No(plan.NoEquivalent, "relative-time")
 		}
 		return "", unsupported(x)

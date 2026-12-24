@@ -1,7 +1,6 @@
 package fql_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -48,8 +47,10 @@ func TestStoredMember(t *testing.T) {
 		if c.text != "" && (out.Text != c.text || out.Agreement != translate.Same) {
 			t.Errorf("%s: %q (%s) %s, want %q read back the same", c.name, out.Text, out.Agreement, out.Difference, c.text)
 		}
-		if c.text == "" && strings.Contains(out.Text, ".k:") {
-			t.Errorf("%s: %q writes a property for it", c.name, out.Text)
+		// Each carried case is one filter that cannot be said, so any text at
+		// all would be a test of something else.
+		if c.text == "" && out.Text != "" {
+			t.Errorf("%s: %q, want it carried", c.name, out.Text)
 		}
 		if notes != c.notes {
 			t.Errorf("%s: %d %s notes, want %d (%s)", c.name, notes, plan.NoteStoredJSON, c.notes, out.Text)
@@ -72,6 +73,16 @@ func TestNowComparisons(t *testing.T) {
 		{"now minus a span on the left", `now() - 1d < t`, `t:>'now-1d'`},
 		{"now plus a span", `t < now() + 1h`, ``},
 		{"a field minus a span", `t < u - 1h`, ``},
+		// The relative times of CrowdStrike's public FQL texts count in h and
+		// d; another unit is written only where it is a whole number of those.
+		{"whole days", `t < ago(7d)`, `t:<'now-7d'`},
+		{"minutes that are whole hours", `t < ago(120m)`, `t:<'now-2h'`},
+		{"minutes that are a whole day", `t < ago(1440m)`, `t:<'now-1d'`},
+		{"seconds that are a whole hour", `t < ago(3600s)`, `t:<'now-1h'`},
+		{"minutes", `t < ago(5m)`, ``},
+		{"minutes and a part of an hour", `t < ago(90m)`, ``},
+		{"seconds", `t < ago(30s)`, ``},
+		{"milliseconds", `t < ago(500ms)`, ``},
 	} {
 		out := translate.Translate(plan.KQL, plan.FQL, "T\n| where "+c.where, nil)
 		if out.SelfCheck != "" {
