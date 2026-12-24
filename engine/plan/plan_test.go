@@ -256,6 +256,15 @@ func TestPresent(t *testing.T) {
 		{"one alternative without it", []Stage{filter(OrOf(eq("x", "a"), eq("y", "b")))}, "x", false},
 		{"a missing test does not help", []Stage{filter(&IsNull{X: F("x")})}, "x", false},
 		{"sort and limit keep it", []Stage{filter(eq("x", "a")), &Sort{}, &Limit{N: "5"}}, "x", true},
+		// A step that changes nothing by its definition (NoEffect: Kusto's
+		// serialize, an empty tuning macro) changes no column and adds no
+		// row. A step kept as text for another reason may do either.
+		{"a step that changes nothing in between",
+			[]Stage{filter(eq("x", "a")), &Opaque{Lang: KQL, Text: "serialize", Reason: NoEffect, What: "serialize"}}, "x", true},
+		{"a step that changes nothing, and no test before it",
+			[]Stage{&Opaque{Lang: KQL, Text: "serialize", Reason: NoEffect, What: "serialize"}}, "x", false},
+		{"a step kept as text in between",
+			[]Stage{filter(eq("x", "a")), &Opaque{Lang: KQL, Text: "evaluate f()", Reason: NotMapped, What: "evaluate"}}, "x", false},
 		{"another field assigned in between", []Stage{filter(eq("x", "a")), &Extend{Sets: []Assign{{Name: "y", Value: Str("1")}}}}, "x", true},
 		{"the field assigned in between", []Stage{filter(eq("x", "a")), &Extend{Sets: []Assign{{Name: "x", Value: F("z")}}}}, "x", false},
 		{"a key of an aggregate that leaves out the rows without it", []Stage{&Aggregate{Keys: []Key{{Name: "x"}}}}, "x", true},

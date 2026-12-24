@@ -56,6 +56,12 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 			}
 		case *Sort, *Limit, *Top, *Dedup:
 			// These only drop or reorder rows.
+		case *Opaque:
+			// A step that changes nothing by its definition changes no
+			// column and adds no row. Any other text may do either.
+			if st.Reason != NoEffect {
+				return false
+			}
 		case *Extend:
 			for k := len(st.Sets) - 1; k >= 0; k-- {
 				if st.Sets[k].Name == name {
