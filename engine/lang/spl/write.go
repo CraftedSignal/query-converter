@@ -107,6 +107,21 @@ func (p *printer) locate(st plan.Stage) {
 		}
 		return false
 	})
+	if p.stages != nil {
+		return
+	}
+	// A part of a filter stands where the filter does.
+	if part, ok := st.(*plan.Filter); ok {
+		find(p.w.Query().Root, func(pipe *plan.Pipeline) bool {
+			for i, s := range pipe.Stages {
+				if f, ok := s.(*plan.Filter); ok && f.Span == part.Span {
+					p.stages, p.came, p.at, p.from = asWritten(pipe.Stages), pipe.Stages, i, pipe.Source
+					return true
+				}
+			}
+			return false
+		})
+	}
 }
 
 // asWritten gives the stages as they are spelled, which tells what a later
@@ -201,6 +216,9 @@ func (p *printer) source(s *plan.Source, lead *plan.Filter, w *emit.Writer) (str
 		return head, false, nil
 	}
 	p.locate(first)
+	if typed, ok := p.enter(first).(*plan.Filter); ok {
+		first = typed
+	}
 	text, rest, no := p.leadFilter(prepared(first.Cond))
 	if no != nil {
 		return head, false, nil

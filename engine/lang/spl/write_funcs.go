@@ -49,6 +49,22 @@ func seconds(e plan.Expr) (int, bool) {
 	return n * unitSeconds[l.Text[len(l.Text)-1:]], err == nil && n > 0
 }
 
+// secondsWritten is the number of seconds a written timespan stands for. It is
+// a number a span of zero has too, though it is the size of no bucket.
+func secondsWritten(e plan.Expr) (int, bool) {
+	if n, ok := seconds(e); ok {
+		return n, true
+	}
+	l, ok := e.(*plan.Lit)
+	return 0, ok && l.Kind == plan.Duration && relativeUnit.MatchString(l.Text) && strings.Trim(l.Text[:len(l.Text)-1], "0") == ""
+}
+
+// zero reports a number literal that is zero.
+func zero(l *plan.Lit) bool {
+	n, err := strconv.ParseFloat(l.Text, 64)
+	return (l.Kind == plan.Int || l.Kind == plan.Float) && err == nil && n == 0
+}
+
 // args writes the arguments of a call.
 func (p *printer) args(items []plan.Expr) ([]string, *emit.Cannot) {
 	out := make([]string, len(items))
@@ -212,7 +228,7 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 		// A timespan is its number of seconds, which a written one and a
 		// difference of times already are.
 		if len(c.Args) == 1 {
-			_, written := seconds(c.Args[0])
+			_, written := secondsWritten(c.Args[0])
 			a, arith := c.Args[0].(*plan.Arith)
 			if written || arith && a.Op == "-" && p.subtracted(a) {
 				return p.value(c.Args[0])
@@ -263,7 +279,7 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 		if len(c.Args) == 2 {
 			size := c.Args[1]
 			// Zero is no bin size.
-			if l, ok := size.(*plan.Lit); ok && l.Kind == plan.Int && l.Text == "0" {
+			if l, ok := size.(*plan.Lit); ok && zero(l) {
 				return no(plan.NotMapped)
 			}
 			if n, ok := seconds(size); ok {

@@ -7,6 +7,7 @@ package spl
 
 import (
 	"maps"
+	"path"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -21,16 +22,33 @@ const (
 	truthKind
 	textKind
 	numberKind
+	// jsonKind is a value of parsed JSON text.
+	jsonKind
+	// listKind is a list, truthListKind a list of truth values.
+	listKind
+	truthListKind
+	// maybeKind is a column that holds a truth value in the rows of one side
+	// of a join, where the other side may have a column of the same name.
+	maybeKind
 )
 
 // kinds holds what is known of the columns a query has computed.
-type kinds map[string]kind
+type kinds struct {
+	cols map[string]kind
+	// open reports that the rows may have columns cols does not name.
+	open bool
+}
+
+func someColumns() kinds { return kinds{cols: map[string]kind{}, open: true} }
+
+func (k kinds) clone() kinds { return kinds{cols: maps.Clone(k.cols), open: k.open} }
 
 var (
 	textCalls = map[string]bool{plan.FnToString: true, plan.FnConcat: true, plan.FnLower: true,
 		plan.FnUpper: true, plan.FnSubstr: true, plan.FnReplace: true, plan.FnTrim: true}
 	truthCalls   = map[string]bool{plan.FnToBool: true, plan.FnHasAny: true, plan.FnHasAll: true}
 	numberCalls  = map[string]bool{plan.FnToInt: true, plan.FnToNumber: true, plan.FnLen: true, plan.FnArrayLen: true}
+	listCalls    = map[string]bool{plan.FnSplit: true, plan.FnArray: true, plan.FnArrayDistinct: true, plan.FnArraySort: true, plan.FnArrayConcat: true, plan.FnArraySlice: true}
 	numericCalls = map[string]bool{plan.FnAbs: true, plan.FnRound: true, plan.FnFloor: true, plan.FnCeil: true,
 		plan.FnSqrt: true, plan.FnPow: true, plan.FnExp: true, plan.FnLog10: true, plan.FnLog2: true}
 	numericAggs = map[string]bool{plan.AggSum: true, plan.AggAvg: true, plan.AggPercentile: true,
@@ -38,8 +56,10 @@ var (
 	countAggs = map[string]bool{plan.AggCount: true, plan.AggDCount: true}
 	// pickingAggs give one of the values of their group.
 	pickingAggs = map[string]bool{plan.AggMin: true, plan.AggMax: true, plan.AggFirst: true, plan.AggLast: true, plan.AggAny: true}
+	listAggs    = map[string]bool{plan.AggList: true, plan.AggValues: true}
 )
 
+// of is the kind of a value over these columns.
 func (k kinds) of(e plan.Expr) kind {
 	switch x := e.(type) {
 	case *plan.Lit:
@@ -56,9 +76,15 @@ func (k kinds) of(e plan.Expr) kind {
 	case *plan.Arith, *plan.Neg:
 		return numberKind
 	case *plan.Field:
-		return k[x.Name]
+		return k.cols[x.Name]
+	case *plan.Index:
+		if k.of(x.X) == jsonKind {
+			return jsonKind
+		}
 	case *plan.Call:
 		switch {
+		case x.Fn == plan.FnParseJSON:
+			return jsonKind
 		case strings.EqualFold(x.Native, "todecimal"):
 			return numberKind
 		case truthCalls[x.Fn]:
@@ -67,14 +93,24 @@ func (k kinds) of(e plan.Expr) kind {
 			return textKind
 		case numberCalls[x.Fn]:
 			return numberKind
+		case listCalls[x.Fn]:
+			for _, arg := range x.Args {
+				if x.Fn == plan.FnArray && k.of(arg) == truthKind {
+					return truthListKind
+				}
+			}
+			return listKind
 		case x.Fn == plan.FnIf && len(x.Args) == 3:
 			return k.common(x.Args[1:])
-		case x.Fn == plan.FnCase:
+		case x.Fn == plan.FnCase && len(x.Args) > 1:
 			var values []plan.Expr
 			for i := 1; i < len(x.Args); i += 2 {
 				values = append(values, x.Args[i])
 			}
-			return k.common(append(values, x.Args[len(x.Args)-1]))
+			if len(x.Args)%2 == 1 {
+				values = append(values, x.Args[len(x.Args)-1])
+			}
+			return k.common(values)
 		case x.Fn == plan.FnCoalesce:
 			return k.common(x.Args)
 		}
@@ -100,12 +136,7 @@ func (k kinds) common(values []plan.Expr) kind {
 
 // kindsAfter follows the columns of a pipeline through its stages.
 func kindsAfter(source *plan.Source, stages []plan.Stage) kinds {
-	out := kinds{}
-	if source != nil {
-		for _, sub := range source.Sub {
-			out.add(columnKinds(sub))
-		}
-	}
+	out := sourceKinds(source)
 	for _, st := range stages {
 		out = out.through(st)
 	}
@@ -114,82 +145,235 @@ func kindsAfter(source *plan.Source, stages []plan.Stage) kinds {
 
 func columnKinds(p *plan.Pipeline) kinds {
 	if p == nil {
-		return kinds{}
+		return someColumns()
 	}
 	return kindsAfter(p.Source, p.Stages)
 }
 
-// add takes the columns that rows from elsewhere bring.
-func (k kinds) add(others kinds) {
-	for name, one := range others {
-		if _, known := k[name]; !known {
-			k[name] = one
-		}
+func sourceKinds(source *plan.Source) kinds {
+	if source == nil || len(source.Sub) == 0 {
+		return someColumns()
 	}
+	sides := make([]kinds, len(source.Sub))
+	for i, sub := range source.Sub {
+		sides[i] = columnKinds(sub)
+	}
+	return together(sides)
 }
 
+// together is what is known of rows that come from several sides. Kusto gives
+// a name two columns when the sides disagree on its type, so a side that does
+// not name a column says nothing against the others.
+func together(sides []kinds) kinds {
+	out := kinds{cols: map[string]kind{}}
+	for _, side := range sides {
+		out.open = out.open || side.open
+		for name, one := range side.cols {
+			if known, ok := out.cols[name]; ok && known != one {
+				one = unknownKind
+			}
+			out.cols[name] = one
+		}
+	}
+	return out
+}
+
+// joined is what is known after a join of the rows with those of right. A
+// column of one side keeps the kind that side gives it; a semi or anti join
+// takes no column from the other side.
+func (k kinds) joined(right kinds, how plan.JoinKind) kinds {
+	switch how {
+	case plan.JoinLeftSemi, plan.JoinLeftAnti:
+		return k
+	case plan.JoinRightSemi, plan.JoinRightAnti:
+		return right
+	}
+	out := k.clone()
+	out.open = k.open || right.open
+	for name, one := range right.cols {
+		known, ok := k.cols[name]
+		switch {
+		case ok && known != one:
+			out.cols[name] = unknownKind
+		case ok || !k.open:
+			out.cols[name] = one
+		// The rows so far may have a column of this name that nothing names.
+		case one == truthKind || one == maybeKind:
+			out.cols[name] = maybeKind
+		default:
+			out.cols[name] = unknownKind
+		}
+	}
+	return out
+}
+
+// through is what is known after one stage. Every stage of the plan has its
+// rule here.
 func (k kinds) through(st plan.Stage) kinds {
-	out := maps.Clone(k)
+	out := k.clone()
 	switch x := st.(type) {
+	case *plan.Filter, *plan.Sort, *plan.Top, *plan.Limit, *plan.Dedup:
 	case *plan.Extend:
 		for _, set := range x.Sets {
 			from := k
 			if x.Sequential {
 				from = out
 			}
-			out[set.Name] = from.of(set.Value)
+			out.cols[set.Name] = from.of(set.Value)
+		}
+	case *plan.Project:
+		return k.projected(x)
+	case *plan.Aggregate:
+		return k.aggregated(x)
+	case *plan.Join:
+		return k.joined(columnKinds(x.Right), x.Kind)
+	case *plan.Union:
+		sides := []kinds{k}
+		for _, branch := range x.Branches {
+			sides = append(sides, columnKinds(branch))
+		}
+		return together(sides)
+	case *plan.Lookup:
+		right := columnKinds(x.Right)
+		if x.Out == nil {
+			if x.Right == nil {
+				return out
+			}
+			return k.joined(right, plan.JoinLeftOuter)
+		}
+		taken := kinds{cols: map[string]kind{}}
+		for _, col := range x.Out {
+			from := col.Name
+			if name, ok := fieldName(col.From); ok {
+				from = name
+			}
+			taken.cols[col.Name] = right.cols[from]
+		}
+		for name, one := range taken.cols {
+			if known, ok := k.cols[name]; ok && known != one {
+				one = unknownKind
+			}
+			out.cols[name] = one
 		}
 	case *plan.Extract:
 		for _, name := range x.Names {
-			out[name] = textKind
+			out.cols[name] = textKind
 		}
 	case *plan.Expand:
-		delete(out, x.Field)
-	case *plan.Project:
-		if x.Mode == plan.Keep {
-			out = kinds{}
+		switch k.cols[x.Field] {
+		case truthListKind:
+			out.cols[x.Field] = truthKind
+		case listKind:
+			out.cols[x.Field] = unknownKind
 		}
-		for _, col := range x.Cols {
-			switch {
-			case x.Mode == plan.Drop:
-				delete(out, col.Name)
-			case col.From != nil:
-				out[col.Name] = k.of(col.From)
-			case x.Mode == plan.Keep:
-				out[col.Name] = k[col.Name]
-			}
-		}
-	case *plan.Aggregate:
-		if x.Scope == plan.PerGroup {
-			out = kinds{}
-		}
-		for _, key := range x.Keys {
-			if key.Value != nil {
-				out[key.Name] = k.of(key.Value)
-			} else {
-				out[key.Name] = k[key.Name]
-			}
-		}
-		for _, agg := range x.Aggs {
-			switch {
-			case countAggs[agg.Fn] || numericAggs[agg.Fn]:
-				out[agg.Name] = numberKind
-			case pickingAggs[agg.Fn] && len(agg.Args) == 1:
-				out[agg.Name] = k.of(agg.Args[0])
-			default:
-				delete(out, agg.Name)
-			}
-		}
-	case *plan.Join:
-		out.add(columnKinds(x.Right))
-	case *plan.Lookup:
-		out.add(columnKinds(x.Right))
+	default:
+		// A sequence gives other rows, and an unread step may do anything.
+		return someColumns()
 	}
 	return out
 }
 
-// isCondition reports a truth value that is a condition, as opposed to one a column
-// or a function holds.
+// matches reports whether a column name fits a column of a projection.
+func matches(col plan.Col, name string) bool {
+	if !col.Glob {
+		return col.Name == name
+	}
+	ok, err := path.Match(col.Name, name)
+	return err == nil && ok
+}
+
+func (k kinds) projected(x *plan.Project) kinds {
+	out := k.clone()
+	switch x.Mode {
+	case plan.Keep:
+		out = kinds{cols: map[string]kind{}}
+		for _, col := range x.Cols {
+			switch {
+			case col.From != nil:
+				out.cols[col.Name] = k.of(col.From)
+			case col.Glob:
+				out.open = k.open
+				for name, one := range k.cols {
+					if matches(col, name) {
+						out.cols[name] = one
+					}
+				}
+			default:
+				out.cols[col.Name] = k.cols[col.Name]
+			}
+		}
+	case plan.Drop:
+		for _, col := range x.Cols {
+			for name := range k.cols {
+				if matches(col, name) {
+					delete(out.cols, name)
+				}
+			}
+		}
+	case plan.Rename:
+		for _, col := range x.Cols {
+			if old, ok := fieldName(col.From); ok {
+				delete(out.cols, old)
+			}
+		}
+		for _, col := range x.Cols {
+			out.cols[col.Name] = k.of(col.From)
+		}
+	}
+	return out
+}
+
+func (k kinds) aggregated(x *plan.Aggregate) kinds {
+	out := k.clone()
+	if x.Scope == plan.PerGroup {
+		out = kinds{cols: map[string]kind{}}
+		// An aggregation that keeps a whole row keeps its columns.
+		for _, agg := range x.Aggs {
+			if (agg.Fn == plan.AggArgMax || agg.Fn == plan.AggArgMin) && len(agg.Args) == 2 {
+				if _, all := agg.Args[1].(*plan.Star); all {
+					out = k.clone()
+				}
+			}
+		}
+	}
+	for _, key := range x.Keys {
+		if key.Value != nil {
+			out.cols[key.Name] = k.of(key.Value)
+		} else {
+			out.cols[key.Name] = k.cols[key.Name]
+		}
+	}
+	for _, agg := range x.Aggs {
+		one := unknownKind
+		var first plan.Expr
+		if len(agg.Args) > 0 {
+			first = agg.Args[0]
+		}
+		switch {
+		case countAggs[agg.Fn] || numericAggs[agg.Fn]:
+			one = numberKind
+		case pickingAggs[agg.Fn] && len(agg.Args) == 1:
+			one = k.of(first)
+		case (agg.Fn == plan.AggArgMax || agg.Fn == plan.AggArgMin) && len(agg.Args) > 1:
+			one = k.of(first)
+			for _, arg := range agg.Args[1:] {
+				if name, ok := fieldName(arg); ok {
+					out.cols[name] = k.cols[name]
+				}
+			}
+		case listAggs[agg.Fn] && first != nil:
+			one = listKind
+			if k.of(first) == truthKind {
+				one = truthListKind
+			}
+		}
+		out.cols[agg.Name] = one
+	}
+	return out
+}
+
+// isCondition reports a truth value that is a condition, as opposed to one a
+// column or a function holds.
 func isCondition(e plan.Expr) bool {
 	switch x := e.(type) {
 	case *plan.And, *plan.Or, *plan.Not, *plan.Cmp, *plan.Match, *plan.In, *plan.InQuery, *plan.IsNull, *plan.IsEmpty:
@@ -202,8 +386,9 @@ func isCondition(e plan.Expr) bool {
 
 // choose builds what a truth value stands for where its text will not do:
 // whenTrue and whenFalse. A condition is one or the other; a column that holds
-// a truth value can be without one, and then stays so.
-func choose(e plan.Expr, whenTrue, whenFalse plan.Expr) plan.Expr {
+// a truth value can be without one, and then stays so. otherwise, when set, is
+// what a value stands for that is neither.
+func choose(e, whenTrue, whenFalse, otherwise plan.Expr) plan.Expr {
 	at := e.Pos()
 	if l, ok := e.(*plan.Lit); ok && l.Kind == plan.Bool {
 		if l.Text == "true" {
@@ -215,56 +400,81 @@ func choose(e plan.Expr, whenTrue, whenFalse plan.Expr) plan.Expr {
 		return &plan.Call{Span: at, Fn: plan.FnIf, Args: []plan.Expr{e, whenTrue, whenFalse}}
 	}
 	is := func(text string) plan.Expr { return &plan.Cmp{Span: at, Op: plan.Eq, L: e, R: plan.Str(text)} }
-	return &plan.Call{Span: at, Fn: plan.FnCase, Args: []plan.Expr{
-		is("true"), whenTrue, is("false"), whenFalse, &plan.Lit{Span: at, Kind: plan.Null}}}
+	args := []plan.Expr{is("true"), whenTrue, is("false"), whenFalse}
+	if otherwise != nil {
+		args = append(args, &plan.Lit{Span: at, Kind: plan.Bool, Text: "true"}, otherwise)
+	}
+	return &plan.Call{Span: at, Fn: plan.FnCase, Args: append(args, &plan.Lit{Span: at, Kind: plan.Null})}
 }
 
 // asNumber is the number of a truth value: Kusto's true is 1, false 0. Any
-// other value is returned as it is.
-func (k kinds) asNumber(e plan.Expr) (plan.Expr, bool) {
-	if k.of(e) != truthKind {
-		return e, false
-	}
+// other value is returned as it is. conversion is what turns a value into the
+// number where it may be no truth value.
+func (k kinds) asNumber(e, conversion plan.Expr) (plan.Expr, bool) {
 	one := func(text string) plan.Expr { return &plan.Lit{Span: e.Pos(), Kind: plan.Int, Text: text} }
-	return choose(e, one("1"), one("0")), true
+	switch k.of(e) {
+	case truthKind:
+		return choose(e, one("1"), one("0"), nil), true
+	case maybeKind:
+		if conversion == nil {
+			conversion = &plan.Call{Span: e.Pos(), Fn: plan.FnToNumber, Args: []plan.Expr{e}}
+		}
+		return choose(e, one("1"), one("0"), conversion), true
+	}
+	return e, false
 }
 
 // textNote is said where a query takes the text of a truth value.
 const textNote = `The text of a truth value was assumed to be "true" or "false".`
 
-// typedValues rewrites one expression for the places that need a number.
+// typedValues rewrites the expressions of a stage for the places that need a
+// number.
 type typedValues struct {
 	p       *printer
 	k       kinds
 	changed bool
+	// subs holds the sub-queries of the stage, which stay as they are: their
+	// own stages are typed when they are written.
+	subs map[plan.Span]*plan.Pipeline
 }
 
 func (t *typedValues) number(e *plan.Expr) {
-	if out, ok := t.k.asNumber(*e); ok {
+	if out, ok := t.k.asNumber(*e, nil); ok {
 		*e, t.changed = out, true
 	}
 }
 
 func (t *typedValues) node(e plan.Expr) plan.Expr {
-	// No page says that a truth value compares with a number.
-	mixed := func(a, b plan.Expr) bool { return t.k.of(a) == truthKind && t.k.of(b) == numberKind }
 	refused := func() plan.Expr {
 		t.changed = true
 		return &plan.OpaqueExpr{Span: e.Pos(), Lang: t.p.lang, Reason: plan.NoEquivalent, What: "bool-number"}
 	}
+	// No page says that a truth value compares with a number. A column that
+	// may be either is compared as the number it stands for.
+	compare := func(a, b *plan.Expr) (mixed bool) {
+		if t.k.of(*b) != numberKind {
+			return false
+		}
+		if t.k.of(*a) == maybeKind {
+			t.number(a)
+		}
+		return t.k.of(*a) == truthKind
+	}
 	switch x := e.(type) {
+	case *plan.InQuery:
+		x.Sub = t.subs[x.Span]
 	case *plan.Arith:
 		t.number(&x.L)
 		t.number(&x.R)
 	case *plan.Neg:
 		t.number(&x.X)
 	case *plan.Cmp:
-		if mixed(x.L, x.R) || mixed(x.R, x.L) {
+		if compare(&x.L, &x.R) || compare(&x.R, &x.L) {
 			return refused()
 		}
 	case *plan.In:
-		for _, item := range x.Items {
-			if mixed(x.X, item) || mixed(item, x.X) {
+		for i := range x.Items {
+			if compare(&x.X, &x.Items[i]) || compare(&x.Items[i], &x.X) {
 				return refused()
 			}
 		}
@@ -272,7 +482,7 @@ func (t *typedValues) node(e plan.Expr) plan.Expr {
 		switch {
 		case (x.Fn == plan.FnToInt || x.Fn == plan.FnToNumber || strings.EqualFold(x.Native, "todecimal")) && len(x.Args) == 1:
 			// The number of a truth value needs no conversion.
-			if out, ok := t.k.asNumber(x.Args[0]); ok {
+			if out, ok := t.k.asNumber(x.Args[0], x); ok {
 				t.changed = true
 				return out
 			}
@@ -292,56 +502,59 @@ func (t *typedValues) node(e plan.Expr) plan.Expr {
 }
 
 // typed writes a stage of another language with its truth values as numbers
-// where numbers are needed. A stage that needs no change is returned as it is.
+// where numbers are needed. It is the one place that does: every stage is
+// passed through it before any of its expressions is written. A stage that
+// needs no change is returned as it is.
 func (p *printer) typed(st plan.Stage) plan.Stage {
 	if !p.foreign() {
 		return st
 	}
-	t := &typedValues{p: p, k: p.kinds}
+	t := &typedValues{p: p, k: p.kinds, subs: map[plan.Span]*plan.Pipeline{}}
+	for _, e := range plan.StageExprs(st) {
+		plan.Walk(e, func(n plan.Expr) {
+			if q, ok := n.(*plan.InQuery); ok {
+				t.subs[q.Span] = q.Sub
+			}
+		})
+	}
 	rewrite := func(e plan.Expr) plan.Expr { return plan.Map(e, t.node) }
 	var out plan.Stage
 	switch x := st.(type) {
-	case *plan.Filter:
-		c := *x
-		c.Cond = rewrite(x.Cond)
-		out = &c
+	// Their expressions are in their sub-queries.
+	case *plan.Join, *plan.Union:
+		return st
 	case *plan.Extend:
+		// With an order, a value reads the columns set before it.
 		c := *x
 		c.Sets = append([]plan.Assign(nil), x.Sets...)
-		seen := maps.Clone(p.kinds)
+		seen := p.kinds.clone()
 		for i := range c.Sets {
 			if x.Sequential {
 				t.k = seen
 			}
-			seen[c.Sets[i].Name] = t.k.of(c.Sets[i].Value)
+			one := t.k.of(c.Sets[i].Value)
 			c.Sets[i].Value = rewrite(c.Sets[i].Value)
+			seen.cols[c.Sets[i].Name] = one
 		}
 		out = &c
-	case *plan.Aggregate:
+	case *plan.Lookup:
 		c := *x
-		c.Keys = append([]plan.Key(nil), x.Keys...)
-		for i := range c.Keys {
-			if c.Keys[i].Value != nil {
-				c.Keys[i].Value = rewrite(c.Keys[i].Value)
-			}
-		}
-		c.Aggs = append([]plan.Agg(nil), x.Aggs...)
-		for i := range c.Aggs {
-			agg := &c.Aggs[i]
-			agg.Args = append([]plan.Expr(nil), agg.Args...)
-			for j := range agg.Args {
-				agg.Args[j] = rewrite(agg.Args[j])
-			}
-			if numericAggs[agg.Fn] && len(agg.Args) > 0 {
-				t.number(&agg.Args[0])
-			}
-			if agg.Cond != nil {
-				agg.Cond = rewrite(agg.Cond)
+		c.Out = append([]plan.Col(nil), x.Out...)
+		for i := range c.Out {
+			if c.Out[i].From != nil {
+				c.Out[i].From = rewrite(c.Out[i].From)
 			}
 		}
 		out = &c
 	default:
-		return st
+		out = plan.MapStage(st, t.node)
+	}
+	if a, ok := out.(*plan.Aggregate); ok {
+		for i := range a.Aggs {
+			if numericAggs[a.Aggs[i].Fn] && len(a.Aggs[i].Args) > 0 {
+				t.number(&a.Aggs[i].Args[0])
+			}
+		}
 	}
 	if !t.changed {
 		return st
@@ -352,32 +565,84 @@ func (p *printer) typed(st plan.Stage) plan.Stage {
 // jsonValue writes a value inside a JSON builder, where a truth value is a
 // Boolean and not its text.
 func (p *printer) jsonValue(e plan.Expr) (piece, *emit.Cannot) {
-	if p.foreign() && p.kinds.of(e) == truthKind {
-		native := func(text string) plan.Expr { return &plan.OpaqueExpr{Span: e.Pos(), Lang: plan.SPL, Text: text} }
-		return p.value(choose(e, native("true()"), native("false()")))
+	if l, ok := e.(*plan.Lit); ok && l.Kind == plan.Bool {
+		return atomic(l.Text + "()"), nil
 	}
-	if c, ok := e.(*plan.Call); ok && c.Fn == plan.FnArray && p.holdsTruth(c) {
-		parts := make([]string, len(c.Args))
-		for i, item := range c.Args {
-			v, no := p.jsonValue(item)
-			if no != nil {
-				return v, no
+	if c, ok := e.(*plan.Call); ok && p.holdsTruth(c) {
+		switch c.Fn {
+		case plan.FnArray:
+			parts := make([]string, len(c.Args))
+			for i, item := range c.Args {
+				v, no := p.jsonValue(item)
+				if no != nil {
+					return v, no
+				}
+				parts[i] = v.text
 			}
-			parts[i] = v.text
+			return atomic("json_array(" + strings.Join(parts, ", ") + ")"), nil
+		case plan.FnIf, plan.FnCase, plan.FnCoalesce:
+			// The values the call gives are JSON values themselves; its
+			// conditions are written as they are.
+			wrapped := *c
+			wrapped.Args = append([]plan.Expr(nil), c.Args...)
+			for i, arg := range wrapped.Args {
+				if !isValue(c, i) {
+					continue
+				}
+				if l, ok := arg.(*plan.Lit); ok && l.Kind == plan.Null {
+					continue
+				}
+				v, no := p.jsonValue(arg)
+				if no != nil {
+					return v, no
+				}
+				wrapped.Args[i] = &plan.OpaqueExpr{Span: arg.Pos(), Lang: plan.SPL, Text: v.text}
+			}
+			return p.value(&wrapped)
 		}
-		return atomic("json_array(" + strings.Join(parts, ", ") + ")"), nil
+	}
+	if p.foreign() && (p.kinds.of(e) == truthKind || p.kinds.of(e) == maybeKind) {
+		native := func(text string) plan.Expr { return &plan.OpaqueExpr{Span: e.Pos(), Lang: plan.SPL, Text: text} }
+		var otherwise plan.Expr
+		if p.kinds.of(e) == maybeKind {
+			otherwise = e
+		}
+		return p.value(choose(e, native("true()"), native("false()"), otherwise))
 	}
 	return p.value(e)
 }
 
-// holdsTruth reports a list with a truth value among its members, at any
-// depth.
+// isValue reports whether argument i of a conditional call is one of the
+// values it gives, and not a condition.
+func isValue(c *plan.Call, i int) bool {
+	switch c.Fn {
+	case plan.FnIf:
+		return i > 0
+	case plan.FnCase:
+		return i%2 == 1 || i == len(c.Args)-1
+	}
+	return true
+}
+
+// holdsTruth reports a list or a conditional with a truth value among what it
+// gives, at any depth.
 func (p *printer) holdsTruth(c *plan.Call) bool {
-	for _, item := range c.Args {
-		if p.kinds.of(item) == truthKind {
+	switch c.Fn {
+	case plan.FnArray, plan.FnIf, plan.FnCase, plan.FnCoalesce:
+	default:
+		return false
+	}
+	for i, item := range c.Args {
+		if !isValue(c, i) {
+			continue
+		}
+		if l, ok := item.(*plan.Lit); ok && l.Kind == plan.Bool {
 			return true
 		}
-		if sub, ok := item.(*plan.Call); ok && sub.Fn == plan.FnArray && p.holdsTruth(sub) {
+		if p.foreign() && p.kinds.of(item) == truthKind {
+			return true
+		}
+		if sub, ok := item.(*plan.Call); ok && p.holdsTruth(sub) {
 			return true
 		}
 	}

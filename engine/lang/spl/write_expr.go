@@ -696,8 +696,11 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 		}
 		return piece{}, emit.No(plan.NotMapped, "number")
 	case plan.Bool:
-		// A field holds numbers and strings only, so a truth value is its
-		// text. A condition of its own is true() or false().
+		// A field holds numbers and strings only, so a truth value of
+		// another language is its text. SPL's own is written as it was.
+		if !p.foreign() {
+			return atomic(l.Text + "()"), nil
+		}
 		return atomic(quote(l.Text)), nil
 	case plan.Null:
 		return atomic("null()"), nil
@@ -721,9 +724,7 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 		return atomic("strptime(" + quote(text) + ", " + quote(format) + ")"), nil
 	case plan.Duration:
 		// A timespan is the number of its seconds.
-		// No timespan of zero seconds is a span, but it is the number 0.
-		n, ok := seconds(l)
-		if ok || relativeUnit.MatchString(l.Text) && strings.Trim(l.Text[:len(l.Text)-1], "0") == "" {
+		if n, ok := secondsWritten(l); ok {
 			if p.foreign() {
 				p.note(l.Span, "time-format", "A timespan is written as its number of seconds.")
 			}
@@ -797,31 +798,66 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 			}
 		}
 	}
-	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.Int || position(x.Key) || p.foreign() && p.kinds.of(x.Key) == numberKind {
-		items, no := p.args([]plan.Expr{x.X, x.Key})
+	return p.computedMember(x)
+}
+
+// arrayItems is the function the items of an array of JSON text are taken out
+// with. A reader records it on the parsed text it reads them from.
+const arrayItems = "json_array_to_mv"
+
+// computedMember writes a member whose key is a position or a value. An item
+// by position is taken from a multivalue field, never from JSON text.
+func (p *printer) computedMember(x *plan.Index) (piece, *emit.Cannot) {
+	parsed, _ := x.X.(*plan.Call)
+	if parsed != nil && parsed.Fn != plan.FnParseJSON {
+		parsed = nil
+	}
+	items := func() ([]string, *emit.Cannot) { return p.args([]plan.Expr{x.X, x.Key}) }
+	item := func(of []string) piece { return atomic("mvindex(" + of[0] + ", " + of[1] + ")") }
+	// SPL text that took the items of JSON text out is written as it was.
+	if parsed != nil && parsed.Native == arrayItems {
+		out, no := items()
 		if no != nil {
 			return piece{}, no
 		}
-		// Parsed text is JSON: a written position is a path, and otherwise its
-		// items are taken out before one is picked.
-		if c, parsed := x.X.(*plan.Call); parsed && c.Fn == plan.FnParseJSON {
-			p.json(x.Span)
-			if n, ok := x.Key.(*plan.Lit); ok && n.Kind == plan.Int && !strings.HasPrefix(n.Text, "-") {
-				return atomic("json_extract(" + items[0] + ", " + quote("{"+n.Text+"}") + ")"), nil
-			}
-			items[0] = "json_array_to_mv(" + items[0] + ")"
+		out[0] = arrayItems + "(" + out[0] + ")"
+		return item(out), nil
+	}
+	key, written := x.Key.(*plan.Lit)
+	written = written && key.Kind == plan.Int
+	position := written || position(x.Key) || p.kinds.of(x.Key) == numberKind
+	// json_extract_exact read this key as a name.
+	name := p.kinds.of(x.Key) == textKind || parsed != nil && parsed.Native == "json_extract_exact"
+	// SPL reads a position of a multivalue field with mvindex, whatever the
+	// key is.
+	if position && !name || !p.foreign() && parsed == nil {
+		out, no := items()
+		if no != nil {
+			return piece{}, no
 		}
-		return atomic("mvindex(" + items[0] + ", " + items[1] + ")"), nil
+		switch {
+		case parsed != nil && written && !strings.HasPrefix(key.Text, "-"):
+			p.json(x.Span)
+			return atomic("json_extract(" + out[0] + ", " + quote("{"+key.Text+"}") + ")"), nil
+		case parsed != nil, p.foreign() && p.kinds.of(x.X) == jsonKind:
+			p.json(x.Span)
+			out[0] = arrayItems + "(" + out[0] + ")"
+		case p.foreign() && p.kinds.of(x.X) != listKind && p.kinds.of(x.X) != truthListKind:
+			if _, column := x.X.(*plan.Field); column {
+				p.note(x.Span, "assumed-definition", "The column was assumed to be a multivalue field: an item of JSON text is not read by position.")
+			}
+		}
+		return item(out), nil
 	}
 	// A property that a value names is looked up by exactly that name. A value
 	// of another language that may be a number is no name.
-	if jsonText(x.X) && (!p.foreign() || p.kinds.of(x.Key) == textKind) {
+	if jsonText(x.X) && (name || !p.foreign()) {
 		p.json(x.Span)
-		items, no := p.args([]plan.Expr{x.X, x.Key})
+		out, no := items()
 		if no != nil {
 			return piece{}, no
 		}
-		return atomic("json_extract_exact(" + items[0] + ", " + items[1] + ")"), nil
+		return atomic("json_extract_exact(" + out[0] + ", " + out[1] + ")"), nil
 	}
 	return piece{}, emit.No(plan.NotMapped, "index")
 }

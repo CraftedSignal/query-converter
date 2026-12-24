@@ -10,6 +10,15 @@ import (
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
+// enter takes the stage being written: it notes what the columns hold there
+// and gives the stage with its expressions written for that.
+func (p *printer) enter(st plan.Stage) plan.Stage {
+	if p.stages != nil {
+		p.kinds = kindsAfter(p.from, p.came[:p.at])
+	}
+	return p.typed(st)
+}
+
 func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
 	if prefix, address, ok := located(st); ok {
 		return p.iplocation(prefix, address)
@@ -17,10 +26,7 @@ func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
 	written := st
 	outer := p.kinds
 	defer func() { p.kinds = outer }()
-	if p.came != nil && p.stages != nil {
-		p.kinds = kindsAfter(p.from, p.came[:p.at])
-	}
-	st = p.typed(st)
+	st = p.enter(st)
 	st, steps, globs, no := p.lookedUp(st)
 	if no != nil {
 		return "", no

@@ -156,3 +156,45 @@ T | extend f = a == "x" | extend m = todecimal(f)
 @@ plan
 | eval f=if(a = "x", "true", "false")
 | eval m=case(f = "true", 1, f = "false", 0)
+
+@@ case: a list agg of truth values expanded holds truth values again
+T | extend f = a == "x" | summarize l = make_list(f) | mv-expand l | extend n = toint(l)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| stats list(f) AS l
+| mvexpand l
+| eval n=case(l = "true", 1, l = "false", 0)
+
+@@ case: a semi join brings no right column, the left one keeps its own kind
+T | join kind=leftsemi (U | extend score = a == "x") on k | extend n = score + 1
+@@ plan
+| join type=left k [search index=YOUR_INDEX_2 | eval score=if(a = "x", "true", "false") | eval matched=1 | table k matched]
+| where isnotnull(matched)
+| fields - matched
+| eval n=score + 1
+
+@@ case: an item of a member of parsed text is taken from a multivalue field
+T | extend u = parse_json(x).a[toint(k)], w = parse_json(x)[0][1]
+@@ plan
+| eval u=mvindex(json_array_to_mv(json_extract(x, "a")), if(tonumber(k)<0, ceiling(tonumber(k)), floor(tonumber(k)))), w=mvindex(json_array_to_mv(json_extract(x, "{0}")), 1)
+
+@@ case: an item of a column that holds parsed text
+T | extend arr = parse_json(x) | extend v = arr[-1]
+@@ plan
+| eval arr=x
+| eval v=mvindex(json_array_to_mv(arr), -1)
+
+@@ case: a timespan of zero is the number 0
+T | extend v = totimespan(0s)
+@@ plan
+| eval v=0
+
+@@ case: zero written as a fraction is no bin size either
+T | summarize n = count() by bin(t, 0.0)
+@@ plan
+
+@@ case: a flag only the other side of a join computes may be a column of the rows too: the number form holds for both
+T | join kind=inner (U | extend score = a == "x") on k | extend n = score + 1
+@@ plan
+| join max=0 k [search index=YOUR_INDEX_2 | eval score=if(a = "x", "true", "false")]
+| eval n=case(score = "true", 1, score = "false", 0, true(), tonumber(score)) + 1

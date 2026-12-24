@@ -1,0 +1,128 @@
+package spl_test
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/craftedsignal/query-converter/engine/lang/langtest"
+	"github.com/craftedsignal/query-converter/engine/lang/spl"
+	"github.com/craftedsignal/query-converter/engine/plan"
+	"github.com/craftedsignal/query-converter/engine/translate"
+)
+
+// TestWriteSelfCheck translates every write expectation as the engine does,
+// which reads the written text back and writes it again.
+func TestWriteSelfCheck(t *testing.T) {
+	cases := langtest.Cases(t, "testdata/write.txt")
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			if out := translate.Translate(plan.KQL, plan.SPL, c.Input, nil); out.SelfCheck != "" {
+				t.Errorf("testdata/write.txt:%d self-check %s\n query:\n%s", c.Line, out.SelfCheck, c.Input)
+			}
+		})
+	}
+}
+
+// TestOwnTextStable checks that SPL with a truth value or an item of a list
+// is written again as it stands.
+func TestOwnTextStable(t *testing.T) {
+	for _, q := range []string{
+		`index=a | eval o=json_object("k", true(), "l", json_array(false()))`,
+		`index=a | eval o=json_set(j, "k", true())`,
+		`index=a | eval u=mvindex(json_array_to_mv(x), i)`,
+		`index=a | eval u=mvindex(json_array_to_mv(x), 0)`,
+		`index=a | eval u=mvindex(x, i)`,
+		`index=a | eval u=mvindex(json_extract(x, "a"), i)`,
+		`index=a | eval u=json_extract_exact(x, k)`,
+	} {
+		text := spl.Write(spl.Read(q)).Text
+		_, command, _ := strings.Cut(q, "| ")
+		if !strings.Contains(text, command) {
+			t.Errorf("%s\n written:\n%s", q, text)
+		}
+	}
+}
+
+// stageCases has, for every stage of the plan, the stage as it stands after a
+// column f that holds a truth value. A place that needs a number follows it,
+// or is in it.
+func stageCases() map[string][]struct {
+	stage plan.Stage
+	// after is what reads the truth column behind the stage; nil when the
+	// column is gone or the stage holds the place itself.
+	after plan.Expr
+} {
+	field := func(name string) plan.Expr { return &plan.Field{Name: name} }
+	number := func(name string) plan.Expr { return &plan.Call{Fn: plan.FnToInt, Args: []plan.Expr{field(name)}} }
+	truth := &plan.Cmp{Op: plan.Eq, L: field("a"), R: plan.Str("x")}
+	right := &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNamed, Names: []string{"U"}},
+		Stages: []plan.Stage{&plan.Extend{Sets: []plan.Assign{{Name: "g", Value: truth}}}}}
+	type one = struct {
+		stage plan.Stage
+		after plan.Expr
+	}
+	return map[string][]one{
+		"Filter": {{&plan.Filter{Cond: &plan.Cmp{Op: plan.Gt, L: number("f"), R: &plan.Lit{Kind: plan.Int, Text: "0"}}}, number("f")}},
+		"Extend": {{&plan.Extend{Sets: []plan.Assign{{Name: "h", Value: field("f")}}}, number("h")}},
+		"Project": {
+			{&plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: "n", From: number("f")}, {Name: "m", From: &plan.Arith{Op: "+", L: field("f"), R: &plan.Lit{Kind: plan.Int, Text: "1"}}}}}, nil},
+			{&plan.Project{Mode: plan.Rename, Cols: []plan.Col{{Name: "h", From: field("f")}}}, number("h")},
+			{&plan.Project{Mode: plan.Keep, Cols: []plan.Col{{Name: "f"}}}, number("f")},
+		},
+		"Aggregate": {
+			{&plan.Aggregate{Keys: []plan.Key{{Name: "g"}}, Aggs: []plan.Agg{{Name: "t", Fn: plan.AggArgMax, Native: "arg_max", Args: []plan.Expr{field("t"), field("f")}}}}, number("f")},
+			{&plan.Aggregate{Keys: []plan.Key{{Name: "f"}}, Aggs: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}, number("f")},
+			{&plan.Aggregate{Aggs: []plan.Agg{{Name: "m", Fn: plan.AggMax, Native: "max", Args: []plan.Expr{field("f")}}}}, number("m")},
+		},
+		"Sort":     {{&plan.Sort{Keys: []plan.SortKey{{Value: number("f")}}}, number("f")}},
+		"Top":      {{&plan.Top{N: "5", Keys: []plan.SortKey{{Value: number("f")}}}, number("f")}},
+		"Limit":    {{&plan.Limit{N: "5"}, number("f")}},
+		"Dedup":    {{&plan.Dedup{Keys: []plan.Expr{field("f")}}, number("f")}},
+		"Join":     {{&plan.Join{Kind: plan.JoinInner, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}, Right: right}, number("f")}},
+		"Union":    {{&plan.Union{Branches: []*plan.Pipeline{right}}, number("g")}, {&plan.Union{Branches: []*plan.Pipeline{right}}, number("f")}},
+		"Lookup":   {{&plan.Lookup{Right: right, Keys: []plan.JoinKey{{Left: "k", Right: "k"}}}, number("f")}},
+		"Extract":  {{&plan.Extract{From: field("c"), Regex: "(?<x>a)", Names: []string{"x"}}, number("f")}},
+		"Expand":   {{&plan.Expand{Field: "f"}, number("f")}},
+		"Sequence": {{&plan.Sequence{By: []string{"k"}, Steps: []plan.SeqStep{{Cond: truth}, {Cond: truth}}}, nil}},
+		"Opaque":   {{&plan.Opaque{Lang: plan.KQL, Reason: plan.NotMapped, What: "x", Text: "x"}, nil}},
+	}
+}
+
+// TestWriteEveryStage fails for a stage of the plan that has no case, and for
+// one behind or in which the text of a truth value reaches a number.
+func TestWriteEveryStage(t *testing.T) {
+	source, err := os.ReadFile("../../plan/plan.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := stageCases()
+	declared := regexp.MustCompile(`func \(\*(\w+)\) stage\(\)`).FindAllStringSubmatch(string(source), -1)
+	if len(declared) == 0 {
+		t.Fatal("no stage found")
+	}
+	truth := &plan.Cmp{Op: plan.Eq, L: &plan.Field{Name: "a"}, R: plan.Str("x")}
+	for _, d := range declared {
+		list := cases[d[1]]
+		if len(list) == 0 {
+			t.Errorf("stage %s has no case", d[1])
+			continue
+		}
+		for i, c := range list {
+			stages := []plan.Stage{&plan.Extend{Sets: []plan.Assign{{Name: "f", Value: truth}}}, c.stage}
+			if c.after != nil {
+				stages = append(stages, &plan.Extend{Sets: []plan.Assign{{Name: "z", Value: c.after}}})
+			}
+			q := &plan.Query{Lang: plan.KQL, Root: &plan.Pipeline{
+				Source: &plan.Source{Kind: plan.SourceNamed, Names: []string{"T"}}, Stages: stages}}
+			text := spl.Write(q).Text
+			if m := bareNumber.FindString(text); m != "" {
+				t.Errorf("stage %s case %d: %s reads the text of a truth value:\n%s", d[1], i, m, text)
+			}
+		}
+	}
+}
+
+// bareNumber finds a truth column read as a number as it stands.
+var bareNumber = regexp.MustCompile(`tonumber\((f|h|g|m|l)\)|\b(f|h|g) \+ 1`)
