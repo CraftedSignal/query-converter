@@ -721,7 +721,9 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 		return atomic("strptime(" + quote(text) + ", " + quote(format) + ")"), nil
 	case plan.Duration:
 		// A timespan is the number of its seconds.
-		if n, ok := seconds(l); ok {
+		// No timespan of zero seconds is a span, but it is the number 0.
+		n, ok := seconds(l)
+		if ok || relativeUnit.MatchString(l.Text) && strings.Trim(l.Text[:len(l.Text)-1], "0") == "" {
 			if p.foreign() {
 				p.note(l.Span, "time-format", "A timespan is written as its number of seconds.")
 			}
@@ -795,15 +797,25 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 			}
 		}
 	}
-	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.Int || position(x.Key) {
+	if key, ok := x.Key.(*plan.Lit); ok && key.Kind == plan.Int || position(x.Key) || p.foreign() && p.kinds.of(x.Key) == numberKind {
 		items, no := p.args([]plan.Expr{x.X, x.Key})
 		if no != nil {
 			return piece{}, no
 		}
+		// Parsed text is JSON: a written position is a path, and otherwise its
+		// items are taken out before one is picked.
+		if c, parsed := x.X.(*plan.Call); parsed && c.Fn == plan.FnParseJSON {
+			p.json(x.Span)
+			if n, ok := x.Key.(*plan.Lit); ok && n.Kind == plan.Int && !strings.HasPrefix(n.Text, "-") {
+				return atomic("json_extract(" + items[0] + ", " + quote("{"+n.Text+"}") + ")"), nil
+			}
+			items[0] = "json_array_to_mv(" + items[0] + ")"
+		}
 		return atomic("mvindex(" + items[0] + ", " + items[1] + ")"), nil
 	}
-	// A property that a value names is looked up by exactly that name.
-	if jsonText(x.X) {
+	// A property that a value names is looked up by exactly that name. A value
+	// of another language that may be a number is no name.
+	if jsonText(x.X) && (!p.foreign() || p.kinds.of(x.Key) == textKind) {
 		p.json(x.Span)
 		items, no := p.args([]plan.Expr{x.X, x.Key})
 		if no != nil {

@@ -47,7 +47,11 @@ type printer struct {
 	// source holds the same stages as the query has them: what is known of a
 	// field without what writing them fills.
 	came []plan.Stage
+	// from is what the pipeline of that stage reads.
+	from *plan.Source
 	at   int
+	// kinds is what the columns hold at the stage being written.
+	kinds kinds
 	// nested counts the subsearches being written; they stand on one line.
 	nested int
 }
@@ -97,6 +101,7 @@ func (p *printer) locate(st plan.Stage) {
 		for i, s := range pipe.Stages {
 			if s == st {
 				p.stages, p.came, p.at = asWritten(pipe.Stages), pipe.Stages, i
+				p.from = pipe.Source
 				return true
 			}
 		}

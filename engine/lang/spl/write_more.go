@@ -225,8 +225,15 @@ func (p *printer) object(c *plan.Call) (piece, bool, *emit.Cannot) {
 	if len(c.Args) == 0 || len(c.Args)%2 != 0 {
 		return piece{}, false, nil
 	}
-	args, no := p.args(c.Args)
-	return atomic("json_object(" + strings.Join(args, ", ") + ")"), true, no
+	args := make([]string, len(c.Args))
+	for i, arg := range c.Args {
+		v, no := p.jsonValue(arg)
+		if no != nil {
+			return piece{}, true, no
+		}
+		args[i] = v.text
+	}
+	return atomic("json_object(" + strings.Join(args, ", ") + ")"), true, nil
 }
 
 // constantSpans adds up timespans written as a calculation, as in ago(2 * 5m).

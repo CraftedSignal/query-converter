@@ -30,3 +30,35 @@ func TestWrite(t *testing.T) {
 		})
 	}
 }
+
+// TestWriteTruthText checks that the text of a truth value, which no Kusto
+// page gives, is not graded exact.
+func TestWriteTruthText(t *testing.T) {
+	for _, q := range []string{
+		`T | extend f = a == "x" | where tostring(f) == "True"`,
+		`T | extend f = a == "x" | extend g = strcat("is:", f)`,
+		`T | extend g = strcat("is:", true)`,
+	} {
+		noted := false
+		for _, n := range Write(kql.Read(q)).Notes {
+			noted = noted || n.Code == "assumed-definition"
+		}
+		if !noted {
+			t.Errorf("%s: no note assumed-definition", q)
+		}
+	}
+}
+
+// TestWriteStable checks that a written position in a list reads back to the
+// same text (the corpus query that bag_keys and a position came from).
+func TestWriteStable(t *testing.T) {
+	for _, q := range []string{
+		`T | extend k = tostring(bag_keys(x)[0])`,
+		`T | extend k = bag_keys(x)[-1], u = parse_json(x)[0], v = parse_json(x)[-1]`,
+	} {
+		first := Write(kql.Read(q)).Text
+		if again := Write(Read(first)).Text; again != first {
+			t.Errorf("%s:\n first:\n%s\n again:\n%s", q, first, again)
+		}
+	}
+}

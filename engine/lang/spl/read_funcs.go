@@ -162,7 +162,16 @@ func (r *reader) function(n *node) plan.Expr {
 		// Both SPL and the model count a negative position from the end.
 		if len(args) == 2 {
 			if _, text := stringLit(args[1]); !text {
-				return &plan.Index{Span: span, X: args[0], Key: args[1]}
+				x := args[0]
+				// An item of an array of JSON text is that item of the
+				// parsed text.
+				// A position from the start has a path form, so only the other
+				// positions are written this way for parsed text.
+				n, from := intValue(args[1])
+				if c, ok := x.(*plan.Call); ok && (!from || n < 0) && c.Fn == "" && strings.EqualFold(c.Native, "json_array_to_mv") && len(c.Args) == 1 {
+					x = call(plan.FnParseJSON, c.Native, c.Span, c.Args[0])
+				}
+				return &plan.Index{Span: span, X: x, Key: args[1]}
 			}
 		}
 		if len(args) == 3 {

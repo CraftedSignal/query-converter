@@ -1582,3 +1582,10 @@ index=a | eval r=random() / 2147483648
 spl
 source named [] origin source spl "index=a"
 extend r=rand()
+
+@@ case: an item of a JSON array taken out as a multivalue field is that item of the parsed text (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
+index=a | eval u=mvindex(json_array_to_mv(x), -1)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend u=(index parse_json($x) -1)

@@ -468,6 +468,10 @@ func (p *printer) canonical(c *plan.Call) (piece, bool, *emit.Cannot) {
 	n := len(c.Args)
 	switch c.Fn {
 	case plan.FnArray:
+		// A multivalue field cannot hold a Boolean.
+		if p.foreign() && p.holdsTruth(c) {
+			return piece{}, true, emit.No(plan.NoEquivalent, "bool-list")
+		}
 		if n == 0 {
 			p.note(c.Span, "missing-values", "SPL holds an empty list as no value.")
 			return atomic("null()"), true, nil

@@ -62,9 +62,9 @@ T | extend u = totimespan(b - a), v = totimespan(1d)
 | eval u=b - a, v=86400
 
 @@ case: a property named by a field is looked up by that exact name: json_extract_exact "matches literal strings" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
-T | extend w = tostring(parse_json(x)[k])
+T | extend w = tostring(parse_json(x)[tostring(k)])
 @@ plan
-| eval w=tostring(json_extract_exact(x, k))
+| eval w=tostring(json_extract_exact(x, tostring(k)))
 
 @@ case: the accuracy of dcount only sets how it estimates (https://learn.microsoft.com/en-us/kusto/query/dcount-aggregation-function)
 T | summarize n = dcount(a, 2) by e
@@ -87,3 +87,72 @@ T | where t >= ago(recentWindow)
 T | extend d = dayofweek(t)
 @@ plan
 | eval d=tonumber(strftime(t, "%w")) * 86400
+
+@@ case: a condition converted to a number is 1 or 0, not its text: Kusto true is 1 (https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/bool)
+T | extend a = toint(x == 1) + toint(y == 2) | where a >= 1
+@@ plan
+| eval a=if(x = 1, 1, 0) + if(y = 2, 1, 0)
+| where a >= 1
+
+@@ case: a column holding a truth value converted or summed is 1 or 0, a missing one stays missing; max keeps the text, false sorts before true
+T | extend f = a == "x" | extend n = toint(f) | summarize s = sum(todouble(f)), t = sum(f), m = max(f)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval n=case(f = "true", 1, f = "false", 0)
+| stats sum(eval(case(f = "true", 1, f = "false", 0))) AS s, max(f) AS m
+| eval t=s
+
+@@ case: arithmetic reads a truth column as a number
+T | extend f = a == "x" | extend g = f + 1
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval g=case(f = "true", 1, f = "false", 0) + 1
+
+@@ case: no Kusto page says a bool compares with a number, so the comparison is kept as text
+T | extend f = a == "x" | where f == 1
+@@ plan
+| eval f=if(a = "x", "true", "false")
+
+@@ case: in a JSON builder a truth value is a Boolean: a value "can be a string, number, Boolean" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions), true() "to return TRUE"
+T | extend f = a == "x" | extend o = bag_pack("k", true, "j", f, "c", a == "y"), d = dynamic({"a": [false]})
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval o=json_object("k", true(), "j", case(f = "true", true(), f = "false", false()), "c", if(a = "y", true(), false())), d=json_object("a", json_array(false()))
+
+@@ case: a multivalue field cannot hold a Boolean, "booleans cannot be assigned" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/eval)
+T | extend l = pack_array(true, false)
+@@ plan
+
+@@ case: an array item by a number: json_array_to_mv "maps the elements of a proper JSON array into a multivalue field", mvindex counts a negative index from the end as Kusto does
+T | extend u = parse_json(x)[toint(k)]
+@@ plan
+| eval u=mvindex(json_array_to_mv(x), if(tonumber(k)<0, ceiling(tonumber(k)), floor(tonumber(k))))
+
+@@ case: an array item by a number held in a column
+T | extend i = strlen(k) | extend u = parse_json(x)[i]
+@@ plan
+| eval i=len(k)
+| eval u=mvindex(json_array_to_mv(x), i)
+
+@@ case: a subscript of unknown type may be a name or a position (https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/dynamic)
+T | extend w = parse_json(x)[i]
+@@ plan
+
+@@ case: a zero timespan is no bin size
+T | summarize n = count() by bin(t, 0d)
+@@ plan
+
+@@ case: zero is no bin size
+T | summarize n = count() by bin(t, 0)
+@@ plan
+
+@@ case: a written position of parsed text: the path {0} "maps to the 0 item in the array"; a position from the end has no path, mvindex counts it
+T | extend u = parse_json(x)[0], v = parse_json(x)[-1]
+@@ plan
+| eval u=json_extract(x, "{0}"), v=mvindex(json_array_to_mv(x), -1)
+
+@@ case: todecimal of a truth column is a number conversion like the others (https://learn.microsoft.com/en-us/kusto/query/todecimal-function)
+T | extend f = a == "x" | extend m = todecimal(f)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval m=case(f = "true", 1, f = "false", 0)

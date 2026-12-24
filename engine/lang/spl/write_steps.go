@@ -15,6 +15,12 @@ func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
 		return p.iplocation(prefix, address)
 	}
 	written := st
+	outer := p.kinds
+	defer func() { p.kinds = outer }()
+	if p.came != nil && p.stages != nil {
+		p.kinds = kindsAfter(p.from, p.came[:p.at])
+	}
+	st = p.typed(st)
 	st, steps, globs, no := p.lookedUp(st)
 	if no != nil {
 		return "", no

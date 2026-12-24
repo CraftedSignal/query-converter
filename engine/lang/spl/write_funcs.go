@@ -46,7 +46,7 @@ func seconds(e plan.Expr) (int, bool) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(l.Text[:len(l.Text)-1])
-	return n * unitSeconds[l.Text[len(l.Text)-1:]], err == nil && n >= 0
+	return n * unitSeconds[l.Text[len(l.Text)-1:]], err == nil && n > 0
 }
 
 // args writes the arguments of a call.
@@ -262,6 +262,10 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 		}
 		if len(c.Args) == 2 {
 			size := c.Args[1]
+			// Zero is no bin size.
+			if l, ok := size.(*plan.Lit); ok && l.Kind == plan.Int && l.Text == "0" {
+				return no(plan.NotMapped)
+			}
 			if n, ok := seconds(size); ok {
 				size = whole(itoa(n))
 			}

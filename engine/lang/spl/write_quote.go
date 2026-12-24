@@ -118,7 +118,7 @@ var spanParts = regexp.MustCompile(`^[0-9]+(ms|s|m|h|d|w)?$`)
 // spanOf writes the size of a time or number bucket.
 func spanOf(e plan.Expr) (string, bool) {
 	l, ok := e.(*plan.Lit)
-	if !ok || l.Kind != plan.Duration && l.Kind != plan.Int || !spanParts.MatchString(l.Text) {
+	if !ok || l.Kind != plan.Duration && l.Kind != plan.Int || !spanParts.MatchString(l.Text) || strings.Trim(l.Text, "0smhdwy") == "" {
 		return "", false
 	}
 	return l.Text, true
