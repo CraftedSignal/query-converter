@@ -46,7 +46,7 @@ func TestLEQLNativeProjectionMatchesAuthoredCopyAndFilterRows(t *testing.T) {
 		{"projection before filter", "kql", `T | project a,b | where a==1 | project b`, []string{"b"}, func(r selectOracleRow) (selectOracleRow, bool) { return selectOracleRow{"b": r["b"]}, r["a"] == 1 }},
 	} {
 		t.Run(f.name, func(t *testing.T) {
-			r := converter.Convert(converter.Request{Source: f.source, Target: "leql", Query: f.query})
+			r := proven(converter.Request{Source: f.source, Target: "leql", Query: f.query})
 			if r.Output == "" {
 				t.Fatalf("no LEQL selection: %+v", r)
 			}
@@ -144,7 +144,7 @@ func TestLEQLCyclicSelectionAliasesUseOriginalSnapshot(t *testing.T) {
 			if collision {
 				query = `select(y as x,x as y,__qc_select_source_1) where(z=1)`
 			}
-			r := converter.Convert(converter.Request{Source: "leql", Target: target, Query: query})
+			r := proven(converter.Request{Source: "leql", Target: target, Query: query})
 			if r.Output == "" {
 				t.Fatalf("cyclic aliases were refused: %+v", r)
 			}

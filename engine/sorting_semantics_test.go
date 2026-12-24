@@ -27,6 +27,14 @@ type sortOracleKey struct {
 // placement. The target interpreter reads native SPL stages and bindings and
 // applies SPL's independent missing-last comparator. Neither reads converter IR,
 // normalization, envelope recognition, or emission helpers.
+// proven is the answer of the proven subset, whose output the checks of this
+// package run against their own models: it is no longer the engine that
+// answers Convert.
+func proven(request converter.Request) converter.Response {
+	response, _ := converter.ConvertWith(request, converter.ProvenFirst)
+	return response
+}
+
 func TestSortNativeTargetMatchesIndependentFiniteNullOracle(t *testing.T) {
 	for width := 1; width <= 3; width++ {
 		for mask := 0; mask < 1<<(2*width); mask++ {
@@ -56,7 +64,7 @@ func TestSortNativeTargetMatchesIndependentFiniteNullOracle(t *testing.T) {
 					delete(row, "unprojected")
 				}
 				sort.Slice(expected, func(i, j int) bool { return sortOracleKQLCompare(expected[i], expected[j], keys) < 0 })
-				r := converter.Convert(converter.Request{Source: "kql", Target: "spl", Query: query})
+				r := proven(converter.Request{Source: "kql", Target: "spl", Query: query})
 				if r.Status != "warning" || r.Output == "" {
 					t.Fatalf("finite/null policy was refused: %+v", r)
 				}
@@ -81,7 +89,7 @@ func TestUniformSortNullPolicyPreservesUnknownEventFields(t *testing.T) {
 		}
 		expected := sortOracleClone(input)
 		sort.Slice(expected, func(i, j int) bool { return sortOracleKQLCompare(expected[i], expected[j], keys) < 0 })
-		r := converter.Convert(converter.Request{Source: "kql", Target: "spl", Query: query})
+		r := proven(converter.Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output == "" || !reflect.DeepEqual(sortOracleNativeSPL(t, r.Output, input), expected) {
 			t.Fatalf("uniform null ordering changed an unknown event field: %+v", r)
 		}

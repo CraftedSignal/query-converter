@@ -4,38 +4,167 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/craftedsignal/query-converter/engine/plan"
+	"github.com/craftedsignal/query-converter/engine/translate"
 )
 
-// The public entry point after the change of contract:
+// The public entry point:
 //
-//  1. What the proven tier translates is returned unchanged, with tier 1.
-//  2. What it refuses is no longer "unsupported": the answer is a partial
-//     result in which every part of the source is present.
-//  3. Requests the proven tier settles for good (empty, unknown language,
-//     over the size limit) keep their answer.
-//  4. ConvertWith(TotalOnly) is the total translation alone. Ways it can go
-//     wrong: the proven tier answers after all; a check of the input that
-//     needs no parse is skipped (an oversized text reaches the translation);
-//     the translation returned is not the one the answer was made from, or
-//     one is returned for an answer that is no translation; Convert itself
-//     changes.
+//  1. The total translation answers every request that the checks of the
+//     input do not settle, also the ones the proven subset translates: the
+//     proven subset drops the lines of a rule that are not query, and what it
+//     writes for some constructs is another query (see the read-back numbers
+//     in the evidence). Ways to fail: the proven subset still answers; the
+//     answer is not the translation that is returned beside it; Convert and
+//     ConvertWith(Total) differ.
+//  2. What the proven subset refuses is no "unsupported": the answer is a
+//     partial result in which every part of the source is present.
+//  3. Requests the checks of the input settle for good (empty, unknown
+//     language, over the size limit) keep their answer.
+//  4. ConvertWith(TotalOnly) is the total translation with nothing of the
+//     proven subset but the checks of the input; ConvertWith(ProvenFirst) is
+//     the order before point 1, kept to measure one engine against the
+//     other. Ways it can go wrong: the proven tier answers after all; a
+//     check of the input that needs no parse is skipped (an oversized text
+//     reaches the translation); the translation returned is not the one the
+//     answer was made from, or one is returned for an answer that is no
+//     translation.
 //  5. Only the checks of the input settle a request with a resource limit.
 //     The proven tier's own parser also gives up with one: the pinned SPL
 //     parser stops after a number of syntax errors, which lines of prose
 //     above a search reach. That is no limit of the input, and the total
 //     translation, which keeps such lines as comments, must still answer.
+//  6. A partial result may be reported exactly when the shared completeness
+//     check accepts the source: the report collector runs that same check
+//     again and refuses what it does not accept. Ways to fail: reportable
+//     for a source the collector refuses; not reportable for one it takes;
+//     reportable without the check (TotalOnly).
+//  7. A source whose own names contradict each other (the completeness check
+//     says "invalid-source") is still translated, the answer repeats that
+//     complaint word for word, and it is never graded exact: what such a
+//     query means is not defined. A source that only the pinned parser
+//     cannot read whole ("incomplete-source") is graded as it is translated:
+//     that parser not reading a query is no fault of the query. Ways to
+//     fail: the invalid source is refused; it is graded exact; the complaint
+//     is missing or reworded; it comes for a valid source; a complaint of
+//     the parser alone lowers a grade or shows up as a problem of the query.
 
-func TestProvenTierAnswersUnchanged(t *testing.T) {
+func TestTotalTranslationAnswers(t *testing.T) {
 	request := Request{ID: 7, Source: "kql", Target: "spl", Query: `T | where User == "admin"`}
-	old, now := convertProven(request), Convert(request)
+	if old := convertProven(request); old.Status != "warning" || old.Output == "" {
+		t.Fatalf("fixture is not a query the proven subset translates: %+v", old)
+	}
+	got, out := ConvertWith(request, Total)
+	if got.Tier != 2 || got.ID != 7 || got.Status != "success" || got.Fidelity != translate.Exact {
+		t.Errorf("tier %d status %q fidelity %q, want 2 success exact", got.Tier, got.Status, got.Fidelity)
+	}
+	if out == nil || out.Text != got.Output || !strings.Contains(got.Output, `where User = "admin"`) {
+		t.Errorf("output %q with translation %+v; want the translation behind the answer, with the test in it", got.Output, out)
+	}
+	// The table the source reads is kept; the proven subset dropped it.
+	table := false
+	for _, c := range got.Carried {
+		table = table || c.Text == "T" && c.Reason == string(plan.DataSource)
+	}
+	if !table {
+		t.Errorf("the source's table is not kept: %+v", got.Carried)
+	}
+	if !reflect.DeepEqual(got, Convert(request)) {
+		t.Errorf("Convert is not ConvertWith(Total):\n%+v\n%+v", Convert(request), got)
+	}
+}
+
+func TestProvenFirstIsTheOldOrder(t *testing.T) {
+	request := Request{ID: 7, Source: "kql", Target: "spl", Query: `T | where User == "admin"`}
+	old := convertProven(request)
+	now, none := ConvertWith(request, ProvenFirst)
 	if old.Status != "warning" || old.Output == "" {
 		t.Fatalf("fixture is not a proven translation: %+v", old)
 	}
-	if now.Output != old.Output || now.Status != old.Status || len(now.Diagnostics) != len(old.Diagnostics) {
-		t.Errorf("proven output changed:\n old %q\n now %q", old.Output, now.Output)
+	if now.Output != old.Output || now.Status != old.Status || len(now.Diagnostics) != len(old.Diagnostics) || none != nil {
+		t.Errorf("proven output changed:\n old %q\n now %q (translation %v)", old.Output, now.Output, none)
 	}
 	if now.Tier != 1 || now.Fidelity != "exact" {
 		t.Errorf("tier and fidelity: got %d %q, want 1 exact", now.Tier, now.Fidelity)
+	}
+}
+
+func TestPartialResultIsReportableWhenTheSourceIsComplete(t *testing.T) {
+	cases := []struct{ name, source, target, query string }{
+		{"a complete source", "spl", "kql", "index=main sourcetype=WinEventLog:Security EventCode=4688\n| transaction host maxspan=5m\n| where duration > 60"},
+		{"a source the pinned parser does not read whole", "kql", "eql", "let base = materialize(T | where a == 1);\nbase | evaluate bag_unpack(d)"},
+		{"a source that contradicts itself", "kql", "eql", "let n=1; let n=2; T | where x==n | summarize count() by x"},
+	}
+	accepted := map[bool]int{}
+	for _, c := range cases {
+		request := Request{Source: c.source, Target: c.target, Query: c.query}
+		complete, _ := CheckCompleteness(c.source, c.query)
+		accepted[complete]++
+		got := Convert(request)
+		if got.Status != "partial" {
+			t.Fatalf("%s: fixture is no partial result: status %q", c.name, got.Status)
+		}
+		if got.Reportable != complete {
+			t.Errorf("%s: reportable %v, but the completeness check says %v", c.name, got.Reportable, complete)
+		}
+		if alone, _ := ConvertWith(request, TotalOnly); alone.Status != "partial" || alone.Reportable {
+			t.Errorf("%s: total only: status %q reportable %v, want partial and never reportable", c.name, alone.Status, alone.Reportable)
+		}
+	}
+	if accepted[true] != 1 || accepted[false] != 2 {
+		t.Fatalf("fixtures: the check accepts %d and refuses %d, want 1 and 2", accepted[true], accepted[false])
+	}
+}
+
+func TestInvalidSourceIsTranslatedAndSaysSo(t *testing.T) {
+	said := func(r Response, code string) (message string, n int) {
+		for _, d := range r.Diagnostics {
+			if d.Code == code {
+				message, n = d.Message, n+1
+			}
+		}
+		return message, n
+	}
+	for _, query := range []string{`let n=1; let n=2; T | where x==n`, `Events | project a | extend b=c`} {
+		request := Request{Source: "kql", Target: "spl", Query: query}
+		complete, problems := CheckCompleteness("kql", query)
+		if complete || len(problems) != 1 || problems[0].Code != "invalid-source" {
+			t.Fatalf("fixture %q: the check says %v %+v, want invalid-source", query, complete, problems)
+		}
+		got := Convert(request)
+		if got.Status != "warning" || got.Fidelity != translate.Notes || got.Output == "" || got.Reportable {
+			t.Errorf("%q: status %q fidelity %q output %q reportable %v; want a translation graded notes, not reportable", query, got.Status, got.Fidelity, got.Output, got.Reportable)
+		}
+		if message, n := said(got, "invalid-source"); n != 1 || message != problems[0].Message {
+			t.Errorf("%q: %d complaint(s) %q, want the check's own once: %q", query, n, message, problems[0].Message)
+		}
+		noted := 0
+		for _, n := range got.Notes {
+			if n.Code == "invalid-source" && n.Message == problems[0].Message {
+				noted++
+			}
+		}
+		if noted != 1 {
+			t.Errorf("%q: the complaint is in %d notes, want 1: %+v", query, noted, got.Notes)
+		}
+	}
+
+	valid := Convert(Request{Source: "kql", Target: "spl", Query: `T | where User == "admin"`})
+	if _, n := said(valid, "invalid-source"); n != 0 || valid.Fidelity != translate.Exact {
+		t.Errorf("a valid source: %d complaints, fidelity %q", n, valid.Fidelity)
+	}
+
+	// The pinned parser does not read materialize(); the query is a good one.
+	query := "let base = materialize(T | where a == 1);\nbase | where b == 2"
+	if complete, problems := CheckCompleteness("kql", query); complete || len(problems) != 1 || problems[0].Code != "incomplete-source" {
+		t.Fatalf("fixture: the check says %v %+v, want incomplete-source", complete, problems)
+	}
+	got := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	_, invalid := said(got, "invalid-source")
+	_, incomplete := said(got, "incomplete-source")
+	if got.Status != "success" || got.Fidelity != translate.Exact || invalid+incomplete != 0 {
+		t.Errorf("a source only the pinned parser does not read: status %q fidelity %q, %d complaints; want success exact and none", got.Status, got.Fidelity, invalid+incomplete)
 	}
 }
 
@@ -108,9 +237,6 @@ func TestTotalOnly(t *testing.T) {
 	proven, none := ConvertWith(request, ProvenFirst)
 	if proven.Tier != 1 || none != nil {
 		t.Errorf("proven first: tier %d, translation %v; want tier 1 and none", proven.Tier, none)
-	}
-	if !reflect.DeepEqual(proven, Convert(request)) {
-		t.Errorf("Convert is not ConvertWith(ProvenFirst):\n%+v\n%+v", Convert(request), proven)
 	}
 	total, out := ConvertWith(request, TotalOnly)
 	if total.Tier != 2 || total.ID != 7 || total.Output == "" || out == nil || out.Text != total.Output {

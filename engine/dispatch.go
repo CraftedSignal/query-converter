@@ -10,41 +10,57 @@ import (
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
 
-// Convert translates a query. The proven subset answers first and its output
-// is used unchanged. Everything it refuses goes to the total translation,
-// which writes what the target language can say and carries the rest as
-// named text, so a readable query always gets a result.
+// Convert translates a query with the total translation: it writes what the
+// target language can say and carries the rest as named text, so a readable
+// query always gets a result. The proven subset no longer answers; its
+// reading of the source still decides what may be reported and what is said
+// against a source that contradicts itself (see Total).
 func Convert(request Request) Response {
-	response, _ := ConvertWith(request, ProvenFirst)
+	response, _ := ConvertWith(request, Total)
 	return response
-}
-
-// SourceProblems returns what the pinned parser of a language, with the
-// checks the proven subset makes of a query's own names, reports against a
-// query that it does not take for a complete and valid one: one diagnostic
-// with the code "invalid-source", "incomplete-source" or "resource-limit".
-// It returns nil for a query it accepts.
-func SourceProblems(language, query string) []Diagnostic {
-	parsed := parseWithTimeout(language, query)
-	if parsed.complete && parsed.invalid == "" {
-		return nil
-	}
-	_, problems := parseStatus(parsed)
-	return problems
 }
 
 // Engines says which of the two engines may answer a request.
 type Engines int
 
 const (
-	// ProvenFirst is Convert: the proven subset answers first, the total
-	// translation takes what it refuses.
-	ProvenFirst Engines = iota
+	// Total is Convert. The total translation answers. The completeness
+	// check the report collector shares (CheckCompleteness) reads the source
+	// beside it: a partial result is reportable when the check accepts the
+	// source, and what it says against a source whose own names contradict
+	// each other is repeated in the answer, which is then never exact.
+	Total Engines = iota
+	// ProvenFirst is the order before: the proven subset answers first, the
+	// total translation takes what it refuses. It is kept to measure one
+	// engine against the other.
+	ProvenFirst
 	// TotalOnly is the total translation alone. Of the proven subset only the
 	// checks of the input that need no parse stay (language, encoding, size,
 	// an empty query), and a partial result is never reportable.
 	TotalOnly
 )
+
+// invalidSource is the code of the completeness check for a source whose own
+// names contradict each other.
+const invalidSource = "invalid-source"
+
+// judgement is what the reading of the source beside the total translation
+// found: whether the source may be reported, and what is said against it.
+type judgement struct {
+	reportable bool
+	problem    *Diagnostic
+}
+
+// judge reads the source with the completeness check. Only a contradiction
+// in the query itself is a problem of the query: that the pinned parser does
+// not read it whole says nothing against a query the translation reads.
+func judge(request Request) judgement {
+	complete, problems := CheckCompleteness(request.Source, request.Query)
+	if !complete && len(problems) > 0 && problems[0].Code == invalidSource {
+		return judgement{problem: &problems[0]}
+	}
+	return judgement{reportable: complete}
+}
 
 // ConvertWith is Convert with a choice of engines. It also returns the total
 // translation the answer was made from, nil when the answer is not one.
@@ -64,14 +80,20 @@ func ConvertWith(request Request, engines Engines) (Response, *translate.Outcome
 			}
 		}
 	}
-	if engines == ProvenFirst {
+	switch engines {
+	case ProvenFirst:
 		first = convertProven(request)
 		switch first.Status {
 		case "success", "warning":
 			return gradeProven(first), nil
 		}
+		// Reporting keeps its gate: only a source the first tier accepted
+		// as complete can be reported.
+		return convertTotal(request, judgement{reportable: first.Reportable})
+	case TotalOnly:
+		return convertTotal(request, judgement{})
 	}
-	return convertTotal(request, first)
+	return convertTotal(request, judge(request))
 }
 
 // gradeProven gives a first-tier result its fidelity: exact when it carries
@@ -114,9 +136,10 @@ func position(text string, offset int) (line, column int) {
 	return strings.Count(before, "\n") + 1, offset - strings.LastIndex(before, "\n")
 }
 
-// convertTotal is the second tier. made is the translation behind the
-// answer, nil when the engine failed.
-func convertTotal(request Request, first Response) (response Response, made *translate.Outcome) {
+// convertTotal is the second tier. source is what the reading of the source
+// beside it found. made is the translation behind the answer, nil when the
+// engine failed.
+func convertTotal(request Request, source judgement) (response Response, made *translate.Outcome) {
 	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions(), Tier: 2}
 	defer func() {
 		if recover() != nil {
@@ -160,16 +183,23 @@ func convertTotal(request Request, first Response) (response Response, made *tra
 		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: n.Code, Message: n.Message, Line: line, Column: column})
 	}
 	response.Beside = carry.Beside(request.Target, out.Carried)
-	switch out.Fidelity {
+	if p := source.problem; p != nil {
+		// What a query means whose own names contradict each other is not
+		// defined: its translation says what the text says, and is not exact.
+		response.Notes = append(response.Notes, Note{Code: p.Code, Message: p.Message})
+		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: p.Code, Message: p.Message})
+		if response.Fidelity == translate.Exact {
+			response.Fidelity = translate.Notes
+		}
+	}
+	switch response.Fidelity {
 	case translate.Exact:
 		response.Status = "success"
 	case translate.Notes:
 		response.Status = "warning"
 	default:
 		response.Status = "partial"
-		// Reporting keeps its existing gate: only a source the first tier
-		// accepted as complete can be reported.
-		response.Reportable = first.Reportable
+		response.Reportable = source.reportable
 		message := fmt.Sprintf("%d part(s) of the source are not translated. Each is kept as text with its reason.", lossy)
 		if out.Text == "" {
 			message = "Nothing of this query can be written in the target language. The source is kept as text with the reason."

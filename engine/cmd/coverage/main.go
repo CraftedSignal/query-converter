@@ -46,8 +46,12 @@ const (
 	// progressEvery is how often a long run says on stderr how far it is.
 	progressEvery = 30 * time.Second
 
-	engineBoth  = "both"
-	engineTotal = "total"
+	// The engines a run can measure: what Convert answers, the total
+	// translation with no reading of the source beside it, and the order
+	// before (the proven subset first).
+	engineConvert = "convert"
+	engineBoth    = "both"
+	engineTotal   = "total"
 
 	exitBroken  = 1
 	exitNoStart = 2
@@ -115,7 +119,7 @@ func main() {
 	flag.StringVar(&o.target, "target", "", "only this target language")
 	flag.IntVar(&o.sample, "sample", 0, "take every k-th query so that about N remain per language (0: all)")
 	flag.BoolVar(&o.oneTarget, "one-target", false, "convert each query into one other language, taken in turn, instead of into all")
-	flag.StringVar(&o.engine, "engine", engineBoth, engineBoth+": the proven subset answers first; "+engineTotal+": the total translation alone")
+	flag.StringVar(&o.engine, "engine", engineConvert, engineConvert+": what Convert answers; "+engineTotal+": the total translation alone, without the check of the source; "+engineBoth+": the proven subset answers first, as before")
 	flag.BoolVar(&o.readProven, "read-proven", false, "also read back what the proven subset answers: is its text, as the total translation reads it, the same query as the source")
 	flag.StringVar(&o.out, "out", "", "also write the numbers as JSON to this file")
 	flag.StringVar(&o.differences, "differences", "", "also write every kind of read-back difference, with its shortest query, to this file")
@@ -138,13 +142,18 @@ func run(o options, stdout, stderr io.Writer) int {
 	if o.workers < 1 || o.sample < 0 || flag.NArg() > 0 {
 		return fail(errors.New("-workers must be at least 1, -sample at least 0, and there are no arguments"))
 	}
-	engines := converter.ProvenFirst
+	engines := converter.Total
 	switch o.engine {
+	case engineConvert:
 	case engineBoth:
+		engines = converter.ProvenFirst
 	case engineTotal:
 		engines = converter.TotalOnly
 	default:
-		return fail(fmt.Errorf("unknown engine %q (%s or %s)", o.engine, engineBoth, engineTotal))
+		return fail(fmt.Errorf("unknown engine %q (%s, %s or %s)", o.engine, engineConvert, engineTotal, engineBoth))
+	}
+	if o.readProven && engines != converter.ProvenFirst {
+		return fail(fmt.Errorf("-read-proven reads the answers of the proven subset: it needs -engine %s", engineBoth))
 	}
 	queries, skipped, err := load(o)
 	if err != nil {
@@ -196,9 +205,7 @@ func run(o options, stdout, stderr io.Writer) int {
 	if len(o.corpus) > 0 {
 		report.Run.Corpora = ""
 	}
-	if o.engine != engineBoth {
-		report.Run.Engine = o.engine
-	}
+	report.Run.Engine = o.engine
 	for _, q := range queries {
 		report.Run.Queries[q.Lang]++
 	}

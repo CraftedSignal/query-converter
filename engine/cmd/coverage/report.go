@@ -142,7 +142,7 @@ type runInfo struct {
 	Corpus []string `json:"corpus,omitempty"`
 	Source string   `json:"source,omitempty"`
 	Target string   `json:"target,omitempty"`
-	// Engine is set when not both engines ran, OneTarget when each query went
+	// Engine is the engine that was measured, OneTarget is set when each query went
 	// into one other language only.
 	Engine       string         `json:"engine,omitempty"`
 	OneTarget    bool           `json:"oneTarget,omitempty"`
