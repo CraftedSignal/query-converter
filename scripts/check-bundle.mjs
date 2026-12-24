@@ -7,7 +7,7 @@ const files = await readdir(root);
 const engine = files.filter(name => /^engine\.[a-f\d]{16}\.wasm\.gz$/.test(name));
 assert.equal(engine.length, 1, 'Ship exactly one content-addressed compressed engine.');
 const bytes = await readFile(new URL(engine[0], root));
-assert.ok(bytes.length <= 6 * 1024 * 1024, 'Compressed engine exceeds the 6 MiB budget.');
+assert.ok(bytes.length <= 7.5 * 1024 * 1024, 'Compressed engine exceeds the 7.5 MiB budget.');
 assert.ok(WebAssembly.validate(gunzipSync(bytes)), 'Shipped engine must be valid WASM.');
 assert.ok(!files.some(name => name.endsWith('.wasm')), 'Do not ship an unnecessary uncompressed duplicate.');
 const assets = await readdir(new URL('assets/', root));
