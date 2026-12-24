@@ -2,6 +2,7 @@ package kql
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -396,15 +397,12 @@ func (c *speller) limit(x *plan.Limit) ([]string, *emit.Cannot) {
 	sequences := false
 	c.walkStages(func(stages []plan.Stage, i int, st plan.Stage) {
 		if st == plan.Stage(x) {
-			sequences = afterSequence(stages, i)
+			sequences = afterSequence(stages, i, c.own)
 		}
 	})
 	switch {
 	// After a step that was not written there are no sequences to order.
 	case sequences && !c.lost:
-		if c.w.Query().Lang == plan.EQL {
-			c.w.Note(x.Span, "assumed-definition", "The earliest and the most recent sequences are those by their last event: the pipe reference does not say by which event matches are ordered.")
-		}
 		return sequenceLimit(x.N, x.Tail, c.timeName(x.Span)), nil
 	case x.Tail:
 		return nil, emit.No(plan.NotMapped, whatTail)
@@ -632,23 +630,31 @@ func (c *speller) dedup(x *plan.Dedup) ([]string, *emit.Cannot) {
 		lines, no := c.firstOfEach(x, names)
 		return append(guards, lines...), no
 	}
-	c.w.Note(x.Span, "row-order", "KQL keeps any one row of each combination of keys, not the first one.")
-	one := "summarize take_any(*) by " + strings.Join(names, ", ")
+	by := strings.Join(names, ", ")
+	first, ok := c.firstRowOf(x, by)
+	if !ok {
+		return nil, emit.No(plan.NotMapped, "dedup")
+	}
+	if first == nil {
+		c.w.Note(x.Span, "row-order", "KQL keeps any one row of each combination of keys, not the first one.")
+		first = &firstRow{pick: []string{"summarize take_any(*) by " + by}}
+	}
 	if !x.KeepMissing {
-		return append(c.keyGuards(x, keys), one), nil
+		return slices.Concat(c.keyGuards(x, keys), first.before, first.pick, first.after), nil
 	}
 	if present {
-		return line(one)
+		return slices.Concat(first.before, first.pick, first.after), nil
 	}
 	// The rows without a key stay, all of them.
 	name := "_dedup" + strconv.Itoa(c.dedupNumber(x))
-	lines := []string{"as " + name}
+	lines := append(slices.Clone(first.before), "as "+name)
 	missing := make([]string, len(names))
 	for i, column := range names {
 		lines = append(lines, "where isnotempty("+column+")")
 		missing[i] = "isempty(" + column + ")"
 	}
-	return append(lines, one, "union ("+name+" | where "+strings.Join(missing, " or ")+")"), nil
+	lines = append(append(lines, first.pick...), "union ("+name+" | where "+strings.Join(missing, " or ")+")")
+	return append(lines, first.after...), nil
 }
 
 func (c *speller) joinKeys(keys []plan.JoinKey) (string, *emit.Cannot) {

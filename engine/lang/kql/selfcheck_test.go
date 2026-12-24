@@ -1,7 +1,6 @@
 package kql_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -100,11 +99,6 @@ func TestFirstSequences(t *testing.T) {
 		}
 		if strings.Contains(out.Text, "take 2") || out.SelfCheck != "" || out.Agreement != translate.Same {
 			t.Errorf("%s: self-check %q, agreement %q\n%s\n%s", pipe, out.SelfCheck, out.Agreement, out.Difference, out.Text)
-		}
-		if !slices.ContainsFunc(out.Notes, func(n plan.Note) bool {
-			return n.Code == "assumed-definition" && strings.Contains(n.Message, "last event")
-		}) {
-			t.Errorf("%s: no note on the order of sequences: %v", pipe, out.Notes)
 		}
 	}
 }

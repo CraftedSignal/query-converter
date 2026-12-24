@@ -219,6 +219,12 @@ func (p *parser) pipeline() *plan.Pipeline {
 			i += n - 1
 			continue
 		}
+		if stage, n := p.readFirstRow(parts[i:], out.Stages); n > 0 {
+			out.Stages = append(out.Stages, stage)
+			p.r.define([]plan.Stage{stage})
+			i += n - 1
+			continue
+		}
 		if stages, n := p.lookedBack(parts[i:], out.Stages); n > 0 {
 			out.Stages = append(out.Stages, stages...)
 			p.r.define(stages)

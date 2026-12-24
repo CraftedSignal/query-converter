@@ -59,7 +59,7 @@ func (c *speller) firstOfEach(x *plan.Dedup, names []string) ([]string, *emit.Ca
 // only steps that keep the order stand between. Their fields need not have
 // the values the rows were sorted by.
 func orderBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
-	keys, _ := lastSort(stages, st)
+	keys, _ := lastSort(stages, st, true)
 	return keys
 }
 
@@ -67,7 +67,7 @@ func orderBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
 // that is known, as it does for who reads the result.
 func (c *speller) orderBefore(st plan.Stage) []plan.SortKey {
 	stages := c.w.Query().Root.Stages
-	keys, at := lastSort(stages, st)
+	keys, at := lastSort(stages, st, c.own)
 	if keys == nil || slices.ContainsFunc(stages[at:slices.Index(stages, st)], func(between plan.Stage) bool { return c.refused[between] }) {
 		return nil
 	}
@@ -76,8 +76,8 @@ func (c *speller) orderBefore(st plan.Stage) []plan.SortKey {
 
 // sortBefore is orderBefore where a sort by the same fields at st gives that
 // order: no step between has given one of them new values.
-func sortBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
-	keys, at := lastSort(stages, st)
+func sortBefore(stages []plan.Stage, st plan.Stage, own bool) []plan.SortKey {
+	keys, at := lastSort(stages, st, own)
 	if keys == nil {
 		return nil
 	}
@@ -102,8 +102,9 @@ func sortBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
 	return keys
 }
 
-// lastSort finds the step that ordered the rows that reach st.
-func lastSort(stages []plan.Stage, st plan.Stage) ([]plan.SortKey, int) {
+// lastSort finds the step that ordered the rows that reach st, in a plan that
+// KQL reads (own) or one of another language.
+func lastSort(stages []plan.Stage, st plan.Stage, own bool) ([]plan.SortKey, int) {
 	for i := slices.Index(stages, st) - 1; i >= 0; i-- {
 		switch x := stages[i].(type) {
 		case *plan.Sort:
@@ -112,9 +113,9 @@ func lastSort(stages []plan.Stage, st plan.Stage) ([]plan.SortKey, int) {
 			return x.Keys, i
 		case *plan.Filter, *plan.Extend, *plan.Limit:
 		case *plan.Dedup:
-			// The block of several rows of each key leaves them in the order
-			// they had; a summarize does not.
-			if x.N == "" || x.N == "1" {
+			// The blocks that keep the first rows of each key leave them in
+			// the order they had; take_any does not.
+			if x.N == "" && own {
 				return nil, 0
 			}
 		case *plan.Aggregate:

@@ -66,10 +66,14 @@ func (c *speller) lit(x *plan.Lit) frag {
 	case plan.String:
 		return atom(quote(x.Text))
 	case plan.Int, plan.Float, plan.Bool:
-		if strings.HasPrefix(x.Text, "-") {
-			return leveled(x.Text, lvlUnary)
+		text := x.Text
+		if x.Kind == plan.Int {
+			text = plainInteger(text)
 		}
-		return atom(x.Text)
+		if strings.HasPrefix(text, "-") {
+			return leveled(text, lvlUnary)
+		}
+		return atom(text)
 	case plan.Null:
 		return atom("dynamic(null)")
 	case plan.Time:

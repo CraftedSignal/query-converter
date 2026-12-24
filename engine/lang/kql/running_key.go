@@ -58,6 +58,7 @@ func (c *speller) runningByKey(x *plan.Aggregate) ([]string, *emit.Cannot) {
 	if sums {
 		c.w.Note(x.Span, "missing-values", "Before the first row with a value the sum is 0; the source gives none.")
 	}
+	c.keylessNote(x)
 	position := lookSeq + c.lookNumber(x) + "_0"
 	return []string{
 		"extend " + position + " = row_number()",
@@ -66,6 +67,14 @@ func (c *speller) runningByKey(x *plan.Aggregate) ([]string, *emit.Cannot) {
 		"sort by " + position + " asc",
 		"project-away " + position,
 	}, nil
+}
+
+// keylessNote says what a running value by key holds in a row without the key:
+// the source's page does not.
+func (c *speller) keylessNote(x *plan.Aggregate) {
+	if !c.own && slices.ContainsFunc(x.Keys, func(k plan.Key) bool { return !c.presentAt(x, k.Name) }) {
+		c.w.Note(x.Span, "missing-values", "A row without a value in a \"by\" field gets no running value.")
+	}
 }
 
 // readRunningByKey reads that block, at the start of parts: the parts it is

@@ -21,9 +21,14 @@ const (
 
 // afterSequence reports whether the rows that reach the step at i are
 // sequences: only steps that drop some of them stand between.
-func afterSequence(stages []plan.Stage, i int) bool {
+func afterSequence(stages []plan.Stage, i int, own bool) bool {
 	for i--; i >= 0; i-- {
-		switch stages[i].(type) {
+		switch x := stages[i].(type) {
+		case *plan.Dedup:
+			// The first sequence of each key is a sequence still.
+			if !keepsFirst(x, own) {
+				return false
+			}
 		case *plan.Filter, *plan.Limit:
 		case *plan.Sequence:
 			return true
@@ -34,10 +39,16 @@ func afterSequence(stages []plan.Stage, i int) bool {
 	return false
 }
 
+// sequenceTimes takes the time of the last event out of the events a sequence
+// holds; at names the time of an event.
+func sequenceTimes(at string) string {
+	return "mv-apply " + seqEvent + " = " + seqEvents + " on (summarize " + seqTime + " = max(todatetime(" + seqEvent + "." + at + ")))"
+}
+
 // sequenceLimit writes the first n sequences, or the last ones, where at
 // names the time of an event.
 func sequenceLimit(n string, tail bool, at string) []string {
-	times := "mv-apply " + seqEvent + " = " + seqEvents + " on (summarize " + seqTime + " = max(todatetime(" + seqEvent + "." + at + ")))"
+	times := sequenceTimes(at)
 	if tail {
 		return []string{times, "top " + n + " by " + seqTime + " desc", "sort by " + seqTime + " asc", "project-away " + seqTime}
 	}
@@ -47,7 +58,7 @@ func sequenceLimit(n string, tail bool, at string) []string {
 // limitedSequences reads that text, at the start of parts, after the stages
 // before, and returns the limit and the number of parts it took, or 0.
 func (p *parser) limitedSequences(parts [][2]int, before []plan.Stage) (plan.Stage, int) {
-	if len(parts) < 3 || p.toks[parts[0][0]].text != "mv" || !afterSequence(append(slices.Clone(before), nil), len(before)) {
+	if len(parts) < 3 || p.toks[parts[0][0]].text != "mv" || !afterSequence(append(slices.Clone(before), nil), len(before), true) {
 		return nil, 0
 	}
 	top := p.sub(parts[1][0], parts[1][1])

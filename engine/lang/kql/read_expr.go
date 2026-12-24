@@ -720,19 +720,26 @@ func number(span plan.Span, text string) *plan.Lit {
 		kind = plan.Float
 	}
 	if kind == plan.Int {
-		// Kusto's integers are decimal, or hexadecimal with 0x: zeros in
-		// front say nothing, and other languages may read them otherwise.
-		digits, negative := strings.CutPrefix(text, "-")
-		if len(digits) > 1 && digits[0] == '0' && digits[1] >= '0' && digits[1] <= '9' {
-			if digits = strings.TrimLeft(digits, "0"); digits == "" {
-				digits = "0"
-			}
-			if text = digits; negative && digits != "0" {
-				text = "-" + digits
-			}
-		}
+		text = plainInteger(text)
 	}
 	return &plan.Lit{Span: span, Kind: kind, Text: text}
+}
+
+// plainInteger writes an integer without zeros in front: Kusto's integers are
+// decimal, or hexadecimal with 0x, so they say nothing, and other languages may
+// read them otherwise.
+func plainInteger(text string) string {
+	digits, negative := strings.CutPrefix(text, "-")
+	if len(digits) < 2 || digits[0] != '0' || strings.Trim(digits, "0123456789") != "" {
+		return text
+	}
+	switch digits = strings.TrimLeft(digits, "0"); {
+	case digits == "":
+		return "0"
+	case negative:
+		return "-" + digits
+	}
+	return digits
 }
 
 func (p *parser) primary() node {

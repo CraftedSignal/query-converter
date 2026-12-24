@@ -44,6 +44,7 @@ func (c *speller) lookBack(x *plan.Aggregate) ([]string, *emit.Cannot) {
 		restart[i] = keys[i] + " != prev(" + keys[i] + ")"
 		guards = append(guards, "isnotempty("+keys[i]+")")
 	}
+	c.keylessNote(x)
 	step := c.lookNumber(x)
 	name := lookStream + step
 	seq := func(n int) string { return lookSeq + step + "_" + strconv.Itoa(n+1) }
