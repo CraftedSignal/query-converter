@@ -3,7 +3,8 @@
 // is translated natively and what is carried as text instead.
 //
 //	GOWORK=off go run ./cmd/coverage [-corpora DIR | -corpus LANG=FILE ...] [-source LANG] [-target LANG]
-//	    [-sample N] [-one-target] [-engine both|total] [-out FILE] [-differences FILE] [-workers N]
+//	    [-sample N] [-one-target] [-engine both|total] [-out FILE] [-differences FILE] [-results FILE]
+//	    [-workers N]
 //
 // It exits with 1 when a conversion panicked, timed out, failed in the engine
 // or did not pass its self-check, and with 2 when it could not measure.
@@ -12,6 +13,8 @@ package main
 import (
 	"bufio"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -62,10 +65,10 @@ func (f *files) String() string     { return strings.Join(*f, ",") }
 func (f *files) Set(v string) error { *f = append(*f, v); return nil }
 
 type options struct {
-	corpora, source, target, out, differences, engine string
-	corpus                                            files
-	sample, workers                                   int
-	oneTarget                                         bool
+	corpora, source, target, out, differences, results, engine string
+	corpus                                                     files
+	sample, workers                                            int
+	oneTarget                                                  bool
 }
 
 type query struct {
@@ -108,6 +111,7 @@ func main() {
 	flag.StringVar(&o.engine, "engine", engineBoth, engineBoth+": the proven subset answers first; "+engineTotal+": the total translation alone")
 	flag.StringVar(&o.out, "out", "", "also write the numbers as JSON to this file")
 	flag.StringVar(&o.differences, "differences", "", "also write every kind of read-back difference, with its shortest query, to this file")
+	flag.StringVar(&o.results, "results", "", "also write one line for every conversion (pair, query, grade, parts kept as text, output) to this file, sorted: two runs compare line by line")
 	flag.IntVar(&o.workers, "workers", runtime.NumCPU(), "parallel conversions")
 	flag.Parse()
 	os.Exit(run(o, os.Stdout, os.Stderr))
@@ -162,7 +166,15 @@ func run(o options, stdout, stderr io.Writer) int {
 	start := time.Now()
 	sum := newSummary(o.differences != "")
 	said := start
-	convertAll(jobs, o.workers, engines, sum.add, func(done int) {
+	var lines []string
+	each := sum.add
+	if o.results != "" {
+		each = func(j job, got result) {
+			sum.add(j, got)
+			lines = append(lines, resultLine(j, got))
+		}
+	}
+	convertAll(jobs, o.workers, engines, each, func(done int) {
 		if now := time.Now(); now.Sub(said) >= progressEvery {
 			said = now
 			fmt.Fprintf(stderr, "coverage: %d of %d conversions, %.0f a second\n", done, len(jobs), float64(done)/now.Sub(start).Seconds())
@@ -198,10 +210,43 @@ func run(o options, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 	}
+	if o.results != "" {
+		sort.Strings(lines)
+		if err := os.WriteFile(o.results, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			return fail(err)
+		}
+	}
 	if report.broken() {
 		return exitBroken
 	}
 	return 0
+}
+
+// resultLine is one conversion as a line of the results file: the pair, the
+// query and the output by their hashes, the grade, and the parts kept as
+// text by reason and kind. Two runs over the same corpus differ in exactly
+// the lines of the conversions that changed.
+func resultLine(j job, got result) string {
+	hash := func(text string) string {
+		sum := sha256.Sum256([]byte(text))
+		return hex.EncodeToString(sum[:6])
+	}
+	var parts []string
+	for _, part := range got.response.Carried {
+		parts = append(parts, part.Reason+":"+part.What)
+	}
+	sort.Strings(parts)
+	grade := got.response.Fidelity
+	if grade == "" {
+		grade = none
+	}
+	if got.failure != "" {
+		grade = got.failure
+	}
+	return strings.Join([]string{
+		j.query.Lang + arrow + j.target, hash(j.query.Query), grade, got.agreement,
+		strings.Join(parts, ","), hash(got.response.Output),
+	}, "\t")
 }
 
 // load reads the corpora in file and line order. skipped counts the entries

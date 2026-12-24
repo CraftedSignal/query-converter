@@ -9,6 +9,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/craftedsignal/query-converter/engine/emit"
 	"github.com/craftedsignal/query-converter/engine/plan"
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
@@ -25,14 +26,11 @@ const (
 	// maxBlockerPairs: a run of more pairs prints the blockers of the bar
 	// pairs only; the report file has all of them.
 	maxBlockerPairs = 6
-	// whatAfterCarried is the part a fixed-shape language keeps only because
-	// an earlier step is carried. It is a consequence, never the blocker.
-	whatAfterCarried = "after-carried-step"
-	maxExamples      = 10
-	topDifferences   = 12
-	notCompared      = "not-compared"
-	carriedRunes     = 100
-	sourceRunes      = 200
+	maxExamples     = 10
+	topDifferences  = 12
+	notCompared     = "not-compared"
+	carriedRunes    = 100
+	sourceRunes     = 200
 
 	releaseBar = 0.02
 )
@@ -67,6 +65,11 @@ type tally struct {
 	// Regraded counts conversions that were graded exact or notes although
 	// they carry a lossy part or show no output; they count as partial.
 	Regraded int `json:"regraded"`
+	// Display counts the conversions graded exact or notes that keep a step
+	// as text because it only changes how results are shown, by the kind of
+	// the step (a chart, the columns, the order, computed columns). A
+	// conversion counts once for each kind it keeps.
+	Display map[string]int `json:"display"`
 
 	Shares shares `json:"shares"`
 }
@@ -82,7 +85,7 @@ type shares struct {
 }
 
 func newTally(pair string) *tally {
-	return &tally{Pair: pair, Status: map[string]int{}, Tier: map[string]int{}, Fidelity: map[string]int{}, Agreement: map[string]map[string]int{}}
+	return &tally{Pair: pair, Status: map[string]int{}, Tier: map[string]int{}, Fidelity: map[string]int{}, Agreement: map[string]map[string]int{}, Display: map[string]int{}}
 }
 
 type carriedRow struct {
@@ -218,12 +221,18 @@ func (s *summary) add(j job, got result) {
 
 		lossy := false
 		kinds := map[carriedKey]bool{}
+		shown := map[string]bool{}
 		for _, part := range response.Carried {
+			if plan.Reason(part.Reason) == plan.Display {
+				shown[part.What] = true
+			}
 			if !plan.Reason(part.Reason).Lossy() {
 				continue
 			}
 			lossy = true
-			if part.What != whatAfterCarried {
+			// A part a fixed-shape language keeps only because an earlier
+			// step is carried is a consequence, never the blocker.
+			if part.What != emit.AfterCarried {
 				kinds[carriedKey{reason: part.Reason, what: part.What}] = true
 			}
 			key := carriedKey{part.Reason, part.What, part.Language}
@@ -354,6 +363,11 @@ func (s *summary) add(j job, got result) {
 			}
 			if regraded {
 				t.Regraded++
+			}
+			if fidelity == translate.Exact || fidelity == translate.Notes {
+				for what := range shown {
+					t.Display[what]++
+				}
 			}
 		}
 	}
@@ -661,6 +675,14 @@ func (r *report) print(w io.Writer) {
 	exact := total.Fidelity[translate.Exact] + total.Fidelity[translate.Notes]
 	fmt.Fprintf(w, "  conversions exact or notes:    %s (%d of %d)\n", percent(exact, total.Conversions), exact, total.Conversions)
 	fmt.Fprintf(w, "  regraded to partial:           %d\n", total.Regraded)
+	if len(total.Display) > 0 {
+		whats := slices.Sorted(maps.Keys(total.Display))
+		var cells []string
+		for _, what := range whats {
+			cells = append(cells, fmt.Sprintf("%s %d", what, total.Display[what]))
+		}
+		fmt.Fprintf(w, "  exact or notes with a step kept as display only, by kind: %s\n", strings.Join(cells, ", "))
+	}
 	for _, name := range barPairs {
 		i := slices.IndexFunc(r.Pairs, func(t *tally) bool { return t.Pair == name })
 		if i < 0 {
