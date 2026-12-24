@@ -223,7 +223,7 @@ func (p *parser) pipeline() *plan.Pipeline {
 			i += n - 1
 			continue
 		}
-		if stage, n := p.readKeptOrder(parts[i:], out.Stages); n > 0 {
+		if stage, n := p.readKeptOrder(parts[i:], perRow(slices.Clone(out.Stages))); n > 0 {
 			out.Stages = append(out.Stages, stage)
 			p.r.define([]plan.Stage{stage})
 			i += n - 1

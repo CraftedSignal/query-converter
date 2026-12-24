@@ -155,6 +155,19 @@ func TestJoinKeyCopy(t *testing.T) {
 		{`T | join kind=inner (U | project k, v) on k | where msg in (dynamic(["k1"]))`, nil, nil},
 		{`T | join kind=inner (U | project k, v) on k | where ["k1"] == "a"`,
 			[]string{"project keep [k, v] | extend k1=$k}"}, nil},
+		// The right key of an earlier join is a column there.
+		{`T | join kind=inner (W) on $left.a == $right.k1 | join kind=inner (U | project k, v) on k | project k, k1`,
+			nil, []string{`join kind=inner (U | project k, v) on k`}},
+		// What this join's right side reads is a column of it.
+		{`T | join kind=inner (U | where k1 == "z") on k | project k, k1`,
+			nil, []string{`join kind=inner (U | where k1 == "z") on k`}},
+		// The columns of a source the reader keeps as text are made by it.
+		{`range k1 from 1 to 3 step 1 | extend k = "a" | join kind=inner (U | project k, v) on k | project k, k1`,
+			nil, []string{`join kind=inner (U | project k, v) on k`}},
+		{`print k1 = now(), k="a" | join kind=inner (U | project k, v) on k | project k, k1`,
+			nil, []string{`join kind=inner (U | project k, v) on k`}},
+		{`T | join kind=inner (range k1 from 1 to 3 step 1 | extend k = "a") on k | project k, k1`,
+			nil, []string{`join kind=inner (range k1 from 1 to 3 step 1 | extend k = "a") on k`}},
 	} {
 		q := translate.Read(plan.KQL, c.query)
 		dump := plan.Dump(q)
@@ -170,6 +183,10 @@ func TestJoinKeyCopy(t *testing.T) {
 		var notes []string
 		for _, note := range q.Notes {
 			if note.Code == "assumed-definition" && strings.Contains(note.Message, "not documented") {
+				// The column may be one the query only reads.
+				if strings.Contains(note.Message, "the query made") {
+					t.Errorf("%s: %s", c.query, note.Message)
+				}
 				notes = append(notes, c.query[note.Span.Start:note.Span.End])
 			}
 		}
@@ -231,5 +248,47 @@ func TestTailBehindExpandIsNotATop(t *testing.T) {
 	out := kql.Write(q)
 	if !strings.Contains(out.Text, "NOT TRANSLATED (spl, not-mapped, tail)") || strings.Contains(out.Text, "top ") || strings.Contains(out.Text, "take ") {
 		t.Errorf("%s", out.Text)
+	}
+}
+
+// A block that keeps the order reads back also behind the steps eventstats is
+// written as. No query is left without its text.
+func TestOrderKeptBehindEventStats(t *testing.T) {
+	const stats = `| lookup kind=leftouter (_stats1 | where isnotempty(u) | summarize count = count() by u) on u`
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{`index=a | sort 0 c | eventstats count by u | mvexpand n | head 2`,
+			[]string{stats, "| extend _ord1 = row_number()", "| mv-expand with_itemindex=_item1 n", "| sort by _ord1 asc, _item1 asc", "| take 2"}},
+		{`index=a | sort 0 c | eventstats count by u | mvexpand n`,
+			[]string{stats, "| extend _ord1 = row_number()", "| mv-expand with_itemindex=_item1 n", "| sort by _ord1 asc, _item1 asc"}},
+		{`index=a | sort 0 c | mvexpand m | eventstats count by u | join k [search index=y | fields k w]`,
+			[]string{"| mv-expand with_itemindex=_item1 m", stats, "| extend _ord2 = row_number()", "| join kind=inner", "| sort by _ord2 asc"}},
+	} {
+		out := translate.Translate(plan.SPL, plan.KQL, c.query, nil)
+		if out.SelfCheck != "" || out.Agreement == translate.Differs {
+			t.Errorf("%s: self-check %q, agreement %q %s\n%s", c.query, out.SelfCheck, out.Agreement, out.Difference, out.Text)
+		}
+		wantInOrder(t, c.query, out.Text, c.want)
+	}
+}
+
+// "serialize" marks the rows as they are and changes none: what a test before
+// it says of a column holds behind it, so a block written there reads back.
+// No query is left without its text.
+func TestBlockReadsBackBehindSerialize(t *testing.T) {
+	for _, query := range []string{
+		`index=a | mvexpand m | where m>1 | streamstats count | dedup 2 m`,
+		`index=a | sort 0 c | mvexpand m | where m>1 | streamstats count | dedup 2 m`,
+	} {
+		out := translate.Translate(plan.SPL, plan.KQL, query, nil)
+		if out.SelfCheck != "" || out.Agreement == translate.Differs {
+			t.Errorf("%s: self-check %q, agreement %q %s\n%s", query, out.SelfCheck, out.Agreement, out.Difference, out.Text)
+		}
+		wantInOrder(t, query, out.Text, []string{"| where m > 1", "row_number()", "| partition hint.strategy=native by m", "take 2"})
+		if strings.Contains(out.Text, "NOT TRANSLATED") {
+			t.Errorf("%s:\n%s", query, out.Text)
+		}
 	}
 }

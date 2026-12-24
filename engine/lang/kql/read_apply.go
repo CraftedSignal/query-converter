@@ -153,6 +153,18 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 // allPresent reports whether every key has a value in the rows that reach
 // stages[i].
 func allPresent(stages []plan.Stage, i int, keys []plan.Expr) bool {
+	// "serialize" and the like change no row and no column: what is known
+	// before one holds behind it.
+	idle := func(st plan.Stage) bool {
+		x, ok := st.(*plan.Opaque)
+		return ok && x.Reason == plan.NoEffect
+	}
+	for _, st := range stages[:i] {
+		if idle(st) {
+			i--
+		}
+	}
+	stages = slices.DeleteFunc(slices.Clone(stages), idle)
 	for _, key := range keys {
 		f, ok := key.(*plan.Field)
 		if !ok || !plan.Present(stages, i, f.Name) {

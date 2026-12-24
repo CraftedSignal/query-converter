@@ -454,7 +454,7 @@ func (p *parser) clashingCopies(pipeline *plan.Pipeline) {
 			}
 			p.sourceColumns(x.Right.Source, right, 0)
 			for _, step := range kept {
-				p.stepColumns(step, right, 0)
+				p.leftColumns(step, right, 0)
 			}
 			for _, step := range stated {
 				name := step.(*plan.Extend).Sets[0].Name
@@ -463,7 +463,7 @@ func (p *parser) clashingCopies(pipeline *plan.Pipeline) {
 					continue
 				}
 				delete(p.r.copies, step)
-				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(x.Span, "assumed-definition", "Kusto gives the other side's key of this join a name of its own; which name it takes where a column %s exists already is not documented, so %s is read as the column the query made.", name, name))
+				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(x.Span, "assumed-definition", "Kusto gives the other side's key of this join a name of its own; which name it takes where a column %s exists already is not documented, so %s is read as the column that was there before the join, not as the copy of the key.", name, name))
 			}
 			x.Right.Stages = kept
 		}
@@ -484,6 +484,22 @@ func (p *parser) leftColumns(st plan.Stage, made map[string]bool, depth int) {
 	p.stepColumns(st, made, depth)
 }
 
+// assignedNames gives the names that text kept as it is gives to columns:
+// "range name from …", "name = value" and "name: type".
+func assignedNames(text string) []string {
+	var names []string
+	toks := lexChunk(text, 0).toks
+	for i := 1; i < len(toks); i++ {
+		switch {
+		case toks[i-1].text == "range":
+			names = append(names, toks[i].text)
+		case toks[i].text == "=" || toks[i].text == ":":
+			names = append(names, toks[i-1].text)
+		}
+	}
+	return names
+}
+
 // sourceColumns adds the columns the source of a pipeline is known to have:
 // those of rows written in the query, of the table a let binds, or of the
 // inputs of a union.
@@ -493,6 +509,12 @@ func (p *parser) sourceColumns(source *plan.Source, made map[string]bool, depth 
 	}
 	if source.Kind == plan.SourceRows {
 		for _, name := range source.Names {
+			made[name] = true
+		}
+		return
+	}
+	if source.Kind == plan.SourceOpaque && source.Origin != nil {
+		for _, name := range assignedNames(source.Origin.Text) {
 			made[name] = true
 		}
 		return
@@ -569,7 +591,16 @@ func (p *parser) stepColumns(st plan.Stage, made map[string]bool, depth int) {
 		if x.Out == nil && x.Right != nil {
 			p.addColumns(x.Right, made, depth)
 		}
+	case *plan.Opaque:
+		add(assignedNames(x.Text)...)
 	case *plan.Join:
+		// The right side's key is a column of the result, under its own name
+		// where no left column has it.
+		if bothSides(x.Kind) {
+			for _, key := range x.Keys {
+				add(key.Right)
+			}
+		}
 		switch x.Kind {
 		case plan.JoinLeftAnti, plan.JoinLeftSemi:
 			return
