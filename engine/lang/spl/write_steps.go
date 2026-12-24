@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -62,9 +63,10 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 			return "head " + x.N, nil
 		}
 		// The first events by time are head and tail of the search's order.
-		if key, ok := timeKey(x.Keys); ok && p.stages != nil {
-			if o := orderOf(p.from, p.came[:p.at]); o.state == inSearchOrder {
-				if key.Desc == o.latestFirst {
+		if p.stages != nil {
+			o := orderOf(p.from, p.came[:p.at])
+			if key, ok := timeKey(x.Keys, o.time); ok && o.state == inSearchOrder && o.lost < 0 {
+				if key.Desc {
 					return "head " + x.N, nil
 				}
 				return "tail " + x.N, nil
@@ -72,7 +74,7 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		}
 		// The first rows of the reverse order are the tail of the order.
 		if p.stages != nil {
-			if o := orderOf(p.from, p.came[:p.at]); o.state == sorted && sameKeys(x.Keys, reversed(o.keys)) {
+			if o := orderOf(p.from, p.came[:p.at]); o.state == sorted && o.lost < 0 && sameKeys(x.Keys, reversed(o.keys)) {
 				return "tail " + x.N, nil
 			}
 		}
@@ -81,7 +83,7 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		if x.Tail {
 			// tail gives the rows "in reverse order, starting at the end of
 			// the result set"; where they have an order it is set again.
-			if o := orderOf(p.from, p.came[:p.at]); p.stages != nil && o.state == sorted {
+			if o := orderOf(p.from, p.came[:p.at]); p.stages != nil && o.state == sorted && o.lost < 0 {
 				again, no := p.ordered(x.Span, append([]plan.SortKey(nil), o.keys...), "0")
 				if no != nil {
 					return "", no
@@ -477,6 +479,10 @@ func (p *printer) project(x *plan.Project) (string, *emit.Cannot) {
 	}
 	var names []string
 	for _, c := range x.Cols {
+		// A column list reads an asterisk as a wildcard, also in quotes.
+		if !c.Glob && x.Mode != plan.Rename && c.Name != "*" && strings.Contains(c.Name, "*") {
+			p.note(x.Span, "function-nuance", "SPL reads * in a column list as a wildcard: every column the name "+c.Name+" matches is meant, not only the column of that name.")
+		}
 		names = append(names, column(c.Name))
 	}
 	switch x.Mode {
@@ -606,8 +612,10 @@ func (p *printer) join(x *plan.Join) (string, *emit.Cannot) {
 	}
 	if p.foreign() {
 		p.note(x.Span, "result-limit", "A subsearch of join returns at most 50,000 rows.")
-		if len(after) == 0 {
-			p.note(x.Span, "function-nuance", "For a field both sides have, join keeps the value of the right side.")
+		if note, ok := p.joinNotes[x.Span]; ok && note != "" {
+			p.note(x.Span, "function-nuance", note)
+		} else if !ok && len(after) == 0 {
+			p.note(x.Span, "function-nuance", cmp.Or(bothSides[x.Kind], rightWins))
 		}
 	}
 	text := "join" + options + " " + strings.Join(keys, ", ") + " [" + sub + "]"

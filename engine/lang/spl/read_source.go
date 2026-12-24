@@ -34,6 +34,15 @@ var stored = map[string]bool{
 	"rest": true, "metadata": true, "datamodel": true, "dbxquery": true, "history": true, "mcatalog": true, "eventcount": true, "walklex": true,
 }
 
+// generates reports a generating command other than search.
+func generates(name string) bool {
+	switch name {
+	case "inputlookup", "tstats", "from", "multisearch", "union":
+		return true
+	}
+	return generators[name]
+}
+
 // generating reads a command that starts a pipeline with rows of its own.
 func (c *command) generating() bool {
 	if !c.first {

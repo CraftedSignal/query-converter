@@ -436,7 +436,11 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 	if agg.Fn == plan.AggArgMax {
 		sign = "-"
 	}
-	lines = append(lines, "sort 0 "+sign+column(by))
+	// The latest event of each value is the first in search order, which
+	// dedup keeps without a sort.
+	if o := p.orderHere(); !(sign == "-" && eventTime && len(cut) == 0 && len(keys) > 0 && o.state == inSearchOrder && o.lost < 0) {
+		lines = append(lines, "sort 0 "+sign+column(by))
+	}
 	if len(keys) > 0 {
 		lines = append(lines, "dedup "+strings.Join(keys, " "))
 	} else {

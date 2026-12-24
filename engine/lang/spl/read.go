@@ -20,6 +20,9 @@ type reader struct {
 	masked   string
 	q        *plan.Query
 	carriers []*plan.Opaque
+	// internal marks the column lists of fields, which keep the internal
+	// fields although they do not name them.
+	internal map[*plan.Project]bool
 	// foreign are runs of lines written as comments of other languages.
 	foreign []plan.Span
 	depth   int
@@ -34,7 +37,7 @@ func Read(text string) *plan.Query { return read(text, true) }
 // read is Read; the forms of emulated functions are made with emulated off.
 func read(text string, withEmulated bool) *plan.Query {
 	q := &plan.Query{Lang: plan.SPL, Text: text}
-	r := &reader{text: text, q: q, sequences: map[*plan.Sequence]*plan.Opaque{}}
+	r := &reader{text: text, q: q, sequences: map[*plan.Sequence]*plan.Opaque{}, internal: map[*plan.Project]bool{}}
 	scan := r.scan()
 	q.Draft = scan.open
 	rest := r.furtherQuery()
@@ -508,9 +511,22 @@ func (r *reader) split(from, to int) []int {
 
 // pipeline reads the commands of [from, to).
 func (r *reader) pipeline(from, to int, top bool) *plan.Pipeline {
+	return r.piped(from, to, top, true, false)
+}
+
+// subpipeline reads a list of commands applied to rows there already are: each
+// is a command, also the first, and none is a search unless it says so.
+func (r *reader) subpipeline(from, to int) *plan.Pipeline {
+	return r.piped(from, to, false, false, true)
+}
+
+// piped reads commands separated by pipes. first is whether the pipeline starts
+// with rows of its own, and command whether its first segment is a command also
+// without a pipe in front.
+func (r *reader) piped(from, to int, top, first, leading bool) *plan.Pipeline {
 	p := &plan.Pipeline{Span: plan.Span{Start: from, End: to}, Source: &plan.Source{Kind: plan.SourceNone}}
 	pipes := r.split(from, to)
-	start, first := from, true
+	start := from
 	for i := 0; i <= len(pipes); i++ {
 		end := to
 		if i < len(pipes) {
@@ -527,7 +543,7 @@ func (r *reader) pipeline(from, to int, top bool) *plan.Pipeline {
 			}
 			continue
 		}
-		c := &command{r: r, p: p, span: plan.Span{Start: a, End: b}, first: first, piped: i > 0}
+		c := &command{r: r, p: p, span: plan.Span{Start: a, End: b}, first: first, piped: i > 0 || leading}
 		if r.interrupted(a, b) {
 			c.keep(plan.Unreadable, "foreign-comment")
 		} else {

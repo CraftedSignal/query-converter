@@ -566,6 +566,7 @@ index=a | stats sum(b) avg(b) values(c) list(c) first(c) last(c) latest(c) earli
 @@ plan
 spl
 source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
 aggregate by [] [`sum(b)`=sum($b), `avg(b)`=avg($b), `values(c)`=values($c), `list(c)`=list($c), `first(c)`=first($c), `last(c)`=last($c), `latest(c)`=latest($c), `earliest(c)`=earliest($c), `median(b)`=median($b), `perc95(b)`=percentile($b 95), `stdev(b)`=stdev($b), `range(b)`=range($b), `sumsq(b)`=?sumsq($b)]
 
 @@ case: count of a condition
@@ -588,6 +589,7 @@ index=a | eventstats avg(b) AS m by h | streamstats count by h
 spl
 source named [] origin source spl "index=a"
 aggregate per-row by [h] [m=avg($b)]
+sort [$@time desc nulls-last]
 aggregate running by [h] [count=count()]
 
 @@ case: streamstats with a window reads the last rows (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
@@ -595,6 +597,7 @@ index=a | streamstats window=5 count
 @@ plan
 spl
 source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
 aggregate running window=5 by [] [count=count()]
 
 @@ case: time bin in stats
@@ -694,8 +697,8 @@ index=a | head | tail 5 | head limit=3
 spl
 source named [] origin source spl "index=a"
 top 10 [$@time desc nulls-last]
-top 5 [$@time asc nulls-last]
-top 3 [$@time asc nulls-last]
+top 5 [$@time asc nulls-first]
+limit 3
 
 @@ case: reverse of events is the order of their time, earliest first
 index=a | reverse
@@ -709,6 +712,7 @@ index=a | dedup host | dedup 5 user, src keepempty=true
 @@ plan
 spl
 source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
 dedup [$host]
 dedup 5 keep-missing [$user $src]
 
@@ -1492,6 +1496,7 @@ index=a | streamstats current=f window=1 last(x) as prev_x by host
 @@ plan
 spl
 source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
 aggregate running window=1 across-keys before by [host] [prev_x=last($x)]
 
 @@ case: a window of each key, global=f (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
@@ -1499,6 +1504,7 @@ index=a | streamstats window=5 global=f count as n by host
 @@ plan
 spl
 source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
 aggregate running window=5 by [host] [n=count()]
 
 @@ case: written-out values appended are a list of them (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/multivalue-eval-functions)
@@ -1618,8 +1624,9 @@ index=a | dedup host | head 2
 @@ plan
 spl
 source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
 dedup [$host]
-top 2 [$@time desc nulls-last]
+limit 2
 
 @@ case: after an explicit sort head is the first rows of that order
 index=a | sort 0 x | head 2
@@ -1687,3 +1694,169 @@ index=a | eval k=json_array_to_mv(json_keys(x)), c=mvindex(json_array_to_mv(json
 spl
 source named [] origin source spl "index=a"
 extend sequential k=bag_keys($x), c=(index bag_keys($x) 0)
+
+@@ case: the subpipeline of appendpipe is "a list of commands that are applied to the search results", not a search (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/appendpipe)
+search z=1 | stats count by host | appendpipe [stats sum(count) as count | eval host="TOTAL"]
+@@ plan
+spl
+source none
+filter (eq $z 1)
+aggregate by [host] [count=count()]
+union {source none | filter (eq $z 1) | aggregate by [host] [count=count()] | aggregate by [] [count=sum($count)] | extend host="TOTAL"}
+
+@@ case: a subpipeline that starts with where is not a search for the word
+index=a | appendpipe [where n>5 | fields host]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+union {source named [] origin source spl "index=a" | filter (gt $n 5) | project keep [host]}
+
+@@ case: the rows of a lookup file have the order of the file, which no column states, so head is a plain limit
+| inputlookup assets.csv | head 5
+@@ plan
+spl
+source named [assets.csv] origin source spl "inputlookup assets.csv"
+limit 5
+
+@@ case: nor do the rows of a lookup file have an event time to turn around
+| inputlookup assets.csv | tail 5
+@@ plan
+spl
+source named [assets.csv] origin source spl "inputlookup assets.csv"
+limit tail 5
+
+@@ case: tail after its key was overwritten takes the last rows before that step, which gives the same rows and values
+search z=1 | sort 0 bytes | eval bytes=0 | tail 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+top 3 [$bytes desc nulls-first]
+extend bytes=0
+
+@@ case: a rename moves the name of the order with the column
+search z=1 | sort 0 bytes | rename bytes as size | tail 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+project rename [size=$bytes]
+top 3 [$size desc nulls-first]
+
+@@ case: table drops the key, so tail stands before it
+search z=1 | sort 0 bytes | table host | tail 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+top 3 [$bytes desc nulls-first]
+project keep [host]
+
+@@ case: reverse stands before the step that drops the key
+search z=1 | sort 0 bytes | table host | reverse
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+sort [$bytes desc nulls-first]
+project keep [host]
+
+@@ case: head after bin of the time takes the first events, then bins them
+search z=1 | bin _time span=1h | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+top 3 [$@time desc nulls-last]
+extend @time=bin($@time span(1h))
+
+@@ case: an internal field stays with fields, so the columns kept name the time (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/fields)
+search z=1 | fields host | where host="a" | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+project keep [@time, host]
+filter (eq $host "a")
+top 3 [$@time desc nulls-last]
+
+@@ case: a filter between the lost name and head cannot change places with head, so the limit stays and names no column
+search z=1 | eval _time=1 | where a=1 | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+extend @time=1
+filter (eq $a 1)
+limit 3
+
+@@ case: a running total is taken in search order, the latest event first
+index=a | accum bytes
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate running by [] [bytes=sum($bytes)]
+
+@@ case: so is the value of the row before
+search z=1 | autoregress user
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$@time desc nulls-last]
+aggregate running window=1 before by [] [user_p1=last($user)]
+
+@@ case: and a running count, which keeps the order an explicit sort set
+index=a | sort 0 x | streamstats count as n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+aggregate running by [] [n=count()]
+
+@@ case: list keeps "the order of the input events" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/statistical-and-charting-functions/multivalue-stats-and-chart-functions)
+index=a | stats list(x) as l by host | eval y=mvindex(l,0)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [host] [l=list($x)]
+extend y=(index $l 0)
+
+@@ case: values is sorted, so it reads no order
+index=a | stats values(x) as l by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [host] [l=values($x)]
+
+@@ case: dedup keeps the first event in search order, the most recent one (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup)
+search a=1 | dedup host | head 3
+@@ plan
+spl
+source none
+filter (eq $a 1)
+sort [$@time desc nulls-last]
+dedup [$host]
+limit 3
+
+@@ case: two time ranges with another test on each side are on no page, so the reading is noted
+index=a (earliest=-2d code=1) OR (earliest=-9d code=2)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (and (ge $@time ago(span(2d))) (eq $code 1)) (and (ge $@time ago(span(9d))) (eq $code 2)))
+
+@@ case: a rename of the time moves the name of the order with it
+search z=1 | rename _time as seen | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+project rename [seen=$@time]
+top 3 [$seen desc nulls-last]

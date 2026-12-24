@@ -26,7 +26,16 @@ type command struct {
 	toks []token
 }
 
-func (c *command) add(stages ...plan.Stage) { c.p.Stages = append(c.p.Stages, stages...) }
+// add appends the stages, with the order stated in front of one that reads it.
+func (c *command) add(stages ...plan.Stage) {
+	for _, st := range stages {
+		if readsOrder(st) && !c.stateOrder() {
+			c.p.Stages = append(c.p.Stages, c.opaque(plan.NotMapped, c.name))
+			return
+		}
+		c.p.Stages = append(c.p.Stages, st)
+	}
+}
 
 func (c *command) text() string { return c.r.text[c.span.Start:c.span.End] }
 

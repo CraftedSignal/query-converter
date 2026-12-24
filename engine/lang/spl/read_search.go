@@ -62,6 +62,23 @@ func (n *searchNode) keepModifiers(unshown bool) {
 	}
 }
 
+// tested reports time ranges under an OR of which a side has another test too.
+// The page joins two ranges that stand alone.
+func (n *searchNode) tested() bool {
+	if n.kind == nOr && !slices.ContainsFunc(n.kids, func(kid *searchNode) bool { return !kid.timed() }) && slices.ContainsFunc(n.kids, (*searchNode).untimed) {
+		return true
+	}
+	return slices.ContainsFunc(n.kids, (*searchNode).tested)
+}
+
+// untimed reports a test that is no time modifier.
+func (n *searchNode) untimed() bool {
+	if len(n.kids) == 0 {
+		return n.modifier == nil
+	}
+	return slices.ContainsFunc(n.kids, (*searchNode).untimed)
+}
+
 func (n *searchNode) span() plan.Span { return plan.Span{Start: n.start, End: n.end} }
 
 type searchParser struct {
@@ -93,6 +110,9 @@ func (r *reader) parseSearch(toks []token) (*searchNode, error) {
 	}
 	if err == nil {
 		n.keepModifiers(false)
+		if n.tested() {
+			r.assume(n.span(), "Each side of this OR has a time range and another test; it is read as that of its own side, which no page states.")
+		}
 	}
 	return n, err
 }
@@ -658,14 +678,32 @@ func joined(e plan.Expr, into []plan.Expr) []plan.Expr {
 	return append(into, e)
 }
 
-// sub reads the pipeline inside a subsearch token.
+// sub reads the pipeline inside a subsearch token. "The first command in a
+// subsearch must be a generating command": text that names one starts with it,
+// and other text without a pipe in front is read as a search, with a note.
 func (r *reader) sub(t token) (*plan.Pipeline, bool) {
+	return r.bracket(t, func(from, to int) *plan.Pipeline {
+		a, b := r.trim(from, to)
+		word, _, _ := strings.Cut(strings.ToLower(r.masked[a:b]), " ")
+		word = strings.TrimSpace(word)
+		switch {
+		case generates(word):
+			return r.piped(from, to, false, true, true)
+		case word != "search" && a < b && r.masked[a] != '|' && r.masked[a] != '`':
+			r.assume(span(t), "A subsearch starts with a generating command; this one names none and is read as a search.")
+		}
+		return r.pipeline(from, to, false)
+	})
+}
+
+// bracket reads what stands in brackets.
+func (r *reader) bracket(t token, read func(from, to int) *plan.Pipeline) (*plan.Pipeline, bool) {
 	if len(t.text) < 2 || !strings.HasSuffix(t.text, "]") || r.depth >= maxDepth/4 {
 		return nil, false
 	}
 	r.depth++
 	defer func() { r.depth-- }()
-	return r.pipeline(t.start+1, t.end-1, false), true
+	return read(t.start+1, t.end-1), true
 }
 
 // outputColumn names the only column a pipeline returns, when its last

@@ -36,7 +36,10 @@ func (c *command) fields() ([]plan.Stage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []plan.Stage{&plan.Project{Span: c.span, Mode: mode, Cols: cols(list)}}, nil
+	out := &plan.Project{Span: c.span, Mode: mode, Cols: cols(list)}
+	// The fields page: internal fields stay unless they are removed by name.
+	c.r.internal[out] = mode == plan.Keep
+	return []plan.Stage{out}, nil
 }
 
 // rename applies its pairs one after the other. Pairs that do not depend on
@@ -158,47 +161,99 @@ func (c *command) head() ([]plan.Stage, error) {
 	if !intText.MatchString(n) || strings.HasPrefix(n, "-") {
 		return nil, errNotMapped
 	}
-	return []plan.Stage{c.limit(n, c.name == "tail")}, nil
+	return c.limit(n, c.name == "tail")
 }
 
-// unstatedOrder is said where a limit takes rows of an order nothing states.
 const (
-	unstatedOrder    = "The order of the rows before this limit is not stated."
-	timeDroppedOrder = "The rows are in search order, but the time of the event is not among the columns kept, so the limit takes any of them."
+	unstatedOrder = "The order of the rows before this limit is not stated; the first or last of them are taken as they come."
+	unnamedOrder  = "A step before this limit changed the column the rows are ordered by, and rows were left out since; the limit is taken without that order."
+	unstatedRead  = "The order of the rows before this step is not stated; it reads them as they come."
 )
 
-// limit is what head and tail keep. head "returns the first N number of
-// specified results in search order", tail the last N "in reverse order,
-// starting at the end of the result set".
-func (c *command) limit(n string, tail bool) plan.Stage {
-	if strings.Trim(n, "0") != "" {
-		switch o := c.order(); o.state {
-		case inSearchOrder:
-			return &plan.Top{Span: c.span, N: n, Keys: byTime(c.span, o.latestFirst != tail)}
-		case sorted:
-			if tail {
-				return &plan.Top{Span: c.span, N: n, Keys: reversed(o.keys)}
-			}
-		default:
-			why := unstatedOrder
-			if o.timeDropped {
-				why = timeDroppedOrder
-			}
-			c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: why, Span: c.span})
-		}
+// limit is what head and tail keep, as stages to add. head "returns the first
+// N number of specified results in search order", tail the last N "in reverse
+// order, starting at the end of the result set".
+func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
+	plain := []plan.Stage{&plan.Limit{Span: c.span, N: n, Tail: tail}}
+	if strings.Trim(n, "0") == "" {
+		return plain, nil
 	}
-	return &plan.Limit{Span: c.span, N: n, Tail: tail}
+	o := c.order()
+	switch {
+	case o.state == unstated:
+		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unstatedOrder, Span: c.span})
+		return plain, nil
+	case o.state == sorted && !tail:
+		return plain, nil
+	}
+	at, o, ok := c.named(o, rowForRow)
+	if !ok {
+		// A limit without a sort names no column.
+		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unnamedOrder, Span: c.span})
+		return plain, nil
+	}
+	var keys []plan.SortKey
+	if o.state == inSearchOrder {
+		keys = byTime(c.span, o.time, !tail)
+	} else {
+		keys = reversed(o.keys)
+	}
+	c.p.Stages = slices.Insert(c.p.Stages, at, plan.Stage(&plan.Top{Span: c.span, N: n, Keys: keys}))
+	return nil, nil
+}
+
+// named is the place where a step that reads the order can name it: here, or
+// in front of the stages that changed its columns when the step changes places
+// with all of them.
+func (c *command) named(o rowOrder, passes func([]plan.Stage) bool) (int, rowOrder, bool) {
+	if o.lost < 0 {
+		return len(c.p.Stages), o, true
+	}
+	if !passes(c.p.Stages[o.lost:]) {
+		return 0, o, false
+	}
+	return o.lost, orderOf(c.p.Source, c.p.Stages[:o.lost]), true
 }
 
 // order is the order of the rows this command reads. A step kept in the text
-// of an earlier translation may have changed it in any way.
+// of an earlier translation may have changed it in any way. fields keeps the
+// time of the events, which the columns kept then name.
 func (c *command) order() rowOrder {
 	for _, kept := range c.r.carriers {
 		if kept.Start >= c.p.Start && kept.Start < c.span.Start {
-			return rowOrder{state: unstated}
+			return rowOrder{state: unstated, lost: -1}
 		}
 	}
-	return orderOf(c.p.Source, c.p.Stages)
+	o := orderOf(c.p.Source, c.p.Stages)
+	for o.state == inSearchOrder && o.lost >= 0 {
+		x, ok := c.p.Stages[o.lost].(*plan.Project)
+		if !ok || x.Mode != plan.Keep || !c.r.internal[x] {
+			break
+		}
+		with := *x
+		at := orderOf(c.p.Source, c.p.Stages[:o.lost]).time
+		with.Cols = append([]plan.Col{{Span: x.Span, Name: at}}, x.Cols...)
+		c.p.Stages[o.lost] = &with
+		o = orderOf(c.p.Source, c.p.Stages)
+	}
+	return o
+}
+
+// stateOrder states, in front of a stage that reads it, the order of the rows:
+// that of the search, latest first, where no sort has set one.
+func (c *command) stateOrder() bool {
+	o := c.order()
+	switch o.state {
+	case unstated:
+		c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "assumed-definition", Message: unstatedRead, Span: c.span})
+	case inSearchOrder:
+		at, o, ok := c.named(o, orderKept)
+		if !ok {
+			return false
+		}
+		c.p.Stages = slices.Insert(c.p.Stages, at, plan.Stage(&plan.Sort{Span: c.span, Keys: byTime(c.span, o.time, true)}))
+	}
+	return true
 }
 
 // reverse "reverses the order of the results".
@@ -206,15 +261,23 @@ func (c *command) reverse() ([]plan.Stage, error) {
 	if len(c.toks) != 0 {
 		return nil, errNotMapped
 	}
-	switch o := c.order(); o.state {
-	case inSearchOrder:
-		return []plan.Stage{&plan.Sort{Span: c.span, Keys: byTime(c.span, !o.latestFirst)}}, nil
-	case sorted:
-		return []plan.Stage{&plan.Sort{Span: c.span, Keys: reversed(o.keys)}}, nil
+	o := c.order()
+	if o.state == unstated {
+		return nil, errNotMapped
 	}
-	return nil, errNotMapped
+	at, o, ok := c.named(o, rowForRow)
+	if !ok {
+		return nil, errNotMapped
+	}
+	var keys []plan.SortKey
+	if o.state == inSearchOrder {
+		keys = byTime(c.span, o.time, false)
+	} else {
+		keys = reversed(o.keys)
+	}
+	c.p.Stages = slices.Insert(c.p.Stages, at, plan.Stage(&plan.Sort{Span: c.span, Keys: keys}))
+	return nil, nil
 }
-
 func (c *command) dedup() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "keepempty", "keepevents", "consecutive")
 	if truthy(opts["keepevents"].value) || truthy(opts["consecutive"].value) {
@@ -530,7 +593,11 @@ func (c *command) returned() ([]plan.Stage, error) {
 		return nil, errNotMapped
 	}
 	// return takes the first results as head does.
-	return []plan.Stage{c.limit(n, false), &plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(toks)}}, nil
+	stages, err := c.limit(n, false)
+	if err != nil {
+		return nil, err
+	}
+	return append(stages, &plan.Project{Span: c.span, Mode: plan.Keep, Cols: cols(toks)}), nil
 }
 
 // everyMatch reads rex that keeps all matches of one group as the list they

@@ -1,11 +1,15 @@
 package spl
 
 // The order of the rows at a place in a pipeline. A search lists events
-// latest first; head and tail take from that order, so what they keep depends
-// on it. Reader and writer ask here.
+// latest first, and head, tail, streamstats and others read that order, so what
+// they give depends on it. The state says by which columns the rows are
+// ordered. Reader and writer ask here.
 
 import (
+	"path"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -13,78 +17,237 @@ import (
 type rowState int
 
 const (
-	// inSearchOrder: events as the search gave them, by their time.
+	// inSearchOrder: events as the search gave them, latest first.
 	inSearchOrder rowState = iota
 	// sorted: rows in an order the query asked for.
 	sorted
-	// unstated: rows whose order no page states.
+	// unstated: rows whose order no column states.
 	unstated
 )
 
 type rowOrder struct {
 	state rowState
-	// latestFirst is the direction of events in search order.
-	latestFirst bool
+	// time is the column that holds the time search order is by.
+	time string
 	// keys are the keys of sorted rows.
 	keys []plan.SortKey
-	// timeDropped: the rows are in search order, but no column says so.
-	timeDropped bool
+	// lost is the first stage behind which the columns no longer say the
+	// order, which the rows still have; -1 while they do.
+	lost int
+}
+
+// lookupFile starts the commands that read a lookup file.
+var lookupFile = regexp.MustCompile(`(?i)^\|?\s*(inputlookup|from\s+(inputlookup|lookup))\b`)
+
+// events reports whether a source gives events in search order: the events of
+// an index or a data model. Every other source has an order of its own.
+func events(source *plan.Source) bool {
+	switch {
+	case source == nil || source.Kind == plan.SourceNone:
+		return true
+	case source.Kind != plan.SourceNamed:
+		return false
+	}
+	return source.Origin == nil || source.Origin.Lang != plan.SPL || !lookupFile.MatchString(source.Origin.Text)
 }
 
 // orderOf is the order of the rows after the stages.
 func orderOf(source *plan.Source, stages []plan.Stage) rowOrder {
-	o := rowOrder{state: inSearchOrder, latestFirst: true}
-	if source != nil && source.Kind != plan.SourceNamed && source.Kind != plan.SourceNone {
-		o = rowOrder{state: unstated}
+	o := rowOrder{state: inSearchOrder, time: plan.TimeName, lost: -1}
+	if !events(source) {
+		o = rowOrder{state: unstated, lost: -1}
 	}
-	for _, st := range stages {
+	for i, st := range stages {
 		switch x := st.(type) {
-		case *plan.Filter, *plan.Extend, *plan.Extract, *plan.Expand, *plan.Lookup, *plan.Dedup:
-		case *plan.Limit:
+		case *plan.Filter, *plan.Limit, *plan.Dedup:
+		case *plan.Extend:
+			for _, set := range x.Sets {
+				o.written(set.Name, i)
+			}
+		case *plan.Extract:
+			for _, name := range x.Names {
+				o.written(name, i)
+			}
+		case *plan.Lookup:
+			for _, col := range x.Out {
+				o.written(col.Name, i)
+			}
+		case *plan.Expand:
+			o.written(x.Field, i)
 		case *plan.Aggregate:
 			// eventstats and streamstats keep the rows and their order.
 			if x.Scope == plan.PerGroup {
-				o = rowOrder{state: unstated}
-			}
-		case *plan.Project:
-			// A table of other columns is a result of its own.
-			if x.Mode == plan.Keep && o.state == inSearchOrder && !keepsTime(x) {
-				o = rowOrder{state: unstated, timeDropped: true}
-			}
-		case *plan.Sort:
-			o = rowOrder{state: sorted, keys: x.Keys}
-		case *plan.Top:
-			if key, ok := timeKey(x.Keys); ok && o.state == inSearchOrder {
-				o.latestFirst = key.Desc
+				o = rowOrder{state: unstated, lost: -1}
 				continue
 			}
-			o = rowOrder{state: sorted, keys: x.Keys}
+			for _, agg := range x.Aggs {
+				o.written(agg.Name, i)
+			}
+		case *plan.Project:
+			o.projected(x, i)
+		case *plan.Sort:
+			o = rowOrder{state: sorted, keys: x.Keys, lost: -1}
+		case *plan.Top:
+			o = rowOrder{state: sorted, keys: x.Keys, lost: -1}
 		default:
-			o = rowOrder{state: unstated}
+			o = rowOrder{state: unstated, lost: -1}
 		}
 	}
 	return o
 }
 
-func keepsTime(x *plan.Project) bool {
-	for _, col := range x.Cols {
-		if col.From == nil && (col.Name == plan.TimeName || col.Name == "_time") {
-			return true
+// columns are the columns the order is told by.
+func (o *rowOrder) columns() []string {
+	switch {
+	case o.state == inSearchOrder:
+		return []string{o.time}
+	case o.state != sorted:
+		return nil
+	}
+	var out []string
+	for _, k := range o.keys {
+		switch x := k.Value.(type) {
+		case *plan.Field:
+			out = append(out, colName(x.Name))
+		case *plan.EventTime:
+			out = append(out, plan.TimeName)
+		default:
+			out = append(out, plan.Reads(x)...)
 		}
+	}
+	return out
+}
+
+// colName gives both names of the event time as one.
+func colName(name string) string {
+	if name == timeField {
+		return plan.TimeName
+	}
+	return name
+}
+
+// written ends the naming of the order when a stage writes one of its columns.
+func (o *rowOrder) written(name string, at int) {
+	if o.lost < 0 && slices.Contains(o.columns(), colName(name)) {
+		o.lost = at
+	}
+}
+
+// renamed moves a column of the order to its new name. It reports false for a
+// key that is computed from the column.
+func (o *rowOrder) renamed(from, to string) bool {
+	if o.state == inSearchOrder {
+		o.time = to
+		return true
+	}
+	keys := slices.Clone(o.keys)
+	for i, k := range keys {
+		switch x := k.Value.(type) {
+		case *plan.Field:
+			if colName(x.Name) == from {
+				keys[i].Value = &plan.Field{Span: x.Span, Name: to}
+			}
+		case *plan.EventTime:
+			if from == plan.TimeName {
+				keys[i].Value = &plan.Field{Span: x.Span, Name: to}
+			}
+		default:
+			if slices.Contains(plan.Reads(x), from) {
+				return false
+			}
+		}
+	}
+	o.keys = keys
+	return true
+}
+
+// projected follows the columns of the order through a change of columns.
+func (o *rowOrder) projected(x *plan.Project, at int) {
+	named := o.columns()
+	if o.lost >= 0 || x.Mode == plan.Reorder {
+		return
+	}
+	matches := func(col plan.Col, name string) bool {
+		if col.Glob {
+			ok, _ := path.Match(col.Name, spelledName(name))
+			return ok
+		}
+		return colName(col.Name) == name
+	}
+	for _, name := range named {
+		to, kept := name, x.Mode != plan.Keep
+		for _, col := range x.Cols {
+			from, isField := col.From.(*plan.Field)
+			moved := isField && colName(from.Name) == name && colName(col.Name) != name
+			switch {
+			case x.Mode == plan.Drop && matches(col, name):
+				kept = false
+			case x.Mode == plan.Keep && col.From == nil && matches(col, name):
+				to, kept = name, true
+			case x.Mode != plan.Drop && moved && (x.Mode == plan.Rename || !kept):
+				to, kept = colName(col.Name), true
+			case x.Mode == plan.Rename && colName(col.Name) == name && !(isField && colName(from.Name) == name):
+				kept = false // another column takes the name
+			}
+		}
+		if !kept || to != name && !o.renamed(name, to) {
+			o.lost = at
+			return
+		}
+	}
+}
+
+// rowForRow reports whether every stage gives one row for one, in place: a
+// limit of the first or last rows changes places with it.
+func rowForRow(stages []plan.Stage) bool {
+	return !slices.ContainsFunc(stages, func(st plan.Stage) bool {
+		switch st.(type) {
+		case *plan.Extend, *plan.Project, *plan.Extract, *plan.Lookup:
+			return false
+		}
+		return true
+	})
+}
+
+// orderKept reports whether the stages leave the rows that stay in their
+// order: a sort changes places with them.
+func orderKept(stages []plan.Stage) bool {
+	return !slices.ContainsFunc(stages, func(st plan.Stage) bool {
+		switch x := st.(type) {
+		case *plan.Filter, *plan.Extend, *plan.Project, *plan.Extract, *plan.Lookup, *plan.Expand, *plan.Dedup, *plan.Limit:
+			return false
+		case *plan.Aggregate:
+			return x.Scope == plan.PerGroup
+		}
+		return true
+	})
+}
+
+// readsOrder reports whether what a stage gives depends on the order of its
+// rows: the functions first, last and list, every running value, and dedup,
+// which keeps the first of each value.
+func readsOrder(st plan.Stage) bool {
+	switch x := st.(type) {
+	case *plan.Dedup:
+		return true
+	case *plan.Aggregate:
+		return x.Scope == plan.Running || slices.ContainsFunc(x.Aggs, func(a plan.Agg) bool {
+			return a.Fn == plan.AggFirst || a.Fn == plan.AggLast || a.Fn == plan.AggList
+		})
 	}
 	return false
 }
 
-// timeKey is the one key of an order by the time of the event.
-func timeKey(keys []plan.SortKey) (plan.SortKey, bool) {
+// timeKey is the one key of an order by the column that holds the time.
+func timeKey(keys []plan.SortKey, time string) (plan.SortKey, bool) {
 	if len(keys) != 1 {
 		return plan.SortKey{}, false
 	}
 	switch x := keys[0].Value.(type) {
 	case *plan.EventTime:
-		return keys[0], true
+		return keys[0], time == plan.TimeName
 	case *plan.Field:
-		return keys[0], x.Name == "_time" || x.Name == plan.TimeName
+		return keys[0], colName(x.Name) == time
 	}
 	return plan.SortKey{}, false
 }
@@ -104,13 +267,60 @@ func reversed(keys []plan.SortKey) []plan.SortKey {
 	return out
 }
 
-// byTime is the order of events by their time.
-func byTime(at plan.Span, latestFirst bool) []plan.SortKey {
-	return []plan.SortKey{{Value: &plan.EventTime{Span: at}, Desc: latestFirst, Nulls: plan.NullsLast}}
-}
-
 func sameKeys(a, b []plan.SortKey) bool {
 	return slices.EqualFunc(a, b, func(x, y plan.SortKey) bool {
 		return x.Desc == y.Desc && x.Nulls == y.Nulls && plan.DumpExpr(x.Value) == plan.DumpExpr(y.Value)
 	})
+}
+
+// byTime is the order of events by the column that holds their time.
+func byTime(at plan.Span, time string, latestFirst bool) []plan.SortKey {
+	var value plan.Expr = &plan.EventTime{Span: at}
+	if time != plan.TimeName && !strings.EqualFold(time, timeField) {
+		value = &plan.Field{Span: at, Name: time}
+	}
+	return []plan.SortKey{{Value: value, Desc: latestFirst, Nulls: plan.NullsLast}}
+}
+
+// orderHere is the order of the rows at the stage being written.
+func (p *printer) orderHere() rowOrder {
+	if p.stages == nil {
+		return rowOrder{state: unstated, lost: -1}
+	}
+	return orderOf(p.from, p.came[:p.at])
+}
+
+// restated reports a sort that asks for the order the rows already have, in
+// front of a stage that reads it: a reader states it again where it can name
+// the time.
+func restated(source *plan.Source, stages []plan.Stage, at int) bool {
+	sort, ok := stages[at].(*plan.Sort)
+	if !ok {
+		return false
+	}
+	reads := at + 1
+	for reads < len(stages) && !readsOrder(stages[reads]) && orderKept(stages[reads:reads+1]) {
+		reads++
+	}
+	if reads >= len(stages) || !readsOrder(stages[reads]) {
+		return false
+	}
+	o := orderOf(source, stages[:at])
+	key, byTheTime := timeKey(sort.Keys, o.time)
+	return o.state == inSearchOrder && o.lost < 0 && byTheTime && key.Desc
+}
+
+// early is where a limit stands that follows stages which changed the columns
+// of the order and keep every row: in front of them, where a reader puts it.
+// It is -1 for a limit that stays.
+func early(source *plan.Source, stages []plan.Stage, at int) int {
+	limit, ok := stages[at].(*plan.Limit)
+	if !ok || strings.Trim(limit.N, "0") == "" {
+		return -1
+	}
+	o := orderOf(source, stages[:at])
+	if o.state == unstated || o.state == sorted && !limit.Tail || o.lost < 0 || !rowForRow(stages[o.lost:at]) {
+		return -1
+	}
+	return o.lost
 }

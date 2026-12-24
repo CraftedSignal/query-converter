@@ -1,6 +1,7 @@
 package spl_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -120,5 +121,107 @@ func TestWriteMirroredJoins(t *testing.T) {
 	out := translate.Translate(plan.KQL, plan.SPL, `T | extend x = dynamic({})`, nil)
 	if !strings.Contains(out.Text, "| eval x=json_object()") {
 		t.Errorf("empty object:\n%s", out.Text)
+	}
+}
+
+// TestWriteJoinColumns checks the columns of a join where both sides name
+// theirs: Kusto keeps the left side's column under its name and the right
+// side's under that name with 1 behind it, and a row without a match has no
+// value in the columns of the other side
+// (https://learn.microsoft.com/en-us/kusto/query/join-rightouter).
+func TestWriteJoinColumns(t *testing.T) {
+	const sides = `T | project k, x | join kind=%s (U | project k, x) on k`
+	for kind, want := range map[string][]string{
+		// The rows are U's: its x is x1, and k is T's, without a value where
+		// T has no row.
+		"rightouter": {"| rename x AS x1\n| eval k1=k", "[search index=YOUR_INDEX_2 | table k x | eval ", "k=if(isnull(", "| table k x k1 x1"},
+		"leftouter":  {"[search index=YOUR_INDEX_2 | table k x | rename x AS x1 | eval k1=k", "| table k x k1 x1"},
+		"inner":      {"[search index=YOUR_INDEX_2 | table k x | rename x AS x1 | eval k1=k", "| table k x k1 x1"},
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, fmt.Sprintf(sides, kind)+` | project k, x, k1, x1`, nil)
+		if out.SelfCheck != "" {
+			t.Errorf("%s: self-check %s", kind, out.SelfCheck)
+		}
+		for _, part := range want {
+			if !strings.Contains(out.Text, part) {
+				t.Errorf("%s: want %s\n%s", kind, part, out.Text)
+			}
+		}
+	}
+	// Where the columns are not named, the note says which side's value a
+	// column of both holds, in the words of the query.
+	for kind, side := range map[string]string{
+		"rightouter": "the left side's value in a matched row and the right side's in one without a match",
+		"leftouter":  "the right side's value in a matched row and the left side's in one without a match",
+		"inner":      "the right side's value",
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, `T | join kind=`+kind+` (U) on k`, nil)
+		said := false
+		for _, n := range out.Notes {
+			said = said || strings.Contains(n.Message, side)
+		}
+		if !said {
+			t.Errorf("%s: no note about %s: %v", kind, side, out.Notes)
+		}
+	}
+}
+
+// TestWriteOrderStable checks plans whose first writing a reading of it would
+// arrange another way.
+func TestWriteOrderStable(t *testing.T) {
+	for _, query := range []string{
+		`T | project a | take 5`,
+		`T | extend TimeGenerated = Other | take 5`,
+		`T | extend TimeGenerated = Other | where a == 1 | take 5`,
+		`T | project a | summarize make_list(a)`,
+		`T | project a | where a == 1 | summarize take_any(*) by a`,
+		`T | project a | serialize | extend n = row_number()`,
+		`T | take 5 | summarize make_list(a)`,
+		`T | where a == 1 | summarize arg_max(TimeGenerated, *) by b | where c == 2`,
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, query, nil)
+		if out.SelfCheck != "" {
+			t.Errorf("%s: self-check %s\n%s", query, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteColumnWithStar checks that a column whose name holds an asterisk is
+// noted where it is listed: table and fields read it as a wildcard.
+func TestWriteColumnWithStar(t *testing.T) {
+	out := translate.Translate(plan.KQL, plan.SPL, "T | project a, ['b[*].c']", nil)
+	noted := false
+	for _, n := range out.Notes {
+		noted = noted || strings.Contains(n.Message, "wildcard")
+	}
+	if !noted {
+		t.Errorf("not noted:\n%s", out.Text)
+	}
+}
+
+// TestWriteEQLSequenceLimits checks that a sequence with a head or a tail
+// behind it is written and read back.
+func TestWriteEQLSequenceLimits(t *testing.T) {
+	for limit, want := range map[string]string{"head 2": "| head 2", "tail 2": "| tail 2"} {
+		out := translate.Translate(plan.EQL, plan.SPL, "sequence by host [any where x == 1] [any where y == 2] | "+limit, nil)
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction host") || !strings.Contains(out.Text, want) {
+			t.Errorf("%s: self-check %q\n%s", limit, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteFieldNeedle checks that the test for the text a field holds is read
+// back as that test.
+func TestWriteFieldNeedle(t *testing.T) {
+	for _, q := range []string{"any where stringContains(a, b)", "any where startsWith(a, b)", "any where endsWith(a, b)"} {
+		out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+		for _, n := range out.Notes {
+			if n.Code == "not-confirmed" {
+				t.Errorf("%s: %s %+v\n%s", q, n.Message, out.Difference, out.Text)
+			}
+		}
+		if out.SelfCheck != "" || !strings.Contains(out.Text, "replace(b, ") {
+			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+		}
 	}
 }

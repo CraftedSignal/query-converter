@@ -91,6 +91,7 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 		// limit after it counts in.
 		if len(rest) > 1 && oldestFirst(rest[0]) {
 			end, rest = rest[0].Pos().End, rest[1:]
+			rest = lastOnes(rest)
 		}
 		if slices.ContainsFunc(rest, func(st plan.Stage) bool { _, limit := st.(*plan.Limit); return !limit }) {
 			stages[i] = r.sequences[seq]
@@ -105,6 +106,16 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 	return stages
 }
 
+// lastOnes puts a tail back that was read behind the oldest-first sort as the
+// latest rows by time, which the sequence has no column for.
+func lastOnes(stages []plan.Stage) []plan.Stage {
+	top, ok := stages[0].(*plan.Top)
+	if !ok || len(top.Keys) != 1 || !top.Keys[0].Desc || !theTime(top.Keys[0].Value) {
+		return stages
+	}
+	return append([]plan.Stage{&plan.Limit{Span: top.Span, N: top.N, Tail: true}}, stages[1:]...)
+}
+
 // pairsOnly reports the filter that keeps the transactions of two events.
 func pairsOnly(st plan.Stage) bool {
 	f, ok := st.(*plan.Filter)
@@ -116,7 +127,11 @@ func oldestFirst(st plan.Stage) bool {
 	if !ok || len(s.Keys) != 1 || s.Keys[0].Desc {
 		return false
 	}
-	switch x := s.Keys[0].Value.(type) {
+	return theTime(s.Keys[0].Value)
+}
+
+func theTime(e plan.Expr) bool {
+	switch x := e.(type) {
 	case *plan.EventTime:
 		return true
 	case *plan.Field:

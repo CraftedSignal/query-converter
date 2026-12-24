@@ -230,3 +230,14 @@ T | sort by r asc nulls last | top 5 by r desc nulls first | sort by r asc nulls
 T | where code == 1 or TimeGenerated > ago(30d)
 @@ plan
 | where code = 1 OR _time > relative_time(now(), "-30d")
+
+@@ case: after the event time is overwritten, head no longer takes the latest by the new value
+T | extend TimeGenerated = Other | top 5 by TimeGenerated desc
+@@ plan
+| eval _time=Other
+| sort 5 -_time
+
+@@ case: the event time of an event is _time, also under a negated test (https://help.splunk.com/en/splunk-enterprise/knowledge-management-and-reporting/knowledge-manager-manual/9.4/fields-and-field-extractions/use-default-fields)
+T | where not(TimeGenerated > ago(30d))
+@@ plan
+| where isnotnull(_time) AND if(_time > relative_time(now(), "-30d"), 1, 0) = 0

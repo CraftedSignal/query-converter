@@ -81,3 +81,79 @@ func TestReadLimitNote(t *testing.T) {
 		}
 	}
 }
+
+// TestReadTimeSides checks that time ranges under OR beside other tests are
+// noted, and two ranges that stand alone are not.
+func TestReadTimeSides(t *testing.T) {
+	for q, want := range map[string]bool{
+		`index=a (earliest=-2d code=1) OR (earliest=-9d code=2)`:          true,
+		`index=a ((earliest=-24h latest<@d) OR (earliest>=@d+1h)) code=1`: false,
+		`index=a | accum bytes`: true,
+	} {
+		noted := false
+		for _, n := range Read(q).Notes {
+			noted = noted || n.Code == "assumed-definition" && strings.Contains(n.Message, "OR") || n.Code == "function-nuance" && strings.Contains(n.Message, "accum")
+		}
+		if noted != want {
+			t.Errorf("%s: noted is %v, want %v", q, noted, want)
+		}
+	}
+}
+
+// TestReadBracketStart checks the note on a subsearch that names no generating
+// command first
+// (https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/subsearches/about-subsearches).
+func TestReadBracketStart(t *testing.T) {
+	for q, want := range map[string]bool{
+		`index=a | append [index=b]`:                          true,
+		`index=a | append [search index=b]`:                   false,
+		`index=a | append [| inputlookup l.csv]`:              false,
+		`index=a | append [inputlookup l.csv]`:                false,
+		`index=a [search index=b | fields host]`:              false,
+		`index=a | appendpipe [stats count]`:                  false,
+		`index=a | union [index=b] [search index=c]`:          true,
+		`| multisearch [search index=b] [search index=c]`:     false,
+		`index=a | join host [index=b | stats count by host]`: true,
+	} {
+		noted := false
+		for _, n := range Read(q).Notes {
+			noted = noted || strings.Contains(n.Message, "generating command")
+		}
+		if noted != want {
+			t.Errorf("%s: noted is %v, want %v", q, noted, want)
+		}
+	}
+}
+
+// TestReadUnorderedHead checks that the first rows of a command that states no
+// order are a plain limit with a note, and those after an explicit sort by the
+// time too, without one.
+func TestReadUnorderedHead(t *testing.T) {
+	for q, noted := range map[string]bool{
+		`| makeresults count=5 | head 3`:                true,
+		`| tstats count where index=a by host | head 3`: true,
+		`| rest /services/server/info | head 3`:         true,
+		`| inputlookup l.csv | head 3`:                  true,
+		`index=a | sort - _time | head 3`:               false,
+	} {
+		got := Read(q)
+		said := false
+		for _, n := range got.Notes {
+			said = said || n.Code == "assumed-definition" && strings.Contains(n.Message, "order")
+		}
+		if said != noted {
+			t.Errorf("%s: noted is %v, want %v: %v", q, said, noted, got.Notes)
+		}
+		// sort keeps 10,000 rows, which is a top of its own; head adds no
+		// second one.
+		tops := 0
+		for _, st := range got.Root.Stages {
+			if _, top := st.(*plan.Top); top {
+				tops++
+			}
+		}
+		if tops > 1 {
+			t.Errorf("%s: a second top by time", q)
+		}
+	}
+}

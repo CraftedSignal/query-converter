@@ -18,15 +18,17 @@ const (
 
 // Write renders a plan in SPL.
 func Write(q *plan.Query) plan.Result {
+	q = arranged(q)
 	// Turning a join round moves the steps before it into a subsearch, where
 	// a step that is kept as text would be lost. It is done only where
 	// everything is written.
-	if other := turned(q); other != q {
-		if out := write(other); !slices.ContainsFunc(out.Carried, kept) {
+	other, notes := turned(q)
+	if other != q {
+		if out := write(other, notes); !slices.ContainsFunc(out.Carried, kept) {
 			return out
 		}
 	}
-	return write(q)
+	return write(q, nil)
 }
 
 // kept reports a part of the query that is kept as text and changes results.
@@ -34,10 +36,10 @@ func kept(c plan.Carried) bool {
 	return c.Reason != plan.DataSource && c.Reason != plan.Comment && c.Reason != plan.Metadata
 }
 
-func write(q *plan.Query) plan.Result {
+func write(q *plan.Query, joinNotes map[plan.Span]string) plan.Result {
 	// The writer state holds the query the skeleton works on, which has the
 	// bindings inlined; it is set on the first call.
-	out := &printer{lang: q.Lang}
+	out := &printer{lang: q.Lang, joinNotes: joinNotes}
 	return emit.WritePipe(emit.Dialect{
 		Lang:   plan.SPL,
 		Source: out.source,
@@ -70,6 +72,8 @@ type printer struct {
 	at   int
 	// kinds is what the columns hold at the stage being written.
 	kinds kinds
+	// joinNotes is what is to be said of the columns of a join, per join.
+	joinNotes map[plan.Span]string
 	// nested counts the subsearches being written; they stand on one line.
 	nested int
 }

@@ -3,6 +3,7 @@ package spl_test
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -97,6 +98,8 @@ func stageCases() map[string][]struct {
 		"Extract": {{&plan.Extract{From: field("c"), Regex: "(?<x>a)", Names: []string{"x"}}, number("f"), z("f")}},
 		"Expand": {
 			{&plan.Expand{Field: "f"}, number("f"), z("f")},
+			// l is made a list of truth values in front of this stage.
+			{&plan.Expand{Field: "l"}, number("l"), z("l")},
 		},
 		// A sequence gives other rows; its tests are written as tests.
 		"Sequence": {{&plan.Sequence{By: []string{"k"}, Steps: []plan.SeqStep{{Cond: truth}, {Cond: truth}}}, nil, ""}},
@@ -125,6 +128,10 @@ func TestWriteEveryStage(t *testing.T) {
 		}
 		for i, c := range list {
 			stages := []plan.Stage{&plan.Extend{Sets: []plan.Assign{{Name: "f", Value: truth}}}, c.stage}
+			if e, ok := c.stage.(*plan.Expand); ok && e.Field == "l" {
+				list := &plan.Aggregate{Aggs: []plan.Agg{{Name: "l", Fn: plan.AggList, Args: []plan.Expr{&plan.Field{Name: "f"}}}}}
+				stages = slices.Insert(stages, 1, plan.Stage(list))
+			}
 			if c.after != nil {
 				stages = append(stages, &plan.Extend{Sets: []plan.Assign{{Name: "z", Value: c.after}}})
 			}

@@ -35,6 +35,10 @@ func (c *command) accum() ([]plan.Stage, error) {
 	if to == "" {
 		to = from
 	}
+	// "For each event where field is a number": the page gives no total for
+	// another one.
+	c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "function-nuance", Span: c.span,
+		Message: "accum totals the events where the field is a number; the running total is read on every row."})
 	return []plan.Stage{c.running(to, plan.AggSum, "sum", from)}, nil
 }
 
@@ -89,7 +93,7 @@ func (c *command) appendpipe() ([]plan.Stage, error) {
 	if !ok {
 		return nil, errNotMapped
 	}
-	sub, ok := c.r.sub(t)
+	sub, ok := c.r.bracket(t, c.r.subpipeline)
 	if !ok {
 		return nil, errSyntax
 	}

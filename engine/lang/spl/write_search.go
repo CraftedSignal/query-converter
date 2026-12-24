@@ -33,7 +33,8 @@ func (p *printer) fromWhere(span plan.Span) bool {
 // searchField writes a field name of a search test.
 func searchField(e plan.Expr) (string, bool) {
 	f, ok := e.(*plan.Field)
-	if !ok {
+	// The event time is _time, which a search tests in a time modifier.
+	if !ok || colName(f.Name) == plan.TimeName {
 		return "", false
 	}
 	switch f.Name {

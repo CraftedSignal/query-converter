@@ -69,6 +69,10 @@ const (
 // the value the test looks for, what is before and after it, and whether
 // case is ignored.
 func valuePattern(e plan.Expr) (value plan.Expr, before, after string, ci, ok bool) {
+	// A value looked for as it is stands alone.
+	if value, ok = escapedValue(e); ok {
+		return value, "", "", false, true
+	}
 	c, is := e.(*plan.Call)
 	if !is || c.Fn != plan.FnConcat {
 		return nil, "", "", false, false
