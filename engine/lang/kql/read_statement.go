@@ -198,8 +198,9 @@ func (p *parser) param() plan.Param {
 // pipeline reads "source | step | step".
 func (p *parser) pipeline() *plan.Pipeline {
 	out := &plan.Pipeline{Span: p.span(p.pos, p.end)}
-	for i, part := range p.split(p.pos, p.end, "|") {
-		seg := p.sub(part[0], part[1])
+	parts := p.split(p.pos, p.end, "|")
+	for i := 0; i < len(parts); i++ {
+		seg := p.sub(parts[i][0], parts[i][1])
 		if i == 0 {
 			out.Source, out.Stages = seg.source()
 			continue
@@ -207,9 +208,14 @@ func (p *parser) pipeline() *plan.Pipeline {
 		if seg.done() {
 			continue
 		}
+		if stage, n := p.sequence(parts[i:]); stage != nil {
+			out.Stages = append(out.Stages, stage)
+			i += n - 1
+			continue
+		}
 		out.Stages = append(out.Stages, seg.step()...)
 	}
-	out.Stages = p.dedups(perRow(out.Stages))
+	out.Stages = p.dedups(p.partitioned(perRow(tails(out.Stages))))
 	p.pos = p.end
 	return out
 }

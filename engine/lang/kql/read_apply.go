@@ -34,8 +34,9 @@ func (p *parser) apply(span plan.Span) []plan.Stage {
 	return out
 }
 
-// partition reads "partition by k (top 1 by m)": the row of each key with the
-// greatest m, or the smallest.
+// partition reads "partition by k (top 1 by m)", the row of each key with the
+// greatest m or the smallest, and "partition by k (take N)", N rows of each
+// key, after "sort by ..." the first N of that order.
 func (p *parser) partition(span plan.Span) plan.Stage {
 	for p.peek().text == "hint" {
 		p.hints(p.options(), span)
@@ -43,7 +44,36 @@ func (p *parser) partition(span plan.Span) plan.Stage {
 	p.expect("by")
 	name := p.name()
 	inner := p.group()
-	if !p.done() || inner.done() || inner.next().text != "top" || inner.count() != "1" {
+	if !p.done() || inner.done() {
+		p.notMapped()
+	}
+	p.pos = p.end
+	parts := inner.split(inner.pos, inner.end, "|")
+	last := inner.sub(parts[len(parts)-1][0], parts[len(parts)-1][1])
+	switch last.next().text {
+	case "top":
+		if len(parts) == 1 {
+			return p.greatest(span, name, last)
+		}
+	case "take":
+		n := last.count()
+		if !last.done() || len(parts) > 2 {
+			break
+		}
+		out := &plan.Dedup{Span: span, N: n, Keys: []plan.Expr{plan.F(name)}}
+		if len(parts) == 2 {
+			sorted := inner.sub(parts[0][0], parts[0][1])
+			sorted.words("sort by")
+			p.r.order[out] = sorted.sortKeys()
+		}
+		return out
+	}
+	p.notMapped()
+	return nil
+}
+
+func (p *parser) greatest(span plan.Span, name string, inner *parser) plan.Stage {
+	if inner.count() != "1" {
 		p.notMapped()
 	}
 	inner.expect("by")
@@ -61,7 +91,64 @@ func (p *parser) partition(span plan.Span) plan.Stage {
 	if !keys[0].Desc {
 		fn, native = plan.AggArgMin, "arg_min"
 	}
-	p.pos = p.end
 	return &plan.Aggregate{Span: span, KeepMissing: true, Keys: []plan.Key{{Span: span, Name: name}},
 		Aggs: []plan.Agg{{Span: span, Name: by.Name, Fn: fn, Native: native, Args: []plan.Expr{by, &plan.Star{Span: span}}}}}
+}
+
+// partitioned completes the dedups read from partition: their order is that of
+// the sort before them, and several keys stand packed in one column.
+func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
+	var out []plan.Stage
+	for i := 0; i < len(stages); i++ {
+		dedup, ok := stages[i].(*plan.Dedup)
+		if !ok || dedup.N == "" {
+			out = append(out, stages[i])
+			continue
+		}
+		if keys, ok := packedKeys(out, dedup); ok && i+1 < len(stages) && drops(stages[i+1], dedupKey) {
+			dedup.Span = plan.Span{Start: out[len(out)-1].Pos().Start, End: stages[i+1].Pos().End}
+			out = out[:len(out)-1]
+			dedup.Keys = keys
+			i++
+		}
+		if order := p.r.order[dedup]; order != nil {
+			sorted := sortBefore(append(out, dedup), dedup)
+			if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: order}) {
+				out = append(out, p.origin(dedup.Span, plan.NotMapped, "partition"))
+				continue
+			}
+		} else {
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(dedup.Span, "row-order", "Which rows of each key are kept is not fixed by the query."))
+		}
+		out = append(out, dedup)
+	}
+	return out
+}
+
+// packedKeys returns the keys that the step before packs into the key of the
+// dedup.
+func packedKeys(before []plan.Stage, x *plan.Dedup) ([]plan.Expr, bool) {
+	f, ok := x.Keys[0].(*plan.Field)
+	if !ok || f.Name != dedupKey || len(before) == 0 {
+		return nil, false
+	}
+	set, ok := before[len(before)-1].(*plan.Extend)
+	if !ok || len(set.Sets) != 1 || set.Sets[0].Name != dedupKey {
+		return nil, false
+	}
+	call, ok := set.Sets[0].Value.(*plan.Call)
+	if !ok || call.Fn != plan.FnToString || len(call.Args) != 1 {
+		return nil, false
+	}
+	array, ok := call.Args[0].(*plan.Call)
+	if !ok || array.Fn != plan.FnArray {
+		return nil, false
+	}
+	return array.Args, true
+}
+
+// drops reports whether st removes the column name alone.
+func drops(st plan.Stage, name string) bool {
+	x, ok := st.(*plan.Project)
+	return ok && x.Mode == plan.Drop && len(x.Cols) == 1 && x.Cols[0].Name == name
 }

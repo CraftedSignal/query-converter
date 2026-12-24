@@ -522,6 +522,15 @@ func (c *speller) match(x *plan.Match, negated bool) frag {
 		}
 	}
 	if op, ok := matchOperators[x.Kind]; ok {
+		// Every value holds the empty text: the test says that there is one.
+		if lit, isLiteral := x.Pattern.(*plan.Lit); isLiteral && lit.Kind == plan.String && lit.Text == "" && !c.own {
+			if _, row := x.X.(*plan.AnyField); !row {
+				if negated {
+					return c.noValue(x.X)
+				}
+				return c.hasValue(x.X)
+			}
+		}
 		if !x.CI {
 			op += "_cs"
 		}

@@ -69,7 +69,7 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 		return line("sort by " + c.sortKeys(x.Keys))
 	case *plan.Limit:
 		if x.Tail {
-			return nil, emit.No(plan.NotMapped, "tail")
+			return c.tail(x)
 		}
 		return line("take " + x.N)
 	case *plan.Top:
@@ -99,7 +99,7 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 	case *plan.Expand:
 		return line("mv-expand " + c.column(x.Field, x.Span))
 	case *plan.Sequence:
-		return nil, emit.No(plan.NotMapped, "sequence")
+		return c.sequence(x)
 	}
 	return nil, emit.No(plan.NotMapped, "step")
 }
@@ -581,9 +581,6 @@ func (c *speller) agg(a plan.Agg) (string, *emit.Cannot) {
 
 // dedup keeps one row for each combination of keys.
 func (c *speller) dedup(x *plan.Dedup) ([]string, *emit.Cannot) {
-	if x.N != "" && x.N != "1" {
-		return nil, emit.No(plan.NotMapped, "dedup")
-	}
 	keys := make([]plan.Key, len(x.Keys))
 	names := make([]string, len(x.Keys))
 	present := true
@@ -599,6 +596,16 @@ func (c *speller) dedup(x *plan.Dedup) ([]string, *emit.Cannot) {
 		present = present && (name == plan.TimeName || c.presentAt(x, name))
 		keys[i] = plan.Key{Name: name}
 		names[i] = c.column(name, x.Span)
+	}
+	if x.N != "" && x.N != "1" {
+		if x.KeepMissing && !present {
+			return nil, emit.No(plan.NotMapped, "dedup")
+		}
+		var guards []string
+		if !x.KeepMissing {
+			guards = c.keyGuards(x, keys)
+		}
+		return append(guards, c.firstOfEach(x, names)...), nil
 	}
 	c.w.Note(x.Span, "row-order", "KQL keeps any one row of each combination of keys, not the first one.")
 	one := "summarize take_any(*) by " + strings.Join(names, ", ")

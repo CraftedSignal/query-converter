@@ -349,7 +349,9 @@ func (p *parser) assignment(unnamed *int) (name string, value plan.Expr, named b
 	}
 	value = n.value()
 	if named {
-		p.r.dynamic[name] = p.dynamicValue(value)
+		if f, ok := value.(*plan.Field); !ok || f.Name != name {
+			p.r.made[name] = true
+		}
 	}
 	if !named {
 		if name = p.resultName(value, at); name == "" {
@@ -383,23 +385,6 @@ func (p *parser) resultName(value plan.Expr, at int) string {
 		}
 	}
 	return ""
-}
-
-// dynamicCalls return a dynamic value.
-var dynamicCalls = words("parse_json todynamic bag_pack pack parse_url parse_xml parse_path parse_urlquery")
-
-// dynamicValue reports whether a column assigned e holds a dynamic value, so
-// that "column.member" reads a member of it.
-func (p *parser) dynamicValue(e plan.Expr) bool {
-	switch x := e.(type) {
-	case *plan.Call:
-		return x.Fn == plan.FnParseJSON || x.Fn == plan.FnBag || dynamicCalls[x.Native]
-	case *plan.Index:
-		return true
-	case *plan.Field:
-		return p.r.dynamic[x.Name]
-	}
-	return false
 }
 
 func (p *parser) extend(span plan.Span) []plan.Stage {
@@ -692,8 +677,7 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 	}
 	var out []plan.Stage
 	f, plain := value.(*plan.Field)
-	dynamic := p.dynamicValue(value)
-	defer func() { p.r.dynamic[name] = dynamic }()
+	defer func() { p.r.made[name] = true }()
 	switch {
 	case plain && !named:
 		name = f.Name

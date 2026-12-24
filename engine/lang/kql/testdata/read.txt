@@ -1491,3 +1491,104 @@ T | partition hint.strategy=native by id (top 1 by m)
 kql
 source named [T] origin source kql "T"
 aggregate keep-missing by [id] [m=argmax($m *)]
+
+@@ case: a member of an expanded column is a member of its value, not a column with a dot in its name (learn.microsoft.com/kusto/query/mv-expand-operator: "The expanded columns are of type dynamic")
+T | mv-expand Item = Items | where Item.type == "User"
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend Item=$Items
+expand Item
+filter (eq (index $Item "type") "User")
+
+@@ case: the same with brackets on the column expanded under its own name
+T | mv-expand Items | where Items["type"] == "User"
+@@ plan
+kql
+source named [T] origin source kql "T"
+expand Items
+filter (eq (index $Items "type") "User")
+
+@@ case: a member of a column the query made is a member, of a column of the source it is its name (learn.microsoft.com/kusto/query/scalar-data-types/dynamic)
+T | extend u = InitiatedBy | project v = u.name, Actor.name
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend u=$InitiatedBy
+project keep [v=(index $u "name"), Actor_name=$Actor.name]
+
+@@ case: scan with one step for each event, per key, is a sequence; the time test against the first step is its span (learn.microsoft.com/kusto/query/scan-operator)
+T | where isnotempty(k) | partition hint.strategy=native by k (sort by TimeGenerated asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 => seq_step = 1; step s2: b == 2 and TimeGenerated - s1.TimeGenerated <= 5m => seq_step = 2;)) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by k, seq_id | where seq_step == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+sequence by [k] within span(5m) [(eq $a 1)] [(eq $b 2)]
+
+@@ case: two keys are packed into one for partition; a step named _run repeats the step before it
+T | where isnotempty(k) and isnotempty(l) | extend seq_key = tostring(pack_array(k, l)) | partition hint.strategy=native by seq_key (sort by TimeGenerated asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 => seq_step = 1; step s2_run: a == 1 => seq_step = 2; step s3: b == 2 or c == 3 => seq_step = 3;)) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by seq_key, seq_id | where seq_step == 3
+@@ plan
+kql
+source named [T] origin source kql "T"
+sequence by [k, l] [(eq $a 1) runs 2] [(or (eq $b 2) (eq $c 3))]
+
+@@ case: two equal steps that are not one with runs stay two
+T | sort by Timestamp asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 => seq_step = 1; step s2: a == 1 => seq_step = 2;) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by seq_id | where seq_step == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+sequence [(eq $a 1)] [(eq $a 1)]
+
+@@ case: without keys the rows are sorted and scanned as one
+T | sort by Timestamp asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 => seq_step = 1; step s2: b == 2 => seq_step = 2;) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by seq_id | where seq_step == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+sequence [(eq $a 1)] [(eq $b 2)]
+
+@@ case: a scan that is not that shape stays text
+T | sort by Timestamp asc | scan declare (n: long) with (step s1: true => n = 1;)
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$@time asc nulls-first]
+opaque not-mapped kql scan "scan declare (n: long) with (step s1: true => n = 1;)"
+
+@@ case: the latest N by time put back in time order is the last N events (learn.microsoft.com/kusto/query/top-operator, sort-operator)
+T | where a == 1 | top 5 by TimeGenerated desc | sort by TimeGenerated asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $a 1)
+limit tail 5
+
+@@ case: the same after a summarize is not a tail of the events
+T | summarize n=count() by TimeGenerated | top 5 by TimeGenerated desc | sort by TimeGenerated asc
+@@ plan
+kql
+source named [T] origin source kql "T"
+aggregate by [@time] [n=count()]
+top 5 [$@time desc nulls-last]
+sort [$@time asc nulls-first]
+
+@@ case: partition that takes N rows of each key is a dedup that keeps N of them (learn.microsoft.com/kusto/query/partition-operator, take-operator)
+T | where isnotempty(k) | partition hint.strategy=native by k (take 4)
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (not (isempty $k))
+dedup 4 [$k]
+
+@@ case: after a sort, sort and take in each partition keeps the first N of that order; two keys are packed into one
+T | sort by b desc | extend _dedupkey = tostring(pack_array(k, j)) | partition hint.strategy=native by _dedupkey (sort by b desc | take 4) | project-away _dedupkey
+@@ plan
+kql
+source named [T] origin source kql "T"
+sort [$b desc nulls-last]
+dedup 4 [$k $j]
+
+@@ case: a partition sorted otherwise than the rows before it is not that
+T | partition hint.strategy=native by k (sort by b desc | take 4)
+@@ plan
+kql
+source named [T] origin source kql "T"
+opaque not-mapped kql partition "partition hint.strategy=native by k (sort by b desc | take 4)"
