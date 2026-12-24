@@ -210,13 +210,22 @@ func (p *parser) pipeline() *plan.Pipeline {
 			out.Source, out.Stages = seg.source()
 			p.r.defineSource(out.Source, 0)
 			p.r.define(out.Stages)
+			if out.Source.Kind == plan.SourceUnion && seg.toks[parts[0][0]].text == "union" {
+				out.Stages = append(out.Stages, &plan.Unsorted{Span: out.Source.Span})
+			}
 			continue
 		}
 		if seg.done() {
 			continue
 		}
-		if stage, n := p.limitedSequences(parts[i:], out.Stages); n > 0 {
+		if stage, n := p.limitedSequences(parts[i:], perRow(slices.Clone(out.Stages))); n > 0 {
 			out.Stages = append(out.Stages, stage)
+			i += n - 1
+			continue
+		}
+		if stage, n := p.readKeptOrder(parts[i:], out.Stages); n > 0 {
+			out.Stages = append(out.Stages, stage)
+			p.r.define([]plan.Stage{stage})
 			i += n - 1
 			continue
 		}
@@ -242,7 +251,8 @@ func (p *parser) pipeline() *plan.Pipeline {
 		out.Stages = append(out.Stages, stages...)
 		p.r.define(stages)
 	}
-	out.Stages = p.dedups(p.partitioned(perRow(out.Stages)))
+	out.Stages = p.ended(p.dedups(p.partitioned(perRow(out.Stages))))
+	p.clashingCopies(out)
 	p.pos = p.end
 	return out
 }

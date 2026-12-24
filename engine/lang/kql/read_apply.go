@@ -107,7 +107,7 @@ func (p *parser) greatest(span plan.Span, name string, inner *parser) plan.Stage
 func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 	var out []plan.Stage
 	for i := 0; i < len(stages); i++ {
-		if agg, ok := stages[i].(*plan.Aggregate); ok && p.r.placed[agg] && orderBefore(append(slices.Clone(out), agg), agg) == nil {
+		if agg, ok := stages[i].(*plan.Aggregate); ok && p.r.placed[agg] && orderBefore(append(slices.Clone(out), agg), agg, p.endsOrder) == nil {
 			out = append(out, p.origin(agg.Span, plan.NotMapped, "extend"))
 			continue
 		}
@@ -115,7 +115,7 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 		if ok && p.r.placed[dedup] {
 			// The block numbers the rows of the order a sort before gave.
 			all := append(slices.Clone(out), dedup)
-			if orderBefore(all, dedup) == nil || !allPresent(all, len(out), dedup.Keys) {
+			if orderBefore(all, dedup, p.endsOrder) == nil || !allPresent(all, len(out), dedup.Keys) {
 				out = append(out, p.origin(dedup.Span, plan.NotMapped, "partition"))
 				continue
 			}
@@ -137,7 +137,7 @@ func (p *parser) partitioned(stages []plan.Stage) []plan.Stage {
 			continue
 		}
 		if order := p.r.order[dedup]; order != nil {
-			sorted := sortBefore(append(out, dedup), dedup, true, nil)
+			sorted := sortBefore(append(out, dedup), dedup, p.endsOrder, nil)
 			if sorted == nil || plan.DumpStage(&plan.Sort{Keys: sorted}) != plan.DumpStage(&plan.Sort{Keys: order}) {
 				out = append(out, p.origin(dedup.Span, plan.NotMapped, "partition"))
 				continue

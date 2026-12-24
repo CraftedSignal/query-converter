@@ -20,7 +20,7 @@ const (
 func Read(text string) *plan.Query {
 	r := &reader{
 		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
-		lets: map[string]*plan.Let{}, made: map[string]bool{}, named: map[string]madeColumns{}, order: map[*plan.Dedup][]plan.SortKey{}, placed: map[plan.Stage]bool{}, first: map[plan.Stage]bool{},
+		lets: map[string]*plan.Let{}, made: map[string]bool{}, named: map[string]madeColumns{}, order: map[*plan.Dedup][]plan.SortKey{}, placed: map[plan.Stage]bool{}, first: map[plan.Stage]bool{}, ends: map[plan.Stage]bool{}, copies: map[plan.Stage]bool{},
 		rest: -1,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
@@ -57,6 +57,10 @@ type reader struct {
 	placed map[plan.Stage]bool
 	// first are the dedups read from the block of the first row of each key.
 	first map[plan.Stage]bool
+	// ends are the stages behind which the order ends.
+	ends map[plan.Stage]bool
+	// copies are the steps that state the key of a join's right side.
+	copies map[plan.Stage]bool
 	// failed names what made the step being read fail, when that is more
 	// precise than its command.
 	failed string

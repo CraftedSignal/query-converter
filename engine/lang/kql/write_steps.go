@@ -89,12 +89,19 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 			}
 			parts[i] = part
 		}
+		if c.restores(x) {
+			return c.keptUnion(x, parts), nil
+		}
 		return line("union " + strings.Join(parts, ", "))
 	case *plan.Lookup:
 		return c.lookup(x)
 	case *plan.Extract:
 		return c.extract(x)
 	case *plan.Expand:
+		if c.restores(x) {
+			item := lookItem + c.ordNumber(x)
+			return c.keptOrder(x, []string{"mv-expand with_itemindex=" + item + " " + c.column(x.Field, x.Span)}, item), nil
+		}
 		return line("mv-expand " + c.column(x.Field, x.Span))
 	case *plan.Sequence:
 		return c.sequence(x)
@@ -414,10 +421,16 @@ func (c *speller) limit(x *plan.Limit) ([]string, *emit.Cannot) {
 func (c *speller) dedupNumber(x *plan.Dedup) int {
 	n, found := 0, 0
 	c.walkStages(func(_ []plan.Stage, _ int, st plan.Stage) {
-		if dedup, ok := st.(*plan.Dedup); ok {
-			if n++; dedup == x {
-				found = n
-			}
+		// A dedup kept as text has no number. The first match of a join is
+		// read back as a dedup at the end of its right side.
+		join, first := st.(*plan.Join)
+		dedup, ok := st.(*plan.Dedup)
+		if c.refused[st] || !ok && !(first && join.FirstMatch) {
+			return
+		}
+		n++
+		if ok && dedup == x || first && join == c.firstOf {
+			found = n
 		}
 	})
 	return found
@@ -678,6 +691,30 @@ var joinNames = map[plan.JoinKind]bool{
 	plan.JoinRightSemi: true,
 }
 
+// firstMatch keeps of the right side the row a join takes that takes the
+// first one of each key: the first of the order the side states, and any one
+// where it states none.
+func (c *speller) firstMatch(x *plan.Join, side *plan.Pipeline) string {
+	names := make([]string, len(x.Keys))
+	keys := make([]plan.Expr, len(x.Keys))
+	for i, key := range x.Keys {
+		names[i] = c.column(key.Right, x.Span)
+		keys[i] = plan.F(key.Right)
+	}
+	by := strings.Join(names, ", ")
+	if !c.own {
+		first := &plan.Dedup{Span: x.Span, Keys: keys}
+		c.extra, c.firstOf = append(slices.Clone(side.Stages), first), x
+		block, ok := c.firstRowOf(first, by)
+		c.extra, c.firstOf = nil, nil
+		if ok && block != nil {
+			return " | " + strings.Join(slices.Concat(block.before, block.pick, block.after), " | ")
+		}
+	}
+	c.w.Note(x.Span, "row-order", "KQL takes any one matching row of the right side, not the first one.")
+	return " | summarize take_any(*) by " + by
+}
+
 // columnNote states how KQL treats a column that both sides have.
 func (c *speller) columnNote(span plan.Span) {
 	c.w.Note(span, "function-nuance", "KQL keeps a column that both sides have twice (the right one gets the suffix 1); the source keeps one.")
@@ -687,7 +724,8 @@ func (c *speller) join(x *plan.Join) ([]string, *emit.Cannot) {
 	if !joinNames[x.Kind] {
 		return nil, emit.No(plan.NotMapped, "join")
 	}
-	right, no := subquery(x.Right, c.w)
+	side := withoutKeyCopy(x)
+	right, no := subquery(side, c.w)
 	if no != nil {
 		return nil, no
 	}
@@ -696,12 +734,7 @@ func (c *speller) join(x *plan.Join) ([]string, *emit.Cannot) {
 		return nil, no
 	}
 	if x.FirstMatch {
-		names := make([]string, len(x.Keys))
-		for i, key := range x.Keys {
-			names[i] = c.column(key.Right, x.Span)
-		}
-		right += " | summarize take_any(*) by " + strings.Join(names, ", ")
-		c.w.Note(x.Span, "row-order", "KQL takes any one matching row of the right side, not the first one.")
+		right += c.firstMatch(x, side)
 	}
 	if c.w.Query().Lang == plan.SPL {
 		c.w.Note(x.Span, "missing-values", "KQL joins rows whose key is empty with each other; the source does not.")
@@ -711,7 +744,11 @@ func (c *speller) join(x *plan.Join) ([]string, *emit.Cannot) {
 			c.columnNote(x.Span)
 		}
 	}
-	return line("join kind=" + string(x.Kind) + " (" + right + ") on " + on)
+	text := "join kind=" + string(x.Kind) + " (" + right + ") on " + on
+	if c.restores(x) {
+		return c.keptOrder(x, []string{text}), nil
+	}
+	return line(text)
 }
 
 func (c *speller) lookup(x *plan.Lookup) ([]string, *emit.Cannot) {

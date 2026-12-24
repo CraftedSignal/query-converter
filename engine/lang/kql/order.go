@@ -50,7 +50,7 @@ func (c *speller) firstRowOf(x *plan.Dedup, by string) (*firstRow, bool) {
 		}, true
 	}
 	// The time says the order also where the rows lost it.
-	if keys := sortBefore(c.w.Query().Root.Stages, x, c.own, c.refused); len(keys) == 1 && c.isTimeKey(keys[0].Value, x.Span) {
+	if keys := sortBefore(c.pipelineOf(x), x, c.blocks, c.refused); len(keys) == 1 && c.isTimeKey(keys[0].Value, x.Span) {
 		name := c.timeName(x.Span)
 		pick, direction := "arg_min", " asc"
 		if keys[0].Desc {

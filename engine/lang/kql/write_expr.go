@@ -118,6 +118,10 @@ type speller struct {
 	lost bool
 	// refused are the steps before that were not written.
 	refused map[plan.Stage]bool
+	// extra and firstOf are the steps of the right side of a join that takes
+	// the first match, while the block that keeps that row is written.
+	extra   []plan.Stage
+	firstOf *plan.Join
 	no      *emit.Cannot
 }
 

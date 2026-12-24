@@ -46,6 +46,7 @@ func (p *parser) step() []plan.Stage {
 		}
 	})
 	if reason == "" {
+		p.noteEnd(name, out)
 		return out
 	}
 	p.r.q.Notes = p.r.q.Notes[:mark]
@@ -624,7 +625,9 @@ func (p *parser) join(span plan.Span) plan.Stage {
 		}
 	}
 	out.Right = p.rightSide()
+	on := p.pos
 	out.Keys = p.joinKeys()
+	p.copyKeys(out, on, p.end)
 	return out
 }
 

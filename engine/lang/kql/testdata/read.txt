@@ -383,6 +383,7 @@ T | join (U | where a == 1) on k
 kql
 source named [T] origin source kql "T"
 join innerunique on [k=k] {source named [U] origin source kql "U" | filter (eq $a 1)}
+unsorted
 
 @@ case: join kinds and $ keys
 T
@@ -392,7 +393,9 @@ T
 kql
 source named [T] origin source kql "T"
 join leftanti on [a=b, c=c] {source named [U] origin source kql "U"}
+unsorted
 join inner on [x=y, z=z] {source named [V] origin source kql "V"}
+unsorted
 
 @@ case: every other join kind
 T | join kind=leftouter U on k | join kind=rightouter U on k | join kind=fullouter U on k | join kind=leftsemi U on k | join kind=rightanti U on k | join kind=rightsemi U on k | join kind=anti U on k | join kind=innerunique hint.strategy=shuffle U on k
@@ -400,13 +403,21 @@ T | join kind=leftouter U on k | join kind=rightouter U on k | join kind=fullout
 kql
 source named [T] origin source kql "T"
 join leftouter on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join rightouter on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join fullouter on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join leftsemi on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join rightanti on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join rightsemi on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join leftanti on [k=k] {source named [U] origin source kql "U"}
+unsorted
 join innerunique on [k=k] {source named [U] origin source kql "U"}
+unsorted
 
 @@ case: join on another condition is kept
 T | join U on $left.a > $right.b
@@ -421,6 +432,7 @@ union DeviceEvents, (DeviceProcessEvents | where a == 1)
 @@ plan
 kql
 source union {source named [DeviceEvents] origin source kql "DeviceEvents"} {source named [DeviceProcessEvents] origin source kql "DeviceProcessEvents" | filter (eq $a 1)}
+unsorted
 limit 1
 
 @@ case: union step
@@ -429,6 +441,7 @@ T | union kind=outer isfuzzy=true U, (V | take 1)
 kql
 source named [T] origin source kql "T"
 union {source named [U] origin source kql "U"} {source named [V] origin source kql "V" | limit 1}
+unsorted
 
 @@ case: union with a source column is kept
 T | union withsource=Src U
@@ -451,10 +464,13 @@ T | mv-expand a | mvexpand b to typeof(string) | mv-expand c = split(d, ",")
 kql
 source named [T] origin source kql "T"
 expand a
+unsorted
 expand b
 extend b=tostring($b)
+unsorted
 extend c=split($d ",")
 expand c
+unsorted
 
 @@ case: mv-expand of several columns is kept
 T | mv-expand a, b
@@ -525,6 +541,7 @@ union workspace("w").SigninLogs, cluster("c").database("d").T
 @@ plan
 kql
 source union {source named [workspace("w").SigninLogs] origin source kql "workspace(\"w\").SigninLogs"} {source named [cluster("c").database("d").T] origin source kql "cluster(\"c\").database(\"d\").T"}
+unsorted
 
 @@ case: datatable source
 datatable(a:int)[1, 2] | take 1
@@ -547,6 +564,7 @@ union (range x from 1 to 3 step 1), (print a=1)
 @@ plan
 kql
 source union {source opaque origin not-mapped kql range "range x from 1 to 3 step 1"} {source rows [a] [(1)]}
+unsorted
 
 @@ case: unknown function as source
 _GetWatchlist("vip") | project SearchKey
@@ -1042,6 +1060,7 @@ kql
 source named [T] origin source kql "T"
 extend Folders=parse_json($Folders)
 expand Folders
+unsorted
 
 @@ case: search at the start looks at every table
 search "mimikatz" | take 1
@@ -1081,7 +1100,9 @@ T | as _d1 | where isnotempty(k) | summarize take_any(*) by k | union (_d1 | whe
 @@ plan
 kql
 source named [T] origin source kql "T"
+unsorted
 dedup keep-missing [$k]
+unsorted
 
 @@ case: count of a condition is countif
 T | summarize c=count(a == 1), count(isnotempty(b))
@@ -1153,7 +1174,9 @@ T | summarize take_any(*) by k, j
 @@ plan
 kql
 source named [T] origin source kql "T"
+unsorted
 dedup [$k $j]
+unsorted
 
 @@ case: an expression over aggregates without a name takes the Kusto default
 T | summarize (count() - countif(a == 1)) * 100.0 / count() by k
@@ -1314,6 +1337,7 @@ union withsource=S A, B
 @@ plan
 kql
 source union {source named [A] origin source kql "A" | extend S="A"} {source named [B] origin source kql "B" | extend S="B"}
+unsorted
 
 @@ case: serialize alone changes nothing
 T | serialize | where a == 1
@@ -1499,6 +1523,7 @@ kql
 source named [T] origin source kql "T"
 extend Item=$Items
 expand Item
+unsorted
 filter (eq (index $Item "type") "User")
 
 @@ case: the same with brackets on the column expanded under its own name
@@ -1507,6 +1532,7 @@ T | mv-expand Items | where Items["type"] == "User"
 kql
 source named [T] origin source kql "T"
 expand Items
+unsorted
 filter (eq (index $Items "type") "User")
 
 @@ case: a member of a column the query made is a member, of a column of the source it is its name (learn.microsoft.com/kusto/query/scalar-data-types/dynamic)

@@ -61,9 +61,9 @@ func (c *speller) firstOfEach(x *plan.Dedup, names []string) ([]string, *emit.Ca
 
 // orderBefore gives the keys of the order the rows have when they reach st,
 // where the rows can be numbered in it. Their fields need not have the values,
-// or still be there, by then.
-func orderBefore(stages []plan.Stage, st plan.Stage) []plan.SortKey {
-	o := lastSort(stages, st, true, nil)
+// or still be there, by then. ends says which steps end an order.
+func orderBefore(stages []plan.Stage, st plan.Stage, ends func(plan.Stage) bool) []plan.SortKey {
+	o := lastSort(stages, st, ends, nil)
 	if o.blocked {
 		return nil
 	}
@@ -80,8 +80,8 @@ func (c *speller) orderBefore(st plan.Stage) []plan.SortKey {
 // order is orderBefore, and whether an order is stated that the rows do not
 // have in the text: the step that needs it is then not written.
 func (c *speller) order(st plan.Stage) (keys []plan.SortKey, unsaid bool) {
-	stages := c.w.Query().Root.Stages
-	o := lastSort(stages, st, c.own, c.refused)
+	stages := c.pipelineOf(st)
+	o := lastSort(stages, st, c.blocks, c.refused)
 	switch {
 	case o.keys == nil:
 		return nil, false
@@ -93,8 +93,8 @@ func (c *speller) order(st plan.Stage) (keys []plan.SortKey, unsaid bool) {
 
 // sortBefore is the order where a sort by the same fields at st gives it: every
 // step between leaves those fields as they were.
-func sortBefore(stages []plan.Stage, st plan.Stage, own bool, refused map[plan.Stage]bool) []plan.SortKey {
-	o := lastSort(stages, st, own, refused)
+func sortBefore(stages []plan.Stage, st plan.Stage, ends func(plan.Stage) bool, refused map[plan.Stage]bool) []plan.SortKey {
+	o := lastSort(stages, st, ends, refused)
 	if o.keys == nil || o.appended {
 		return nil
 	}
@@ -151,48 +151,43 @@ type rowOrder struct {
 	blocked, appended bool
 }
 
-// lastSort finds the step that ordered the rows that reach st, in a plan that
-// KQL reads (own) or one of another language. Every step keeps the order of its
-// rows but a sort, which states another, and an aggregation by group, which
-// ends it. Kusto's join and union do not keep a serialized row set serialized
-// (learn.microsoft.com/kusto/query/serialize-operator). A step kept as text
-// is not in the query and leaves the rows as they are, whether the writer
-// refused it or the reader finds its comment; a sort kept as text is found,
-// and the order it states is not there.
-func lastSort(stages []plan.Stage, st plan.Stage, own bool, refused map[plan.Stage]bool) rowOrder {
+// lastSort finds the step that ordered the rows that reach st. Every step
+// keeps the order of its rows but a sort, which states another, a grouping,
+// which ends it, and those that ends names. A step kept as text is not in the
+// query and leaves the rows as they are, whether the writer refused it or the
+// reader finds its comment; a sort kept as text is found, and the order it
+// states is not there.
+func lastSort(stages []plan.Stage, st plan.Stage, ends func(plan.Stage) bool, refused map[plan.Stage]bool) rowOrder {
 	var out rowOrder
 	for i := slices.Index(stages, st) - 1; i >= 0; i-- {
-		switch stages[i].(type) {
-		case *plan.Sort, *plan.Top:
-		default:
-			if refused[stages[i]] {
-				continue
-			}
-		}
 		switch x := stages[i].(type) {
-		case *plan.Opaque:
-			if x.Lang == plan.KQL {
-				return rowOrder{}
-			}
 		case *plan.Sort:
 			out.keys, out.at = x.Keys, i
 			return out
 		case *plan.Top:
 			out.keys, out.at = x.Keys, i
 			return out
-		case *plan.Filter, *plan.Extend, *plan.Limit, *plan.Project, *plan.Extract, *plan.Lookup, *plan.Expand:
-		case *plan.Join:
+		}
+		if refused[stages[i]] {
+			continue
+		}
+		if _, ok := stages[i].(*plan.Union); ok {
+			// What a union adds stands behind the rows, whatever their fields.
+			out.appended = true
+		}
+		if ends(stages[i]) {
 			out.blocked = true
-		case *plan.Union:
-			out.blocked, out.appended = true, true
-		case *plan.Dedup:
-			// The blocks that keep the first rows of each key leave them in
-			// the order they had; take_any does not.
-			if x.N == "" && own {
+			continue
+		}
+		switch x := stages[i].(type) {
+		case *plan.Opaque:
+			// "serialize" and the like change nothing.
+			if x.Lang == plan.KQL && x.Reason != plan.NoEffect {
 				return rowOrder{}
 			}
+		case *plan.Filter, *plan.Extend, *plan.Limit, *plan.Project, *plan.Extract, *plan.Lookup, *plan.Expand, *plan.Join, *plan.Union, *plan.Dedup:
 		case *plan.Aggregate:
-			if x.Scope != plan.Running && x.Scope != plan.PerRow {
+			if x.Scope == plan.PerGroup {
 				return rowOrder{}
 			}
 		default:

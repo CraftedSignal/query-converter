@@ -17,7 +17,7 @@ import (
 
 // numbered are the names of the lookback block; the number in them counts the
 // blocks of the whole query, which a pipeline read alone does not know.
-var numbered = regexp.MustCompile(`^(` + lookSeq + `|` + lookLook + `|` + lookStream + `|` + lookRow + `|_dedup)[0-9]+`)
+var numbered = regexp.MustCompile(`^(` + lookSeq + `|` + lookLook + `|` + lookStream + `|` + lookRow + `|_dedup|` + lookOrd + `|` + lookItem + `|` + lookSide + `)[0-9]+`)
 
 // isWritten reports whether parts is the text the writer writes for stage
 // after the stages before.

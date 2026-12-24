@@ -30,6 +30,11 @@ func afterSequence(stages []plan.Stage, i int, own bool) bool {
 				return false
 			}
 		case *plan.Filter, *plan.Limit:
+		case *plan.Aggregate:
+			// What is added to every row leaves each row its sequence.
+			if x.Scope != plan.PerRow {
+				return false
+			}
 		case *plan.Sequence:
 			return true
 		default:

@@ -111,19 +111,21 @@ func TestOrderThroughColumnSteps(t *testing.T) {
 	}
 }
 
-// Where the order is stated and cannot be said after a step, the dedup is kept
-// as text: a join does not keep the order, and what append adds comes after
-// the rows whatever their fields say.
-func TestOrderThatCannotBeSaid(t *testing.T) {
-	for _, query := range []string{
-		`index=a | sort 0 c | join k [search index=b | fields k v] | dedup k`,
-		`index=a | sort 0 c | append [search index=b] | dedup k`,
+// A join and append keep the order in a block of the writer's own, so the
+// dedup behind them takes the first rows of it.
+func TestOrderThroughJoinAndAppend(t *testing.T) {
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{`index=a | sort 0 c | join k [search index=b | fields k v] | dedup k`, []string{"| extend _ord1 = row_number()", "| sort by _ord1 asc", "arg_min(_row2, *) by k"}},
+		{`index=a | sort 0 c | append [search index=b] | dedup k`, []string{"| extend _side1 = 0, _ord1 = row_number()", "| sort by _side1 asc, _ord1 asc", "arg_min(_row1, *) by k"}},
 	} {
-		out := translate.Translate(plan.SPL, plan.KQL, query, nil)
-		// The subsearch's own dedup stays; none is written for the last step.
-		if out.SelfCheck != "" || strings.Contains(out.Text, "arg_m") || !strings.Contains(out.Text, "NOT TRANSLATED (spl, not-mapped, dedup)") {
-			t.Errorf("%s: self-check %q\n%s", query, out.SelfCheck, out.Text)
+		out := translate.Translate(plan.SPL, plan.KQL, c.query, nil)
+		if out.SelfCheck != "" || out.Agreement == translate.Differs || strings.Contains(out.Text, "take_any") {
+			t.Errorf("%s: self-check %q, agreement %q %s\n%s", c.query, out.SelfCheck, out.Agreement, out.Difference, out.Text)
 		}
+		wantInOrder(t, c.query, out.Text, c.want)
 	}
 }
 
