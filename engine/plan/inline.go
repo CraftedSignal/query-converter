@@ -29,7 +29,8 @@ type Inlined struct {
 //     literal list become Or and And of term tests;
 //   - "x in (v)" where v is the one list of the values of a column that a
 //     sub-query makes of all its rows becomes a sub-query test over the rows
-//     that have a value in that column (rowsOfList).
+//     that have a value in that column (rowsOfList), and "x has_any (v)" a
+//     term test over it.
 //
 // A binding is left alone when it could not be read, when it has a tabular
 // parameter, or when the query makes a column of the same name (collectMade).
@@ -480,6 +481,11 @@ func (in *inliner) expr(e Expr) Expr {
 				}
 				return OrOf(tests...)
 			}
+			if list, ok := x.Args[1].(*Scalar); ok && x.Fn == FnHasAny {
+				if sub := rowsOfList(list.Sub); sub != nil {
+					return &InQuery{Span: x.Span, X: x.Args[0], CI: true, Kind: Term, Sub: sub}
+				}
+			}
 		}
 	case *In:
 		if len(x.Items) != 1 {
@@ -514,6 +520,7 @@ func (in *inliner) expr(e Expr) Expr {
 // in it: both functions leave the others out. It is nil for any other
 // pipeline. "x in (toscalar(p))" then is "x in (those rows of that column)":
 // in reads the values of a list one by one, and of a table the first column.
+// has_any reads the same two forms, each value as a term.
 func rowsOfList(p *Pipeline) *Pipeline {
 	if p == nil || len(p.Stages) == 0 {
 		return nil

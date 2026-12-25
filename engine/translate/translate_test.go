@@ -827,7 +827,7 @@ func TestAgree(t *testing.T) {
 		{name: "a step is missing", source: plan.KQL, query: `T | where a == 1 | summarize n = count() by b`, target: plan.SPL, text: `search a=1`, want: Differs},
 		{name: "a condition is missing", source: plan.KQL, query: `T | where a == 1 and b == 2`, target: plan.EQL, text: `any where a == 1`, want: Differs},
 		{name: "the order of an and", source: plan.KQL, query: `T | where a == 1 and b == 2`, target: plan.EQL, text: `any where b == 2 and a == 1`, want: Same},
-		{name: "a source that is not read whole", source: plan.KQL, query: `T | evaluate bag_unpack(d) | where a == 1`, target: plan.EQL, text: `any where a == 1`, want: ""},
+		{name: "a source that is not read whole", source: plan.KQL, query: `T | getschema | where a == 1`, target: plan.EQL, text: `any where a == 1`, want: ""},
 		{name: "a text that is not read whole", source: plan.KQL, query: `T | where a == 1`, target: plan.SPL, text: `search a=1 | nosuchcommand x`, want: ""},
 		{name: "letter case, not declared", source: plan.KQL, query: `T | where a == "x"`, target: plan.SPL, text: `search a="x"`, want: Differs},
 		{name: "letter case, declared", source: plan.KQL, query: `T | where a == "x"`, target: plan.SPL, text: `search a="x"`, declared: []string{plan.NoteCaseSensitivity}, want: Same},

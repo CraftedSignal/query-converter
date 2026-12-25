@@ -20,9 +20,9 @@ import (
 //     an argument of an unknown function or of a source) and is the column
 //     where only a column can (a comparison, what stands before has_any).
 //     A sub-query in the value of a binding reads the bindings before it.
-//     The one list of all values of a column is in over the rows of that
-//     column; a list per key, of a size, with a condition, beside every
-//     row or of a computed value is not. A
+//     The one list of all values of a column is in and has_any over the
+//     rows of that column; a list per key, of a size, with a condition,
+//     beside every row or of a computed value is not, nor is has_all. A
 //     binding whose value went only into an unused binding is unused too: its
 //     text is in no output, so a writer has to carry it. A chain the query
 //     does use is replaced through, and none of it is reported.
@@ -992,6 +992,19 @@ func TestInlineLetsTables(t *testing.T) {
 			[]*Let{{Name: "S", Value: &Scalar{Sub: from("U", &Aggregate{Aggs: []Agg{{Name: "s", Fn: AggValues, Native: "make_set", Args: []Expr{&Call{Fn: FnLower, Native: "tolower", Args: []Expr{F("k")}}}}}})}}},
 			from("T", &Filter{Cond: &In{X: F("x"), Items: []Expr{F("S")}}}),
 			"source named [T]\nfilter (in $x [(scalar {source named [U] | aggregate by [] [s=values(lower($k))]})])\n"},
+
+		// has_any takes the same list as in ("Each expression can be a
+		// scalar value or a tabular expression that produces a set of
+		// values"; its example with a dynamic array searches for every
+		// item of it): the terms are the rows of the column.
+		{"has_any over the list of the values of a column",
+			[]*Let{{Name: "S", Value: &Scalar{Sub: all(AggValues)}}},
+			from("T", hasAny(FnHasAny, F("S"))),
+			"source named [T]\nfilter (inquery-term~ $x {source named [U] | filter (gt $n 1) | filter (not (isnull $k)) | project keep [k]})\n"},
+		{"has_any over that list without a binding",
+			nil,
+			from("T", hasAny(FnHasAny, &Scalar{Sub: all(AggList)})),
+			"source named [T]\nfilter (inquery-term~ $x {source named [U] | filter (gt $n 1) | filter (not (isnull $k)) | project keep [k]})\n"},
 
 		// The greatest value is one term.
 		{"has_any over one value of a sub-query",
