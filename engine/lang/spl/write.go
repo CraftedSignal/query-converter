@@ -2,6 +2,7 @@ package spl
 
 import (
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,8 +17,90 @@ const (
 	placeholder = "index=YOUR_INDEX"
 )
 
-// Write renders a plan in SPL.
+// Write renders a plan in SPL. A query of another language may hold steps of
+// SPL that an earlier translation kept as text. They are commands again in the
+// text written here, so the steps around them are written for what a reader
+// makes of them. A sequence that is written with other steps than transaction is
+// spelled as those steps are.
 func Write(q *plan.Query) plan.Result {
+	out := rendered(q)
+	if q.Lang == plan.SPL || len(ownSteps(q)) == 0 && find(q.Root, func(p *plan.Pipeline) bool { return slices.ContainsFunc(p.Stages, spelledOut) }) == nil {
+		return out
+	}
+	return settled(q, out)
+}
+
+func spelledOut(st plan.Stage) bool {
+	switch x := st.(type) {
+	case *plan.Sequence:
+		return !x.Ordered || slices.ContainsFunc(x.Steps, func(s plan.SeqStep) bool { return s.Missing }) ||
+			len(x.Steps) > 2 || slices.ContainsFunc(x.Steps, func(s plan.SeqStep) bool { return s.Runs != "" }) ||
+			x.Until != nil || len(x.Steps) == 1
+	case *plan.Extend:
+		return slices.ContainsFunc(x.Sets, func(set plan.Assign) bool {
+			return has(set.Value, func(e plan.Expr) bool { _, ok := matchesOf(e); return ok })
+		})
+	}
+	return false
+}
+
+// ownSteps are the SPL steps a query of another language holds as text.
+func ownSteps(q *plan.Query) []*plan.Opaque {
+	var out []*plan.Opaque
+	for _, o := range plan.Opaques(q) {
+		if o.Lang == plan.SPL && o.Reason != plan.Comment && o.Reason != plan.DataSource {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// settleRounds bounds how often a text is read and written again.
+const settleRounds = 3
+
+// settled is the text of out as SPL reads and writes it. A step that is spelled
+// in other words there is named among the comments. out stays where reading it
+// loses a part, or where the text does not settle.
+func settled(q *plan.Query, out plan.Result) plan.Result {
+	text, parts := out.Text, keptParts(out)
+	for range settleRounds {
+		back := Read(text)
+		if back.Draft {
+			return out
+		}
+		again := rendered(plan.OrderKept(back))
+		if !maps.Equal(parts, keptParts(again)) {
+			return out
+		}
+		if again.Text != text {
+			text = again.Text
+			continue
+		}
+		out.Text = text
+		for _, o := range ownSteps(q) {
+			if !strings.Contains(text, o.Text) {
+				c := plan.CarriedOf(o)
+				c.Reason = plan.Comment
+				out.Carried = append(out.Carried, c)
+			}
+		}
+		return out
+	}
+	return out
+}
+
+// keptParts counts the parts of a result that are kept as text.
+func keptParts(out plan.Result) map[string]int {
+	parts := map[string]int{}
+	for _, c := range out.Carried {
+		if kept(c) {
+			parts[c.Lang+" "+string(c.Reason)+" "+c.Text]++
+		}
+	}
+	return parts
+}
+
+func rendered(q *plan.Query) plan.Result {
 	q = arranged(q)
 	// Turning a join round moves the steps before it into a subsearch, where
 	// a step that is kept as text would be lost. It is done only where
@@ -271,8 +354,15 @@ var numbered = regexp.MustCompile(`^[\s\[|]*search (index=YOUR_INDEX_[0-9]+)\b`)
 // has for a source that states nothing. The plan does not keep the number
 // (R8a), so writing SPL again takes it from the text.
 func (p *printer) writtenPlaceholder(s *plan.Source, pipe *plan.Pipeline) string {
-	text := p.w.Query().Text
-	if p.foreign() || s.Kind != plan.SourceNone || s.Origin != nil || pipe == nil || pipe.Start < 0 || pipe.Start > pipe.End || pipe.End > len(text) {
+	if p.foreign() || s.Kind != plan.SourceNone || s.Origin != nil || pipe == nil {
+		return ""
+	}
+	return numberedPlaceholder(p.w.Query().Text, pipe)
+}
+
+// numberedPlaceholder is the numbered placeholder that pipe opens with in text.
+func numberedPlaceholder(text string, pipe *plan.Pipeline) string {
+	if pipe.Start < 0 || pipe.Start > pipe.End || pipe.End > len(text) {
 		return ""
 	}
 	own := text[pipe.Start:pipe.End]

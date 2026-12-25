@@ -104,9 +104,9 @@ func stageCases() map[string][]struct {
 		// A sequence gives other rows; its tests are written as tests.
 		"Sequence": {{&plan.Sequence{By: []string{"k"}, Steps: []plan.SeqStep{{Cond: truth}, {Cond: truth}}}, nil, ""}},
 		// The stages the SPL writer does not write yet are carried as text.
-		"Pivot":       {{&plan.Pivot{Keys: []plan.Key{{Name: "g"}}, Split: []plan.Key{{Name: "s"}}, Aggs: []plan.Agg{{Name: "t", Fn: plan.AggCount, Native: "count"}}}, nil, ""}},
-		"Totals":      {{&plan.Totals{Row: true}, nil, ""}},
-		"Transaction": {{&plan.Transaction{By: []string{"k"}}, nil, ""}},
+		"Pivot":       {{&plan.Pivot{Keys: []plan.Key{{Name: "g"}}, Split: []plan.Key{{Name: "s"}}, Aggs: []plan.Agg{{Name: "t", Fn: plan.AggCount, Native: "count"}}}, nil, "chart count AS t over g by s"}},
+		"Totals":      {{&plan.Totals{Row: true}, nil, "addtotals"}},
+		"Transaction": {{&plan.Transaction{By: []string{"k"}}, nil, "transaction k"}},
 		"BagUnpack":   {{&plan.BagUnpack{Column: "f"}, nil, ""}},
 		"MakeSeries":  {{&plan.MakeSeries{TimeColumn: "t", Aggs: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}, nil, ""}},
 		"MvApply":     {{&plan.MvApply{Name: "f", Value: field("f"), Sub: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: []plan.Stage{&plan.Filter{Cond: truth}}}}, nil, ""}},

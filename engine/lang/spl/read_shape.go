@@ -167,9 +167,11 @@ func (c *command) head() ([]plan.Stage, error) {
 
 const (
 	unstatedOrder = "The order of the rows before this limit is not stated; the first or last of them are taken as they come."
+	reversedOrder = "The carried step reverse reverses the order of the rows before this limit; the first or last of them are taken in that reversed order."
 	appendedOrder = "Splunk appends these rows to the results of the search: the rows of the search come first, then the appended ones, each in their own order. The translation does not keep this order, so this step may take other rows."
 	unnamedOrder  = "A step before this limit changed the column the rows are ordered by, and rows were left out since; the limit is taken without that order."
 	unstatedRead  = "The order of the rows before this step is not stated; it reads them as they come."
+	reversedRead  = "The carried step reverse reverses the order of the rows before this step; it reads them in that reversed order."
 )
 
 // limit is what head and tail keep, as stages to add. head "returns the first
@@ -185,7 +187,11 @@ func (c *command) limit(n string, tail bool) ([]plan.Stage, error) {
 	case o.state == unstated:
 		// Whether a target writes the limit or carries it is not known here:
 		// the note is always stated.
-		c.noteOrder(unstatedOrder)
+		if c.carriedReverse() {
+			c.noteOrder(reversedOrder)
+		} else {
+			c.noteOrder(unstatedOrder)
+		}
 		return plain, nil
 	case o.state == sorted && !tail:
 		return plain, nil
@@ -231,7 +237,14 @@ func (c *command) named(o rowOrder, passes func([]plan.Stage) bool) (int, rowOrd
 // in front of an expansion: behind it the time does not say which item of an
 // event comes first.
 func (c *command) order() rowOrder {
-	if c.r.carriedWithin(c.p.Start, c.span.Start) || turnedByTail(c.p.Stages) {
+	from := c.p.Start
+	for _, st := range c.p.Stages {
+		switch st.(type) {
+		case *plan.Sort, *plan.Top:
+			from = max(from, st.Pos().End) // the order is set again
+		}
+	}
+	if c.r.carriedWithin(from, c.span.Start) || turnedByTail(c.p.Stages) {
 		return rowOrder{state: unstated, lost: -1}
 	}
 	o := orderOf(c.p.Source, c.p.Stages)
@@ -274,13 +287,35 @@ func turnedByTail(stages []plan.Stage) bool {
 	return turned
 }
 
+// carriedReverse reports a step kept as text that reverses the order of the
+// rows: the last step that may have changed the order is reverse, which
+// "reverses the order of the results".
+func (c *command) carriedReverse() bool {
+	for i := len(c.p.Stages) - 1; i >= 0; i-- {
+		switch st := c.p.Stages[i].(type) {
+		case *plan.Sort, *plan.Top:
+			return false
+		case *plan.Opaque:
+			if st.Reason == plan.Comment || st.Reason == plan.DataSource || st.Reason == plan.Metadata {
+				continue
+			}
+			return strings.EqualFold(strings.TrimSpace(st.Text), "reverse")
+		}
+	}
+	return false
+}
+
 // stateOrder states, in front of a stage that reads it, the order of the rows:
 // that of the search, latest first, where no sort has set one.
 func (c *command) stateOrder() bool {
 	o := c.order()
 	switch o.state {
 	case unstated:
-		c.noteOrder(unstatedRead)
+		if c.carriedReverse() {
+			c.noteOrder(reversedRead)
+		} else {
+			c.noteOrder(unstatedRead)
+		}
 	case inSearchOrder:
 		at, o, ok := c.named(o, orderKept)
 		if !ok {
@@ -540,8 +575,9 @@ func (c *command) convert() ([]plan.Stage, error) {
 	return []plan.Stage{out}, nil
 }
 
-// elementStep is the {n} of a path that takes an element of an array.
-var elementStep = regexp.MustCompile(`\{([0-9]+)\}`)
+// indexStep is the {n} or {@name} of a path that takes an element of an array
+// or an XML attribute.
+var indexStep = regexp.MustCompile(`\{([0-9]+|@[^{}]+)\}`)
 
 func (c *command) spath() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "input", "output", "path")

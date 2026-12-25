@@ -110,11 +110,43 @@ func (r *reader) parseSearch(toks []token) (*searchNode, error) {
 	}
 	if err == nil {
 		n.keepModifiers(false)
+		r.tellApart(n)
 		if n.tested() {
 			r.assume(n.span(), "Each side of this OR has a time range and another test; it is read as that of its own side, which no page states.")
 		}
 	}
 	return n, err
+}
+
+// tellApart keeps the placeholders of subsearches that are alike but for them:
+// tests that read alike are taken as one, and these read different data.
+func (r *reader) tellApart(n *searchNode) {
+	alike := map[string][]*plan.InQuery{}
+	var collect func(n *searchNode)
+	collect = func(n *searchNode) {
+		if x, ok := n.expr.(*plan.InQuery); ok && x.Sub != nil && x.Sub.Source != nil && x.Sub.Source.Kind == plan.SourceNone {
+			text := plan.DumpExpr(x)
+			alike[text] = append(alike[text], x)
+		}
+		for _, kid := range n.kids {
+			collect(kid)
+		}
+	}
+	collect(n)
+	for _, tests := range alike {
+		names := make([]string, len(tests))
+		for i, x := range tests {
+			names[i] = numberedPlaceholder(r.masked, x.Sub)
+		}
+		if slices.Contains(names, "") || len(slices.Compact(slices.Sorted(slices.Values(names)))) == 1 {
+			continue
+		}
+		for i, x := range tests {
+			from := *x.Sub.Source
+			from.Kind, from.Origin = plan.SourceNamed, &plan.Opaque{Span: from.Span, Lang: plan.SPL, Text: names[i], Reason: plan.DataSource}
+			x.Sub.Source = &from
+		}
+	}
 }
 
 // and: in a search, AND (written or implied) binds weaker than OR.

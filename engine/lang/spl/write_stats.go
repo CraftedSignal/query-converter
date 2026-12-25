@@ -374,6 +374,7 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		return "", no
 	}
 	var keys, fill, lines, cut []string
+	span := ""
 	for _, k := range a.Keys {
 		if strings.Contains(k.Name, "*") {
 			return "", no
@@ -381,6 +382,13 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		if k.Value != nil && !sameField(k.Value, k.Name) {
 			// The computed key must not replace what the row is picked by
 			// or reports.
+			if size, ok := bucketOf(k); ok && eventTime && span == "" {
+				// The rows are picked by the time the spans are cut from.
+				span = p.unused("time_span")
+				lines, keys = append(lines, "bin span="+size+" "+timeField+" AS "+span), append(keys, span)
+				p.note(k.Span, "function-nuance", "The time of the picked row is replaced by the start of its span; the source keeps both.")
+				continue
+			}
 			if k.Name == by || k.Name == agg.Name || reads(a, k.Name) {
 				return "", no
 			}
@@ -440,13 +448,31 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 	}
 	// The latest event of each value is the first in search order, which
 	// dedup keeps without a sort.
-	if !p.orderHere().inOrder(a, at) {
-		lines = append(lines, "sort 0 "+sign+column(by))
+	picked := a
+	if span != "" {
+		// The span stands in a field of its own.
+		copied := *a
+		copied.Keys = append(slices.DeleteFunc(slices.Clone(a.Keys), func(k plan.Key) bool { return k.Name == plan.TimeName }), plan.Key{Name: span})
+		picked = &copied
+	}
+	if o := p.orderHere(); !o.inOrder(picked, at) {
+		latest := agg.Fn == plan.AggArgMax
+		key, byTime := timeKey(o.keys, colName(by))
+		already := o.state == sorted && o.lost < 0 && o.expanded == 0 && byTime && key.Desc == latest
+		if !already {
+			lines = append(lines, "sort 0 "+sign+column(by))
+		}
 	}
 	if len(keys) > 0 {
 		lines = append(lines, "dedup "+strings.Join(keys, " "))
 	} else {
 		lines = append(lines, "head 1")
+	}
+	if span != "" {
+		if columns != nil {
+			return "", no
+		}
+		return strings.Join(append(lines, "eval "+timeField+"="+span, "fields - "+span), p.br()), nil
 	}
 	if agg.Name != by {
 		lines = append(lines, "eval "+reference(agg.Name)+"="+reference(by))
@@ -514,4 +540,141 @@ func once(names []string) []string {
 		}
 	}
 	return out
+}
+
+// pivot writes a Pivot: timechart when the rows are time buckets, chart
+// otherwise. "each distinct value of the split-by field becomes a series in the
+// chart"; "each column represents a distinct value of the split-by field".
+func (p *printer) pivot(x *plan.Pivot) (string, *emit.Cannot) {
+	aggs, after, no := p.aggregates(&plan.Aggregate{Span: x.Span, Scope: plan.PerGroup, Aggs: x.Aggs})
+	if no != nil {
+		return "", no
+	}
+	timed := false
+	span := ""
+	if len(x.Keys) == 1 && x.Keys[0].Name == plan.TimeName {
+		if x.Keys[0].Value == nil {
+			timed = true
+		} else if size, ok := bucketOf(x.Keys[0]); ok {
+			timed = true
+			span = size
+		}
+	}
+	var keys, split []string
+	for _, k := range x.Keys {
+		if timed && k.Name == plan.TimeName {
+			continue
+		}
+		if k.Value != nil && !sameField(k.Value, k.Name) {
+			return "", emit.No(plan.NotMapped, "pivot-key")
+		}
+		keys = append(keys, column(k.Name))
+	}
+	for _, k := range x.Split {
+		if k.Value != nil && !sameField(k.Value, k.Name) {
+			return "", emit.No(plan.NotMapped, "pivot-split")
+		}
+		split = append(split, column(k.Name))
+	}
+	var text string
+	if timed {
+		text = "timechart"
+		if span != "" {
+			text += " span=" + span
+		}
+		text += " " + aggs
+		if len(split) > 0 {
+			text += " by " + strings.Join(split, " ")
+		}
+	} else {
+		text = "chart " + aggs
+		if len(keys) > 0 {
+			text += " over " + strings.Join(keys, " ")
+		}
+		if len(split) > 0 {
+			text += " by " + strings.Join(split, " ")
+		}
+	}
+	if !x.UseNull {
+		text += " usenull=f"
+	}
+	if x.Limit != "" {
+		text += " limit=" + x.Limit
+	}
+	if len(after) > 0 {
+		text = strings.Join(append([]string{text}, after...), p.br())
+	}
+	return text, nil
+}
+
+// totals writes addtotals: "computes the arithmetic sum of all numeric fields
+// for each search result". row is the sum for each event (default true), col
+// adds a summary event at the bottom (default false).
+func (p *printer) totals(x *plan.Totals) (string, *emit.Cannot) {
+	text := "addtotals"
+	if !x.Row {
+		text += " row=f"
+	}
+	if x.Col {
+		text += " col=t"
+	}
+	if x.LabelField != "" {
+		text += " labelfield=" + column(x.LabelField)
+	}
+	if x.Label != "" {
+		text += " label=" + word(x.Label)
+	}
+	if len(x.Fields) > 0 {
+		names := make([]string, len(x.Fields))
+		for i, name := range x.Fields {
+			names[i] = column(name)
+		}
+		text += " " + strings.Join(names, " ")
+	}
+	return text, nil
+}
+
+// transactionStage writes a Transaction: one row per transaction, with the
+// fields of its events and duration and eventcount. startswith and endswith
+// are search text when the condition can be written as one, and eval otherwise.
+func (p *printer) transactionStage(x *plan.Transaction) (string, *emit.Cannot) {
+	text := "transaction"
+	if len(x.By) > 0 {
+		names := make([]string, len(x.By))
+		for i, name := range x.By {
+			names[i] = column(name)
+		}
+		text += " " + strings.Join(names, " ")
+	}
+	for _, pair := range []struct {
+		name string
+		cond plan.Expr
+	}{{"startswith", x.Start}, {"endswith", x.End}} {
+		if pair.cond == nil {
+			continue
+		}
+		if t, ok := p.search(pair.cond); ok {
+			text += " " + pair.name + "=" + t.text
+		} else {
+			cond, no := p.condition(pair.cond)
+			if no != nil {
+				return "", no
+			}
+			text += " " + pair.name + "=eval(" + cond + ")"
+			p.note(x.Span, "function-nuance", "The "+pair.name+" condition is written as an eval expression; read back, transaction reads it as a two-step sequence.")
+		}
+	}
+	if x.MaxSpan != nil {
+		if x.MaxSpan.Kind != plan.Duration || !transactionSpan.MatchString(x.MaxSpan.Text) {
+			return "", emit.No(plan.NotMapped, "transaction")
+		}
+		text += " maxspan=" + x.MaxSpan.Text
+	}
+	if x.MaxPause != nil {
+		if x.MaxPause.Kind != plan.Duration || !transactionSpan.MatchString(x.MaxPause.Text) {
+			return "", emit.No(plan.NotMapped, "transaction")
+		}
+		text += " maxpause=" + x.MaxPause.Text
+	}
+	return text, nil
 }

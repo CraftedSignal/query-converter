@@ -48,6 +48,19 @@ func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
 	return text, no
 }
 
+// accum is a running total that the query itself writes with accum. No other
+// step is written so here: it stays in the words of the query, since accum
+// totals only "each event where field is a number".
+func (p *printer) accum(a *plan.Aggregate) (string, bool) {
+	text := p.w.Query().Text
+	if p.foreign() || a.Scope != plan.Running || a.Span.Empty() || a.Span.End > len(text) {
+		return "", false
+	}
+	own := text[a.Span.Start:a.Span.End]
+	words := strings.Fields(own)
+	return own, len(words) > 1 && strings.EqualFold(words[0], "accum") && !strings.Contains(own, "`")
+}
+
 // plain writes a step that needs no command before it.
 func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 	switch x := st.(type) {
@@ -58,8 +71,22 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 	case *plan.Project:
 		return p.project(x)
 	case *plan.Aggregate:
+		if own, ok := p.accum(x); ok {
+			return own, nil
+		}
 		return p.aggregation(x)
+	case *plan.Pivot:
+		return p.pivot(x)
+	case *plan.Totals:
+		return p.totals(x)
+	case *plan.Transaction:
+		return p.transactionStage(x)
 	case *plan.Sort:
+		// The reverse of the order there is, with the rows without the key
+		// first, where sort does not put them.
+		if o := p.orderHere(); o.state == sorted && o.lost < 0 && o.expanded == 0 && sameKeys(x.Keys, reversed(o.keys)) && slices.ContainsFunc(x.Keys, p.unplaced) {
+			return "reverse", nil
+		}
 		return p.ordered(x.Span, x.Keys, "0")
 	case *plan.Top:
 		if strings.Trim(x.N, "0") == "" {
@@ -418,6 +445,9 @@ func (p *printer) fresh(name string) bool {
 }
 
 func (p *printer) extend(x *plan.Extend) (string, *emit.Cannot) {
+	if text, ok, no := p.lifting(x); ok {
+		return text, no
+	}
 	if text, ok, no := p.allMatches(x); ok {
 		return text, no
 	}
@@ -451,12 +481,22 @@ func (p *printer) extend(x *plan.Extend) (string, *emit.Cannot) {
 			}
 		}
 		if input, path, ok := jsonPath(set.Value); ok && !extracted(set.Value) {
-			if from, field := fieldName(input); field {
+			if from, field := fieldName(input); field && !(p.foreign() && p.kinds.of(input) == xmlKind) {
 				text := "spath input=" + column(from) + " path=" + word(path)
 				if set.Name != path {
 					text += " output=" + column(set.Name)
 				}
 				return text, nil
+			}
+		}
+	}
+	if !x.Sequential && len(x.Sets) == 1 {
+		if at, ok := x.Sets[0].Value.(*plan.Index); ok {
+			if from, path, _, no := p.xmlPath(at); no == nil && path != "" {
+				if name, field := fieldName(from); field {
+					p.xmlNote(at.Span)
+					return "spath input=" + column(name) + " path=" + word(path) + " output=" + column(x.Sets[0].Name), nil
+				}
 			}
 		}
 	}
@@ -584,6 +624,7 @@ func (p *printer) join(x *plan.Join) (string, *emit.Cannot) {
 			equal = append(equal, reference(k.Left)+"="+reference(k.Right))
 		}
 	}
+	left := &plan.Pipeline{Span: x.Span, Source: p.from, Stages: slices.Clone(p.came[:p.at])}
 	sub, no := p.pipeline(x.Right)
 	if no != nil {
 		return "", no
@@ -598,6 +639,13 @@ func (p *printer) join(x *plan.Join) (string, *emit.Cannot) {
 		max = " max=0"
 	}
 	switch x.Kind {
+	case plan.JoinFullOuter:
+		missing, no := p.rightOnly(x, left, keys, sub)
+		if no != nil {
+			return "", no
+		}
+		options = " type=left" + max
+		after = []string{missing}
 	case plan.JoinInner:
 		options = max
 	case plan.JoinLeftOuter:
@@ -627,6 +675,25 @@ func (p *printer) join(x *plan.Join) (string, *emit.Cannot) {
 	}
 	text := "join" + options + " " + strings.Join(keys, ", ") + " [" + sub + "]"
 	return strings.Join(append(append(before, text), after...), p.br()), nil
+}
+
+// rightOnly writes the rows of the right side of a full outer join that no row
+// of the left side matches: join itself keeps only those of the left.
+func (p *printer) rightOnly(x *plan.Join, rows *plan.Pipeline, keys []string, sub string) (string, *emit.Cannot) {
+	left, no := p.pipeline(rows)
+	if no != nil {
+		return "", no
+	}
+	found := p.unused(marker)
+	drop := []string{found}
+	for i, k := range x.Keys {
+		if k.Left != k.Right {
+			drop = append(drop, keys[i])
+		}
+	}
+	p.note(x.Span, "function-nuance", "A row that only the right side has is added by append; it has the columns of the right side only, so the left side's columns are absent (null in Kusto); where both sides call the key by one name it stands in that column.")
+	return "append [" + sub + " | join type=left " + strings.Join(keys, ", ") + " [" + left + " | eval " + found + "=1 | table " +
+		strings.Join(append(slices.Clone(keys), found), " ") + "] | where isnull(" + found + ") | fields - " + strings.Join(once(drop), " ") + "]", nil
 }
 
 func (p *printer) union(x *plan.Union) (string, *emit.Cannot) {
@@ -781,15 +848,24 @@ func (p *printer) extract(x *plan.Extract) (string, *emit.Cannot) {
 
 // extracted reports members read by json_extract, which is written back as it
 // is and not as spath.
-func extracted(e plan.Expr) bool {
+func extracted(e plan.Expr) bool { return parsedBy(e) == "json_extract" }
+
+// spathCall reports members read by spath, which also reads XML.
+func spathCall(e plan.Expr) bool { return parsedBy(e) == "spath" }
+
+// parsedBy is the function whose text a member is read from.
+func parsedBy(e plan.Expr) string {
 	for {
 		switch x := e.(type) {
 		case *plan.Index:
 			e = x.X
 		case *plan.Call:
-			return x.Fn == plan.FnParseJSON && x.Native == "json_extract"
+			if x.Fn == plan.FnParseJSON {
+				return x.Native
+			}
+			return ""
 		default:
-			return false
+			return ""
 		}
 	}
 }

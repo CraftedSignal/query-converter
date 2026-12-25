@@ -311,6 +311,22 @@ func readsOrder(st plan.Stage) bool {
 	return false
 }
 
+// readWritten is readsOrder for the text a stage is written as: a join that
+// takes one row per key of its left side has a dedup in front, and an
+// aggregation that keeps a whole row per key is written with dedup too.
+func readWritten(st plan.Stage) bool {
+	join, ok := st.(*plan.Join)
+	if ok && join.Kind == plan.JoinInnerUnique {
+		return true
+	}
+	if a, ok := st.(*plan.Aggregate); ok {
+		if _, picking := picking(a); picking {
+			return true
+		}
+	}
+	return readsOrder(st)
+}
+
 // timeKey is the one key of an order by the column that holds the time.
 func timeKey(keys []plan.SortKey, time string) (plan.SortKey, bool) {
 	if len(keys) != 1 {
@@ -375,12 +391,12 @@ func restated(source *plan.Source, stages []plan.Stage, at int, readAtEnd bool) 
 	reads, expanded := at+1, false
 	// A sort in front of a limit picks the rows: it is not stated again, but
 	// for a limit on the items of an expansion.
-	for reads < len(stages) && !readsOrder(stages[reads]) && !isLimit(stages[reads]) && orderKept(stages[reads:reads+1]) {
+	for reads < len(stages) && !readWritten(stages[reads]) && !isLimit(stages[reads]) && orderKept(stages[reads:reads+1]) {
 		_, expands := stages[reads].(*plan.Expand)
 		expanded = expanded || expands
 		reads++
 	}
-	if reads >= len(stages) && !readAtEnd || reads < len(stages) && !readsOrder(stages[reads]) && !(expanded && isLimit(stages[reads])) {
+	if reads >= len(stages) && !readAtEnd || reads < len(stages) && !readWritten(stages[reads]) && !(expanded && takesRows(stages[reads])) {
 		return false
 	}
 	o := orderOf(source, stages[:at])
@@ -393,6 +409,11 @@ func restated(source *plan.Source, stages []plan.Stage, at int, readAtEnd bool) 
 			return false
 		}
 	}
+	// head and tail are read with an order of their own, which the reader does
+	// not state again behind them.
+	if slices.ContainsFunc(stages[:at], takesRows) {
+		return false
+	}
 	key, byTheTime := timeKey(sort.Keys, o.time)
 	return o.state == inSearchOrder && o.lost < 0 && o.expanded == 0 && byTheTime && key.Desc
 }
@@ -404,6 +425,12 @@ func grouped(st plan.Stage) bool {
 	return ok && a.Scope == plan.PerGroup
 }
 
+// takesRows reports a limit that reads the order: one of no rows does not.
+func takesRows(st plan.Stage) bool {
+	limit, ok := st.(*plan.Limit)
+	return ok && strings.Trim(limit.N, "0") != ""
+}
+
 func isLimit(st plan.Stage) bool {
 	_, ok := st.(*plan.Limit)
 	return ok
@@ -413,10 +440,10 @@ func isLimit(st plan.Stage) bool {
 // of the order and keep every row: in front of them, where a reader puts it.
 // It is -1 for a limit that stays.
 func early(source *plan.Source, stages []plan.Stage, at int) int {
-	limit, ok := stages[at].(*plan.Limit)
-	if !ok || strings.Trim(limit.N, "0") == "" {
+	if !takesRows(stages[at]) {
 		return -1
 	}
+	limit := stages[at].(*plan.Limit)
 	o := orderOf(source, stages[:at])
 	if o.state == unstated || (o.state == sorted || o.expanded > 0) && !limit.Tail || o.lost < 0 || !rowForRow(stages[o.lost:at]) {
 		return -1

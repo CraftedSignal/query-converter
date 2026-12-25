@@ -251,8 +251,8 @@ func (c *command) stats() ([]plan.Stage, error) {
 	return []plan.Stage{out}, nil
 }
 
-// chart reads chart and timechart without a split field: with one, the values
-// of the field become columns, which the model cannot say.
+// chart reads chart and timechart. A split field makes one column per value of
+// the field, which is a Pivot; without one the command is an aggregation.
 func (c *command) chart() ([]plan.Stage, error) {
 	timed := c.name == "timechart"
 	opts, toks := options(c.toks, "span", "limit", "useother", "usenull", "otherstr", "cont", "bins", "minspan", "aligntime", "sep", "format", "agg", "fixedrange", "partial")
@@ -270,7 +270,8 @@ func (c *command) chart() ([]plan.Stage, error) {
 			return nil, errNotMapped
 		}
 	}
-	out := &plan.Aggregate{Span: c.span}
+	var aggs []plan.Agg
+	var keys, split []plan.Key
 	i := 0
 	for i < len(toks) {
 		t := toks[i]
@@ -280,44 +281,147 @@ func (c *command) chart() ([]plan.Stage, error) {
 		}
 		if t.word("by") || t.word("over") {
 			rest := toks[i+1:]
-			if timed || len(rest) == 0 {
+			if len(rest) == 0 {
 				return nil, errNotMapped
 			}
-			// x alone, optionally followed by its span.
-			if !isName(rest[0]) || len(rest) != 1 && !(len(rest) == 4 && rest[1].word("span")) {
-				return nil, errNotMapped
+			if timed {
+				if t.word("over") {
+					return nil, errNotMapped
+				}
+				splitKeys, err := c.keys(rest, nil)
+				if err != nil {
+					return nil, err
+				}
+				split = splitKeys
+				break
 			}
-			if len(rest) == 4 && rest[0].name() != "_time" {
-				return nil, errNotMapped
+			if t.word("over") {
+				at := -1
+				for j, tok := range rest {
+					if tok.word("by") {
+						at = j
+						break
+					}
+				}
+				var rowToks, colToks []token
+				if at >= 0 {
+					rowToks, colToks = rest[:at], rest[at+1:]
+				} else {
+					rowToks = rest
+				}
+				rowKeys, err := c.keys(rowToks, size)
+				if err != nil {
+					return nil, err
+				}
+				keys = rowKeys
+				if at >= 0 {
+					colKeys, err := c.keys(colToks, nil)
+					if err != nil {
+						return nil, err
+					}
+					split = colKeys
+				}
+				break
 			}
-			keys, err := c.keys(rest, size)
+			// chart: by <row-split> <column-split>, or by <column-split> alone
+			list, err := names(rest)
 			if err != nil {
 				return nil, err
 			}
-			out.Keys = keys
+			if len(list) == 1 {
+				if list[0].name() == "_time" && size != nil {
+					keys = []plan.Key{{Span: span(list[0]), Name: "_time", Value: call(plan.FnBin, "span", span(list[0]), field(list[0]), size)}}
+					break
+				}
+				// One BY field with no OVER is the column-split: one row, one
+				// column per value of the field.
+				split = []plan.Key{{Span: span(list[0]), Name: list[0].name()}}
+				break
+			}
+			rowKey := plan.Key{Span: span(list[0]), Name: list[0].name()}
+			if rowKey.Name == "_time" && size != nil {
+				rowKey.Value = call(plan.FnBin, "span", span(list[0]), field(list[0]), size)
+			}
+			keys = []plan.Key{rowKey}
+			for _, tok := range list[1:] {
+				split = append(split, plan.Key{Span: span(tok), Name: tok.name()})
+			}
 			break
 		}
 		agg, next, err := c.r.aggregate(toks, i)
 		if err != nil {
 			return nil, err
 		}
-		out.Aggs, i = append(out.Aggs, agg), next
+		aggs, i = append(aggs, agg), next
 	}
-	if len(out.Aggs) == 0 {
+	if len(aggs) == 0 {
 		return nil, errSyntax
 	}
 	if timed {
-		if size == nil {
-			return nil, errNotMapped
-		}
 		at := plan.Span{Start: c.span.Start, End: c.span.End}
-		out.Keys = []plan.Key{{Span: at, Name: "_time", Value: call(plan.FnBin, "span", at, &plan.Field{Span: at, Name: "_time"}, size)}}
+		if size != nil {
+			keys = []plan.Key{{Span: at, Name: "_time", Value: call(plan.FnBin, "span", at, &plan.Field{Span: at, Name: "_time"}, size)}}
+		} else if len(split) == 0 {
+			return nil, errNotMapped
+		} else {
+			keys = []plan.Key{{Span: at, Name: "_time"}}
+		}
 		if o, ok := opts["cont"]; !ok || truthy(o.value) {
 			c.r.q.Notes = append(c.r.q.Notes, plan.Note{Code: "function-nuance", Span: c.span,
 				Message: "timechart also returns the empty time buckets; only buckets with events are read."})
 		}
-	} else if size != nil && len(out.Keys) == 0 {
+	} else if size != nil && len(keys) == 0 {
 		return nil, errNotMapped
+	}
+	if len(split) > 0 {
+		out := &plan.Pivot{Span: c.span, Keys: keys, Split: split, Aggs: aggs}
+		if o, ok := opts["limit"]; ok {
+			out.Limit = o.value
+		}
+		if o, ok := opts["usenull"]; ok {
+			out.UseNull = truthy(o.value)
+		} else {
+			out.UseNull = true
+		}
+		return []plan.Stage{out}, nil
+	}
+	out := &plan.Aggregate{Span: c.span, Keys: keys, Aggs: aggs}
+	return []plan.Stage{out}, nil
+}
+
+// addtotals reads addtotals: "computes the arithmetic sum of all numeric fields
+// for each search result". row is the sum for each event (default true), col
+// adds a summary event at the bottom (default false).
+func (c *command) addtotals() ([]plan.Stage, error) {
+	opts, toks := options(c.toks, "row", "col", "labelfield", "label", "fieldname")
+	for name := range opts {
+		switch name {
+		case "row", "col", "labelfield", "label":
+		default:
+			return nil, errNotMapped
+		}
+	}
+	out := &plan.Totals{Span: c.span, Row: true}
+	if o, ok := opts["row"]; ok {
+		out.Row = truthy(o.value)
+	}
+	if o, ok := opts["col"]; ok {
+		out.Col = truthy(o.value)
+	}
+	if o, ok := opts["labelfield"]; ok {
+		out.LabelField = o.value
+	}
+	if o, ok := opts["label"]; ok {
+		out.Label = o.value
+	}
+	if len(toks) > 0 {
+		list, err := names(toks)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range list {
+			out.Fields = append(out.Fields, t.name())
+		}
 	}
 	return []plan.Stage{out}, nil
 }

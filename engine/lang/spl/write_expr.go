@@ -770,7 +770,7 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 // holds JSON, into the input and the path.
 func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 	var parts []string
-	named := false
+	named, attr := false, false
 	joined := func() string { return strings.ReplaceAll(strings.Join(parts, "."), ".{", "{") }
 	for {
 		switch x := e.(type) {
@@ -779,6 +779,9 @@ func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 			switch {
 			case lit && key.Kind == plan.String && plainKey(key.Text):
 				parts, named = append([]string{key.Text}, parts...), true
+			case lit && key.Kind == plan.String && strings.HasPrefix(key.Text, "@") && plainKey(key.Text[1:]):
+				// An XML attribute is named with an @ symbol in an spath path.
+				parts, named, attr = append([]string{"{" + key.Text + "}"}, parts...), true, true
 			case lit && key.Kind == plan.Int && !strings.HasPrefix(key.Text, "-"):
 				parts = append([]string{"{" + key.Text + "}"}, parts...)
 			default:
@@ -787,11 +790,11 @@ func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 			e = x.X
 			continue
 		case *plan.Call:
-			if x.Fn == plan.FnParseJSON && len(x.Args) == 1 && named {
+			if x.Fn == plan.FnParseJSON && len(x.Args) == 1 && named && (!attr || strings.EqualFold(x.Native, "spath")) {
 				return x.Args[0], joined(), true
 			}
 		case *plan.Field:
-			if named {
+			if named && !attr {
 				return x, joined(), true
 			}
 		}
@@ -806,6 +809,9 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 			return v, no
 		}
 	}
+	if out, ok, no := p.xmlMember(x); ok {
+		return out, no
+	}
 	if out, ok, no := p.literalMember(x); ok {
 		return out, no
 	}
@@ -816,6 +822,10 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 		return out, no
 	}
 	if input, path, ok := jsonPath(x); ok {
+		if spathCall(x) {
+			v, no := p.value(input)
+			return atomic("spath(" + v.text + ", " + quote(path) + ")"), no
+		}
 		p.json(x.Span)
 		v, no := p.value(input)
 		return atomic("json_extract(" + v.text + ", " + quote(path) + ")"), no

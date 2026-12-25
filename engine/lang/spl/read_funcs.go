@@ -120,6 +120,9 @@ func (r *reader) function(n *node) plan.Expr {
 	if name == "mvappend" && len(args) > 0 && !slices.ContainsFunc(args, notLiteral) {
 		return call(plan.FnArray, n.name, span, args...)
 	}
+	if name == "json_array" {
+		return call(plan.FnArray, n.name, span, args...)
+	}
 	switch name {
 	case "true", "false":
 		if len(args) == 0 {

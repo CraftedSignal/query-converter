@@ -614,12 +614,12 @@ spl
 source named [] origin source spl "index=a"
 aggregate by [@time=bin($@time span(5m))] [count=count()]
 
-@@ case: timechart with split is kept
+@@ case: timechart with split
 index=a | timechart span=1m avg(CPU) by host
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl timechart "timechart span=1m avg(CPU) by host"
+pivot by [@time=bin($@time span(1m))] split [host] [`avg(CPU)`=avg($CPU)] usenull
 
 @@ case: chart over
 index=a | chart count over x
@@ -628,12 +628,12 @@ spl
 source named [] origin source spl "index=a"
 aggregate by [x] [count=count()]
 
-@@ case: chart pivot is kept
+@@ case: chart pivot
 index=a | chart count over x by y
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl chart "chart count over x by y"
+pivot by [x] split [y] [count=count()] usenull
 
 @@ case: the latest of every field, under its own name, is the latest row
 index=a | stats latest(*) as * by d
@@ -853,12 +853,12 @@ spl
 source named [] origin source spl "index=a"
 opaque not-mapped spl spath "spath"
 
-@@ case: transaction is kept
+@@ case: transaction
 index=a | transaction user maxspan=30m
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl transaction "transaction user maxspan=30m"
+transaction by [user] maxspan span(30m)
 
 @@ case: fieldformat only displays
 index=a | fieldformat n=tostring(n,"commas")

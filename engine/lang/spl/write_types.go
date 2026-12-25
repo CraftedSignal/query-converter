@@ -24,6 +24,10 @@ const (
 	numberKind
 	// jsonKind is a value of parsed JSON text.
 	jsonKind
+	// xmlKind is parsed XML, written as the text it is parsed from, and
+	// xmlPartKind what was read out of it.
+	xmlKind
+	xmlPartKind
 	// listKind is a list, truthListKind a list of truth values.
 	listKind
 	truthListKind
@@ -109,15 +113,20 @@ func (k kinds) of(e plan.Expr) kind {
 	case *plan.Field:
 		return k.cols[x.Name]
 	case *plan.Index:
-		if from := k.of(x.X); from == jsonKind {
+		switch from := k.of(x.X); from {
+		case jsonKind:
 			return jsonKind
-		} else {
+		case xmlKind, xmlPartKind:
+			return xmlPartKind
+		default:
 			return itemKind(from)
 		}
 	case *plan.Call:
 		switch {
 		case x.Fn == plan.FnParseJSON:
 			return jsonKind
+		case kqlNamed(x, "parse_xml", 1):
+			return xmlKind
 		case strings.EqualFold(x.Native, "todecimal"):
 			return numberKind
 		case truthCalls[x.Fn]:

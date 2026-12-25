@@ -25,24 +25,29 @@ func event(name string, at plan.Span) plan.Expr {
 	return &plan.Field{Span: at, Name: name}
 }
 
-// jsonMembers reads an spath path, "a.b{0}", as the members it walks.
+// jsonMembers reads an spath path, "a.b{0}" or "a.b{@Name}", as the members it
+// walks. An XML attribute is named with an @ symbol.
 func jsonMembers(value plan.Expr, path string, at plan.Span) (plan.Expr, bool) {
-	if path == "" || strings.ContainsAny(path, "@/*") || strings.ContainsAny(elementStep.ReplaceAllString(path, ""), "{}") {
+	if path == "" || strings.ContainsAny(path, "*/") {
 		return nil, false
 	}
 	member := func(kind plan.LitKind, text string) {
 		value = &plan.Index{Span: at, X: value, Key: &plan.Lit{Span: at, Kind: kind, Text: text}}
 	}
 	for _, part := range strings.Split(path, ".") {
-		name := elementStep.ReplaceAllString(part, "")
-		if part == "" || !strings.HasPrefix(part, name) {
+		name := indexStep.ReplaceAllString(part, "")
+		if part == "" || !strings.HasPrefix(part, name) || strings.ContainsAny(name, "{}") {
 			return nil, false
 		}
 		if name != "" {
 			member(plan.String, name)
 		}
-		for _, m := range elementStep.FindAllStringSubmatch(part, -1) {
-			member(plan.Int, m[1])
+		for _, m := range indexStep.FindAllStringSubmatch(part, -1) {
+			if strings.HasPrefix(m[1], "@") {
+				member(plan.String, m[1])
+			} else {
+				member(plan.Int, m[1])
+			}
 		}
 	}
 	return value, true
@@ -368,7 +373,8 @@ func rowsSet(p *plan.Pipeline) {
 // idioms reads the steps the writer spells with several commands as one, and
 // the tests of the raw event as tests of the event.
 func idioms(q *plan.Query) {
-	for _, p := range plan.Pipelines(q) {
+	// The inner pipelines come first: reading a join copies its right side.
+	for _, p := range slices.Backward(plan.Pipelines(q)) {
 		rowsSet(p)
 		p.Stages = lastRows(filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages))))))))
 	}
@@ -642,6 +648,31 @@ func removed(stages []plan.Stage, n int, values map[string]plan.Expr) ([]plan.St
 	return append(out, stages[at+1:]...), true
 }
 
+// unflagged reads a test for the 1 that if() gives where a condition holds as
+// that condition. Behind a negation the two differ where it has no value.
+func unflagged(e plan.Expr) plan.Expr {
+	each := func(items []plan.Expr) []plan.Expr {
+		out := make([]plan.Expr, len(items))
+		for i, item := range items {
+			out[i] = unflagged(item)
+		}
+		return out
+	}
+	number := func(e plan.Expr, want int) bool { n, ok := intValue(e); return ok && n == want }
+	switch x := e.(type) {
+	case *plan.And:
+		return &plan.And{Span: x.Span, Items: each(x.Items)}
+	case *plan.Or:
+		return plan.OrOf(each(x.Items)...)
+	case *plan.Cmp:
+		if c, ok := x.L.(*plan.Call); ok && x.Op == plan.Eq && c.Fn == plan.FnIf && len(c.Args) == 3 &&
+			number(x.R, 1) && number(c.Args[1], 1) && number(c.Args[2], 0) {
+			return c.Args[0]
+		}
+	}
+	return e
+}
+
 // inlined puts the values of the helpers into the step that reads them, which
 // then stands for all of the text of span.
 func inlined(body plan.Stage, helpers map[string]plan.Expr, span plan.Span) (plan.Stage, bool) {
@@ -656,6 +687,7 @@ func inlined(body plan.Stage, helpers map[string]plan.Expr, span plan.Span) (pla
 		return out, true
 	case *plan.Filter:
 		out := plan.MapStage(x, substitute(helpers)).(*plan.Filter)
+		out.Cond = unflagged(out.Cond)
 		out.Span = span
 		return out, true
 	case *plan.Extend:

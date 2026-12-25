@@ -411,6 +411,12 @@ func (p *printer) kqlCall(c *plan.Call) (piece, bool, *emit.Cannot) {
 		out, no := p.value(&plan.Call{Span: c.Span, Fn: plan.FnCoalesce, Args: []plan.Expr{&plan.Field{Span: c.Span, Name: name.Text}, c.Args[1]}})
 		p.note(c.Span, "function-nuance", "The default also replaces an empty value of a column that exists.")
 		return out, true, no
+	case "parse_xml":
+		if len(c.Args) == 1 {
+			p.note(c.Span, "function-nuance", "SPL keeps XML as text; spath reads its members.")
+			out, no := p.value(c.Args[0])
+			return out, true, no
+		}
 	case "ipv4_is_private":
 		if len(c.Args) == 1 {
 			out, no := p.networks(kqlPrivateNetworks, c.Args[0])

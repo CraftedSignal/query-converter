@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,18 +53,33 @@ const urlScheme = `^[A-Za-z][A-Za-z0-9+.\-]*://`
 // urlParts match, in the first group, a member of an address written as
 // scheme://user:password@host:port/path?query#fragment.
 var urlParts = map[string]string{
-	"Scheme": `^([A-Za-z][A-Za-z0-9+.\-]*)://`,
-	"Host":   urlScheme + `(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)`,
-	"Port":   urlScheme + `(?:[^/?#@]*@)?(?:\[[^\]]*\]|[^/?#:]*):([0-9]+)`,
-	"Path":   urlScheme + `[^/?#]*([^?#]*)`,
+	"Scheme":   `^([A-Za-z][A-Za-z0-9+.\-]*)://`,
+	"Host":     urlScheme + `(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)`,
+	"Port":     urlScheme + `(?:[^/?#@]*@)?(?:\[[^\]]*\]|[^/?#:]*):([0-9]+)`,
+	"Path":     urlScheme + `[^/?#]*([^?#]*)`,
+	"Fragment": urlScheme + `[^#]*#([\s\S]*)`,
+	"Username": urlScheme + `([^/?#@:]*)(?::[^/?#@]*)?@`,
+	"Password": urlScheme + `[^/?#@:]*:([^/?#@]*)@`,
+}
+
+// pathMembers are the members of parse_path.
+var pathMembers = []string{"Scheme", "RootPath", "DirectoryPath", "DirectoryName", "Filename", "Extension", "AlternateDataStreamName"}
+
+// noMember writes a member that the result of a function never has.
+func (p *printer) noMember(span plan.Span, function, member string) piece {
+	p.note(span, "function-nuance", function+" has no member "+member+", so it gives nothing here as in the source.")
+	return atomic("null()")
 }
 
 // urlMember writes one member of parse_url.
 func (p *printer) urlMember(x *plan.Index) (piece, bool, *emit.Cannot) {
 	c, ok := x.X.(*plan.Call)
 	key, lit := x.Key.(*plan.Lit)
-	if !ok || !lit || !urlCall(c) || urlParts[key.Text] == "" {
+	if !ok || !lit || !urlCall(c) || key.Text == "Query Parameters" {
 		return piece{}, false, nil
+	}
+	if urlParts[key.Text] == "" {
+		return p.noMember(x.Span, "parse_url", key.Text), true, nil
 	}
 	p.note(x.Span, "function-nuance", "The "+key.Text+" is read from an address written with a scheme (scheme://host/path); one without gives nothing.")
 	pattern := urlParts[key.Text]
@@ -376,8 +392,14 @@ var pathParts = map[string]string{
 func (p *printer) pathMember(x *plan.Index) (piece, bool, *emit.Cannot) {
 	c, ok := x.X.(*plan.Call)
 	key, lit := stringLit(x.Key)
-	if !ok || !lit || !kqlNamed(c, "parse_path", 1) || pathParts[key] == "" {
+	if !ok || !lit || !kqlNamed(c, "parse_path", 1) {
 		return piece{}, false, nil
+	}
+	if pathParts[key] == "" {
+		if slices.Contains(pathMembers, key) {
+			return piece{}, false, nil
+		}
+		return p.noMember(x.Span, "parse_path", key), true, nil
 	}
 	p.note(x.Span, "function-nuance", "The "+key+" is read by the separators of the path; a path without the part gives nothing.")
 	v, no := p.value(c.Args[0])

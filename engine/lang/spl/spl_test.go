@@ -257,6 +257,31 @@ func TestReadCarriedLimitNote(t *testing.T) {
 	}
 }
 
+// TestReadReversedLimitNote checks that a limit behind a carried reverse says
+// the order is reversed: reverse "reverses the order of the results"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/reverse).
+func TestReadReversedLimitNote(t *testing.T) {
+	for q, want := range map[string]string{
+		`index=a | mvexpand m | reverse | head 1`:            "The carried step reverse reverses the order of the rows before this limit",
+		`index=a | mvexpand m | reverse | tail 1`:            "The carried step reverse reverses the order of the rows before this limit",
+		`index=a | mvexpand m | reverse | streamstats count`: "The carried step reverse reverses the order of the rows before this step",
+	} {
+		said := false
+		for _, n := range Read(q).Notes {
+			said = said || strings.Contains(n.Message, want)
+		}
+		if !said {
+			t.Errorf("%s: no note %q: %v", q, want, Read(q).Notes)
+		}
+	}
+	// A step that may change the order still leaves it unstated.
+	for _, n := range Read(`index=a | mvexpand m | unknowncmd | head 1`).Notes {
+		if strings.Contains(n.Message, "reverse") {
+			t.Errorf("unknowncmd: %s", n.Message)
+		}
+	}
+}
+
 // TestReadFirstMatchOverwritten checks that the order a join takes its first
 // match in is said where a step wrote a column after it got a fixed value: the
 // rows of one key then differ. "By default, only the first row of the subsearch

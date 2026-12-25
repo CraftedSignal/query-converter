@@ -21,12 +21,18 @@ var fromTheLeft = map[plan.JoinKind]plan.JoinKind{
 // column the subsearch's value in a matched row.
 var bothSides = map[plan.JoinKind]string{
 	plan.JoinInner:       rightWins,
-	plan.JoinInnerUnique: rightWins,
+	plan.JoinInnerUnique: uniqueRow,
 	plan.JoinLeftOuter:   "For a column both sides have, the row holds the right side's value in a matched row and the left side's in one without a match; the query keeps both.",
 	plan.JoinRightOuter:  "For a column both sides have, the row holds the left side's value in a matched row and the right side's in one without a match; the query keeps both.",
 }
 
 const rightWins = "For a column both sides have, the row holds the right side's value; the query keeps both."
+
+// uniqueRow adds what innerunique does to the left side: Kusto "randomly
+// selected the first key that appears in t1" and "may yield two possible
+// outputs and both are correct"; dedup keeps "only the first occurring event"
+// in search order.
+const uniqueRow = rightWins + " The left side keeps one row per key: Kusto randomly selects one of the rows of a key, while dedup keeps the first row in search order."
 
 func rewritten(st plan.Stage) bool {
 	j, ok := st.(*plan.Join)

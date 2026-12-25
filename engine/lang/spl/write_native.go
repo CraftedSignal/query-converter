@@ -473,8 +473,8 @@ func (p *printer) canonical(c *plan.Call) (piece, bool, *emit.Cannot) {
 			return piece{}, true, emit.No(plan.NoEquivalent, "bool-list")
 		}
 		if n == 0 {
-			p.note(c.Span, "missing-values", "SPL holds an empty list as no value.")
-			return atomic("null()"), true, nil
+			// json_array() makes an empty JSON array, which reads back as a list.
+			return atomic("json_array()"), true, nil
 		}
 		if slices.ContainsFunc(c.Args, notLiteral) {
 			p.note(c.Span, plan.NoteFlatLists, "SPL has no list inside a list: a member that is a list itself is joined in.")
@@ -540,6 +540,27 @@ func (p *printer) bound(name string) bool {
 	return regexp.MustCompile(`\blet\s+` + regexp.QuoteMeta(name) + `\b`).MatchString(p.w.Query().Text)
 }
 
+// literalItems are the texts of a list, or of several put together, that the
+// query spells out.
+func literalItems(e plan.Expr) ([]plan.Expr, bool) {
+	if _, text := stringLit(e); text {
+		return []plan.Expr{e}, true
+	}
+	c, ok := e.(*plan.Call)
+	if !ok || c.Fn != plan.FnArray && c.Fn != plan.FnArrayConcat {
+		return nil, false
+	}
+	var out []plan.Expr
+	for _, arg := range c.Args {
+		items, ok := literalItems(arg)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, items...)
+	}
+	return out, true
+}
+
 // holdsTerms tests a value for the terms of a list that is not literal, or
 // for one literal term.
 func (p *printer) holdsTerms(c *plan.Call) (piece, bool, *emit.Cannot) {
@@ -548,6 +569,18 @@ func (p *printer) holdsTerms(c *plan.Call) (piece, bool, *emit.Cannot) {
 	}
 	if one, ok := stringLit(c.Args[1]); ok {
 		out, no := p.test(&plan.Match{Span: c.Span, X: c.Args[0], Kind: plan.Term, Pattern: plan.Str(one), CI: true})
+		return out, true, no
+	}
+	if terms, ok := literalItems(c.Args[1]); ok && len(terms) > 0 {
+		tests := make([]plan.Expr, len(terms))
+		for i, term := range terms {
+			tests[i] = &plan.Match{Span: c.Span, X: c.Args[0], Kind: plan.Term, Pattern: term, CI: true}
+		}
+		all := plan.OrOf(tests...)
+		if c.Fn == plan.FnHasAll {
+			all = plan.AndOf(tests...)
+		}
+		out, no := p.test(all)
 		return out, true, no
 	}
 	list, ok := c.Args[1].(*plan.Field)
@@ -569,6 +602,10 @@ func (p *printer) holdsTerms(c *plan.Call) (piece, bool, *emit.Cannot) {
 func (p *printer) literalMember(x *plan.Index) (piece, bool, *emit.Cannot) {
 	key, ok := stringLit(x.Key)
 	if !ok || key == "" || plainKey(key) {
+		return piece{}, false, nil
+	}
+	// An XML attribute of parsed XML is written with spath's @ path.
+	if strings.HasPrefix(key, "@") && plainKey(key[1:]) && spathCall(x) {
 		return piece{}, false, nil
 	}
 	switch b := x.X.(type) {

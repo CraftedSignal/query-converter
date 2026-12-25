@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/emit"
@@ -292,7 +293,7 @@ func (p *printer) computed(cond plan.Expr) (plan.Expr, []string, *emit.Cannot) {
 		_, named := fieldName(x.X)
 		return !named
 	}) {
-		return cond, nil, nil
+		return p.flagged(cond, nil)
 	}
 	var steps []string
 	var failed *emit.Cannot
@@ -325,7 +326,80 @@ func (p *printer) computed(cond plan.Expr) (plan.Expr, []string, *emit.Cannot) {
 		copied.X = &plan.Field{Name: name}
 		return &copied
 	})
-	return out, steps, failed
+	if failed != nil {
+		return out, steps, failed
+	}
+	return p.flagged(out, steps)
+}
+
+// flagged replaces, beside a subsearch, the tests joined to it by OR that search
+// cannot say by a field that the returned steps set to 1 where they hold: only
+// search takes a subsearch.
+func (p *printer) flagged(cond plan.Expr, steps []string) (plan.Expr, []string, *emit.Cannot) {
+	subsearch := func(e plan.Expr) bool { _, ok := e.(*plan.InQuery); return ok }
+	if !has(cond, subsearch) {
+		return cond, steps, nil
+	}
+	var failed *emit.Cannot
+	var within func(e plan.Expr, joined bool) plan.Expr
+	flag := func(tests []plan.Expr) plan.Expr {
+		text, no := p.condition(plan.OrOf(tests...))
+		if no != nil {
+			failed = no
+			return tests[0]
+		}
+		name := computedName(len(steps))
+		steps = append(steps, "eval "+name+"=if("+text+", 1, 0)")
+		return &plan.Cmp{Span: tests[0].Pos(), Op: plan.Eq, L: &plan.Field{Name: name}, R: &plan.Lit{Kind: plan.Int, Text: "1"}}
+	}
+	within = func(e plan.Expr, joined bool) plan.Expr {
+		var items []plan.Expr
+		or, isOr := e.(*plan.Or)
+		and, isAnd := e.(*plan.And)
+		switch {
+		case !has(e, subsearch) || !isOr && !isAnd:
+			return e
+		case isOr:
+			items = or.Items
+		default:
+			items = and.Items
+		}
+		var kept, unsaid []plan.Expr
+		at := 0
+		for _, item := range items {
+			if has(item, subsearch) {
+				kept = append(kept, within(item, joined || isOr))
+				continue
+			}
+			if joined || isOr {
+				if _, ok := p.search(plan.Regroup(item)); !ok {
+					if isAnd {
+						item = flag([]plan.Expr{item})
+					} else {
+						if unsaid == nil {
+							at = len(kept)
+						}
+						unsaid = append(unsaid, item)
+						continue
+					}
+				}
+			}
+			kept = append(kept, item)
+		}
+		if unsaid != nil && failed == nil {
+			kept = slices.Insert(kept, at, flag(unsaid))
+		}
+		if isAnd {
+			return plan.AndOf(kept...)
+		}
+		return plan.OrOf(kept...)
+	}
+	out := within(cond, false)
+	if failed != nil {
+		// Only the subsearch is in the way of the tests around it.
+		return cond, steps, nil
+	}
+	return out, steps, nil
 }
 
 func computedName(n int) string {
@@ -345,6 +419,12 @@ func computedNames(n int) []string {
 
 // filter writes a filter that does not stand on the first search line.
 func (p *printer) filter(cond plan.Expr) (string, *emit.Cannot) {
+	if lifted, before, names, no := p.lifted([]plan.Expr{cond}); no != nil {
+		return "", no
+	} else if len(names) > 0 {
+		text, no := p.filter(lifted[0])
+		return strings.Join(append(before, text, "fields - "+strings.Join(names, " ")), p.br()), no
+	}
 	cond, steps, no := p.computed(cond)
 	if no != nil {
 		return "", no

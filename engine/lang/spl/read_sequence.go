@@ -12,9 +12,69 @@ import (
 var transactionSpan = regexp.MustCompile(`^[0-9]+[smhd]$`)
 
 // transaction reads the one form that says an event is followed by another:
-// startswith and endswith as tests, with at most a span. Every other
-// transaction stays text.
+// startswith and endswith as eval tests, with at most a span, which is a
+// sequence. The other forms are a Transaction stage: startswith and endswith as
+// search text, maxspan, maxpause, and the fields to group by.
 func (c *command) transaction() ([]plan.Stage, error) {
+	if seq, ok := c.transactionSequence(); ok {
+		return []plan.Stage{seq}, nil
+	}
+	opts, toks := options(c.toks, "startswith", "endswith", "maxspan", "maxpause")
+	for name := range opts {
+		switch name {
+		case "startswith", "endswith", "maxspan", "maxpause":
+		default:
+			return nil, errNotMapped
+		}
+	}
+	out := &plan.Transaction{Span: c.span}
+	if len(toks) > 0 {
+		list, err := names(toks)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range list {
+			if strings.Contains(t.name(), "*") {
+				return nil, errNotMapped
+			}
+			out.By = append(out.By, t.name())
+		}
+	}
+	for _, name := range []string{"startswith", "endswith"} {
+		o, ok := opts[name]
+		if !ok {
+			continue
+		}
+		cond, err := c.transactionCondition(o)
+		if err != nil {
+			return nil, err
+		}
+		if name == "startswith" {
+			out.Start = cond
+		} else {
+			out.End = cond
+		}
+	}
+	for _, name := range []string{"maxspan", "maxpause"} {
+		o, ok := opts[name]
+		if !ok {
+			continue
+		}
+		if !transactionSpan.MatchString(o.value) {
+			return nil, errNotMapped
+		}
+		lit := &plan.Lit{Span: c.span, Kind: plan.Duration, Text: o.value}
+		if name == "maxspan" {
+			out.MaxSpan = lit
+		} else {
+			out.MaxPause = lit
+		}
+	}
+	return []plan.Stage{out}, nil
+}
+
+// transactionSequence reads the eval form of transaction as a sequence.
+func (c *command) transactionSequence() (*plan.Sequence, bool) {
 	seq := &plan.Sequence{Span: c.span, Ordered: true}
 	var start, end plan.Expr
 	for i := 0; i < len(c.toks); i++ {
@@ -24,7 +84,7 @@ func (c *command) transaction() ([]plan.Stage, error) {
 		}
 		if i+2 >= len(c.toks) || !c.toks[i+1].op("=") {
 			if !isName(t) {
-				return nil, errNotMapped
+				return nil, false
 			}
 			if !slices.Contains(seq.By, t.name()) {
 				seq.By = append(seq.By, t.name())
@@ -38,11 +98,11 @@ func (c *command) transaction() ([]plan.Stage, error) {
 		case (t.word("startswith") || t.word("endswith")) && value.word("eval") && i+3 < len(c.toks) && c.toks[i+3].op("("):
 			last := closing(c.toks, i+3)
 			if last < 0 {
-				return nil, errNotMapped
+				return nil, false
 			}
 			cond, ok := c.r.condition(c.toks[i+3].end, c.toks[last].start)
 			if !ok {
-				return nil, errNotMapped
+				return nil, false
 			}
 			if t.word("startswith") {
 				start = cond
@@ -51,15 +111,33 @@ func (c *command) transaction() ([]plan.Stage, error) {
 			}
 			i = last
 		default:
-			return nil, errNotMapped
+			return nil, false
 		}
 	}
 	if start == nil || end == nil {
-		return nil, errNotMapped
+		return nil, false
 	}
 	seq.Steps = []plan.SeqStep{{Cond: start}, {Cond: end}}
 	c.r.sequences[seq] = c.opaque(plan.NotMapped, c.name)
-	return []plan.Stage{seq}, nil
+	return seq, true
+}
+
+// transactionCondition reads the search text of startswith or endswith.
+func (c *command) transactionCondition(o option) (plan.Expr, error) {
+	text := o.value
+	if o.quoted {
+		text = `"` + text + `"`
+	}
+	toks := lexSearch(text, 0, len(text))
+	n, err := c.r.parseSearch(toks)
+	if err != nil {
+		return nil, errNotMapped
+	}
+	cond := n.condition()
+	if cond == nil {
+		return nil, errNotMapped
+	}
+	return plan.Simplify(cond), nil
 }
 
 // condition reads the text between two offsets as a test of eval.
@@ -94,13 +172,100 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 			stages[i] = r.sequences[seq]
 			continue
 		}
-		head, at, start := selected(stages[:i], seq)
+		before, key := ownKeys(stages[:i], seq)
+		head, at, start := selected(before, seq)
+		seq.By = slices.DeleteFunc(seq.By, func(name string) bool { return name == key })
 		// The sequence is read from all the steps it was joined from.
 		seq.Span = plan.Span{Start: start, End: end}
 		stages = append(append(head, seq), rest...)
 		i = at
 	}
 	return stages
+}
+
+// ownKeys reads the steps in front of a transaction that give each event its key
+// per step it fits, as the writer spells them, and gives the steps the fields of
+// their keys. It returns the stages without those two and the column of the key,
+// "" where there is none.
+func ownKeys(stages []plan.Stage, seq *plan.Sequence) ([]plan.Stage, string) {
+	at := len(stages) - 1
+	for at > 0 {
+		if _, ok := stages[at].(*plan.Filter); !ok {
+			break
+		}
+		at--
+	}
+	if at < 1 {
+		return stages, ""
+	}
+	each, ok := stages[at].(*plan.Expand)
+	set, isSet := stages[at-1].(*plan.Extend)
+	if !ok || !isSet || len(set.Sets) != 1 || set.Sets[0].Name != each.Field || !slices.Contains(seq.By, each.Field) {
+		return stages, ""
+	}
+	key := each.Field
+	distinct, ok := set.Sets[0].Value.(*plan.Call)
+	if !ok || distinct.Fn != plan.FnArrayDistinct || len(distinct.Args) != 1 {
+		return stages, ""
+	}
+	all, ok := distinct.Args[0].(*plan.Call)
+	if !ok || all.Fn != plan.FnArrayConcat || len(all.Args) != len(seq.Steps) {
+		return stages, ""
+	}
+	steps := slices.Clone(seq.Steps)
+	for i := range steps {
+		and, ok := steps[i].Cond.(*plan.And)
+		if !ok {
+			return stages, ""
+		}
+		var by []string
+		rest := slices.DeleteFunc(slices.Clone(and.Items), func(e plan.Expr) bool {
+			names := keyTest(e, key)
+			by = append(by, names...)
+			return names != nil
+		})
+		cond := plan.AndOf(rest...)
+		if by == nil || cond == nil {
+			return stages, ""
+		}
+		one, ok := all.Args[i].(*plan.Call)
+		if !ok || one.Fn != plan.FnIf || len(one.Args) != 3 || plan.DumpExpr(one.Args[2]) != "null" ||
+			plan.DumpExpr(plan.Simplify(one.Args[0])) != plan.DumpExpr(plan.Simplify(cond)) || !slices.Equal(keyFields(one.Args[1]), by) {
+			return stages, ""
+		}
+		steps[i].By, steps[i].Cond = by, cond
+	}
+	seq.Steps = steps
+	return append(slices.Clone(stages[:at-1]), stages[at+1:]...), key
+}
+
+// keyTest reads the test of a step for its key: the fields the key is made of.
+func keyTest(e plan.Expr, key string) []string {
+	c, ok := e.(*plan.Cmp)
+	if !ok || c.Op != plan.Eq || !sameField(c.L, key) {
+		return nil
+	}
+	return keyFields(c.R)
+}
+
+// keyFields are the fields of a key as sequenceKey writes it, nil for any other
+// value.
+func keyFields(e plan.Expr) []string {
+	var out []string
+	for i, part := range joined(e, nil) {
+		if i%2 == 1 {
+			if l, ok := part.(*plan.Lit); !ok || l.Kind != plan.String || l.Text != keyMark {
+				return nil
+			}
+			continue
+		}
+		name, ok := fieldName(part)
+		if !ok {
+			return nil
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 // afterSequence reads the steps behind a transaction as those behind a
@@ -110,19 +275,18 @@ func (r *reader) joinedSequences(stages []plan.Stage) []plan.Stage {
 // for pairs, which the writer puts behind every sequence; ok is false for one
 // without that test, and the transaction is then none.
 func (r *reader) afterSequence(stages []plan.Stage, end int, pairs bool) (out []plan.Stage, last int, ok bool) {
+	// A step read in front of steps written before it goes back to where its
+	// text stands.
+	stages = slices.Clone(stages)
+	slices.SortStableFunc(stages, func(a, b plan.Stage) int { return a.Pos().Start - b.Pos().Start })
 	if limits, drop, n := lastEventLimits(stages); n > 0 {
 		out, end, stages = limits, drop, stages[n:]
 	}
 	// counted rows are no transactions any more, and what follows is read as
 	// behind any count; carried steps take what the ones before them leave.
 	counted, carried := false, false
-	stages = slices.Clone(stages)
-	// keep keeps the steps from here on as text. A limit read in front of steps
-	// written before it goes back to where its text stands.
+	// keep keeps a step as text.
 	keep := func(i int) {
-		if !carried {
-			slices.SortStableFunc(stages[i:], func(a, b plan.Stage) int { return a.Pos().Start - b.Pos().Start })
-		}
 		carried = true
 		out = r.kept(out, stages[i])
 	}

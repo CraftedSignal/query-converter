@@ -686,3 +686,436 @@ func TestWriteExpandedOrderPlace(t *testing.T) {
 		t.Errorf("self-check %q, %s\n%s", out.SelfCheck, out.Difference, out.Text)
 	}
 }
+
+// home sends an SPL query to another language and back.
+func home(t *testing.T, mid, q string) translate.Outcome {
+	t.Helper()
+	out := translate.Translate(plan.SPL, mid, q, nil)
+	if out.SelfCheck != "" || out.Text == "" {
+		t.Errorf("%s into %s: self-check %q", q, mid, out.SelfCheck)
+	}
+	return translate.Translate(mid, plan.SPL, out.Text, nil)
+}
+
+// TestWriteOwnStepsHome checks that a step of SPL which another language keeps
+// as text comes home: the text written for it is the one written again once it
+// was read.
+func TestWriteOwnStepsHome(t *testing.T) {
+	for _, mid := range []string{plan.KQL, plan.EQL} {
+		for _, before := range []string{"", "mvexpand m | ", "table h m x | mvexpand m | ", "sort 0 c | mvexpand m | "} {
+			for _, step := range []string{
+				"tail 2", "stats first(m)", "stats first(m) as f by h", "stats list(m) by h", "accum x", "streamstats count", "streamstats sum(x) as x",
+				"streamstats count | tail 2", "accum x | tail 2", "tail 2 | accum x", "eval z=x+1 | where z>3", "rename x as y | table y", "timechart count by h",
+				"stats count by h | where count>3", "unknowncmd z | accum x", "addtotals | accum x",
+			} {
+				q := "index=a a=1 | " + before + step
+				if out := home(t, mid, q); out.SelfCheck != "" || out.Text == "" {
+					t.Errorf("%s through %s: self-check %q", q, mid, out.SelfCheck)
+				}
+			}
+		}
+	}
+	// What comes home is the same query.
+	for q, want := range map[string]string{
+		"index=a a=1 | mvexpand m | tail 2":         "| mvexpand m\n| tail 2",
+		"index=a a=1 | mvexpand m | accum x":        "| mvexpand m\n| accum x",
+		"index=a a=1 | mvexpand m | stats first(m)": "| mvexpand m\n| stats first(m)",
+	} {
+		if out := home(t, plan.EQL, q); !strings.HasSuffix(out.Text, want) {
+			t.Errorf("%s: want %s\n%s", q, want, out.Text)
+		}
+	}
+}
+
+// TestWriteOwnStepsNamed checks that a kept step written in other words is
+// still named beside the result.
+func TestWriteOwnStepsNamed(t *testing.T) {
+	out := home(t, plan.EQL, "index=a a=1 | mvexpand m | streamstats sum(x) as x")
+	named := 0
+	for _, c := range out.Carried {
+		if c.Text == "streamstats sum(x) as x" {
+			named++
+		}
+	}
+	if named != 1 || out.Fidelity == "partial" {
+		t.Errorf("named %d times, %s\n%s", named, out.Fidelity, out.Text)
+	}
+}
+
+// TestWriteSortNotStatedAgain checks a sort by the time that SPL's reader does
+// not state by itself: behind head, whose rows are ordered already, and in
+// front of head 0, which asks for no order.
+func TestWriteSortNotStatedAgain(t *testing.T) {
+	for q, want := range map[string]string{
+		"T | take 7 | sort by TimeGenerated desc | mv-expand m | take 2":                "| head 7\n| sort 0 -_time\n| mvexpand m\n| head 2",
+		"T | sort by TimeGenerated desc | mv-expand m | take 0":                         "| sort 0 -_time\n| mvexpand m\n| head 0",
+		"T | take 7 | sort by TimeGenerated desc | extend n = row_number()":             "| head 7\n| sort 0 -_time\n| streamstats count AS n",
+		"T | sort by TimeGenerated desc | mv-expand m | take 2":                         "INDEX\n| mvexpand m\n| head 2",
+		"T | sort by TimeGenerated desc | extend n = row_number()":                      "INDEX\n| streamstats count AS n",
+		"T | take 0 | sort by TimeGenerated desc | extend n = row_number()":             "| head 0\n| streamstats count AS n",
+		"T | take 7 | where a == 1 | sort by TimeGenerated desc | mv-expand m | take 2": "| sort 0 -_time\n| mvexpand m\n| head 2",
+	} {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || out.Agreement == translate.Differs || !strings.Contains(out.Text, want) {
+			t.Errorf("%s: self-check %q, %s, want %s\n%s", q, out.SelfCheck, out.Difference, want, out.Text)
+		}
+	}
+}
+
+// TestWriteTwoSubsearches checks two tests of one field over the results of two
+// sub-queries. "The subsearch is in square brackets and is run first"; each
+// stays, with its own placeholder.
+// (https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/subsearches/about-subsearches)
+func TestWriteTwoSubsearches(t *testing.T) {
+	for _, op := range []string{"or", "and"} {
+		for _, test := range []string{"has_any", "in", "in~"} {
+			for _, third := range []string{"", " " + op + " RemoteUrl " + test + " ((W | project Domain))", " " + op + " a == 1"} {
+				q := "T | where RemoteUrl " + test + " ((U | project Domain)) " + op + " RemoteUrl " + test + " ((V | project Domain))" + third
+				out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+				if out.SelfCheck != "" || !strings.Contains(out.Text, "[search index=YOUR_INDEX_2 ") || !strings.Contains(out.Text, "[search index=YOUR_INDEX_3 ") {
+					t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+				}
+			}
+		}
+	}
+	// The same sub-query twice is one test.
+	if out := translate.Translate(plan.KQL, plan.SPL, "T | where a in ((U | project b)) or a in ((U | project b))", nil); out.SelfCheck != "" || out.Text == "" {
+		t.Errorf("one sub-query: self-check %q\n%s", out.SelfCheck, out.Text)
+	}
+}
+
+// TestWriteUniqueJoinOrder checks Kusto's default join behind a sort: the
+// deduplication "keeps only the first record" and the join "randomly selected
+// the first key that appears in t1"
+// (https://learn.microsoft.com/en-us/kusto/query/join-innerunique); dedup
+// "retains" "only the first occurring event" in search order
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup).
+func TestWriteUniqueJoinOrder(t *testing.T) {
+	for _, before := range []string{"", "| where a == 1 ", "| mv-expand m ", "| extend z = 1 ", "| take 5 ", "| project h, TimeGenerated "} {
+		for _, key := range []string{"TimeGenerated desc", "TimeGenerated asc", "c desc"} {
+			for _, q := range []string{
+				"T | sort by " + key + " " + before + "| join kind=innerunique U on h", "T " + before + "| sort by " + key + " | join U on h",
+				"T | sort by " + key + " " + before + "| join kind=innerunique (U | mv-expand z) on h | sort by TimeGenerated desc | join V on h",
+			} {
+				out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+				if out.SelfCheck != "" || !strings.Contains(out.Text, "| dedup h\n") {
+					t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+				}
+			}
+		}
+	}
+}
+
+// TestWriteOrderSetAgain checks that a sort behind a step kept as text sets the
+// order anew, and that a reversed order is written as reverse, which "reverses
+// the order of the results".
+func TestWriteOrderSetAgain(t *testing.T) {
+	for _, q := range []string{
+		"index=a | unknowncmd z | sort 0 x | tail 2", "index=a | unknowncmd | sort x | tail", "index=a | unknowncmd | sort 0 x | head 2 | dedup h",
+		"index=a | sort 0 c | reverse | tail 2", "index=a | sort 0 c | where b=1 | reverse | tail 2", "index=a | sort 0 - c, d | reverse | head 2 | dedup h",
+		"index=a | sort 0 c | reverse | table h", "index=a | unknowncmd | sort 0 x | unknowncmd | tail 2", "index=a | reverse | tail 2",
+	} {
+		for _, target := range []string{plan.SPL, plan.KQL} {
+			if out := translate.Translate(plan.SPL, target, q, nil); out.SelfCheck != "" || out.Text == "" {
+				t.Errorf("%s into %s: self-check %q\n%s", q, target, out.SelfCheck, out.Text)
+			}
+		}
+	}
+}
+
+// TestWriteCarriedBehindLimitedSequence checks steps kept as text behind a
+// limit on an EQL sequence.
+func TestWriteCarriedBehindLimitedSequence(t *testing.T) {
+	for _, limit := range []string{"", "| head 3\n", "| tail 3\n", "| head 3\n| tail 2\n"} {
+		for _, kept := range [][]string{{"reverse"}, {"reverse", "head 2"}, {"reverse", "stats count"}, {"stats count", "where x>1"}, {"stats count", "stats count by h"}, {"tail 2"}, {"dedup h", "reverse"}, {"sort 0 x", "tail 2"}} {
+			for _, end := range []string{"", "| head 2\n", "| count\n"} {
+				q := "sequence by h [any where a == 1] [any where a == 2]\n" + limit
+				for _, step := range kept {
+					q += "// NOT TRANSLATED (spl, not-mapped, x): no translation rule for this step yet.\n// > " + step + "\n"
+				}
+				q += end
+				out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+				if out.SelfCheck != "" || !strings.Contains(out.Text, "| transaction h ") {
+					t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+				}
+			}
+		}
+	}
+}
+
+// TestWriteSequenceOwnKeys checks a sequence whose steps name their join keys
+// themselves: "Use the by keyword in a sequence query to only match events that
+// share the same values, even if those values are in different fields. These
+// shared values are called join keys", "a join key must be a non-null field
+// value"
+// (https://www.elastic.co/guide/en/elasticsearch/reference/8.17/eql-syntax.html).
+// transaction groups by fields of one name, so an event gets a row per step it
+// fits, with the key it has there: mvexpand "expands the values of a multivalue
+// field into separate events, one event for each value in the
+// multivalue field"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/mvexpand).
+func TestWriteSequenceOwnKeys(t *testing.T) {
+	for q, want := range map[string]string{
+		`sequence by h with maxspan=30s [any where a == 1] by x [any where a == 2] by y`: `
+| where (a = 1) OR (a = 2)
+| eval sequence_key=mvdedup(mvappend(if(a = 1, x, null()), if(a = 2, y, null())))
+| mvexpand sequence_key
+| search h=* sequence_key=*
+| transaction h sequence_key startswith=eval((a = 1) AND sequence_key=x) endswith=eval((a = 2) AND sequence_key=y) maxspan=30s
+| where eventcount>1`,
+		`sequence [any where a == 1] by p.id [any where a == 2] by p.parent.id | head 3`: `
+| where (a = 1) OR (a = 2)
+| eval sequence_key=mvdedup(mvappend(if(a = 1, 'p.id', null()), if(a = 2, 'p.parent.id', null())))
+| mvexpand sequence_key
+| search sequence_key=*
+| transaction sequence_key startswith=eval((a = 1) AND sequence_key='p.id') endswith=eval((a = 2) AND sequence_key='p.parent.id')
+| where eventcount>1
+| eval sequence_end=_time + duration
+| sort 0 sequence_end
+| head 3
+| fields - sequence_end`,
+		`sequence with maxspan=1m [any where a == 1 and b == 2] by h, x [any where a == 2 or c == 3] by k, y`: `
+| where (a = 1 AND b = 2) OR (a = 2 OR c = 3)
+| eval sequence_key=mvdedup(mvappend(if(a = 1 AND b = 2, h."|".x, null()), if(a = 2 OR c = 3, k."|".y, null())))
+| mvexpand sequence_key
+| search sequence_key=*
+| transaction sequence_key startswith=eval((a = 1 AND b = 2) AND sequence_key=h."|".x) endswith=eval((a = 2 OR c = 3) AND sequence_key=k."|".y) maxspan=1m
+| where eventcount>1`,
+	} {
+		out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.HasSuffix(out.Text, want) || out.Agreement != translate.Same || out.Fidelity != "notes" {
+			t.Errorf("%s: %s, self-check %q, %s\n%s", q, out.Fidelity, out.SelfCheck, out.Difference, out.Text)
+		}
+	}
+}
+
+// TestWriteSequenceMissingEnd checks a last step that must not happen: "events
+// in a timespan-constrained sequence that do not meet a given condition", such
+// as "logon events that are not followed within 5 seconds by a logoff event"
+// (same page). Search lists the latest events first, so streamstats without the
+// current event has seen the later ones. The package writes an OR filter without
+// parentheses around its tests (testdata/write.txt: "where code = 1 OR _time >
+// relative_time(now(), \"-30d\")").
+func TestWriteSequenceMissingEnd(t *testing.T) {
+	for q, want := range map[string]string{
+		`sequence by h with maxspan=5m [any where a == 1] ![any where a == 2]`: ` h=*
+| where a = 1 OR a = 2
+| eval sequence_next=if(a = 2, _time, null())
+| streamstats current=f last(sequence_next) AS sequence_next BY h
+| where a = 1 AND (isnull(sequence_next) OR sequence_next - _time > 300)`,
+		`sequence with maxspan=1m [any where a == 1] ![any where a == 2]`: ` a=1 OR a=2
+| eval sequence_next=if(a = 2, _time, null())
+| streamstats current=f last(sequence_next) AS sequence_next
+| where a = 1 AND (isnull(sequence_next) OR sequence_next - _time > 60)`,
+	} {
+		out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.HasSuffix(out.Text, want) || out.Fidelity != "notes" {
+			t.Errorf("%s: %s, self-check %q\n%s", q, out.Fidelity, out.SelfCheck, out.Text)
+		}
+	}
+}
+
+// TestWriteSample checks "a chronologically unordered series of events" that
+// "share the same value for one or more fields" (same page): one row per key
+// under which each test has an event, as one sample is returned per key. The
+// package writes an OR filter without parentheses around its tests
+// (testdata/write.txt: "where code = 1 OR _time > relative_time(now(), \"-30d\")").
+func TestWriteSample(t *testing.T) {
+	q := `sample by h, i [any where a == 1] [any where a == 2] [any where b == 3]`
+	want := ` h=* i=*
+| where a = 1 OR a = 2 OR b = 3
+| stats count(eval(a = 1)) AS sample_step1, count(eval(a = 2)) AS sample_step2, count(eval(b = 3)) AS sample_step3 BY h i
+| where sample_step1 > 0 AND sample_step2 > 0 AND sample_step3 > 0`
+	out := translate.Translate(plan.EQL, plan.SPL, q, nil)
+	if out.SelfCheck != "" || !strings.HasSuffix(out.Text, want) || out.Fidelity != "notes" {
+		t.Errorf("%s, self-check %q\n%s", out.Fidelity, out.SelfCheck, out.Text)
+	}
+}
+
+// writtenFromKQL checks the last lines of what KQL steps are written as.
+func writtenFromKQL(t *testing.T, cases map[string]string) {
+	t.Helper()
+	for q, want := range cases {
+		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
+		if out.SelfCheck != "" || !strings.HasSuffix(out.Text, want) || out.Fidelity == "partial" {
+			t.Errorf("%s: %s, self-check %q\nwant %s\n%s", q, out.Fidelity, out.SelfCheck, want, out.Text)
+		}
+	}
+}
+
+// TestWriteSubsearchBesideTest checks a subsearch joined by OR with a test the
+// search command cannot say. Only search takes a subsearch
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/search),
+// and only eval and where take a regular expression by match(), so the test is
+// computed first and searched for by its result. The package brackets the OR
+// inside a search with other terms (testdata/write.txt: "where f = \"true\" AND
+// (isnull(f) OR f != \"false\")").
+func TestWriteSubsearchBesideTest(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | where a in ((U | where z == 1 | project b)) or c matches regex "^x.*y$"`: `
+| eval match_value=if(match(c, "^x.*y$"), 1, 0)
+| search [search index=YOUR_INDEX_2 z=1 | table b | rename b AS a] OR match_value=1
+| fields - match_value`,
+		`T | where d == 3 and (a in ((U | project a)) or tolower(c) == d or b == 2)`: `
+| eval match_value=if(lower(c) = d, 1, 0)
+| search d=3 ([search index=YOUR_INDEX_2 | table a] OR match_value=1 OR b=2)
+| fields - match_value`,
+	})
+}
+
+// TestWritePickPerSpan checks arg_max per span of the event time: "returns a row
+// in the table that maximizes the specified expression"
+// (https://learn.microsoft.com/en-us/kusto/query/arg-max-aggregation-function),
+// one per span. bin writes the span to a field of its own by "<field> [AS
+// <newfield>]"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/bin),
+// and the events of a search come latest first, so dedup keeps the latest.
+func TestWritePickPerSpan(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | summarize n = count(), arg_max(TimeGenerated, *) by bin(TimeGenerated, 5m)`: `
+| bin span=5m _time AS time_span
+| eventstats count AS n BY time_span
+| dedup time_span
+| eval _time=time_span
+| fields - time_span`,
+		`T | where isnotempty(a) | summarize arg_max(TimeGenerated, *) by a, bin(TimeGenerated, 15m)`: `
+| bin span=15m _time AS time_span
+| dedup a time_span
+| eval _time=time_span
+| fields - time_span`,
+	})
+}
+
+// TestWriteFullOuterJoin checks "All records from both tables with unmatched
+// cells populated with null"
+// (https://learn.microsoft.com/en-us/kusto/query/join-fullouter). join has
+// "type=(inner | outer | left)", "Use either outer or left to specify a left
+// outer join", so the rows only the right side has are added by append, which "appends the
+// results of a subsearch to the current results".
+func TestWriteFullOuterJoin(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | project a, b | join kind=fullouter (U | project a, c) on a`: `
+| join type=left max=0 a [search index=YOUR_INDEX_2 | table a c]
+| append [search index=YOUR_INDEX_2 | table a c | join type=left a [search index=YOUR_INDEX_1 | table a b | eval matched=1 | table a matched] | where isnull(matched) | fields - matched]`,
+		`T | project a, b | join kind=fullouter (U | project d, c) on $left.a == $right.d`: `
+| join type=left max=0 a [search index=YOUR_INDEX_2 | table d c | eval a=d]
+| append [search index=YOUR_INDEX_2 | table d c | eval a=d | join type=left a [search index=YOUR_INDEX_1 | table a b | eval matched=1 | table a matched] | where isnull(matched) | fields - matched a]`,
+	})
+}
+
+// TestWriteMatchesOfValue checks extract_all over a computed text, with one
+// group chosen by number or name, and one of its matches: "If number of
+// captureGroups is 1: The returned array has a single dimension of matched
+// values", "Named capture groups are allowed as well"
+// (https://learn.microsoft.com/en-us/kusto/query/extract-all-function). rex
+// reads a field, and with max_match=0 "unlimited matches" make "multivalued
+// fields"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/rex).
+func TestWriteMatchesOfValue(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | extend l = extract_all(@"(a)([a-z]+)x", dynamic([2]), tolower(f))`: `
+| eval match_text=lower(f)
+| rex field=match_text max_match=0 "(a)(?<l>[a-z]+)x"
+| fields - match_text`,
+		`T | extend l = tostring(extract_all(@"(a)?(?P<ip>[a-z]+)x", dynamic(["ip"]), f)[0])`: `
+| rex field=f max_match=0 "(a)?(?<matches>[a-z]+)x"
+| eval l=tostring(mvindex(matches, 0))
+| fields - matches`,
+	})
+}
+
+// TestWritePrevInValue checks prev() inside an expression: the value of a column
+// in the row at "the offset to go back in rows. The default is 1"
+// (https://learn.microsoft.com/en-us/kusto/query/prev-function), which
+// streamstats gives with "current=f", "the field value from the previous event",
+// and a window of one. The package writes Kusto's != with null guards
+// (testdata/write.txt: "where f = \"true\" AND (isnull(f) OR f != \"false\")").
+func TestWritePrevInValue(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | sort by a asc nulls last | extend d = iif(prev(b) != b, 0, prev(c, 1))`: `
+| streamstats current=f window=1 last(b) AS prev_b
+| streamstats current=f window=1 last(c) AS prev_c
+| eval d=if(isnull(b) OR isnull(prev_b) OR prev_b != b, 0, prev_c)
+| fields - prev_b prev_c`,
+		`T | sort by a asc nulls last | where b == prev(b, 1)`: `
+| streamstats current=f window=1 last(b) AS prev_b
+| where b = prev_b
+| fields - prev_b`,
+	})
+}
+
+// TestWriteXMLMember checks members of parse_xml, where o.e["#text"] is the text
+// of an element, o.e["@name"] an attribute and o.e.a[0] the first of several
+// (https://learn.microsoft.com/en-us/kusto/query/parse-xml-function). spath()
+// "extracts information from the structured data formats XML and JSON"; "In XML,
+// this same path [product.desc{3}] refers to the third desc child of product",
+// so positions count from one, and an attribute is named "with an @ symbol"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/spath).
+// The spath command takes input, output and path: "spath [input=<field>]
+// [output=<field>] [path=<datapath> | <datapath>]"; "To extract the attribute
+// of the 4th locDesc (ca), use: ... | spath path=vendorProductSet.product.desc.locDesc{4}{@locale}".
+func TestWriteXMLMember(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | extend p = parse_xml(E) | extend s = tostring(p.EventData.Data[4]["#text"])`: `
+| eval p=E
+| eval s=tostring(spath(p, "EventData.Data{5}"))`,
+		`T | extend s = tostring(parse_xml(E).a.b["@Name"])`: `
+| eval s=tostring(spath(E, "a.b{@Name}"))`,
+		`T | extend p = parse_xml(E).Event.EventData.Data | extend s = tostring(p[0])`: `
+| spath input=E path="Event.EventData.Data" output=p
+| eval s=tostring(mvindex(p, 0))`,
+		// The member of a field is written with the spath command, which reads
+		// the XML attribute path back.
+		`T | extend s = parse_xml(E).a.b["@Name"]`: `
+| spath input=E path="a.b{@Name}" output=s`,
+		`T | extend s = parse_xml(E).a["@Name"]`: `
+| spath input=E path="a{@Name}" output=s`,
+		`T | extend s = parse_xml(E).a.b[0]["@Name"]`: `
+| spath input=E path="a.b{1}{@Name}" output=s`,
+	})
+	// An element expanded to rows keeps its attributes only as XML.
+	if out := translate.Translate(plan.KQL, plan.SPL, `T | mv-expand d = parse_xml(E).a.b | extend n = d["@Name"]`, nil); out.Fidelity != "partial" {
+		t.Errorf("%s\n%s", out.Fidelity, out.Text)
+	}
+}
+
+// TestWriteURLMembers checks the members of parse_url: "Scheme, Host, Port,
+// Path, Username, Password, Query Parameters, Fragment"
+// (https://learn.microsoft.com/en-us/kusto/query/parse-url-function), and of
+// parse_path: "Scheme, RootPath, DirectoryPath, DirectoryName, Filename,
+// Extension, AlternateDataStreamName"
+// (https://learn.microsoft.com/en-us/kusto/query/parse-path-function). A member
+// that is not among them has no value.
+func TestWriteURLMembers(t *testing.T) {
+	writtenFromKQL(t, map[string]string{
+		`T | extend q = tostring(parse_url(u).Query)`: `
+| eval q=tostring(null())`,
+		`T | extend q = tostring(parse_path(u).filename)`: `
+| eval q=tostring(null())`,
+		`T | extend q = tostring(parse_url(u).Fragment)`: `
+| eval q=tostring(if(match(u, "^[A-Za-z][A-Za-z0-9+.\\-]*://[^#]*#([\\s\\S]*)"), replace(u, "^[A-Za-z][A-Za-z0-9+.\\-]*://[^#]*#([\\s\\S]*)[\\s\\S]*$", "\\1"), null()))`,
+	})
+}
+
+// TestWriteTermsOfJoinedLists checks has_any over lists put together:
+// array_concat "concatenates many dynamic arrays to a single array"
+// (https://learn.microsoft.com/en-us/kusto/query/array-concat-function), so the
+// test is the one over all their values.
+func TestWriteTermsOfJoinedLists(t *testing.T) {
+	one := translate.Translate(plan.KQL, plan.SPL, `T | where a has_any ("x", "y", "z")`, nil)
+	both := translate.Translate(plan.KQL, plan.SPL, `T | where a has_any (array_concat(dynamic(["x", "y"]), dynamic(["z"])))`, nil)
+	last := func(s string) string { return s[strings.LastIndex(s, "search index"):] }
+	if both.Fidelity == "partial" || both.SelfCheck != "" || last(both.Text) != last(one.Text) {
+		t.Errorf("%s, self-check %q\nwant %s\n%s", both.Fidelity, both.SelfCheck, one.Text, both.Text)
+	}
+}
+
+// TestWriteAntiJoinInAntiJoin checks a leftanti whose right side holds another
+// one: both are written with a mark, and both read back as the anti join.
+func TestWriteAntiJoinInAntiJoin(t *testing.T) {
+	out := translate.Translate(plan.KQL, plan.SPL,
+		`T | join kind=leftanti (U | join kind=leftanti (V | where a == 1) on k | where c == 2) on k`, nil)
+	if out.SelfCheck != "" || out.Agreement != translate.Same || strings.Count(out.Text, "where isnull(matched)") != 2 {
+		t.Errorf("%s, self-check %q, %s\n%s", out.Fidelity, out.SelfCheck, out.Difference, out.Text)
+	}
+}
