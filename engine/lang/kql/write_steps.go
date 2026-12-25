@@ -92,17 +92,51 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 		if c.restores(x) {
 			return c.keptUnion(x, parts), nil
 		}
-		return line("union " + strings.Join(parts, ", "))
+		head := "union"
+		if x.SourceColumn != "" {
+			head += " withsource=" + c.column(x.SourceColumn, x.Span)
+		}
+		if x.AllTables {
+			head += " *"
+		} else {
+			head += " " + strings.Join(parts, ", ")
+		}
+		return line(head)
 	case *plan.Lookup:
 		return c.lookup(x)
 	case *plan.Extract:
 		return c.extract(x)
 	case *plan.Expand:
+		if len(x.Fields) > 0 {
+			names := make([]string, len(x.Fields))
+			for i, name := range x.Fields {
+				names[i] = c.column(name, x.Span)
+			}
+			if c.restores(x) {
+				item := lookItem + c.ordNumber(x)
+				return c.keptOrder(x, []string{"mv-expand with_itemindex=" + item + " " + strings.Join(names, ", ")}, item), nil
+			}
+			return line("mv-expand " + strings.Join(names, ", "))
+		}
 		if c.restores(x) {
 			item := lookItem + c.ordNumber(x)
 			return c.keptOrder(x, []string{"mv-expand with_itemindex=" + item + " " + c.column(x.Field, x.Span)}, item), nil
 		}
 		return line("mv-expand " + c.column(x.Field, x.Span))
+	case *plan.Pivot:
+		return c.pivot(x)
+	case *plan.Totals:
+		return nil, emit.No(plan.NoEquivalent, "totals")
+	case *plan.Transaction:
+		return nil, emit.No(plan.NoEquivalent, "transaction")
+	case *plan.BagUnpack:
+		return c.bagUnpack(x)
+	case *plan.MakeSeries:
+		return c.makeSeries(x)
+	case *plan.MvApply:
+		return c.mvApply(x)
+	case *plan.TopNested:
+		return c.topNested(x)
 	case *plan.Sequence:
 		return c.sequence(x)
 	}
@@ -111,6 +145,144 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 
 func (c *speller) assign(name string, value plan.Expr, span plan.Span) string {
 	return c.column(name, span) + " = " + c.value(value)
+}
+
+// pivot writes evaluate pivot(Split, Aggregation [, GroupByColumns]).
+func (c *speller) pivot(x *plan.Pivot) ([]string, *emit.Cannot) {
+	if len(x.Split) != 1 || len(x.Aggs) != 1 {
+		return nil, emit.No(plan.NotMapped, "pivot")
+	}
+	agg, no := c.agg(x.Aggs[0])
+	if no != nil {
+		return nil, no
+	}
+	if x.Aggs[0].Name != "" && x.Aggs[0].Name != defaultName(agg) {
+		agg = c.column(x.Aggs[0].Name, x.Span) + " = " + agg
+	}
+	if x.Limit != "" {
+		c.w.Note(x.Span, "assumed-definition", "evaluate pivot has no limit option; the limit of %s series is not kept.", x.Limit)
+	}
+	if x.UseNull {
+		c.w.Note(x.Span, "assumed-definition", "evaluate pivot has no usenull option; null values are not a series of their own.")
+	}
+	args := []string{c.key(x.Split[0], x.Span), agg}
+	for _, k := range x.Keys {
+		args = append(args, c.key(k, x.Span))
+	}
+	return line("evaluate pivot(" + strings.Join(args, ", ") + ")")
+}
+
+// bagUnpack writes evaluate bag_unpack(Column [, Prefix]).
+func (c *speller) bagUnpack(x *plan.BagUnpack) ([]string, *emit.Cannot) {
+	args := []string{c.column(x.Column, x.Span)}
+	if x.Prefix != "" {
+		args = append(args, quote(x.Prefix))
+	}
+	return line("evaluate bag_unpack(" + strings.Join(args, ", ") + ")")
+}
+
+// makeSeries writes make-series Aggregation [default=Default] on TimeColumn
+// [from From] [to To] [step Step] [by Keys].
+func (c *speller) makeSeries(x *plan.MakeSeries) ([]string, *emit.Cannot) {
+	if len(x.Aggs) == 0 {
+		return nil, emit.No(plan.NotMapped, "make-series")
+	}
+	aggs := make([]string, len(x.Aggs))
+	for i, a := range x.Aggs {
+		call, no := c.agg(a)
+		if no != nil {
+			return nil, no
+		}
+		if a.Name != "" && a.Name != defaultName(call) {
+			call = c.column(a.Name, x.Span) + " = " + call
+		}
+		aggs[i] = call
+	}
+	text := "make-series " + strings.Join(aggs, ", ")
+	if x.Default != nil {
+		text += " default=" + c.value(x.Default)
+	}
+	text += " on " + c.column(x.TimeColumn, x.Span)
+	if x.From != nil {
+		text += " from " + c.value(x.From)
+	}
+	if x.To != nil {
+		text += " to " + c.value(x.To)
+	}
+	if x.Step != nil {
+		text += " step " + c.value(x.Step)
+	}
+	if len(x.Keys) > 0 {
+		keys := make([]string, len(x.Keys))
+		for i, k := range x.Keys {
+			keys[i] = c.key(k, x.Span)
+		}
+		text += " by " + strings.Join(keys, ", ")
+	}
+	return line(text)
+}
+
+// mvApply writes mv-apply [Name =] Value on (Sub).
+func (c *speller) mvApply(x *plan.MvApply) ([]string, *emit.Cannot) {
+	if x.Sub == nil {
+		return nil, emit.No(plan.NotMapped, "mv-apply")
+	}
+	sub, no := inlinePipeline(x.Sub, c.w)
+	if no != nil {
+		return nil, no
+	}
+	item := c.value(x.Value)
+	if x.Name != "" {
+		item = c.column(x.Name, x.Span) + " = " + item
+	}
+	return line("mv-apply " + item + " on (" + sub + ")")
+}
+
+// topNested writes top-nested levels separated by commas.
+func (c *speller) topNested(x *plan.TopNested) ([]string, *emit.Cannot) {
+	if len(x.Levels) == 0 {
+		return nil, emit.No(plan.NotMapped, "top-nested")
+	}
+	parts := make([]string, len(x.Levels))
+	for i, level := range x.Levels {
+		text := "top-nested"
+		if level.N != "" {
+			text += " " + level.N
+		}
+		text += " of " + strings.Join(level.Of, ", ")
+		if len(level.By) > 0 {
+			aggs, no := c.aggs(&plan.Aggregate{Span: x.Span, Aggs: level.By})
+			if no != nil {
+				return nil, no
+			}
+			text += " by " + strings.Join(aggs, ", ")
+		}
+		if level.WithOthers {
+			text += " with others"
+		}
+		parts[i] = text
+	}
+	return line(strings.Join(parts, ", "))
+}
+
+// inlinePipeline writes the steps of a pipeline that has no source, such as
+// the sub-query of mv-apply.
+func inlinePipeline(p *plan.Pipeline, w *emit.Writer) (string, *emit.Cannot) {
+	if p == nil {
+		return "", emit.No(plan.NotMapped, "sub-query")
+	}
+	if p.Source != nil && p.Source.Kind != plan.SourceNone {
+		return subquery(p, w)
+	}
+	var parts []string
+	for _, group := range plan.Groups(p.Stages) {
+		text, no := writeStep(group, w, false, map[plan.Stage]bool{})
+		if no != nil {
+			return "", no
+		}
+		parts = append(parts, strings.ReplaceAll(text, "\n| ", " | "))
+	}
+	return strings.Join(parts, " | "), nil
 }
 
 // extend writes assignments; where a later value of a sequential step reads an
@@ -348,7 +520,13 @@ func (c *speller) aggs(x *plan.Aggregate) ([]string, *emit.Cannot) {
 		if no != nil {
 			return nil, no
 		}
-		if a.Name != defaultName(call) {
+		if len(a.Names) > 0 {
+			names := make([]string, len(a.Names))
+			for j, name := range a.Names {
+				names[j] = c.column(name, x.Span)
+			}
+			call = "(" + strings.Join(names, ", ") + ") = " + call
+		} else if a.Name != defaultName(call) {
 			call = c.column(a.Name, x.Span) + " = " + call
 		}
 		out[i] = call
@@ -752,6 +930,23 @@ func (c *speller) join(x *plan.Join) ([]string, *emit.Cannot) {
 }
 
 func (c *speller) lookup(x *plan.Lookup) ([]string, *emit.Cannot) {
+	if x.Cidr {
+		if len(x.Keys) != 1 || x.Out != nil {
+			return nil, emit.No(plan.NotMapped, "lookup")
+		}
+		var table string
+		if x.Right != nil {
+			var no *emit.Cannot
+			if table, no = subquery(x.Right, c.w); no != nil {
+				return nil, no
+			}
+		} else if x.Table != "" {
+			table = columnName(x.Table)
+		} else {
+			return nil, emit.No(plan.NotMapped, "lookup")
+		}
+		return line("evaluate ipv4_lookup(" + table + ", " + c.column(x.Keys[0].Left, x.Span) + ", " + c.column(x.Keys[0].Right, x.Span) + ", return_unmatched=true)")
+	}
 	if isProfile(x) {
 		return line("invoke " + fileProfile + "(" + c.column(x.Keys[0].Left, x.Span) + ")")
 	}

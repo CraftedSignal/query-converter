@@ -242,7 +242,16 @@ func (c *speller) keptUnion(x *plan.Union, parts []string) []string {
 	if numbers {
 		keys, gone = keys+", "+row+" asc", gone+", "+row
 	}
-	return []string{first, "union " + strings.Join(parts, ", "), "sort by " + keys, "project-away " + gone}
+	head := "union"
+	if x.SourceColumn != "" {
+		head += " withsource=" + c.column(x.SourceColumn, x.Span)
+	}
+	if x.AllTables {
+		head += " *"
+	} else {
+		head += " " + strings.Join(parts, ", ")
+	}
+	return []string{first, head, "sort by " + keys, "project-away " + gone}
 }
 
 // statesOrder reports whether the rows of p leave it in an order it states.
@@ -440,7 +449,7 @@ func (p *parser) namesOutside(on plan.Span) map[string]bool {
 // runs on a whole pipeline, when the steps before each join are read.
 func (p *parser) clashingCopies(pipeline *plan.Pipeline) {
 	made := map[string]bool{}
-	p.sourceColumns(pipeline.Source, made, 0)
+	p.r.sourceColumns(pipeline.Source, made, 0)
 	for _, st := range pipeline.Stages {
 		if x, ok := st.(*plan.Join); ok && x.Right != nil {
 			right := map[string]bool{}
@@ -452,9 +461,9 @@ func (p *parser) clashingCopies(pipeline *plan.Pipeline) {
 				}
 				kept = append(kept, step)
 			}
-			p.sourceColumns(x.Right.Source, right, 0)
+			p.r.sourceColumns(x.Right.Source, right, 0)
 			for _, step := range kept {
-				p.leftColumns(step, right, 0)
+				p.r.leftColumns(step, right, 0, nil)
 			}
 			for _, step := range stated {
 				name := step.(*plan.Extend).Sets[0].Name
@@ -467,21 +476,24 @@ func (p *parser) clashingCopies(pipeline *plan.Pipeline) {
 			}
 			x.Right.Stages = kept
 		}
-		p.leftColumns(st, made, 0)
+		p.r.leftColumns(st, made, 0, nil)
 	}
 }
 
 // leftColumns is stepColumns for a step on the way to the left side of a
-// join: a column it reads is there.
-func (p *parser) leftColumns(st plan.Stage, made map[string]bool, depth int) {
+// join: a column it reads is there. skip leaves out names that are not
+// columns of this query, such as the parameters of a function body.
+func (r *reader) leftColumns(st plan.Stage, made map[string]bool, depth int, skip map[string]bool) {
 	reads := plan.StageReads(st)
 	for _, e := range plan.StageExprs(st) {
 		reads = append(reads, plan.Reads(e)...)
 	}
 	for _, name := range reads {
-		made[name] = true
+		if !skip[name] {
+			made[name] = true
+		}
 	}
-	p.stepColumns(st, made, depth)
+	r.stepColumns(st, made, depth)
 }
 
 // assignedNames gives the names that text kept as it is gives to columns:
@@ -489,21 +501,121 @@ func (p *parser) leftColumns(st plan.Stage, made map[string]bool, depth int) {
 func assignedNames(text string) []string {
 	var names []string
 	toks := lexChunk(text, 0).toks
+	// Inside the brackets of a plugin or a function "=" gives a parameter its
+	// value, not a column its name.
+	call := len(toks) > 0 && (toks[0].text == "evaluate" || toks[0].text == "invoke")
+	depth := 0
 	for i := 1; i < len(toks); i++ {
 		switch {
+		case toks[i].text == "(":
+			depth++
+		case toks[i].text == ")":
+			depth--
 		case toks[i-1].text == "range":
 			names = append(names, toks[i].text)
-		case toks[i].text == "=" || toks[i].text == ":":
-			names = append(names, toks[i-1].text)
+		case toks[i].text == ":" || toks[i].text == "=" && (!call || depth == 0):
+			if toks[i].text == "=" && toks[i-1].text == ")" {
+				names = append(names, tupleNames(toks, i-1)...)
+			} else {
+				names = append(names, toks[i-1].text)
+			}
 		}
 	}
 	return names
 }
 
+// tupleNames gives the names in "(A, d)" before an "=", including nested
+// tuples.
+func tupleNames(toks []token, close int) []string {
+	depth, open := 0, -1
+	for j := close; j >= 0; j-- {
+		switch toks[j].text {
+		case ")":
+			depth++
+		case "(":
+			depth--
+			if depth == 0 {
+				open = j
+			}
+		}
+		if open >= 0 {
+			break
+		}
+	}
+	if open < 0 {
+		return nil
+	}
+	return tuplePartNames(toks[open+1 : close])
+}
+
+// tuplePartNames gives the names of the comma-separated parts of a tuple.
+func tuplePartNames(toks []token) []string {
+	var out []string
+	d, start := 0, 0
+	for j := 0; j <= len(toks); j++ {
+		if j < len(toks) {
+			switch toks[j].text {
+			case "(", "{":
+				d++
+			case ")", "}":
+				d--
+			}
+		}
+		if j == len(toks) || d == 0 && toks[j].text == "," {
+			out = append(out, tupleName(toks[start:j])...)
+			start = j + 1
+		}
+	}
+	return out
+}
+
+// tupleName gives the names of one part of a tuple: "A", "['A']" or a nested
+// tuple "(A, d)".
+func tupleName(part []token) []string {
+	if len(part) == 0 {
+		return nil
+	}
+	if part[0].text == "(" && part[len(part)-1].text == ")" {
+		return tuplePartNames(part[1 : len(part)-1])
+	}
+	if part[0].kind == tIdent {
+		return []string{part[0].text}
+	}
+	if len(part) >= 3 && part[0].text == "[" && part[1].kind == tString && part[2].text == "]" {
+		return []string{part[1].text}
+	}
+	return nil
+}
+
+// globMatch reports whether name matches a pattern with "*" wildcards.
+func globMatch(pattern, name string) bool {
+	parts := strings.Split(pattern, "*")
+	if len(parts) == 1 {
+		return pattern == name
+	}
+	if !strings.HasPrefix(name, parts[0]) {
+		return false
+	}
+	name = name[len(parts[0]):]
+	last := parts[len(parts)-1]
+	if !strings.HasSuffix(name, last) {
+		return false
+	}
+	name = name[:len(name)-len(last)]
+	for _, part := range parts[1 : len(parts)-1] {
+		idx := strings.Index(name, part)
+		if idx < 0 {
+			return false
+		}
+		name = name[idx+len(part):]
+	}
+	return true
+}
+
 // sourceColumns adds the columns the source of a pipeline is known to have:
 // those of rows written in the query, of the table a let binds, or of the
 // inputs of a union.
-func (p *parser) sourceColumns(source *plan.Source, made map[string]bool, depth int) {
+func (r *reader) sourceColumns(source *plan.Source, made map[string]bool, depth int) {
 	if source == nil || depth >= maxTableDepth {
 		return
 	}
@@ -519,31 +631,43 @@ func (p *parser) sourceColumns(source *plan.Source, made map[string]bool, depth 
 		}
 		return
 	}
-	inputs := slices.Clone(source.Sub)
-	for _, name := range source.Names {
-		if let := p.r.lets[name]; let != nil && let.Table != nil {
-			inputs = append(inputs, let.Table)
-		}
+	for _, input := range source.Sub {
+		r.addColumns(input, made, depth+1, nil)
 	}
-	for _, input := range inputs {
-		p.addColumns(input, made, depth+1)
+	for _, name := range source.Names {
+		if let := r.lets[name]; let != nil && let.Table != nil {
+			r.addColumns(let.Table, made, depth+1, paramNames(let))
+		}
 	}
 }
 
+// paramNames gives the names of the parameters of a function binding.
+func paramNames(let *plan.Let) map[string]bool {
+	if len(let.Params) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, param := range let.Params {
+		out[param.Name] = true
+	}
+	return out
+}
+
 // addColumns adds the columns another pipeline is known to make to those
-// there are.
-func (p *parser) addColumns(pipeline *plan.Pipeline, made map[string]bool, depth int) {
+// there are. skip leaves out names that are not columns of this query, such as
+// the parameters of a function body.
+func (r *reader) addColumns(pipeline *plan.Pipeline, made map[string]bool, depth int, skip map[string]bool) {
 	own := map[string]bool{}
-	p.sourceColumns(pipeline.Source, own, depth)
+	r.sourceColumns(pipeline.Source, own, depth)
 	for _, st := range pipeline.Stages {
-		p.leftColumns(st, own, depth)
+		r.leftColumns(st, own, depth, skip)
 	}
 	maps.Copy(made, own)
 }
 
 // stepColumns changes made, the columns known to be there before st, into
 // those known to be there behind it.
-func (p *parser) stepColumns(st plan.Stage, made map[string]bool, depth int) {
+func (r *reader) stepColumns(st plan.Stage, made map[string]bool, depth int) {
 	add := func(names ...string) {
 		for _, name := range names {
 			made[name] = true
@@ -555,16 +679,40 @@ func (p *parser) stepColumns(st plan.Stage, made map[string]bool, depth int) {
 			add(set.Name)
 		}
 	case *plan.Project:
-		if x.Mode == plan.Keep {
+		switch x.Mode {
+		case plan.Keep:
+			kept := map[string]bool{}
+			for _, col := range x.Cols {
+				if col.Glob {
+					for name := range made {
+						if globMatch(col.Name, name) {
+							kept[name] = true
+						}
+					}
+				} else {
+					kept[col.Name] = true
+				}
+			}
 			clear(made)
-		}
-		for _, col := range x.Cols {
-			switch from, renamed := col.From.(*plan.Field); {
-			case col.Glob:
-			case x.Mode == plan.Drop:
-				delete(made, col.Name)
-			default:
-				if x.Mode == plan.Rename && renamed {
+			maps.Copy(made, kept)
+		case plan.Drop:
+			for _, col := range x.Cols {
+				if col.Glob {
+					for name := range made {
+						if globMatch(col.Name, name) {
+							delete(made, name)
+						}
+					}
+				} else {
+					delete(made, col.Name)
+				}
+			}
+		default:
+			for _, col := range x.Cols {
+				if col.Glob {
+					continue
+				}
+				if from, renamed := col.From.(*plan.Field); x.Mode == plan.Rename && renamed {
 					delete(made, from.Name)
 				}
 				add(col.Name)
@@ -579,6 +727,7 @@ func (p *parser) stepColumns(st plan.Stage, made map[string]bool, depth int) {
 		}
 		for _, agg := range x.Aggs {
 			add(agg.Name)
+			add(agg.Names...)
 		}
 	case *plan.Extract:
 		add(x.Names...)
@@ -589,7 +738,7 @@ func (p *parser) stepColumns(st plan.Stage, made map[string]bool, depth int) {
 			add(col.Name)
 		}
 		if x.Out == nil && x.Right != nil {
-			p.addColumns(x.Right, made, depth)
+			r.addColumns(x.Right, made, depth, nil)
 		}
 	case *plan.Opaque:
 		add(assignedNames(x.Text)...)
@@ -608,11 +757,11 @@ func (p *parser) stepColumns(st plan.Stage, made map[string]bool, depth int) {
 			clear(made)
 		}
 		if x.Right != nil {
-			p.addColumns(x.Right, made, depth)
+			r.addColumns(x.Right, made, depth, nil)
 		}
 	case *plan.Union:
 		for _, branch := range x.Branches {
-			p.addColumns(branch, made, depth)
+			r.addColumns(branch, made, depth, nil)
 		}
 	}
 }

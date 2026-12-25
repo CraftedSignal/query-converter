@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -165,11 +166,17 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	case "lookup":
 		return one(p.lookup(span))
 	case "union":
-		return one(&plan.Union{Span: span, Branches: p.union(true)})
+		return one(p.unionStage(span, true))
 	case "mv-expand", "mvexpand":
 		return p.expand(span)
 	case "mv-apply":
-		return p.apply(span)
+		return p.mvApply(span)
+	case "evaluate":
+		return p.evaluate(span)
+	case "make-series":
+		return one(p.makeSeries(span))
+	case "top-nested":
+		return one(p.topNested(span))
 	case "partition":
 		return one(p.partition(span))
 	case "parse", "parse-where":
@@ -389,6 +396,10 @@ func (p *parser) extend(span plan.Span) []plan.Stage {
 	var sets []plan.Assign
 	unnamed := 0
 	for _, item := range p.items() {
+		if item.is("(") && item.match[item.pos]+1 < item.end && item.toks[item.match[item.pos]+1].text == "=" {
+			sets = append(sets, p.tupleExtend(item, span)...)
+			continue
+		}
 		name, value, _, at := item.assignment(&unnamed)
 		sets = append(sets, plan.Assign{Span: at, Name: name, Value: value})
 	}
@@ -506,6 +517,10 @@ func (p *parser) summarize(span plan.Span) []plan.Stage {
 	var drop []plan.Col
 	columns := 0 // unnamed expressions, which Kusto calls Column1, Column2, …
 	for _, item := range items {
+		if item.is("(") && item.match[item.pos]+1 < item.end && item.toks[item.match[item.pos]+1].text == "=" {
+			out.Aggs = append(out.Aggs, p.tupleAggregate(item)...)
+			continue
+		}
 		if aggs, set, temps, ok := item.wrapped(out.Keys, &columns); ok {
 			out.Aggs = append(out.Aggs, aggs...)
 			after = append(after, set)
@@ -541,6 +556,84 @@ func (p *parser) distinct(span plan.Span) plan.Stage {
 		out.Keys = append(out.Keys, item.groupKey(&unnamed))
 	}
 	return out
+}
+
+// distinctAll reads "distinct *" behind steps that say which columns there
+// are, as a distinct of those columns. It returns nil for any other step.
+func (p *parser) distinctAll(before []plan.Stage) plan.Stage {
+	if p.end-p.pos != 2 || p.toks[p.pos].text != "distinct" || p.toks[p.pos+1].text != "*" {
+		return nil
+	}
+	cols := columnsBehind(before)
+	if cols == nil {
+		return nil
+	}
+	span := p.span(p.pos, p.end)
+	out := &plan.Aggregate{Span: span, KeepMissing: true}
+	for _, name := range cols {
+		out.Keys = append(out.Keys, plan.Key{Span: span, Name: name})
+	}
+	return out
+}
+
+// columnPreserving are the commands that change rows or the display, not the
+// columns: a step kept as text among them leaves the columns as they were.
+var columnPreserving = words("where filter sort order take limit top search render serialize assert-schema sample")
+
+// columnsBehind lists the columns behind these steps: those of the last
+// "project" and what later steps add. It returns nil where that is not said.
+func columnsBehind(stages []plan.Stage) []string {
+	for i := len(stages) - 1; i >= 0; i-- {
+		project, ok := stages[i].(*plan.Project)
+		if !ok || project.Mode != plan.Keep {
+			continue
+		}
+		var cols []string
+		add := func(name string) {
+			if !slices.Contains(cols, name) {
+				cols = append(cols, name)
+			}
+		}
+		for _, col := range project.Cols {
+			if col.Glob {
+				return nil
+			}
+			add(col.Name)
+		}
+		for j, later := range stages[i+1:] {
+			switch s := later.(type) {
+			case *plan.Extend:
+				for _, set := range s.Sets {
+					add(set.Name)
+				}
+			case *plan.Filter, *plan.Sort, *plan.Limit, *plan.Top, *plan.Unsorted:
+			case *plan.Opaque:
+				// A step written back as a comment stands between the project
+				// and the distinct in the plan only: the read-back has none.
+				// Only a step that changes no column can stand there: an
+				// unreadable extend, project or summarize changes the columns.
+				switch s.Reason {
+				case plan.TimeRange, plan.Display, plan.NoEffect:
+					continue
+				case plan.Unreadable, plan.NotMapped:
+					if columnPreserving[s.What] {
+						continue
+					}
+				}
+				// project-smart keeps the columns the rest of the query uses;
+				// distinct * uses all of them, so as the last step it keeps
+				// every column.
+				if s.Reason == plan.Unreadable && s.What == "" && strings.HasPrefix(s.Text, "project-smart") && j == len(stages)-i-2 {
+					continue
+				}
+				return nil
+			default:
+				return nil
+			}
+		}
+		return cols
+	}
+	return nil
 }
 
 var joinKinds = map[string]plan.JoinKind{
@@ -661,60 +754,91 @@ func (p *parser) expand(span plan.Span) []plan.Stage {
 	if len(p.options()) > 0 {
 		p.notMapped()
 	}
-	if p.find(p.pos, p.end, ",", "limit") < p.end {
-		p.notMapped() // several columns expand in step, a row limit
+	if p.find(p.pos, p.end, "limit") < p.end {
+		p.notMapped() // a row limit
 	}
-	to := p.find(p.pos, p.end, "to")
-	item := p.sub(p.pos, to)
-	at := item.pos
-	name, named := item.alias()
+	parts := p.split(p.pos, p.end, ",")
+	var names []string
+	var before, after []plan.Stage
+	for _, part := range parts {
+		if part[0] >= part[1] {
+			p.notMapped()
+		}
+		item := p.sub(part[0], part[1])
+		name, b, a, ok := p.expandItem(item, span)
+		if !ok {
+			p.notMapped()
+		}
+		names = append(names, name)
+		before = append(before, b...)
+		after = append(after, a...)
+	}
+	p.pos = p.end
+	if len(names) == 1 {
+		out := append(before, &plan.Expand{Span: span, Field: names[0]})
+		return append(out, after...)
+	}
+	out := append(before, &plan.Expand{Span: span, Fields: names})
+	return append(out, after...)
+}
+
+// expandItem reads one item of mv-expand: [Name =] ArrayExpression [to typeof(type)].
+func (p *parser) expandItem(item *parser, span plan.Span) (name string, before, after []plan.Stage, ok bool) {
+	to := item.find(item.pos, item.end, "to")
+	exprPart := item.sub(item.pos, to)
+	at := exprPart.pos
+	name, named := exprPart.alias()
 	if named {
-		at = item.pos
+		at = exprPart.pos
 	}
-	value := item.expr().value()
-	if !item.done() {
-		item.fail()
+	value := exprPart.expr().value()
+	if !exprPart.done() {
+		exprPart.fail()
 	}
-	var out []plan.Stage
 	f, plain := value.(*plan.Field)
 	switch {
 	case plain && !named:
 		name = f.Name
-		if !item.quoted(at) && strings.Contains(name, ".") {
+		if !exprPart.quoted(at) && strings.Contains(name, ".") {
 			name = strings.ReplaceAll(name, ".", "_")
-			out = append(out, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
+			before = append(before, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
 		}
 	case plain && f.Name == name:
 	case named:
-		out = append(out, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
+		before = append(before, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
+	case dottedPath(item.text(at, exprPart.pos)):
+		// A member of a column that is a value of its own by now, one expanded
+		// before: named as a member of a column of the source is.
+		name = strings.ReplaceAll(item.text(at, exprPart.pos), ".", "_")
+		before = append(before, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
 	default:
 		// A conversion of a column, left unnamed, keeps the column's name.
 		call, ok := value.(*plan.Call)
 		if !ok || call.Fn != plan.FnParseJSON || len(call.Args) != 1 {
-			p.notMapped()
+			return "", nil, nil, false
 		}
 		column, ok := call.Args[0].(*plan.Field)
 		if !ok || strings.Contains(column.Name, ".") {
-			p.notMapped()
+			return "", nil, nil, false
 		}
 		name = column.Name
-		out = append(out, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
+		before = append(before, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: value}}})
 	}
-	out = append(out, &plan.Expand{Span: span, Field: name})
-	p.pos = to
-	if p.accept("to") {
-		p.expect("typeof")
-		inner := p.group()
+	if to < item.end {
+		rest := item.sub(to, item.end)
+		rest.expect("to")
+		rest.expect("typeof")
+		inner := rest.group()
 		fn, ok := conversions[inner.next().text]
-		if !ok || !inner.done() {
-			p.notMapped()
+		if !ok || !inner.done() || !rest.done() {
+			return "", nil, nil, false
 		}
 		if fn != "" {
 			call := &plan.Call{Fn: fn, Native: "typeof", Lang: plan.KQL, Args: []plan.Expr{plan.F(name)}}
-			out = append(out, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: call}}})
+			after = append(after, &plan.Extend{Span: span, Sets: []plan.Assign{{Name: name, Value: call}}})
 		}
 	}
-	return out
+	return name, before, after, true
 }
 
 // searchStep reads the predicate of search as a filter.

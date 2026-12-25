@@ -416,6 +416,19 @@ func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
 			return plan.Known(&plan.InQuery{Span: p.since(start), X: x, Sub: sub, CI: true, Kind: plan.Term})
 		}
 	}
+	// A table beside other values is asked for its terms as one alone is.
+	tables := map[string]*plan.Pipeline{}
+	if !literal && op == "has_any" && !inner.subquery() {
+		for _, part := range inner.split(inner.pos, inner.end, ",") {
+			item := inner.sub(part[0], part[1])
+			if item.boundTable() {
+				name := item.peek().text
+				if sub := item.termTable(); sub != nil {
+					tables[name] = sub
+				}
+			}
+		}
+	}
 	if literal {
 		// The rows of a literal table are the list.
 	} else if inner.subquery() {
@@ -435,7 +448,9 @@ func (p *parser) hasList(start int, x plan.Expr, op string) plan.Truth {
 	span := p.since(start)
 	truths := make([]plan.Truth, len(items))
 	for i, item := range items {
-		if _, ok := item.(*plan.Lit); ok {
+		if f, ok := item.(*plan.Field); ok && tables[f.Name] != nil {
+			truths[i] = plan.Known(&plan.InQuery{Span: span, X: x, Sub: tables[f.Name], CI: true, Kind: plan.Term})
+		} else if _, ok := item.(*plan.Lit); ok {
 			truths[i] = plan.Known(&plan.Match{Span: span, Kind: plan.Term, X: subject(x), Pattern: item, CI: true})
 		} else {
 			truths[i] = plan.Known(&plan.Call{Span: span, Fn: fn, Native: op, Lang: plan.KQL, Args: []plan.Expr{x, item}})

@@ -29,6 +29,10 @@ func (r *reader) define(stages []plan.Stage) {
 		for _, name := range names {
 			r.made[name] = true
 		}
+		// The names a step makes, and those it drops or renames away: a
+		// grouping and a keep list say which columns there are, which
+		// plan.Defines does not.
+		r.stepColumns(st, r.made, 0)
 	}
 }
 
@@ -54,6 +58,9 @@ func (r *reader) defineSource(s *plan.Source, depth int) {
 		r.madeAll = r.madeAll || under.all
 		maps.Copy(r.made, under.names)
 	}
+	// The columns the source itself has: rows written in the query, a table
+	// kept as text, a binding, the inputs of a union.
+	r.sourceColumns(s, r.made, 0)
 	if s.Kind != plan.SourceLet || len(s.Names) != 1 {
 		return
 	}

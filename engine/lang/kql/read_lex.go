@@ -1,6 +1,7 @@
 package kql
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -197,6 +198,97 @@ func (l *lexer) skip() (newline, blank bool) {
 	return newline, blank
 }
 
+// ruleKey matches a line of a rule file, "name: value" from the first column
+// on: no step of a query starts so.
+var ruleKey = regexp.MustCompile(`^(?:version|kind|suppression(?:Duration|Enabled)|queryFrequency|queryPeriod|triggerOperator|triggerThreshold|severity|status|tactics|techniques|entityMappings):(?:[ \t\r\n]|$)`)
+
+// typedName matches "name: type", a column of parse written from the first
+// column on. The type may be on the next line, and the aliases of the scalar
+// types are types too (learn.microsoft.com/kusto/query/scalar-data-types).
+var typedName = regexp.MustCompile(`^\w+:[ \t\r\n]*(?:bool|boolean|datetime|date|decimal|dynamic|guid|uuid|uniqueid|int|long|real|double|string|timespan|time)\b`)
+
+// searchNeedsPredicate reports whether the last step is a search whose
+// predicate has not started yet: its options and table list are read, and
+// nothing follows them. The predicate may be on the next line.
+func (l *lexer) searchNeedsPredicate() bool {
+	toks := l.out.toks
+	start, depth := 0, 0
+	for i, t := range toks {
+		switch t.text {
+		case "(", "[", "{":
+			depth++
+		case ")", "]", "}":
+			if depth > 0 {
+				depth--
+			}
+		case "|", ";":
+			if depth == 0 {
+				start = i + 1
+			}
+		}
+	}
+	if start >= len(toks) || toks[start].kind != tIdent {
+		return false
+	}
+	if toks[start].text == "let" {
+		// "let name = search …": the last step is the binding's search.
+		i := start + 1
+		if i < len(toks) && toks[i].text == "[" {
+			i++
+			if i < len(toks) && toks[i].kind == tString {
+				i++
+			}
+			if i < len(toks) && toks[i].text == "]" {
+				i++
+			}
+		} else if i < len(toks) && toks[i].kind == tIdent {
+			i++
+		}
+		if i >= len(toks) || toks[i].text != "=" {
+			return false
+		}
+		start = i + 1
+	}
+	if start >= len(toks) || toks[start].kind != tIdent || toks[start].text != "search" {
+		return false
+	}
+	i := start + 1
+	// Options are name=value, possibly dotted, comma separated.
+	for i < len(toks) && toks[i].kind == tIdent {
+		j := i + 1
+		for j+1 < len(toks) && toks[j].text == "." && toks[j+1].kind == tIdent {
+			j += 2
+		}
+		if j >= len(toks) || toks[j].text != "=" {
+			break
+		}
+		i = j + 1
+		if i < len(toks) {
+			i++
+		}
+		if i < len(toks) && toks[i].text == "," {
+			i++
+		}
+	}
+	if i < len(toks) && toks[i].text == "in" {
+		i++
+		if i < len(toks) && toks[i].text == "(" {
+			d := 1
+			i++
+			for i < len(toks) && d > 0 {
+				switch toks[i].text {
+				case "(":
+					d++
+				case ")":
+					d--
+				}
+				i++
+			}
+		}
+	}
+	return i >= len(toks)
+}
+
 // ends reports whether the query stops before the line that starts here.
 func (l *lexer) ends(blank bool) bool {
 	rest := l.text[l.i:]
@@ -206,7 +298,10 @@ func (l *lexer) ends(blank bool) bool {
 	if l.expectsOperand() {
 		return false
 	}
-	if isFence(rest) {
+	if l.searchNeedsPredicate() {
+		return false
+	}
+	if isFence(rest) || (l.i == 0 || l.text[l.i-1] == '\n') && ruleKey.MatchString(rest) && !typedName.MatchString(rest) {
 		return true
 	}
 	if !blank || l.statement == "let" || l.newStmt && (l.statement == "set" || l.statement == "declare") {
@@ -272,6 +367,12 @@ func expectsOperand(toks []token, text string) bool {
 			}
 			if prev.end == last.start {
 				return false // a name pattern such as h*
+			}
+			// The "*" of union is the wildcard of every table, not a product.
+			for _, t := range toks[:n-1] {
+				if t.text == "union" {
+					return false
+				}
 			}
 			return prev.kind == tIdent && !operandWords[prev.text] && prev.text != "find"
 		}

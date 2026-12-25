@@ -87,6 +87,14 @@ func (p *parser) binding(let *plan.Let) {
 			if body.find(body.pos, end, ";") < end {
 				p.notMapped() // statements inside a function
 			}
+			// The parameters hide bindings of the same name outside the body.
+			names := map[string]string{}
+			for _, param := range let.Params {
+				names[param.Name] = param.Type
+			}
+			old := p.r.params
+			p.r.params = names
+			defer func() { p.r.params = old }()
 			p.value(let, body.sub(body.pos, end))
 			return
 		}
@@ -247,11 +255,16 @@ func (p *parser) pipeline() *plan.Pipeline {
 			i += n - 1
 			continue
 		}
+		if stage := seg.distinctAll(out.Stages); stage != nil {
+			out.Stages = append(out.Stages, stage)
+			p.r.define([]plan.Stage{stage})
+			continue
+		}
 		stages := seg.step()
 		out.Stages = append(out.Stages, stages...)
 		p.r.define(stages)
 	}
-	out.Stages = p.ended(p.dedups(p.partitioned(perRow(out.Stages))))
+	out.Stages = p.ended(p.partitioned(p.dedups(perRow(out.Stages))))
 	p.clashingCopies(out)
 	p.pos = p.end
 	return out
@@ -306,6 +319,14 @@ func (p *parser) source() (*plan.Source, []plan.Stage) {
 	start, span := p.pos, p.span(p.pos, p.end)
 	if source, stages, ok := p.searchSource(); ok {
 		return source, stages
+	}
+	if p.peek().kind == tIdent && p.peek().text == "union" {
+		p.pos++
+		u := p.unionStage(span, false)
+		if u.SourceColumn != "" || u.AllTables {
+			return &plan.Source{Span: span, Kind: plan.SourceNone}, []plan.Stage{u}
+		}
+		return &plan.Source{Span: span, Kind: plan.SourceUnion, Sub: u.Branches}, nil
 	}
 	var out *plan.Source
 	reason := try(func() {
@@ -399,8 +420,8 @@ func (p *parser) table() *plan.Source {
 		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: []*plan.Pipeline{sub}}
 	case first.kind == tIdent && first.text == "union":
 		p.pos++
-		branches := p.union(false)
-		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: branches}
+		u := p.unionStage(p.since(start), false)
+		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: u.Branches}
 	case first.kind == tIdent && rowSources[first.text] && p.r.lets[first.text] == nil && (first.text != "range" || p.peekAt(1).kind == tIdent):
 		if out := p.rows(); out != nil {
 			return out
@@ -443,8 +464,11 @@ func (p *parser) table() *plan.Source {
 	}
 	span := p.since(start)
 	out := &plan.Source{Span: span, Kind: plan.SourceNamed, Names: []string{name}}
-	switch bound := p.r.lets[name]; {
-	case bound != nil:
+	switch {
+	case tabularType(p.r.params[name]):
+		// A tabular parameter is the table of its schema, not the outer let
+		// of the same name.
+	case p.r.lets[name] != nil:
 		out.Kind = plan.SourceLet
 	case placeholder.MatchString(name) && !quoted:
 		return &plan.Source{Span: span, Kind: plan.SourceNone}
@@ -600,8 +624,8 @@ func (p *parser) hints(opts map[string]string, at plan.Span, known ...string) {
 	}
 }
 
-// union reads the options and operands of union.
-func (p *parser) union(piped bool) []*plan.Pipeline {
+// unionStage reads the options and operands of union.
+func (p *parser) unionStage(span plan.Span, piped bool) *plan.Union {
 	at := p.span(p.pos-1, p.end)
 	opts := p.options()
 	if kind, ok := opts["kind"]; ok && kind != "outer" {
@@ -610,46 +634,34 @@ func (p *parser) union(piped bool) []*plan.Pipeline {
 	if fuzzy, ok := opts["isfuzzy"]; ok && fuzzy == "true" {
 		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(at, "assumed-definition", "union isfuzzy=true only tolerates missing tables; the plan reads all the tables named."))
 	}
-	// withsource names a column that holds the table each row comes from. A
-	// plan can say that only when every operand is a table named here.
 	column := opts["withsource"] + opts["with_source"]
-	if column != "" && piped {
-		p.notMapped()
-	}
 	p.hints(opts, at, "kind", "isfuzzy", "withsource", "with_source")
 	if p.done() {
 		p.fail()
 	}
-	var out []*plan.Pipeline
+	out := &plan.Union{Span: span, SourceColumn: column}
 	for _, part := range p.split(p.pos, p.end, ",") {
 		item := p.sub(part[0], part[1])
 		if item.done() {
 			p.fail()
 		}
+		if item.peek().text == "*" && item.pos+1 == item.end {
+			out.AllTables = true
+			continue
+		}
 		if item.peek().text == "(" && item.match[item.pos] == item.end-1 {
-			if column != "" {
-				p.notMapped()
-			}
 			item = item.group()
 			if item.done() {
 				p.fail()
 			}
-			out = append(out, item.pipeline())
+			out.Branches = append(out.Branches, item.pipeline())
 			continue
 		}
 		source := item.table()
 		if !item.done() {
 			item.fail()
 		}
-		branch := &plan.Pipeline{Span: source.Span, Source: source}
-		if column != "" {
-			if source.Kind != plan.SourceNamed || len(source.Names) != 1 || strings.Contains(source.Names[0], "*") {
-				p.notMapped()
-			}
-			table := &plan.Lit{Span: source.Span, Kind: plan.String, Text: source.Names[0]}
-			branch.Stages = []plan.Stage{&plan.Extend{Span: at, Sets: []plan.Assign{{Span: source.Span, Name: column, Value: table}}}}
-		}
-		out = append(out, branch)
+		out.Branches = append(out.Branches, &plan.Pipeline{Span: source.Span, Source: source})
 	}
 	p.pos = p.end
 	return out

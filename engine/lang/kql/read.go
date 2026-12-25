@@ -51,6 +51,10 @@ type reader struct {
 	madeAll bool
 	// named are the columns made before each "as" step.
 	named map[string]madeColumns
+	// params are the parameters of the function whose body is being read, by
+	// name and type: they hide bindings of the same name outside it, and a
+	// tabular type says the parameter is a table.
+	params map[string]string
 	// order holds the sort inside the partition that a dedup was read from.
 	order map[*plan.Dedup][]plan.SortKey
 	// placed are the dedups read from the block that numbers the rows.

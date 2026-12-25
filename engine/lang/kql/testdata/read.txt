@@ -443,12 +443,13 @@ source named [T] origin source kql "T"
 union {source named [U] origin source kql "U"} {source named [V] origin source kql "V" | limit 1}
 unsorted
 
-@@ case: union with a source column is kept
+@@ case: union with a source column
 T | union withsource=Src U
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql union "union withsource=Src U"
+union withsource Src {source named [U] origin source kql "U"}
+unsorted
 
 @@ case: lookup
 T | lookup kind=leftouter Devices on DeviceId | lookup (U | project k, v) on $left.a == $right.k
@@ -472,12 +473,13 @@ extend c=split($d ",")
 expand c
 unsorted
 
-@@ case: mv-expand of several columns is kept
+@@ case: mv-expand of several columns
 T | mv-expand a, b
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql mv-expand "mv-expand a, b"
+expand parallel [a, b]
+unsorted
 
 @@ case: parse with a leading wildcard
 T | parse Msg with * "user=" User " ip=" Ip:string " " *
@@ -516,9 +518,9 @@ source named [T] origin source kql "T"
 opaque no-effect kql serialize "serialize"
 opaque not-mapped kql as "as X"
 opaque not-mapped kql getschema "getschema"
-opaque not-mapped kql evaluate "evaluate bag_unpack(d)"
-expand x
-filter (gt $x 1)
+bag-unpack d
+unsorted
+mv-apply=$x {source none | filter (gt $x 1)}
 opaque external kql fn:f "invoke F()"
 opaque display kql render "render timechart"
 
@@ -1336,8 +1338,8 @@ top 10 [$a desc nulls-last]
 union withsource=S A, B
 @@ plan
 kql
-source union {source named [A] origin source kql "A" | extend S="A"} {source named [B] origin source kql "B" | extend S="B"}
-unsorted
+source none
+union withsource S {source named [A] origin source kql "A"} {source named [B] origin source kql "B"}
 
 @@ case: serialize alone changes nothing
 T | serialize | where a == 1
@@ -1492,22 +1494,19 @@ kql
 source named [T] origin source kql "T"
 extend d=(- $t ?kql:prev($t))
 
-@@ case: mv-apply with row-by-row steps only is mv-expand and then those steps (learn.microsoft.com/kusto/query/mv-apply-operator)
+@@ case: mv-apply applies a sub-query to each record (learn.microsoft.com/kusto/query/mv-apply-operator)
 T | mv-apply r = parse_json(P) on (where tostring(r.a) == "x" | extend v = tostring(r.b))
 @@ plan
 kql
 source named [T] origin source kql "T"
-extend r=parse_json($P)
-expand r
-filter (eq tostring((index $r "a")) "x")
-extend v=tostring((index $r "b"))
+mv-apply r=parse_json($P) {source none | filter (eq tostring((index $r "a")) "x") | extend v=tostring((index $r "b"))}
 
-@@ case: mv-apply that summarizes each row's items is not that
+@@ case: mv-apply applies a sub-query to each record
 T | mv-apply k on (summarize n=count())
 @@ plan
 kql
 source named [T] origin source kql "T"
-opaque not-mapped kql mv-apply "mv-apply k on (summarize n=count())"
+mv-apply=$k {source none | aggregate by [] [n=count()]}
 
 @@ case: partition that keeps the top row of each key is the row with the greatest value by that key (learn.microsoft.com/kusto/query/partition-operator, top-operator)
 T | partition hint.strategy=native by id (top 1 by m)

@@ -6,13 +6,20 @@ import (
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
-// boundTable reports whether the range is just the name of a tabular let.
+// boundTable reports whether the range is just the name of a tabular let. A
+// name a step made a column of may be either where a table and a column both
+// stand, so it is not taken as the table. A step that may change any column
+// says nothing about this name.
 func (p *parser) boundTable() bool {
 	if p.pos+1 != p.end || p.peek().kind != tIdent {
 		return false
 	}
-	let := p.r.lets[p.peek().text]
-	return let != nil && let.Table != nil
+	name := p.peek().text
+	if typ, ok := p.r.params[name]; ok {
+		return tabularType(typ) && !p.r.made[name]
+	}
+	let := p.r.lets[name]
+	return let != nil && let.Table != nil && !p.r.made[name]
 }
 
 // literalTable reads "datatable(Name:type)[values]", a table of one column,
@@ -85,7 +92,13 @@ func (p *parser) letTable() (*plan.Pipeline, bool) {
 	if !p.boundTable() {
 		return nil, false
 	}
-	_, named, known := p.r.columns(p.r.lets[p.peek().text].Table, 0)
+	name := p.peek().text
+	var named, known bool
+	if typ, ok := p.r.params[name]; ok {
+		_, named, known = schemaColumns(typ)
+	} else if let := p.r.lets[name]; let != nil && let.Table != nil {
+		_, named, known = p.r.columns(let.Table, 0)
+	}
 	if !known || named {
 		return nil, false
 	}
@@ -133,7 +146,7 @@ func (r *reader) columns(p *plan.Pipeline, depth int) (first string, named, know
 	more := false
 	for i := len(p.Stages) - 1; i >= 0; i-- {
 		switch x := p.Stages[i].(type) {
-		case *plan.Filter, *plan.Sort, *plan.Limit, *plan.Top, *plan.Expand:
+		case *plan.Filter, *plan.Sort, *plan.Limit, *plan.Top, *plan.Expand, *plan.Unsorted:
 		case *plan.Extend, *plan.Extract:
 			more = true
 		case *plan.Project:
@@ -151,6 +164,21 @@ func (r *reader) columns(p *plan.Pipeline, depth int) (first string, named, know
 				return x.Aggs[0].Name, len(x.Aggs) == 1 && !more, true
 			}
 			return "", false, false
+		case *plan.Union:
+			// The first column of a union is the first column of its inputs.
+			prefix := &plan.Pipeline{Span: p.Span, Source: p.Source, Stages: p.Stages[:i]}
+			first, named, known := r.columns(prefix, depth+1)
+			if !known {
+				return "", false, false
+			}
+			for _, branch := range x.Branches {
+				name, alone, known := r.columns(branch, depth+1)
+				if !known || name != first {
+					return "", false, false
+				}
+				named = named && alone
+			}
+			return first, named && !more, true
 		default:
 			return "", false, false
 		}
@@ -168,10 +196,77 @@ func (r *reader) columns(p *plan.Pipeline, depth int) (first string, named, know
 	if s.Kind == plan.SourceRows && len(s.Names) > 0 {
 		return s.Names[0], len(s.Names) == 1 && !more, true
 	}
+	if s.Kind == plan.SourceNamed && len(s.Names) == 1 {
+		if typ, ok := r.params[s.Names[0]]; ok && tabularType(typ) {
+			if first, alone, ok := schemaColumns(typ); ok {
+				return first, alone && !more, true
+			}
+		}
+	}
+	if s.Kind == plan.SourceUnion {
+		// The first column of a union is the first column of its inputs: "If a
+		// tabular expression has multiple columns, the first column is used"
+		// (learn.microsoft.com/kusto/query/in-operator).
+		first, named := "", true
+		for _, branch := range s.Sub {
+			name, alone, known := r.columns(branch, depth+1)
+			if !known || first != "" && name != first {
+				return "", false, false
+			}
+			first, named = name, named && alone
+		}
+		if first == "" {
+			return "", false, false
+		}
+		return first, named && !more, true
+	}
 	if s.Kind == plan.SourceOpaque && s.Origin != nil {
 		if m := declared.FindStringSubmatch(s.Origin.Text); m != nil {
 			return m[1] + m[2], false, true
 		}
 	}
 	return "", false, false
+}
+
+// tabularType reports whether a parameter type is a table schema "(k:string)".
+func tabularType(typ string) bool {
+	return len(typ) > 0 && typ[0] == '('
+}
+
+// schemaColumns reads the first column of a tabular parameter type and whether
+// that column is the only one.
+func schemaColumns(typ string) (first string, alone bool, ok bool) {
+	toks := lexChunk(typ, 0).toks
+	if len(toks) < 3 || toks[0].text != "(" || toks[len(toks)-1].text != ")" {
+		return "", false, false
+	}
+	depth, count := 0, 0
+	for i := 1; i < len(toks)-1; i++ {
+		t := toks[i]
+		switch t.text {
+		case "(", "{":
+			depth++
+		case ")", "}":
+			depth--
+		}
+		if depth != 0 {
+			continue
+		}
+		switch {
+		case t.kind == tIdent && i+1 < len(toks)-1 && toks[i+1].text == ":":
+			count++
+			if first == "" {
+				first = t.text
+			}
+		case t.text == "[" && i+3 < len(toks)-1 && toks[i+1].kind == tString && toks[i+2].text == "]" && toks[i+3].text == ":":
+			count++
+			if first == "" {
+				first = toks[i+1].text
+			}
+		}
+	}
+	if count == 0 {
+		return "", false, false
+	}
+	return first, count == 1, true
 }

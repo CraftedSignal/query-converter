@@ -451,7 +451,7 @@ var aggregateNames = map[string]string{
 	"percentilesw": "percentile", "percentiles_array": "percentiles",
 	"make_set": "set", "make_set_if": "set", "makeset": "set", "make_list": "list", "make_list_if": "list",
 	"makelist": "list", "make_bag": "bag", "make_bag_if": "bag", "any": "any", "anyif": "",
-	"take_any": "", "take_anyif": "", "arg_max": "", "arg_min": "", "argmax": "max", "argmin": "min",
+	"take_any": "", "take_anyif": "", "arg_max": "", "arg_min": "", "argmax": "", "argmin": "",
 	"hll": "hll", "hll_merge": "hll_merge", "tdigest": "tdigest", "tdigest_merge": "merge_tdigest",
 	"binary_all_and": "binary_all_and", "binary_all_or": "binary_all_or", "binary_all_xor": "binary_all_xor",
 	"buildschema": "schema",
@@ -597,10 +597,10 @@ func (p *parser) aggregateCall(start int, name string, named bool) []plan.Agg {
 			agg.Fn, agg.Args, agg.Cond = plan.AggCount, nil, plan.Simplify(args[0].truth().T)
 		}
 		return []plan.Agg{agg}
-	case "arg_max", "arg_min":
+	case "arg_max", "arg_min", "argmax", "argmin":
 		if len(vals) >= 2 {
 			agg.Fn = plan.AggArgMax
-			if head.text == "arg_min" {
+			if head.text == "arg_min" || head.text == "argmin" {
 				agg.Fn = plan.AggArgMin
 			}
 		}
