@@ -289,7 +289,7 @@ func (p *printer) source(s *plan.Source, lead *plan.Filter, w *emit.Writer) (str
 		switch {
 		case strings.HasPrefix(o.Text, "datamodel="):
 			return p.tstats(o.Text, group)
-		case o.Reason != plan.DataSource || first == "inputlookup" || first == "from" || stored[strings.ToLower(first)]:
+		case o.Reason != plan.DataSource || first == "inputlookup" || first == "inputcsv" || first == "from" || stored[strings.ToLower(first)]:
 			head = "| " + o.Text
 			// An inputlookup names its own WHERE in the text.
 			own := len(group) > 0 && group[0].Pos() == s.Span && !s.Span.Empty()

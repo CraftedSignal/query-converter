@@ -190,6 +190,25 @@ func (r *reader) function(n *node) plan.Expr {
 			}
 			return call(plan.FnArrayIndexOf, n.name, span, args...)
 		}
+	case "mvfilter":
+		// "filters a multivalue field based on an arbitrary Boolean expression";
+		// the predicate "can reference ONLY ONE field at a time"
+		// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/multivalue-eval-functions).
+		if len(args) == 1 {
+			fields := plan.Reads(args[0])
+			if len(fields) == 1 {
+				return call(plan.FnMvfilter, n.name, span, &plan.Field{Span: span, Name: fields[0]}, args[0])
+			}
+		}
+	case "mvzip":
+		// "combines the values in two multivalue fields"; the delimiter is
+		// optional and defaults to a comma.
+		if len(args) == 2 || len(args) == 3 {
+			if len(args) == 2 {
+				args = append(args, &plan.Lit{Span: span, Kind: plan.String, Text: ","})
+			}
+			return call(plan.FnMvzip, n.name, span, args...)
+		}
 	case "log":
 		if len(args) == 1 {
 			return call(plan.FnLog10, n.name, span, args...)

@@ -404,6 +404,176 @@ func DumpStage(st Stage) string {
 			parts[i] = head
 		}
 		return strings.Join(parts, " ")
+	case *MapSearch:
+		out := "map search " + strconv.Quote(x.Search)
+		if len(x.Fields) > 0 {
+			out += " fields " + dumpNames(x.Fields)
+		}
+		if x.MaxSearches != "" {
+			out += " maxsearches " + x.MaxSearches
+		}
+		return out
+	case *AnomalyDetection:
+		out := "anomalydetection"
+		if len(x.Fields) > 0 {
+			out += " fields " + dumpNames(x.Fields)
+		}
+		if len(x.By) > 0 {
+			out += " by " + dumpNames(x.By)
+		}
+		if x.Method != "" {
+			out += " method " + x.Method
+		}
+		if x.Threshold != "" {
+			out += " threshold " + x.Threshold
+		}
+		if x.Action != "" {
+			out += " action " + x.Action
+		}
+		return out
+	case *Transpose:
+		out := "transpose"
+		if x.Limit != "" {
+			out += " " + x.Limit
+		}
+		if x.ColumnName != "" {
+			out += " column_name " + dumpName(x.ColumnName)
+		}
+		if x.HeaderField != "" {
+			out += " header_field " + dumpName(x.HeaderField)
+		}
+		if x.IncludeEmpty != "" {
+			out += " include_empty " + x.IncludeEmpty
+		}
+		return out
+	case *FillNull:
+		return "fillnull " + DumpExpr(x.Value)
+	case *Tstats:
+		out := "tstats"
+		if x.SummariesOnly != "" {
+			out += " summariesonly " + x.SummariesOnly
+		}
+		if x.AllowOldSummaries != "" {
+			out += " allow_old_summaries " + x.AllowOldSummaries
+		}
+		out += " from " + dumpName(x.Datamodel)
+		if x.Where != nil {
+			out += " where " + DumpExpr(x.Where)
+		}
+		out += " " + dumpAggList(x.Aggs)
+		if len(x.Keys) > 0 {
+			out += " by " + dumpKeys(x.Keys)
+		}
+		return out
+	case *TopValues:
+		out := "top " + x.N
+		if len(x.Fields) > 0 {
+			out += " fields " + dumpNames(x.Fields)
+		}
+		if len(x.By) > 0 {
+			out += " by " + dumpNames(x.By)
+		}
+		out += " countfield " + dumpName(x.CountField)
+		out += " percentfield " + dumpName(x.PercentField)
+		if x.ShowCount {
+			out += " showcount"
+		}
+		if x.ShowPercent {
+			out += " showperc"
+		}
+		if x.OtherStr != "" {
+			out += " otherstr " + dumpName(x.OtherStr)
+		}
+		return out
+	case *Makemv:
+		return "makemv " + dumpName(x.Field) + " tokenizer " + strconv.Quote(x.Tokenizer)
+	case *Bucket:
+		return "bucket " + dumpName(x.Field) + " bins " + x.Bins
+	case *Untable:
+		return "untable " + dumpName(x.Key) + " " + dumpName(x.NameColumn) + " " + dumpName(x.ValueColumn)
+	case *Cluster:
+		out := "cluster"
+		if x.ShowCount {
+			out += " showcount"
+		}
+		if x.CountField != "" {
+			out += " countfield " + dumpName(x.CountField)
+		}
+		if x.LabelField != "" {
+			out += " labelfield " + dumpName(x.LabelField)
+		}
+		if x.Field != "" {
+			out += " field " + dumpName(x.Field)
+		}
+		return out
+	case *Trendline:
+		parts := make([]string, len(x.Terms))
+		for i, term := range x.Terms {
+			parts[i] = term.Kind + term.Period + "(" + dumpName(term.Field) + ")"
+			if term.Name != "" {
+				parts[i] += " as " + dumpName(term.Name)
+			}
+		}
+		return "trendline " + strings.Join(parts, " ")
+	case *Mstats:
+		out := "mstats " + dumpAggList(x.Aggs)
+		if x.Where != nil {
+			out += " where " + DumpExpr(x.Where)
+		}
+		if len(x.Keys) > 0 {
+			out += " by " + dumpKeys(x.Keys)
+		}
+		if x.TimeSpan != "" {
+			out += " span " + x.TimeSpan
+		}
+		return out
+	case *Foreach:
+		return "foreach " + dumpNames(x.Fields) + " " + strconv.Quote(x.Body)
+	case *Gentimes:
+		out := "gentimes"
+		if x.Start != "" {
+			out += " start " + x.Start
+		}
+		if x.End != "" {
+			out += " end " + x.End
+		}
+		if x.Increment != "" {
+			out += " increment " + x.Increment
+		}
+		return out
+	case *Predict:
+		out := "predict " + dumpNames(x.Fields)
+		if x.FutureTimespan != "" {
+			out += " future_timespan " + x.FutureTimespan
+		}
+		if x.Algorithm != "" {
+			out += " algorithm " + x.Algorithm
+		}
+		if x.Holdback != "" {
+			out += " holdback " + x.Holdback
+		}
+		return out
+	case *Kmeans:
+		out := "kmeans"
+		if x.K != "" {
+			out += " k " + x.K
+		}
+		if len(x.Fields) > 0 {
+			out += " fields " + dumpNames(x.Fields)
+		}
+		return out
+	case *Xyseries:
+		return "xyseries " + dumpName(x.XField) + " " + dumpName(x.YNameField) + " " + dumpNames(x.YDataFields)
+	case *OutputLookup:
+		return "outputlookup " + dumpName(x.Filename)
+	case *OutputCSV:
+		return "outputcsv " + dumpName(x.Filename)
+	case *Format:
+		out := "format"
+		if x.MaxResults != "" {
+			out += " maxresults " + x.MaxResults
+		}
+		return out
 	case *Opaque:
 		return "opaque " + dumpOpaque(x)
 	}

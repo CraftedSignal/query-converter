@@ -231,6 +231,48 @@ func outputs(st Stage) []output {
 				out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 			}
 		}
+	case *Tstats:
+		for _, key := range x.Keys {
+			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+		}
+		for _, agg := range x.Aggs {
+			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+		}
+	case *Mstats:
+		for _, key := range x.Keys {
+			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+		}
+		for _, agg := range x.Aggs {
+			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+		}
+	case *TopValues:
+		for _, name := range append(append([]string(nil), x.Fields...), x.By...) {
+			out = append(out, output{name: name, values: nil, set: true, whole: true})
+		}
+		out = append(out, output{name: x.CountField, values: nil, set: true}, output{name: x.PercentField, values: nil, set: true})
+	case *Makemv:
+		out = append(out, output{name: x.Field, values: nil, set: true, whole: true})
+	case *Bucket:
+		out = append(out, output{name: x.Field, values: nil, set: true, whole: true})
+	case *Untable:
+		out = append(out, output{name: x.Key, values: nil, set: true, whole: true},
+			output{name: x.NameColumn, values: nil, set: true}, output{name: x.ValueColumn, values: nil, set: true})
+	case *Cluster:
+		out = append(out, output{name: x.CountField, values: nil, set: true}, output{name: x.LabelField, values: nil, set: true})
+	case *Trendline:
+		for _, term := range x.Terms {
+			name := term.Name
+			if name == "" {
+				name = term.Kind + term.Period + "(" + term.Field + ")"
+			}
+			out = append(out, output{name: name, values: []Expr{&Field{Name: term.Field}}, set: true})
+		}
+	case *Gentimes:
+		for _, name := range []string{"starttime", "starthuman", "endtime", "endhuman"} {
+			out = append(out, output{name: name, values: nil, set: true})
+		}
+	case *Format:
+		out = append(out, output{name: "search", values: nil, set: true})
 	}
 	return out
 }
@@ -280,6 +322,50 @@ func (t *timeNamer) mentions(st Stage) map[string]bool {
 			for _, name := range step.By {
 				note(name)
 			}
+		}
+	case *MapSearch:
+		for _, name := range x.Fields {
+			note(name)
+		}
+	case *AnomalyDetection:
+		for _, name := range append(append([]string(nil), x.Fields...), x.By...) {
+			note(name)
+		}
+	case *Transpose:
+		note(x.HeaderField)
+	case *TopValues:
+		for _, name := range append(append([]string(nil), x.Fields...), x.By...) {
+			note(name)
+		}
+	case *Makemv:
+		note(x.Field)
+	case *Bucket:
+		note(x.Field)
+	case *Untable:
+		note(x.Key)
+	case *Cluster:
+		note(x.Field)
+	case *Trendline:
+		for _, term := range x.Terms {
+			note(term.Field)
+		}
+	case *Foreach:
+		for _, name := range x.Fields {
+			note(name)
+		}
+	case *Predict:
+		for _, name := range x.Fields {
+			note(name)
+		}
+	case *Kmeans:
+		for _, name := range x.Fields {
+			note(name)
+		}
+	case *Xyseries:
+		note(x.XField)
+		note(x.YNameField)
+		for _, name := range x.YDataFields {
+			note(name)
 		}
 	}
 	return out
@@ -583,6 +669,62 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 				x.Levels[i].By[j].Name = name(x.Levels[i].By[j].Name)
 			}
 		}
+	case *Tstats:
+		for i := range x.Keys {
+			x.Keys[i].Name = name(x.Keys[i].Name)
+		}
+		for i := range x.Aggs {
+			x.Aggs[i].Name = name(x.Aggs[i].Name)
+		}
+	case *Mstats:
+		for i := range x.Keys {
+			x.Keys[i].Name = name(x.Keys[i].Name)
+		}
+		for i := range x.Aggs {
+			x.Aggs[i].Name = name(x.Aggs[i].Name)
+		}
+	case *TopValues:
+		for i := range x.Fields {
+			x.Fields[i] = name(x.Fields[i])
+		}
+		for i := range x.By {
+			x.By[i] = name(x.By[i])
+		}
+		x.CountField = name(x.CountField)
+		x.PercentField = name(x.PercentField)
+	case *Makemv:
+		x.Field = name(x.Field)
+	case *Bucket:
+		x.Field = name(x.Field)
+	case *Untable:
+		x.Key = name(x.Key)
+	case *Cluster:
+		x.Field = name(x.Field)
+	case *Trendline:
+		for i := range x.Terms {
+			x.Terms[i].Field = name(x.Terms[i].Field)
+			if x.Terms[i].Name != "" {
+				x.Terms[i].Name = name(x.Terms[i].Name)
+			}
+		}
+	case *Foreach:
+		for i := range x.Fields {
+			x.Fields[i] = name(x.Fields[i])
+		}
+	case *Predict:
+		for i := range x.Fields {
+			x.Fields[i] = name(x.Fields[i])
+		}
+	case *Kmeans:
+		for i := range x.Fields {
+			x.Fields[i] = name(x.Fields[i])
+		}
+	case *Xyseries:
+		x.XField = name(x.XField)
+		x.YNameField = name(x.YNameField)
+		for i := range x.YDataFields {
+			x.YDataFields[i] = name(x.YDataFields[i])
+		}
 	}
 	merge(own, takes)
 	return out
@@ -768,6 +910,46 @@ func respan(st Stage, span Span) {
 	case *MvApply:
 		x.Span = span
 	case *TopNested:
+		x.Span = span
+	case *MapSearch:
+		x.Span = span
+	case *AnomalyDetection:
+		x.Span = span
+	case *Transpose:
+		x.Span = span
+	case *FillNull:
+		x.Span = span
+	case *Tstats:
+		x.Span = span
+	case *TopValues:
+		x.Span = span
+	case *Makemv:
+		x.Span = span
+	case *Bucket:
+		x.Span = span
+	case *Untable:
+		x.Span = span
+	case *Cluster:
+		x.Span = span
+	case *Trendline:
+		x.Span = span
+	case *Mstats:
+		x.Span = span
+	case *Foreach:
+		x.Span = span
+	case *Gentimes:
+		x.Span = span
+	case *Predict:
+		x.Span = span
+	case *Kmeans:
+		x.Span = span
+	case *Xyseries:
+		x.Span = span
+	case *OutputLookup:
+		x.Span = span
+	case *OutputCSV:
+		x.Span = span
+	case *Format:
 		x.Span = span
 	case *Opaque:
 		x.Span = span

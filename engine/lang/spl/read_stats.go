@@ -2,6 +2,7 @@ package spl
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -264,6 +265,16 @@ func (c *command) stats() ([]plan.Stage, error) {
 	if len(out.Aggs) == 0 {
 		return nil, errSyntax
 	}
+	// first and last of a grouping key are that key: every row of the group
+	// has the same value in it, so any value of the group is the one asked for.
+	for i := range out.Aggs {
+		a := &out.Aggs[i]
+		if (a.Fn == plan.AggFirst || a.Fn == plan.AggLast) && a.Cond == nil && len(a.Args) == 1 {
+			if f, ok := a.Args[0].(*plan.Field); ok && slices.ContainsFunc(out.Keys, func(k plan.Key) bool { return k.Name == f.Name }) {
+				a.Fn = plan.AggAny
+			}
+		}
+	}
 	if out.Scope == plan.Running && !running(opts, out) {
 		return nil, errNotMapped
 	}
@@ -452,7 +463,7 @@ const totalField = "_total"
 func (c *command) top() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "limit", "showperc", "showcount", "countfield", "percentfield", "useother", "otherstr")
 	if truthy(opts["useother"].value) {
-		return nil, errNotMapped
+		return c.topValues(opts, toks)
 	}
 	n := "10"
 	if o, ok := opts["limit"]; ok {
@@ -526,4 +537,56 @@ func (c *command) top() ([]plan.Stage, error) {
 		stages = append(stages, &plan.Project{Span: c.span, Mode: plan.Drop, Cols: []plan.Col{{Span: c.span, Name: countName}}})
 	}
 	return stages, nil
+}
+
+// topValues reads top with useother=t: "a row that represents all values not
+// included due to the limit cutoff" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/top).
+func (c *command) topValues(opts map[string]option, toks []token) ([]plan.Stage, error) {
+	n := "10"
+	if o, ok := opts["limit"]; ok {
+		n = o.value
+	} else if len(toks) > 0 && toks[0].kind == tWord && intText.MatchString(toks[0].text) {
+		n, toks = toks[0].text, toks[1:]
+	}
+	if !intText.MatchString(n) || strings.HasPrefix(n, "-") {
+		return nil, errSyntax
+	}
+	var by []token
+	for i, t := range toks {
+		if t.word("by") {
+			list, err := names(toks[i+1:])
+			if err != nil {
+				return nil, err
+			}
+			by, toks = list, toks[:i]
+			break
+		}
+	}
+	list, err := names(toks)
+	if err != nil {
+		return nil, err
+	}
+	out := &plan.TopValues{Span: c.span, N: n, CountField: "count", PercentField: "percent", ShowCount: true, ShowPercent: true, OtherStr: "OTHER"}
+	if o, ok := opts["countfield"]; ok {
+		out.CountField = o.value
+	}
+	if o, ok := opts["percentfield"]; ok {
+		out.PercentField = o.value
+	}
+	if o, ok := opts["showcount"]; ok {
+		out.ShowCount = truthy(o.value)
+	}
+	if o, ok := opts["showperc"]; ok {
+		out.ShowPercent = truthy(o.value)
+	}
+	if o, ok := opts["otherstr"]; ok {
+		out.OtherStr = o.value
+	}
+	for _, t := range list {
+		out.Fields = append(out.Fields, t.name())
+	}
+	for _, t := range by {
+		out.By = append(out.By, t.name())
+	}
+	return []plan.Stage{out}, nil
 }

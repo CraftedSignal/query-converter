@@ -38,7 +38,7 @@ func TestReadTail(t *testing.T) {
 	// What the reference does not give stays kept.
 	for _, q := range []string{
 		`index=a | autoregress v p=1-3`,
-		`index=a | foreach cpu* [eval <<FIELD>>_x=1]`,
+		`index=a | foreach mode=multivalue m [eval <<ITEM>>=1]`,
 		`index=a | stats latest(*) by k`,
 		`index=a | spath input=p path=a{}.b output=o`,
 	} {

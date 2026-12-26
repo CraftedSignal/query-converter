@@ -542,6 +542,18 @@ func (p *printer) canonical(c *plan.Call) (piece, bool, *emit.Cannot) {
 			p.json(c.Span)
 			return p.eval(func(a []string) string { return "tostring(" + a[0] + ")" }, c.Args...)
 		}
+	case plan.FnMvzip:
+		if n == 2 || n == 3 {
+			return p.eval(func(a []string) string { return "mvzip(" + strings.Join(a, ", ") + ")" }, c.Args...)
+		}
+	case plan.FnMvfilter:
+		if n == 2 {
+			v, no := p.value(c.Args[1])
+			if no != nil {
+				return piece{}, true, no
+			}
+			return atomic("mvfilter(" + v.text + ")"), true, nil
+		}
 	}
 	return piece{}, false, nil
 }

@@ -627,6 +627,15 @@ func (r *reader) leading(n *searchNode, span plan.Span) (*plan.Source, *plan.Fil
 	if src.Origin != nil {
 		src.Origin.Span = src.Span
 	}
+	// Splunk's index= selects indexes, not a field of the events. Where a test
+	// of index stays in the filter, the target is assumed to have that column.
+	for _, e := range rest {
+		if slices.Contains(plan.Reads(e), "index") {
+			r.q.Notes = append(r.q.Notes, plan.Note{Code: "assumed-definition", Span: span,
+				Message: "Splunk's index= selects indexes, not a field; here index is tested as a field of the events."})
+			break
+		}
+	}
 	if filter != nil {
 		cond := plan.AndOf(rest...)
 		if cond == nil {

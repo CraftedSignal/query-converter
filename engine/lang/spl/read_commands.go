@@ -270,6 +270,11 @@ func init() {
 		"streamstats": (*command).stats, "chart": (*command).chart, "timechart": (*command).chart,
 		"addtotals":  (*command).addtotals,
 		"iplocation": (*command).iplocation, "makemv": (*command).makemv, "return": (*command).returned,
+		"map": (*command).mapCmd, "anomalydetection": (*command).anomalydetection, "transpose": (*command).transpose,
+		"untable": (*command).untable, "cluster": (*command).cluster, "trendline": (*command).trendline,
+		"foreach": (*command).foreach, "predict": (*command).predict, "kmeans": (*command).kmeans,
+		"xyseries": (*command).xyseries, "outputlookup": (*command).outputlookup, "outputcsv": (*command).outputcsv,
+		"format": (*command).formatCmd,
 	}
 }
 

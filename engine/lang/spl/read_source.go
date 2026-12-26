@@ -58,6 +58,22 @@ func (c *command) generating() bool {
 		c.opaqueSource(plan.NotMapped, c.name)
 	case c.name == "inputlookup":
 		c.inputlookup()
+	case c.name == "inputcsv":
+		c.inputcsv()
+	case c.name == "mstats":
+		stages, err := c.mstats()
+		if err != nil {
+			c.opaqueSource(plan.NotMapped, c.name)
+			return true
+		}
+		c.p.Stages = append(c.p.Stages, stages...)
+	case c.name == "gentimes":
+		stages, err := c.gentimes()
+		if err != nil {
+			c.opaqueSource(plan.NotMapped, c.name)
+			return true
+		}
+		c.p.Stages = append(c.p.Stages, stages...)
 	case c.name == "from":
 		c.from()
 	case c.name == "multisearch" || c.name == "union":
@@ -99,6 +115,17 @@ var (
 	fromDataset = regexp.MustCompile(`(?i)^from\s+(datamodel|inputlookup|lookup|savedsearch)\s*[:= ]\s*((?:"[^"]*"|[A-Za-z0-9_\-]+)(?:\.(?:"[^"]*"|[A-Za-z0-9_\-]+))*)(?:\s+where\s+(.+))?$`)
 	quoteMarks  = strings.NewReplacer(`"`, "")
 )
+
+// inputcsv reads inputcsv: "loads search results from the specified .csv file"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/inputcsv).
+func (c *command) inputcsv() {
+	opts, toks := options(c.toks, "append", "start", "max", "strict", "dispatch", "events")
+	if len(opts) != 0 || len(toks) != 1 || !isName(toks[0]) {
+		c.opaqueSource(plan.NotMapped, c.name)
+		return
+	}
+	c.p.Source = c.namedSource(toks[0].name(), c.text())
+}
 
 func (c *command) from() {
 	text := c.r.masked[c.span.Start:c.span.End]

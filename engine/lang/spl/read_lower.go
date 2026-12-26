@@ -160,6 +160,11 @@ func (r *reader) in(n, subject *node, items []*node) plan.Truth {
 func (r *reader) like(n, subject, operand *node) plan.Truth {
 	span := n.span()
 	x := r.value(subject)
+	// A test of the lower-case value ignores letter case.
+	ci := false
+	if c, ok := x.(*plan.Call); ok && c.Fn == plan.FnLower && len(c.Args) == 1 {
+		x, ci = c.Args[0], true
+	}
 	kept := plan.Known(&plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: r.text[span.Start:span.End], Reason: plan.NotMapped, What: "like"})
 	if operand.op != "str" {
 		return kept
@@ -183,11 +188,11 @@ func (r *reader) like(n, subject, operand *node) plan.Truth {
 	case len(toks) == 1 && toks[0].Any:
 		return known(&plan.Not{Span: span, X: &plan.IsNull{Span: span, X: x}}, span, x)
 	case kind == "":
-		test = &plan.Cmp{Span: span, Op: plan.Eq, L: x, R: &plan.Lit{Span: at, Kind: plan.String, Text: text}}
+		test = &plan.Cmp{Span: span, Op: plan.Eq, L: x, R: &plan.Lit{Span: at, Kind: plan.String, Text: text}, CI: ci}
 	case kind == plan.Glob:
-		test = &plan.Match{Span: span, Kind: plan.Glob, X: x, Glob: toks}
+		test = &plan.Match{Span: span, Kind: plan.Glob, X: x, Glob: toks, CI: ci}
 	default:
-		test = &plan.Match{Span: span, Kind: kind, X: x, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: text}}
+		test = &plan.Match{Span: span, Kind: kind, X: x, Pattern: &plan.Lit{Span: at, Kind: plan.String, Text: text}, CI: ci}
 	}
 	return known(test, span, x)
 }

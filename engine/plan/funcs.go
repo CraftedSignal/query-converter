@@ -103,6 +103,8 @@ const (
 	FnArrayIndexOf  = "array_indexof"  // array_indexof(a, value): position from 0, -1 when absent
 	FnHasAny        = "has_any"        // has_any(s, list): s has one of the list's values as a term; only for a list that is not literal
 	FnHasAll        = "has_all"        // has_all(s, list)
+	FnMvfilter      = "mvfilter"       // mvfilter(a, test): values of a for which test holds, test reading the value as the field it names
+	FnMvzip         = "mvzip"          // mvzip(a, b, delim): values of a and b paired, joined by delim
 
 	// Structured values.
 	FnParseJSON = "parse_json" // parse_json(s)

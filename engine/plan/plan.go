@@ -585,6 +585,203 @@ type TopLevel struct {
 	WithOthers bool
 }
 
+// Map runs a search once for each input row, with $field$ placeholders filled
+// from the row (SPL map). Search is the search text as written; Fields are the
+// placeholder field names in order; MaxSearches is the limit as written ("" when
+// the source sets none).
+type MapSearch struct {
+	Span
+	Search      string
+	Fields      []string
+	MaxSearches string
+}
+
+// AnomalyDetection marks or filters anomalous events (SPL anomalydetection).
+// Fields is the field list; By the grouping fields; Method, Threshold and Action
+// are the options as written ("" when the source sets none).
+type AnomalyDetection struct {
+	Span
+	Fields    []string
+	By        []string
+	Method    string
+	Threshold string
+	Action    string
+}
+
+// Transpose turns rows into columns (SPL transpose). Limit is the number of rows
+// as written ("" when the source sets none); ColumnName is the first column's
+// name; HeaderField is the field giving the column names; IncludeEmpty is the
+// option as written ("" when none).
+type Transpose struct {
+	Span
+	Limit        string
+	ColumnName   string
+	HeaderField  string
+	IncludeEmpty string
+}
+
+// FillNull fills every field of the result with Value (SPL fillnull without a
+// field list).
+type FillNull struct {
+	Span
+	Value Expr
+}
+
+// Tstats reads a data model with a filter and an aggregation in one command
+// (SPL tstats). Datamodel is the data model name as written; Where is the filter
+// (nil when none); Aggs are the aggregates; Keys the grouping fields;
+// SummariesOnly and AllowOldSummaries are the options as written.
+type Tstats struct {
+	Span
+	Datamodel         string
+	Where             Expr
+	Aggs              []Agg
+	Keys              []Key
+	SummariesOnly     string
+	AllowOldSummaries string
+}
+
+// TopValues lists the most common values of fields (SPL top with useother). N
+// is the limit as written; Fields are the fields counted; By the grouping
+// fields; CountField and PercentField name the count and percentage columns;
+// ShowCount and ShowPercent say whether they are kept; OtherStr names the row
+// of the values beyond the limit.
+type TopValues struct {
+	Span
+	N            string
+	Fields       []string
+	By           []string
+	CountField   string
+	PercentField string
+	ShowCount    bool
+	ShowPercent  bool
+	OtherStr     string
+}
+
+// Makemv splits a field into a multivalue field with a regular expression
+// tokenizer (SPL makemv tokenizer=).
+type Makemv struct {
+	Span
+	Field     string
+	Tokenizer string
+}
+
+// Bucket puts a field into at most Bins bins (SPL bucket bins=).
+type Bucket struct {
+	Span
+	Field string
+	Bins  string
+}
+
+// Untable turns columns into rows (SPL untable): Key is the row key, NameColumn
+// the column of the other fields' names, ValueColumn the column of their values.
+type Untable struct {
+	Span
+	Key         string
+	NameColumn  string
+	ValueColumn string
+}
+
+// Cluster groups events by similarity (SPL cluster). ShowCount adds the cluster
+// size; CountField and LabelField name the two columns; Field is the field
+// analyzed ("" for the event text).
+type Cluster struct {
+	Span
+	ShowCount  bool
+	CountField string
+	LabelField string
+	Field      string
+}
+
+// Trendline computes moving averages (SPL trendline). Terms are the trends.
+type Trendline struct {
+	Span
+	Terms []TrendTerm
+}
+
+// TrendTerm is one moving average: Kind is sma, ema or wma; Period the window;
+// Field the input; Name the output ("" when the source names none).
+type TrendTerm struct {
+	Span
+	Kind   string
+	Period string
+	Field  string
+	Name   string
+}
+
+// Mstats reads metrics with a filter and an aggregation in one command (SPL
+// mstats). Aggs are the aggregates; Where the filter (nil when none); Keys the
+// grouping fields; Span the time bucket as written ("" when none).
+type Mstats struct {
+	Span
+	Aggs     []Agg
+	Where    Expr
+	Keys     []Key
+	TimeSpan string
+}
+
+// Foreach runs a subsearch for each field of Fields (SPL foreach). Body is the
+// subsearch text as written, with <<FIELD>> placeholders.
+type Foreach struct {
+	Span
+	Fields []string
+	Body   string
+}
+
+// Gentimes generates time ranges (SPL gentimes). Start, End and Increment are
+// the arguments as written ("" when none).
+type Gentimes struct {
+	Span
+	Start     string
+	End       string
+	Increment string
+}
+
+// Predict forecasts a time series (SPL predict). Fields are the series; the
+// options are as written ("" when none).
+type Predict struct {
+	Span
+	Fields         []string
+	FutureTimespan string
+	Algorithm      string
+	Holdback       string
+}
+
+// Kmeans partitions rows into clusters (SPL kmeans). K is the cluster count as
+// written; Fields the fields used (nil for all numeric fields).
+type Kmeans struct {
+	Span
+	K      string
+	Fields []string
+}
+
+// Xyseries turns rows into a table (SPL xyseries): XField is the x-axis label,
+// YNameField the column of series names, YDataFields the value columns.
+type Xyseries struct {
+	Span
+	XField      string
+	YNameField  string
+	YDataFields []string
+}
+
+// OutputLookup writes the rows to a lookup file (SPL outputlookup).
+type OutputLookup struct {
+	Span
+	Filename string
+}
+
+// OutputCSV writes the rows to a CSV file (SPL outputcsv).
+type OutputCSV struct {
+	Span
+	Filename string
+}
+
+// Format puts the rows into one formatted search string (SPL format).
+type Format struct {
+	Span
+	MaxResults string
+}
+
 // Opaque is a part of the query kept as text. As a Stage it is a step that no
 // rule models; in Query.Blocks it is metadata or a comment; in Source.Origin
 // it is the data-source selector.
@@ -603,29 +800,49 @@ type Opaque struct {
 	Carrier bool
 }
 
-func (*Filter) stage()      {}
-func (*Extend) stage()      {}
-func (*Project) stage()     {}
-func (*Aggregate) stage()   {}
-func (*Sort) stage()        {}
-func (*Limit) stage()       {}
-func (*Unsorted) stage()    {}
-func (*Top) stage()         {}
-func (*Dedup) stage()       {}
-func (*Join) stage()        {}
-func (*Union) stage()       {}
-func (*Lookup) stage()      {}
-func (*Extract) stage()     {}
-func (*Expand) stage()      {}
-func (*Sequence) stage()    {}
-func (*Pivot) stage()       {}
-func (*Totals) stage()      {}
-func (*Transaction) stage() {}
-func (*BagUnpack) stage()   {}
-func (*MakeSeries) stage()  {}
-func (*MvApply) stage()     {}
-func (*TopNested) stage()   {}
-func (*Opaque) stage()      {}
+func (*Filter) stage()           {}
+func (*Extend) stage()           {}
+func (*Project) stage()          {}
+func (*Aggregate) stage()        {}
+func (*Sort) stage()             {}
+func (*Limit) stage()            {}
+func (*Unsorted) stage()         {}
+func (*Top) stage()              {}
+func (*Dedup) stage()            {}
+func (*Join) stage()             {}
+func (*Union) stage()            {}
+func (*Lookup) stage()           {}
+func (*Extract) stage()          {}
+func (*Expand) stage()           {}
+func (*Sequence) stage()         {}
+func (*Pivot) stage()            {}
+func (*Totals) stage()           {}
+func (*Transaction) stage()      {}
+func (*BagUnpack) stage()        {}
+func (*MakeSeries) stage()       {}
+func (*MvApply) stage()          {}
+func (*TopNested) stage()        {}
+func (*MapSearch) stage()        {}
+func (*AnomalyDetection) stage() {}
+func (*Transpose) stage()        {}
+func (*FillNull) stage()         {}
+func (*Tstats) stage()           {}
+func (*TopValues) stage()        {}
+func (*Makemv) stage()           {}
+func (*Bucket) stage()           {}
+func (*Untable) stage()          {}
+func (*Cluster) stage()          {}
+func (*Trendline) stage()        {}
+func (*Mstats) stage()           {}
+func (*Foreach) stage()          {}
+func (*Gentimes) stage()         {}
+func (*Predict) stage()          {}
+func (*Kmeans) stage()           {}
+func (*Xyseries) stage()         {}
+func (*OutputLookup) stage()     {}
+func (*OutputCSV) stage()        {}
+func (*Format) stage()           {}
+func (*Opaque) stage()           {}
 
 // Groups returns the stages of one pipeline grouped by source step: stages
 // that follow each other and share a non-empty Span came from one step.

@@ -370,6 +370,22 @@ func MapStage(st Stage, fn func(Expr) Expr) Stage {
 			c.Levels[i].By = mapAggs(level.By, fn)
 		}
 		return &c
+	case *FillNull:
+		c := *x
+		c.Value = Map(x.Value, fn)
+		return &c
+	case *Tstats:
+		c := *x
+		c.Where = Map(x.Where, fn)
+		c.Aggs = mapAggs(x.Aggs, fn)
+		c.Keys = mapGroupKeys(x.Keys, fn)
+		return &c
+	case *Mstats:
+		c := *x
+		c.Where = Map(x.Where, fn)
+		c.Aggs = mapAggs(x.Aggs, fn)
+		c.Keys = mapGroupKeys(x.Keys, fn)
+		return &c
 	case *Opaque:
 		c := *x
 		return &c
@@ -465,6 +481,16 @@ func StageExprs(st Stage) []Expr {
 		for _, level := range x.Levels {
 			add(addAggs(level.By)...)
 		}
+	case *FillNull:
+		add(x.Value)
+	case *Tstats:
+		add(x.Where)
+		add(addGroupKeys(x.Keys)...)
+		add(addAggs(x.Aggs)...)
+	case *Mstats:
+		add(x.Where)
+		add(addGroupKeys(x.Keys)...)
+		add(addAggs(x.Aggs)...)
 	}
 	return out
 }
@@ -620,6 +646,53 @@ func StageReads(st Stage) []string {
 		for _, level := range x.Levels {
 			add(level.Of...)
 		}
+	case *MapSearch:
+		add(x.Fields...)
+	case *AnomalyDetection:
+		add(x.Fields...)
+		add(x.By...)
+	case *Transpose:
+		if x.HeaderField != "" {
+			add(x.HeaderField)
+		}
+	case *Tstats:
+		for _, key := range x.Keys {
+			if key.Value == nil {
+				add(key.Name)
+			}
+		}
+	case *TopValues:
+		add(x.Fields...)
+		add(x.By...)
+	case *Makemv:
+		add(x.Field)
+	case *Bucket:
+		add(x.Field)
+	case *Untable:
+		add(x.Key)
+	case *Cluster:
+		if x.Field != "" {
+			add(x.Field)
+		}
+	case *Trendline:
+		for _, term := range x.Terms {
+			add(term.Field)
+		}
+	case *Mstats:
+		for _, key := range x.Keys {
+			if key.Value == nil {
+				add(key.Name)
+			}
+		}
+	case *Foreach:
+		add(x.Fields...)
+	case *Predict:
+		add(x.Fields...)
+	case *Kmeans:
+		add(x.Fields...)
+	case *Xyseries:
+		add(x.XField, x.YNameField)
+		add(x.YDataFields...)
 	}
 	return out
 }
@@ -670,6 +743,23 @@ func Defines(st Stage) (names []string, all bool) {
 			names = append(names, col.Name)
 		}
 		return names, false
+	case *Makemv:
+		return []string{x.Field}, false
+	case *Bucket:
+		return []string{x.Field}, false
+	case *Trendline:
+		for _, term := range x.Terms {
+			name := term.Name
+			if name == "" {
+				name = term.Kind + term.Period + "(" + term.Field + ")"
+			}
+			names = append(names, name)
+		}
+		return names, false
+	case *OutputLookup, *OutputCSV:
+		return nil, false
+	case *Format:
+		return []string{"search"}, false
 	}
 	return nil, true
 }

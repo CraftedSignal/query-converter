@@ -580,7 +580,6 @@ func (p *printer) match(m *plan.Match) (piece, *emit.Cannot) {
 		if x, no = p.folded(subject); no != nil {
 			return x, no
 		}
-		pattern = strings.ToLower(pattern)
 	}
 	return atomic("like(" + x.text + ", " + quote(pattern) + ")"), nil
 }

@@ -450,7 +450,17 @@ func (c *command) regex() ([]plan.Stage, error) {
 func (c *command) bin() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "span", "bins", "minspan", "aligntime", "start", "end")
 	o, ok := opts["span"]
-	if !ok || len(opts) != 1 {
+	if !ok {
+		// bins=<int> "Sets the maximum number of bins to discretize into."
+		if b, ok := opts["bins"]; ok && len(opts) == 1 && len(toks) == 1 && isName(toks[0]) && !strings.Contains(toks[0].name(), "*") {
+			if !intText.MatchString(b.value) || strings.HasPrefix(b.value, "-") {
+				return nil, errSyntax
+			}
+			return []plan.Stage{&plan.Bucket{Span: c.span, Field: toks[0].name(), Bins: b.value}}, nil
+		}
+		return nil, errNotMapped
+	}
+	if len(opts) != 1 {
 		return nil, errNotMapped
 	}
 	size, ok := binSize(o.value, span(c.toks[0]))
@@ -502,7 +512,8 @@ func (c *command) fillnull() ([]plan.Stage, error) {
 		fill = literal(o.value, o.quoted, c.span)
 	}
 	if len(toks) == 0 {
-		return nil, errNotMapped
+		// "If you do not specify a field list, the value is applied to all fields."
+		return []plan.Stage{&plan.FillNull{Span: c.span, Value: fill}}, nil
 	}
 	list, err := names(toks)
 	if err != nil {
@@ -648,14 +659,23 @@ func (c *command) substitute(name, expression string) ([]plan.Stage, error) {
 	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: name, Value: value}}}}, nil
 }
 
-// makemv reads the splitting of a field at a delimiter.
+// makemv reads the splitting of a field at a delimiter or with a regular
+// expression tokenizer: "Converts a single valued field into a multivalue field
+// by splitting the values on a string delimiter or by using a regular
+// expression" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/makemv).
 func (c *command) makemv() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "delim", "tokenizer", "allowempty", "setsv")
-	delim, ok := opts["delim"]
-	if !ok || len(opts) != 1 || len(toks) != 1 || !isName(toks[0]) || strings.Contains(toks[0].name(), "*") {
+	if len(toks) != 1 || !isName(toks[0]) || strings.Contains(toks[0].name(), "*") {
 		return nil, errNotMapped
 	}
 	name := toks[0].name()
+	if tok, ok := opts["tokenizer"]; ok && len(opts) == 1 {
+		return []plan.Stage{&plan.Makemv{Span: c.span, Field: name, Tokenizer: tok.value}}, nil
+	}
+	delim, ok := opts["delim"]
+	if !ok || len(opts) != 1 {
+		return nil, errNotMapped
+	}
 	value := call(plan.FnSplit, "makemv", c.span, &plan.Field{Span: c.span, Name: name}, &plan.Lit{Span: c.span, Kind: plan.String, Text: evalString(delim.value)})
 	c.r.q.Notes = append(c.r.q.Notes, plan.Notef(c.span, "function-nuance", "makemv drops the empty values a split keeps."))
 	return []plan.Stage{&plan.Extend{Span: c.span, Sets: []plan.Assign{{Span: c.span, Name: name, Value: value}}}}, nil

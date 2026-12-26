@@ -90,6 +90,46 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		return p.mvApply(x)
 	case *plan.TopNested:
 		return p.topNested(x)
+	case *plan.MapSearch:
+		return p.mapStage(x)
+	case *plan.AnomalyDetection:
+		return p.anomalyDetection(x)
+	case *plan.Transpose:
+		return p.transpose(x)
+	case *plan.FillNull:
+		return p.fillNull(x)
+	case *plan.Tstats:
+		return p.tstatsStage(x)
+	case *plan.TopValues:
+		return p.topValues(x)
+	case *plan.Makemv:
+		return p.makemv(x)
+	case *plan.Bucket:
+		return p.bucket(x)
+	case *plan.Untable:
+		return p.untable(x)
+	case *plan.Cluster:
+		return p.cluster(x)
+	case *plan.Trendline:
+		return p.trendline(x)
+	case *plan.Mstats:
+		return p.mstats(x)
+	case *plan.Foreach:
+		return p.foreach(x)
+	case *plan.Gentimes:
+		return p.gentimes(x)
+	case *plan.Predict:
+		return p.predict(x)
+	case *plan.Kmeans:
+		return p.kmeans(x)
+	case *plan.Xyseries:
+		return p.xyseries(x)
+	case *plan.OutputLookup:
+		return p.outputLookup(x)
+	case *plan.OutputCSV:
+		return p.outputCSV(x)
+	case *plan.Format:
+		return p.format(x)
 	case *plan.Sort:
 		// The reverse of the order there is, with the rows without the key
 		// first, where sort does not put them.

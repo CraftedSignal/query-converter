@@ -21,6 +21,24 @@ func (c *command) tstats() {
 		}
 		toks = append(toks, t)
 	}
+	if !c.first {
+		// tstats "should be the first command in a search"; behind another
+		// command it is a step of its own.
+		stage, err := c.tstatsStage(toks)
+		if err != nil {
+			c.r.q.Notes = c.r.q.Notes[:notes]
+			for _, t := range toks {
+				if t.kind == tMacro {
+					c.keep(plan.External, "macro:"+macroName(t.inner()))
+					return
+				}
+			}
+			c.fail(err, "tstats")
+			return
+		}
+		c.add(stage)
+		return
+	}
 	source, stages, err := c.tstatsParts(toks)
 	if err != nil {
 		c.r.q.Notes = c.r.q.Notes[:notes] // a kept step makes no assumption
@@ -37,6 +55,90 @@ func (c *command) tstats() {
 		c.p.Source = source
 	}
 	c.add(stages...)
+}
+
+// tstatsStage reads a tstats command that stands behind another command into
+// the Tstats stage: the data model, the filter, the aggregation and the keys.
+func (c *command) tstatsStage(toks []token) (*plan.Tstats, error) {
+	find := func(from int, words ...string) int {
+		depth := 0
+		for i := from; i < len(toks); i++ {
+			switch {
+			case toks[i].op("("):
+				depth++
+			case toks[i].op(")"):
+				depth--
+			case depth == 0:
+				for _, w := range words {
+					if toks[i].word(w) {
+						return i
+					}
+				}
+			}
+		}
+		return len(toks)
+	}
+	head := find(0, "from", "where", "by", "groupby")
+	opts, aggToks := options(toks[:head], tstatsOptions...)
+	if truthy(opts["prestats"].value) || truthy(opts["append"].value) {
+		return nil, errNotMapped
+	}
+	out := &plan.Tstats{Span: c.span}
+	if o, ok := opts["summariesonly"]; ok {
+		out.SummariesOnly = o.value
+	}
+	if o, ok := opts["allow_old_summaries"]; ok {
+		out.AllowOldSummaries = o.value
+	}
+	for i := 0; i < len(aggToks); {
+		if aggToks[i].op(",") {
+			i++
+			continue
+		}
+		a, next, err := c.r.aggregate(aggToks, i)
+		if err != nil {
+			return nil, err
+		}
+		out.Aggs, i = append(out.Aggs, a), next
+	}
+	rest := toks[head:]
+	if len(rest) > 0 && rest[0].word("from") {
+		end := find(head+1, "where", "by", "groupby")
+		source, err := c.datamodel(toks[head+1 : end])
+		if err != nil {
+			return nil, err
+		}
+		out.Datamodel = source.Names[0]
+		rest = toks[end:]
+	}
+	at := len(toks) - len(rest)
+	if len(rest) > 0 && rest[0].word("where") {
+		end := find(at+1, "by", "groupby")
+		n, err := c.r.parseSearch(toks[at+1 : end])
+		if err != nil {
+			return nil, err
+		}
+		if cond := n.condition(); cond != nil {
+			out.Where = plan.Simplify(cond)
+		}
+		rest = toks[end:]
+	}
+	if len(rest) > 0 {
+		by := rest[1:]
+		trailing, by := options(by, tstatsOptions...)
+		if truthy(trailing["prestats"].value) {
+			return nil, errNotMapped
+		}
+		keys, err := c.keys(by, nil)
+		if err != nil {
+			return nil, err
+		}
+		out.Keys = keys
+	}
+	if len(out.Aggs) == 0 && len(out.Keys) == 0 {
+		return nil, errSyntax
+	}
+	return out, nil
 }
 
 func (c *command) tstatsParts(toks []token) (*plan.Source, []plan.Stage, error) {

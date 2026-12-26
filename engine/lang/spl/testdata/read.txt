@@ -803,12 +803,12 @@ source named [] origin source spl "index=a"
 extend @time=bin($@time span(1h))
 extend b=bin($n 10)
 
-@@ case: bin without span is kept
+@@ case: bin with bins
 index=a | bin bins=10 n
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl bin "bin bins=10 n"
+bucket n bins 10
 
 @@ case: mvexpand
 index=a | mvexpand ips
@@ -825,12 +825,12 @@ source named [] origin source spl "index=a"
 extend user=coalesce($user "NA"), host=coalesce($host "NA")
 extend n=coalesce($n 0)
 
-@@ case: fillnull of every field is kept
+@@ case: fillnull of every field
 index=a | fillnull
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl fillnull "fillnull"
+fillnull 0
 
 @@ case: convert ctime
 index=a | convert timeformat="%F" ctime(first) AS f, ctime(last)

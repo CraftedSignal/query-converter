@@ -356,6 +356,44 @@ func madeColumns(st Stage) []string {
 			}
 		}
 		return names
+	case *Tstats:
+		names := make([]string, 0, len(x.Keys)+len(x.Aggs))
+		for _, key := range x.Keys {
+			names = append(names, key.Name)
+		}
+		for _, agg := range x.Aggs {
+			names = append(names, agg.Name)
+		}
+		return names
+	case *Mstats:
+		names := make([]string, 0, len(x.Keys)+len(x.Aggs))
+		for _, key := range x.Keys {
+			names = append(names, key.Name)
+		}
+		for _, agg := range x.Aggs {
+			names = append(names, agg.Name)
+		}
+		return names
+	case *TopValues:
+		return append(append(append([]string(nil), x.Fields...), x.By...), x.CountField, x.PercentField)
+	case *Untable:
+		return []string{x.Key, x.NameColumn, x.ValueColumn}
+	case *Cluster:
+		return []string{x.CountField, x.LabelField}
+	case *Trendline:
+		var names []string
+		for _, term := range x.Terms {
+			name := term.Name
+			if name == "" {
+				name = term.Kind + term.Period + "(" + term.Field + ")"
+			}
+			names = append(names, name)
+		}
+		return names
+	case *Gentimes:
+		return []string{"starttime", "starthuman", "endtime", "endhuman"}
+	case *Format:
+		return []string{"search"}
 	}
 	names, _ := Defines(st)
 	return names
