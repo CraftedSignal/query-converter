@@ -100,10 +100,16 @@ func (r *reader) scan() {
 		line := text[i:lineEnd(text, i)]
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") && isFence(trimmed) {
-			if fenced {
+			tag := strings.ToLower(strings.TrimSpace(trimmed[3:]))
+			switch {
+			case fenced:
 				fenced, afterFence = false, true
-			} else {
+			case tag != "":
 				fenced, afterFence = true, false
+			default:
+				// A bare fence with no opening fence before it closes the fence
+				// the text starts in.
+				afterFence = true
 			}
 			flush()
 			end := lineEnd(text, i)
