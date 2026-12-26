@@ -91,7 +91,7 @@ func (r *reader) scan() {
 		first = len(byteOrderMark)
 		r.q.Skipped = append(r.q.Skipped, plan.Span{End: first})
 	}
-	fenced, afterFence := false, false
+	fenced, afterFence, querySinceFence := false, false, false
 	for i := first; i < len(text); {
 		if n := isSpaceAt(text, i); n > 0 {
 			i += n
@@ -100,17 +100,16 @@ func (r *reader) scan() {
 		line := text[i:lineEnd(text, i)]
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") && isFence(trimmed) {
-			tag := strings.ToLower(strings.TrimSpace(trimmed[3:]))
 			switch {
 			case fenced:
 				fenced, afterFence = false, true
-			case tag != "":
-				fenced, afterFence = true, false
-			default:
-				// A bare fence with no opening fence before it closes the fence
-				// the text starts in.
+			case querySinceFence:
+				// A fence line after a query closes the fence the text starts in.
 				afterFence = true
+			default:
+				fenced, afterFence = true, false
 			}
+			querySinceFence = false
 			flush()
 			end := lineEnd(text, i)
 			if proseStart < 0 {
@@ -139,6 +138,7 @@ func (r *reader) scan() {
 		case starts.query(i) && !afterFence:
 			flush()
 			i = r.chunk(i)
+			querySinceFence = true
 		default:
 			end := lineEnd(text, i)
 			if proseStart < 0 {
