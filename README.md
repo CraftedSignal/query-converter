@@ -30,6 +30,8 @@ Not every carried part makes a result partial. A data-source selector, a comment
 
 The data source is never guessed. SPL output uses `index=YOUR_INDEX`, KQL output uses the table `Source` and Sigma output has an empty `logsource`. Field names pass through unchanged. If source and target language are the same, the source is returned unchanged.
 
+Notes are tied to the source: each note names a real difference and points to the part of the source it concerns. The page lists the carried parts with their reason and why, marks them in the output (lossy parts more strongly), and lets you show a part in the source or the output. For LEQL and FQL the parts are shown beside the output.
+
 ### Example
 
 SPL to KQL. The source:
@@ -59,7 +61,7 @@ Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic CrowdStrike Falcon FQL and Ra
 
 The six languages cannot say the same things. KQL and SPL take most constructs from each other, and a step one of them has no words for, such as SPL `transaction` in KQL, is carried. Sigma, EQL, FQL and LEQL are filter or correlation languages with less room. Joins, lookups, computed columns, regular-expression extraction and multivalue expansion have no form in them. Aggregation has no form in EQL or classic FQL; Sigma writes some count thresholds, and LEQL writes one grouping with a calculation. LEQL and FQL cannot say event sequences. Classic FQL has no CIDR test and no regular expressions. A Sigma rule has no row limit. Sigma, EQL, LEQL and FQL return events as they are, so a final sort or column selection is kept as text for display. Sigma, EQL and LEQL take the searched time range beside the query, not in it. A macro, saved function or other definition that is not in the query cannot be translated into another language. Carried parts can also come from a construct that has no translation rule yet (reason `not-mapped`) or that the reader cannot read (`unreadable`).
 
-<!-- measured-coverage -->
+Measured on the real corpus (11,375 queries, 56,875 conversions, 2026-12-26): 91.5% of conversions produce output; 75.2% are exact or notes; self-check failures 0; no result graded exact whose read-back differs. kql→spl has a lossy part in 5.0% of queries and spl→kql in 19.0%; the 2% pair target is not met.
 
 ## Run locally
 
@@ -76,6 +78,8 @@ Reporting is disabled unless `.env` contains the public configuration in `.env.e
 ## Privacy and reporting
 
 Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. A result that the engine marks reportable, which needs a partial result and a source that passes the completeness check, exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit or language change invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty, incomplete, stale, successful and resource-limited results are not reports. A source that its parser calls invalid is still translated, but cannot be reported.
+
+A report sends status `unsupported` for a partial result. Diagnostic messages are cut on a character boundary to the shared limit in `engine/limits.json` (`diagnosticMessageBytes`, 1024 bytes) and the cut is marked; the server enforces the same limit.
 
 Bot checking loads only after the user presses **Send report** with affirmative consent. It uses score-only reCAPTCHA Enterprise: no visible CAPTCHA, floating badge or challenge overlay. A low score or unavailable check refuses reporting while local conversion remains usable. Sending also requires a host-only `Secure; HttpOnly; SameSite=Strict` CSRF cookie, a matching request token and an exact allowed origin. The cookie contains no identity or query. Revoking consent or replacing a preview cancels pending submission. Reports are private and deduplicated. Full consented reports are stored in private regional Cloud Storage objects; small metadata entries in the private log bucket reference those objects. Objects become eligible for deletion at age 30 days, without versioning or extra soft-delete retention; lifecycle execution is asynchronous. Metadata logs have 30-day retention. The collector can create objects but cannot read, list, overwrite or delete them; direct object-reader grants are limited to explicitly configured readers. No automatic retry occurs after an ambiguous connection failure.
 

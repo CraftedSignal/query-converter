@@ -295,7 +295,7 @@ Exit code 1 means a conversion panicked, timed out, failed in the engine or did 
 
 ## Limits
 
-`limits.json` is shared with the frontend and embedded by Go. KQL, SPL, FQL and LEQL source budgets are 128 KiB of UTF-8; EQL and Sigma have 1 MiB (`MaxSourceBytes`). The raw JSON request may occupy 6 MiB + 64 KiB to hold escaped source text. The pinned parsers keep their token, depth and work budgets.
+`limits.json` is shared with the frontend and embedded by Go. KQL, SPL, FQL and LEQL source budgets are 128 KiB of UTF-8; EQL and Sigma have 1 MiB (`MaxSourceBytes`). The raw JSON request may occupy 6 MiB + 64 KiB to hold escaped source text. `diagnosticMessageBytes` (1024) is the byte limit of a report diagnostic message: the server enforces it and the page cuts a longer note message on a character boundary and marks the cut. The pinned parsers keep their token, depth and work budgets.
 
 Each call into a pinned parser for the completeness check, the output syntax check or the proven subset gets a five-second context. The FQL parser has input and depth limits instead of a context. The total translation's readers and writers take no context. The hosting worker enforces a 15-second conversion deadline and a 60-second initialization deadline.
 
