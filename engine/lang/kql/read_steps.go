@@ -133,7 +133,10 @@ func (p *parser) command(name string, span plan.Span) []plan.Stage {
 	switch name {
 	case "where", "filter":
 		return p.where(span)
-	case "extend":
+	case "extend", "exend":
+		if name == "exend" {
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "repaired-input", "exend was read as extend."))
+		}
 		return p.extend(span)
 	case "project", "project-keep", "project-away", "project-rename", "project-reorder":
 		return one(p.project(name, span))
@@ -460,6 +463,8 @@ func (p *parser) sortKeys() []plan.SortKey {
 		case item.accept("asc"):
 			key.Desc = false
 		case item.accept("desc"):
+		case item.accept("des") || item.accept("descte"):
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(item.since(item.pos-1), "repaired-input", "A misspelled desc was read as desc."))
 		}
 		// Without "nulls", rows without the key come first when ascending
 		// and last when descending.

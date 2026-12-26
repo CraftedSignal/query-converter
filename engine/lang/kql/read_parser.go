@@ -188,7 +188,7 @@ func (p *parser) word() string {
 // name reads a column or table name: an identifier or ['a quoted name'].
 func (p *parser) name() string {
 	t := p.peek()
-	if t.kind == tIdent {
+	if t.kind == tIdent || t.kind == tSpan || t.kind == tNumber {
 		p.pos++
 		return t.text
 	}

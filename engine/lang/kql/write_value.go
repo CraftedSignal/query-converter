@@ -275,6 +275,12 @@ func (c *speller) call(x *plan.Call) frag {
 			return atom("?")
 		}
 		return atom("geo_info_from_ip_address(" + c.value(x.Args[0]) + ").country")
+	case plan.FnMvfilter:
+		c.w.Note(x.Span, "function-nuance", "KQL has no mvfilter function; mv-apply filters the values of a row.")
+		return c.cannot(plan.NoEquivalent, "fn:mvfilter")
+	case plan.FnMvzip:
+		c.w.Note(x.Span, "function-nuance", "KQL zip pairs values into arrays; no function joins each pair into one text.")
+		return c.cannot(plan.NoEquivalent, "fn:mvzip")
 	}
 	name, ok := canonicalNames[x.Fn]
 	if !ok {
@@ -538,6 +544,10 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 	if strings.Contains(format, "%X") {
 		c.w.Note(x.Span, plan.NoteTimeFormat, "%%X is the time of day of the user's locale; it is written as hours, minutes and seconds.")
 	}
+	if strings.Contains(format, "%c") {
+		c.w.Note(x.Span, plan.NoteTimeFormat, "%%c is the date and time in the server's locale; it is written as the US English Linux form %%a %%b %%d %%H:%%M:%%S %%Y.")
+		format = strings.ReplaceAll(format, "%c", "%a %b %d %H:%M:%S %Y")
+	}
 	format = shortForms.Replace(format)
 	for i := 0; i < len(format); i++ {
 		switch {
@@ -574,6 +584,7 @@ func (c *speller) formatTime(x *plan.Call, value, format string) frag {
 				// The date and time of the user's locale has no fixed form.
 				return c.cannot(plan.NoEquivalent, "fn:format_time")
 			default:
+
 				return c.cannot(plan.NotMapped, "fn:format_time")
 			}
 		case strings.IndexByte("-/: ._,[]", format[i]) >= 0:

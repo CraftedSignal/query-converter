@@ -78,7 +78,19 @@ var otherScalars = words(`not isnull isnotnull isempty isnotempty notempty notnu
 	make_datetime make_timespan bin_at replace parse_url parse_path parse_version parse_xml parse_ipv4
 	parse_command_line ipv4_is_private ipv4_is_in_range ipv6_is_in_range ipv4_is_match hash hash_sha512
 	strcat_delim todecimal toguid row_number prev next ingestion_time column_ifexists format_ipv4
-	new_guid guid translate dynamic typeof int long real double decimal bool`)
+	new_guid guid translate dynamic typeof int long real double decimal bool
+	datetime_local_to_utc datetime_utc_to_local row_window_session make_bag
+	series_fit_2lines series_fit_line series_fit_line_dynamic series_fit_2lines_dynamic series_fit_auto
+	series_fit_auto_dynamic series_decompose_anomalies series_decompose series_decompose_forecast
+	series_stats series_stats_dynamic series_outliers series_periods_detect series_periods_validate
+	series_fill_forward series_fill_backward series_fill_const series_abs series_min series_max series_sum
+	series_avg series_median series_stddev series_var series_iir series_fir series_seasonal series_add
+	series_subtract series_multiply series_divide series_equal series_greater series_less
+	series_greater_equals series_less_equals series_not_equals series_negate series_magnitude series_rate
+	series_pearson_correlation series_cosine_similarity series_dot_product series_arima series_autocorrelation
+	series_cross_correlation series_fft series_ifft series_quantiles series_quantiles_outliers
+	series_quantiles_outliers_flags series_quantiles_outliers_scores series_quantiles_outliers_baseline
+	series_quantiles_outliers_anomalies`)
 
 func isScalarFunction(name string) bool {
 	_, ok := functions[name]

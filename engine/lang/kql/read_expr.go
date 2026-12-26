@@ -85,6 +85,27 @@ var stringOps = func() map[string]stringOp {
 // oldNegations are the obsolete spellings of negated string operators.
 var oldNegations = map[string]string{"notcontains": "contains", "notcontains_cs": "contains_cs"}
 
+// aliasOps are string operators that are not documented Kusto operators but
+// are read as the documented one they spell, with a note.
+var aliasOps = map[string]struct {
+	kind plan.MatchKind
+	ci   bool
+}{
+	"has_suffix":    {plan.TermSuffix, true},
+	"startswith_ci": {plan.Prefix, true},
+}
+
+// listOps are operators that test a value against a list of patterns, like
+// has_any, with another kind of match. They are not documented Kusto
+// operators and are read as the tests they spell, with a note.
+var listOps = map[string]plan.MatchKind{
+	"contains_any":   plan.Contains,
+	"endswith_any":   plan.Suffix,
+	"has_any_suffix": plan.TermSuffix,
+}
+
+const aliasNote = "%s is not a documented Kusto operator; it is read as %s."
+
 var comparisons = map[string]plan.CmpOp{"<": plan.Lt, "<=": plan.Le, ">": plan.Gt, ">=": plan.Ge}
 
 var mirrored = map[plan.CmpOp]plan.CmpOp{plan.Eq: plan.Eq, plan.Lt: plan.Gt, plan.Le: plan.Ge, plan.Gt: plan.Lt, plan.Ge: plan.Le}
@@ -179,6 +200,10 @@ func (p *parser) operator(start int, left node) node {
 	if old, ok := oldNegations[op]; ok && t.kind == tIdent {
 		op, negated = old, true
 	}
+	if t.text == "!=~" {
+		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(p.since(start), "assumed-definition", aliasNote, "!=~", "!~"))
+		op = "!~"
+	}
 	sign := func(truth plan.Truth) node {
 		if negated {
 			truth = plan.TNot(truth)
@@ -200,20 +225,31 @@ func (p *parser) operator(start int, left node) node {
 		return test(plan.Strict(compare(p.since(start), comparisons[op], left.value(), right.value(), false)))
 	case "in", "in~":
 		p.pos++
-		return sign(p.membership(start, left.value(), op == "in~"))
+		return p.boolCompare(start, sign(p.membership(start, left.value(), op == "in~")))
 	case "between":
 		p.pos++
-		return sign(p.between(start, left.value()))
+		return p.boolCompare(start, sign(p.between(start, left.value())))
 	case "has_any", "has_all":
 		p.pos++
-		return sign(p.hasList(start, left.value(), op))
+		return p.boolCompare(start, sign(p.hasList(start, left.value(), op)))
 	case "matches":
 		if p.peekAt(1).text != "regex" {
 			return left
 		}
 		p.pos += 2
 		pattern := p.additive().value()
-		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: subject(left.value()), Pattern: pattern, Flavor: plan.KQL}))
+		return p.boolCompare(start, sign(plan.Known(&plan.Match{Span: p.since(start), Kind: plan.Regex, X: subject(left.value()), Pattern: pattern, Flavor: plan.KQL})))
+	}
+	if kind, ok := listOps[op]; ok {
+		p.pos++
+		return p.boolCompare(start, sign(p.listMatch(start, left.value(), kind, op)))
+	}
+	if a, ok := aliasOps[op]; ok {
+		p.pos++
+		pattern := p.additive().value()
+		target := map[plan.MatchKind]string{plan.TermSuffix: "hassuffix", plan.Prefix: "startswith"}[a.kind]
+		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(p.since(start), "assumed-definition", aliasNote, op, target))
+		return p.boolCompare(start, sign(plan.Known(&plan.Match{Span: p.since(start), Kind: a.kind, X: subject(left.value()), Pattern: pattern, CI: a.ci})))
 	}
 	if s, ok := stringOps[op]; ok {
 		p.pos++
@@ -222,9 +258,75 @@ func (p *parser) operator(start int, left node) node {
 			// Every text holds the empty text, also an empty one.
 			return sign(plan.TNot(nothing(p.since(start))))
 		}
-		return sign(plan.Known(&plan.Match{Span: p.since(start), Kind: s.kind, X: subject(left.value()), Pattern: pattern, CI: s.ci}))
+		return p.boolCompare(start, sign(plan.Known(&plan.Match{Span: p.since(start), Kind: s.kind, X: subject(left.value()), Pattern: pattern, CI: s.ci})))
 	}
 	return left
+}
+
+// boolCompare reads "== false" or "!= true" after a test, which is the test
+// or its negation.
+func (p *parser) boolCompare(start int, n node) node {
+	t := p.peek()
+	if t.kind != tOp && t.kind != tIdent {
+		return n
+	}
+	op := t.text
+	ci := false
+	switch op {
+	case "==", "=~":
+		ci = op == "=~"
+	case "!=", "<>", "!~":
+		ci = op == "!~"
+	default:
+		return n
+	}
+	p.pos++
+	right := p.additive()
+	lit, ok := right.v.(*plan.Lit)
+	if !ok || lit.Kind != plan.Bool {
+		p.fail()
+	}
+	truth := equality(p.since(start), n, right, ci)
+	if op == "!=" || op == "<>" || op == "!~" {
+		truth = plan.TNot(truth)
+	}
+	return test(truth)
+}
+
+// listMatch reads "x contains_any (a, b)" and its siblings: one match of the
+// kind for each item of the list.
+func (p *parser) listMatch(start int, x plan.Expr, kind plan.MatchKind, op string) plan.Truth {
+	inner := p.group()
+	inner.search = false
+	vals := p.expandBound(values(inner.list(), nil))
+	if len(vals) == 0 {
+		return nothing(p.since(start))
+	}
+	span := p.since(start)
+	target := map[plan.MatchKind]string{plan.Contains: "contains", plan.Suffix: "endswith", plan.TermSuffix: "hassuffix"}[kind]
+	p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", aliasNote, op, target))
+	truths := make([]plan.Truth, len(vals))
+	for i, item := range vals {
+		truths[i] = plan.Known(&plan.Match{Span: span, Kind: kind, X: subject(x), Pattern: item, CI: true})
+	}
+	return plan.TOr(truths...)
+}
+
+// expandBound flattens the literal arrays of bindings named in a list.
+func (p *parser) expandBound(items []plan.Expr) []plan.Expr {
+	var out []plan.Expr
+	for _, item := range items {
+		if f, ok := item.(*plan.Field); ok {
+			if let := p.r.lets[f.Name]; let != nil && let.Value != nil && let.Params == nil {
+				if c, ok := let.Value.(*plan.Call); ok && c.Fn == plan.FnArray {
+					out = append(out, c.Args...)
+					continue
+				}
+			}
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 // subject turns "*" on the left of a string test into the whole row.
@@ -594,6 +696,11 @@ func (p *parser) postfix() node {
 				continue // x.[0] is x[0]
 			}
 			at := p.pos
+			if p.peek().kind != tIdent && p.peek().kind != tSpan && p.peek().kind != tNumber && p.peek().text != "[" {
+				// A trailing dot after a field, as in "matches regex re.".
+				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(p.since(start), "repaired-input", "A trailing dot after a field was ignored."))
+				continue
+			}
 			name := p.name()
 			if f, ok := out.v.(*plan.Field); ok && !p.r.isMade(f.Name) && !strings.Contains(name, ".") {
 				out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + name})

@@ -640,10 +640,28 @@ func (c *speller) match(x *plan.Match, negated bool) frag {
 		}
 		pattern := lit.Text
 		if x.Flavor != plan.KQL {
-			var no bool
-			if pattern, no = re2(pattern); no {
+			if tests, ok := lookaheadTests(pattern); ok {
+				c.w.Note(x.Span, plan.NoteRegexDialect, "Look-ahead assertions were rewritten as separate RE2 tests.")
+				var frags []frag
+				for _, test := range tests {
+					if x.CI {
+						test = "(?i)" + test
+					}
+					frags = append(frags, leveled(c.subject(x.X)+" matches regex "+quote(test), lvlTest))
+				}
+				all := combine(lvlAnd, frags)
+				if negated {
+					return atom("not(" + all.String() + ")")
+				}
+				return all
+			}
+			var no, repaired bool
+			if pattern, no, repaired = re2(pattern); no {
 				// KQL regular expressions are RE2: no look-around, no back-references.
 				return c.cannot(plan.NoEquivalent, "regex")
+			}
+			if repaired {
+				c.w.Note(x.Span, plan.NoteRegexDialect, "The regular expression was rewritten for Kusto's RE2 dialect.")
 			}
 		}
 		if x.Full {
@@ -667,12 +685,37 @@ func (c *speller) match(x *plan.Match, negated bool) frag {
 	return leveled(test, lvlTest)
 }
 
-// re2 spells named groups as RE2 does and reports whether the pattern is
-// outside RE2.
-func re2(pattern string) (string, bool) {
+// re2Escapes are the letters RE2 reads after a backslash.
+var re2Escapes = map[byte]bool{
+	'a': true, 'b': true, 'f': true, 'n': true, 'r': true, 't': true, 'v': true,
+	'A': true, 'z': true, 'B': true, 'd': true, 'D': true, 's': true, 'S': true,
+	'w': true, 'W': true, 'p': true, 'P': true, 'x': true, 'u': true, 'U': true,
+	'Q': true, 'E': true, 'C': true,
+}
+
+// re2 spells named groups as RE2 does, reads an unknown escape as its letter,
+// rewrites a look-ahead of the form ".*(?=X)" and closes a group left open at
+// the end. It reports whether the pattern is outside RE2 and whether it was
+// changed.
+func re2(pattern string) (string, bool, bool) {
+	repaired := false
+	if strings.Contains(pattern, ".*(?=") {
+		if out, ok := rewriteLookahead(pattern); ok {
+			pattern, repaired = out, true
+		}
+	}
 	var b strings.Builder
 	for i := 0; i < len(pattern); i++ {
 		if pattern[i] == '\\' && i+1 < len(pattern) {
+			c := pattern[i+1]
+			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+				if !re2Escapes[c] {
+					b.WriteByte(c)
+					i++
+					repaired = true
+					continue
+				}
+			}
 			b.WriteString(pattern[i : i+2])
 			i++
 			continue
@@ -685,8 +728,104 @@ func re2(pattern string) (string, bool) {
 		}
 		b.WriteByte(pattern[i])
 	}
-	_, err := regexp.Compile(b.String())
-	return b.String(), err != nil
+	out := b.String()
+	if _, err := regexp.Compile(out); err != nil {
+		if strings.Contains(err.Error(), "missing closing )") {
+			out += ")"
+			repaired = true
+			if _, err2 := regexp.Compile(out); err2 == nil {
+				return out, false, repaired
+			}
+		}
+		return out, true, repaired
+	}
+	return out, false, repaired
+}
+
+// rewriteLookahead rewrites ".*(?=X)" as "[^X]*", which matches up to the
+// first X without consuming it.
+func rewriteLookahead(pattern string) (string, bool) {
+	const marker = ".*(?="
+	for {
+		i := strings.Index(pattern, marker)
+		if i < 0 {
+			return pattern, true
+		}
+		j := i + len(marker)
+		depth := 1
+		for j < len(pattern) && depth > 0 {
+			switch pattern[j] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			j++
+		}
+		if depth != 0 {
+			return pattern, false
+		}
+		x := pattern[i+len(marker) : j-1]
+		if strings.HasPrefix(x, "\\") && len(x) == 2 {
+			x = x[1:]
+		}
+		if strings.HasPrefix(x, "[") && strings.HasSuffix(x, "]") && len(x) > 2 {
+			x = x[1 : len(x)-1]
+		}
+		if len(x) != 1 && !strings.HasPrefix(pattern[i+len(marker):j-1], "[") {
+			return pattern, false
+		}
+		pattern = pattern[:i] + "[^" + x + "]*" + pattern[j:]
+	}
+}
+
+// lookaheadTests rewrites a pattern made only of look-aheads at the start,
+// such as "^(?=.*[a-z])(?=.*[A-Z])(?=.{10,})", as the tests each asserts.
+func lookaheadTests(pattern string) ([]string, bool) {
+	if !strings.HasPrefix(pattern, "^") {
+		return nil, false
+	}
+	rest := pattern[1:]
+	if rest == "" || !strings.HasPrefix(rest, "(?=") {
+		return nil, false
+	}
+	var tests []string
+	for rest != "" {
+		if !strings.HasPrefix(rest, "(?=") {
+			return nil, false
+		}
+		depth, end := 1, 4
+		for end < len(rest) && depth > 0 {
+			switch rest[end] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			end++
+		}
+		if depth != 0 {
+			return nil, false
+		}
+		body := rest[4 : end-1]
+		rest = rest[end:]
+		switch {
+		case strings.HasPrefix(body, ".*"):
+			x := body[2:]
+			if x == "" {
+				return nil, false
+			}
+			tests = append(tests, "^.*"+x+".*$")
+		case strings.HasPrefix(body, ".{"):
+			tests = append(tests, "^"+body+"$")
+		default:
+			return nil, false
+		}
+	}
+	if len(tests) == 0 {
+		return nil, false
+	}
+	return tests, true
 }
 
 // list writes the values of "in"; ci reports whether a value is a text.

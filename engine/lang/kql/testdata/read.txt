@@ -671,7 +671,8 @@ T
 some text
 @@ plan
 kql
-block comment kql prose "# My rule\nTitle: something, it's odd\n\n```KQL"
+block comment kql prose "# My rule\nTitle: something, it's odd"
+block comment kql prose "```KQL"
 block comment kql prose "```\n## MITRE\nsome text"
 source named [T] origin source kql "T"
 limit 1

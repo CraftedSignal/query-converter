@@ -223,7 +223,7 @@ func TestOrderTakenBeforeItEnds(t *testing.T) {
 		{`index=a | sort 0 c | append [search index=z] | head 2 | sort 0 v`, appended, []string{"| take 2", "| sort by v asc"}},
 		// The step that would read the order is not written: the result still
 		// reads back as itself.
-		{items + ` | eventstats first(v) as f by u | sort 0 v`, expanded, []string{"NOT TRANSLATED (spl, not-mapped, fn:first)", "| sort by v asc"}},
+		{items + ` | eventstats first(v) as f by u | sort 0 v`, expanded, []string{"take_any(v)", "| sort by v asc"}},
 	} {
 		out := translate.Translate(plan.SPL, plan.KQL, c.query, nil)
 		if out.SelfCheck != "" || out.Agreement == translate.Differs {

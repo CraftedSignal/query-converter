@@ -139,6 +139,47 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 		return c.topNested(x)
 	case *plan.Sequence:
 		return c.sequence(x)
+	case *plan.MapSearch:
+		return nil, emit.No(plan.NoEquivalent, "map")
+	case *plan.AnomalyDetection:
+		return nil, emit.No(plan.NoEquivalent, "anomalydetection")
+	case *plan.Transpose:
+		return nil, emit.No(plan.NoEquivalent, "transpose")
+	case *plan.FillNull:
+		return nil, emit.No(plan.NoEquivalent, "fillnull")
+	case *plan.Tstats:
+		return nil, emit.No(plan.NoEquivalent, "tstats")
+	case *plan.TopValues:
+		return nil, emit.No(plan.NoEquivalent, "top-values")
+	case *plan.Makemv:
+		c.w.Note(x.Span, "function-nuance", "makemv tokenizer is written as extract_all; the regular expression matches the tokens.")
+		return line("extend " + c.column(x.Field, x.Span) + " = extract_all(" + quote(x.Tokenizer) + ", " + c.column(x.Field, x.Span) + ")")
+	case *plan.Bucket:
+		return nil, emit.No(plan.NoEquivalent, "bucket")
+	case *plan.Untable:
+		return nil, emit.No(plan.NoEquivalent, "untable")
+	case *plan.Cluster:
+		return nil, emit.No(plan.NoEquivalent, "cluster")
+	case *plan.Trendline:
+		return nil, emit.No(plan.NoEquivalent, "trendline")
+	case *plan.Mstats:
+		return nil, emit.No(plan.NoEquivalent, "mstats")
+	case *plan.Foreach:
+		return nil, emit.No(plan.NoEquivalent, "foreach")
+	case *plan.Gentimes:
+		return nil, emit.No(plan.NoEquivalent, "gentimes")
+	case *plan.Predict:
+		return nil, emit.No(plan.NoEquivalent, "predict")
+	case *plan.Kmeans:
+		return nil, emit.No(plan.NoEquivalent, "kmeans")
+	case *plan.Xyseries:
+		return nil, emit.No(plan.NoEquivalent, "xyseries")
+	case *plan.OutputLookup:
+		return nil, emit.No(plan.NoEquivalent, "outputlookup")
+	case *plan.OutputCSV:
+		return nil, emit.No(plan.NoEquivalent, "outputcsv")
+	case *plan.Format:
+		return nil, emit.No(plan.NoEquivalent, "format")
 	}
 	return nil, emit.No(plan.NotMapped, "step")
 }
@@ -321,7 +362,68 @@ func (c *speller) extend(x *plan.Extend) ([]string, *emit.Cannot) {
 // globPattern matches the name patterns that can be written without brackets.
 var globPattern = regexp.MustCompile(`^[\p{L}\p{N}_*.]+$`)
 
+// globRename expands a rename of "Prefix.*" to "*" into the columns the
+// preceding tstats step names in its "by" clause.
+func (c *speller) globRename(x *plan.Project) []plan.Col {
+	stages := c.w.Query().Root.Stages
+	at := -1
+	for i, st := range stages {
+		if st == plan.Stage(x) {
+			at = i
+			break
+		}
+	}
+	if at <= 0 {
+		return nil
+	}
+	prev, ok := stages[at-1].(*plan.Opaque)
+	if !ok || !strings.HasPrefix(strings.TrimSpace(prev.Text), "tstats") {
+		return nil
+	}
+	var cols []plan.Col
+	for _, col := range x.Cols {
+		if !col.Glob {
+			cols = append(cols, col)
+			continue
+		}
+		f, ok := col.From.(*plan.Field)
+		if !ok || !strings.HasSuffix(f.Name, ".*") || col.Name != "*" {
+			return nil
+		}
+		prefix := strings.TrimSuffix(f.Name, ".*")
+		fields := strings.Fields(prev.Text)
+		by := -1
+		for i, word := range fields {
+			if word == "by" {
+				by = i
+				break
+			}
+		}
+		if by < 0 {
+			return nil
+		}
+		expanded := false
+		for _, word := range fields[by+1:] {
+			if strings.HasPrefix(word, prefix+".") && len(word) > len(prefix)+1 {
+				cols = append(cols, plan.Col{Span: col.Span, Name: word[len(prefix)+1:], From: &plan.Field{Span: col.Span, Name: word}})
+				expanded = true
+			}
+		}
+		if !expanded {
+			return nil
+		}
+	}
+	return cols
+}
+
 func (c *speller) project(x *plan.Project) ([]string, *emit.Cannot) {
+	if x.Mode == plan.Rename && !c.own {
+		if cols := c.globRename(x); len(cols) > 0 {
+			expanded := *x
+			expanded.Cols = cols
+			x = &expanded
+		}
+	}
 	command := map[plan.ProjectMode]string{plan.Keep: "project", plan.Drop: "project-away", plan.Rename: "project-rename", plan.Reorder: "project-reorder"}[x.Mode]
 	globs, computed := false, false
 	for _, col := range x.Cols {
@@ -689,6 +791,7 @@ func defaultName(call string) string {
 var aggregateSpelling = map[string]string{
 	plan.AggDCount: "dcount", plan.AggSum: "sum", plan.AggAvg: "avg", plan.AggMin: "min", plan.AggMax: "max",
 	plan.AggValues: "make_set", plan.AggList: "make_list", plan.AggAny: "take_any",
+	plan.AggFirst: "take_any", plan.AggLast: "take_any",
 	plan.AggStdev: "stdev", plan.AggVariance: "variance",
 }
 
@@ -742,6 +845,12 @@ func (c *speller) agg(a plan.Agg) (string, *emit.Cannot) {
 			return call("min", args...)
 		}
 		return call("max", args...)
+	case plan.AggFirst, plan.AggLast:
+		if len(args) != 1 || a.Cond != nil {
+			return "", no
+		}
+		c.w.Note(a.Span, "row-order", "KQL take_any keeps any row of the group, not the first or last one.")
+		return call("take_any", args...)
 	case plan.AggCount:
 		var tests []frag
 		for _, arg := range a.Args {
@@ -1068,9 +1177,12 @@ func captured(re *regexp.Regexp, names []string) ([]string, map[string][]int) {
 }
 
 func (c *speller) extract(x *plan.Extract) ([]string, *emit.Cannot) {
-	pattern, outside := re2(x.Regex)
+	pattern, outside, repaired := re2(x.Regex)
 	if outside {
 		return nil, emit.No(plan.NoEquivalent, "regex")
+	}
+	if repaired {
+		c.w.Note(x.Span, plan.NoteRegexDialect, "The regular expression was rewritten for Kusto's RE2 dialect.")
 	}
 	re := regexp.MustCompile(pattern)
 	names, groups := captured(re, x.Names)

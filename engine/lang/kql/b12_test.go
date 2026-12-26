@@ -372,7 +372,7 @@ func TestDistinctAllBehindUnreadableStep(t *testing.T) {
 	// An unreadable step that changes columns does not say which columns
 	// there are: distinct * stays kept, as before.
 	for _, q := range []string{
-		`T | project a, b | extend c = x has_suffix "a" | distinct *`,
+		`T | project a, b | extend c = x foo "a" | distinct *`,
 		`T | project a, b | project c = x has_ipv4 ("10.1.2.3") | distinct *`,
 		`T | project a, b | summarize min(x = 0) | distinct *`,
 		`T | project a, b | project-smart | where a > 1 | distinct *`,

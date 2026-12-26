@@ -91,9 +91,27 @@ func (r *reader) scan() {
 		first = len(byteOrderMark)
 		r.q.Skipped = append(r.q.Skipped, plan.Span{End: first})
 	}
+	fenced, afterFence := false, false
 	for i := first; i < len(text); {
 		if n := isSpaceAt(text, i); n > 0 {
 			i += n
+			continue
+		}
+		line := text[i:lineEnd(text, i)]
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") && isFence(trimmed) {
+			if fenced {
+				fenced, afterFence = false, true
+			} else {
+				fenced, afterFence = true, false
+			}
+			flush()
+			end := lineEnd(text, i)
+			if proseStart < 0 {
+				proseStart = i
+			}
+			proseEnd = trimRight(text, i, end)
+			i = end
 			continue
 		}
 		switch {
@@ -112,7 +130,7 @@ func (r *reader) scan() {
 			}
 			r.prose = append(r.prose, plan.Span{Start: i, End: trimRight(text, i, end)})
 			i = end
-		case starts.query(i):
+		case starts.query(i) && !afterFence:
 			flush()
 			i = r.chunk(i)
 		default:

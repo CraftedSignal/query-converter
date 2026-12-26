@@ -1015,7 +1015,7 @@ func (c *canon) stage(st Stage) []Stage {
 		for i := range x.Aggs {
 			c.rows(&x.Aggs[i])
 			byTime(&x.Aggs[i])
-			if a := &x.Aggs[i]; c.loose.AnyRow && (a.Fn == AggFirst || a.Fn == AggLast) {
+			if a := &x.Aggs[i]; (c.loose.AnyRow || c.loose.Order) && (a.Fn == AggFirst || a.Fn == AggLast) {
 				a.Fn = AggAny
 			}
 		}

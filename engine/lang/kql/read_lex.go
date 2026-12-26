@@ -200,7 +200,7 @@ func (l *lexer) skip() (newline, blank bool) {
 
 // ruleKey matches a line of a rule file, "name: value" from the first column
 // on: no step of a query starts so.
-var ruleKey = regexp.MustCompile(`^(?:version|kind|suppression(?:Duration|Enabled)|queryFrequency|queryPeriod|triggerOperator|triggerThreshold|severity|status|tactics|techniques|entityMappings):(?:[ \t\r\n]|$)`)
+var ruleKey = regexp.MustCompile(`^(?:version|kind|suppression(?:Duration|Enabled)|queryFrequency|queryPeriod|triggerOperator|triggerThreshold|severity|status|tactics|techniques|entityMappings|query|incidentConfiguration|eventGroupingSettings|alertDetailsOverride|customDetails):(?:[ \t\r\n]|$)`)
 
 // typedName matches "name: type", a column of parse written from the first
 // column on. The type may be on the next line, and the aliases of the scalar
@@ -302,6 +302,9 @@ func (l *lexer) ends(blank bool) bool {
 		return false
 	}
 	if isFence(rest) || (l.i == 0 || l.text[l.i-1] == '\n') && ruleKey.MatchString(rest) && !typedName.MatchString(rest) {
+		return true
+	}
+	if (l.i == 0 || l.text[l.i-1] == '\n') && strings.HasPrefix(rest, "union") && (len(rest) == 5 || rest[5] == ' ' || rest[5] == '\t' || rest[5] == '\r' || rest[5] == '\n') {
 		return true
 	}
 	if !blank || l.statement == "let" || l.newStmt && (l.statement == "set" || l.statement == "declare") {
@@ -417,7 +420,7 @@ func (l *lexer) emit(kind tokKind, start int, text string) {
 	}
 }
 
-var operators = []string{"==", "=~", "!=", "!~", "<>", "<=", ">=", "..", "=>", "||", "&&"}
+var operators = []string{"==", "=~", "!=~", "!=", "!~", "<>", "<=", ">=", "..", "=>", "||", "&&"}
 
 // escapes are the one-character escapes of a string literal.
 var escapes = map[byte]byte{'\\': '\\', '"': '"', '\'': '\'', 'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v'}

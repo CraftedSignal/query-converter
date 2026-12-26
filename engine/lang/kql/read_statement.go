@@ -31,6 +31,12 @@ var rowSources = words("datatable externaldata range print find search materiali
 
 // let reads "let name = …".
 func (r *reader) let(p *parser) {
+	let := r.readLet(p)
+	r.q.Lets = append(r.q.Lets, let)
+}
+
+// readLet reads one binding and registers it, without adding it to the query.
+func (r *reader) readLet(p *parser) *plan.Let {
 	start := p.pos
 	let := &plan.Let{Span: p.span(p.pos, p.end)}
 	reason := try(func() {
@@ -58,8 +64,8 @@ func (r *reader) let(p *parser) {
 	} else {
 		let.Span = p.span(start, p.pos)
 	}
-	r.q.Lets = append(r.q.Lets, let)
 	r.lets[let.Name] = let
+	return let
 }
 
 // binding reads the right side of a let.
@@ -111,6 +117,15 @@ func (p *parser) valueRest(let *plan.Let, v *parser) {
 		p.fail()
 	}
 	outerEnd := v.end
+	if v.peek().text == "let" && v.peek().kind == tIdent {
+		nested, rest := p.nestedLets(v)
+		if rest.done() {
+			p.fail()
+		}
+		let.Table = p.inlineNested(nested, rest.pipeline())
+		p.pos = outerEnd
+		return
+	}
 	for {
 		i := v.pos
 		if v.toks[i].text == wordMaterial {
@@ -148,6 +163,22 @@ func (p *parser) value(let *plan.Let, v *parser) {
 	if v.done() {
 		p.fail()
 	}
+	if v.peek().text == "let" && v.peek().kind == tIdent {
+		nested, rest := p.nestedLets(v)
+		if rest.done() {
+			p.fail()
+		}
+		if rest.tabular() {
+			let.Table = p.inlineNested(nested, rest.pipeline())
+			return
+		}
+		n := rest.expr()
+		if !rest.done() {
+			rest.fail()
+		}
+		let.Value = p.inlineNestedExpr(nested, n.value())
+		return
+	}
 	// materialize(x) and (x) are x.
 	for {
 		i := v.pos
@@ -178,6 +209,58 @@ func (p *parser) value(let *plan.Let, v *parser) {
 	let.Value = n.value()
 }
 
+// nestedLets reads the bindings at the start of a value, up to the last
+// semicolon before the value itself.
+func (p *parser) nestedLets(v *parser) ([]*plan.Let, *parser) {
+	var nested []*plan.Let
+	for v.peek().text == "let" && v.peek().kind == tIdent {
+		semi := v.find(v.pos, v.end, ";")
+		if semi >= v.end {
+			break
+		}
+		nested = append(nested, p.r.readLet(v.sub(v.pos, semi)))
+		v.pos = semi + 1
+	}
+	return nested, v.sub(v.pos, v.end)
+}
+
+// inlineNested puts the bindings of a value in place in its table.
+func (p *parser) inlineNested(nested []*plan.Let, table *plan.Pipeline) *plan.Pipeline {
+	q := &plan.Query{Lang: plan.KQL, Lets: nested, Root: table}
+	in := plan.InlineLets(q)
+	root := in.Query.Root
+	for depth := 0; depth < maxTableDepth && root.Source != nil && root.Source.Kind == plan.SourceLet && len(root.Source.Names) == 1; depth++ {
+		name := root.Source.Names[0]
+		var found *plan.Let
+		for _, l := range nested {
+			if l.Name == name && l.Table != nil {
+				found = l
+			}
+		}
+		if found == nil {
+			break
+		}
+		root.Source = found.Table.Source
+		root.Stages = append(append([]plan.Stage(nil), found.Table.Stages...), root.Stages...)
+	}
+	return root
+}
+
+// inlineNestedExpr puts the bindings of a value in place in its expression.
+func (p *parser) inlineNestedExpr(nested []*plan.Let, e plan.Expr) plan.Expr {
+	q := &plan.Query{Lang: plan.KQL, Lets: nested, Root: &plan.Pipeline{
+		Source: &plan.Source{Kind: plan.SourceNone},
+		Stages: []plan.Stage{&plan.Extend{Sets: []plan.Assign{{Name: "x", Value: e}}}},
+	}}
+	in := plan.InlineLets(q)
+	if len(in.Query.Root.Stages) > 0 {
+		if ext, ok := in.Query.Root.Stages[0].(*plan.Extend); ok && len(ext.Sets) > 0 {
+			return ext.Sets[0].Value
+		}
+	}
+	return e
+}
+
 // tabular reports whether the tokens are a table expression rather than a
 // scalar one.
 func (p *parser) tabular() bool {
@@ -201,7 +284,7 @@ func (p *parser) tabular() bool {
 	if first.kind != tIdent {
 		return false
 	}
-	if first.text == "union" || rowSources[first.text] && first.text != wordMaterial {
+	if first.text == "union" || rowSources[first.text] && first.text != wordMaterial && !(first.text == "range" && second.text == "(") {
 		return true
 	}
 	bound := p.r.lets[first.text]
@@ -466,6 +549,10 @@ func (p *parser) table() *plan.Source {
 			p.fail()
 		}
 		sub := inner.pipeline()
+		if p.accept("union") {
+			u := p.unionStage(p.since(start), false)
+			return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: append([]*plan.Pipeline{sub}, u.Branches...)}
+		}
 		return &plan.Source{Span: p.since(start), Kind: plan.SourceUnion, Sub: []*plan.Pipeline{sub}}
 	case first.kind == tIdent && first.text == "union":
 		p.pos++
@@ -647,7 +734,7 @@ func (p *parser) hintOptions(at plan.Span) {
 
 // optionNames are the parameters of the commands that are read here; hint.*
 // parameters only tune how a command runs.
-var optionNames = words("kind isfuzzy withsource with_source flags bagexpansion with_itemindex")
+var optionNames = words("kind isfuzzy isouter withsource with_source flags bagexpansion with_itemindex")
 
 const hintPrefix = "hint."
 
@@ -680,11 +767,17 @@ func (p *parser) unionStage(span plan.Span, piped bool) *plan.Union {
 	if kind, ok := opts["kind"]; ok && kind != "outer" {
 		p.notMapped()
 	}
+	if outer, ok := opts["isouter"]; ok {
+		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(at, "assumed-definition", "union isouter is not a documented option; isouter=%s is read as kind=%s.", outer, map[string]string{"true": "outer", "false": "inner"}[outer]))
+		if outer == "false" {
+			p.notMapped()
+		}
+	}
 	if fuzzy, ok := opts["isfuzzy"]; ok && fuzzy == "true" {
 		p.r.q.Notes = append(p.r.q.Notes, plan.Notef(at, "assumed-definition", "union isfuzzy=true only tolerates missing tables; the plan reads all the tables named."))
 	}
 	column := opts["withsource"] + opts["with_source"]
-	p.hints(opts, at, "kind", "isfuzzy", "withsource", "with_source")
+	p.hints(opts, at, "kind", "isfuzzy", "isouter", "withsource", "with_source")
 	if p.done() {
 		p.fail()
 	}

@@ -68,8 +68,8 @@ func TestSPLKinds(t *testing.T) {
 		// An element of a dynamic array is dynamic: a name alone is still a
 		// text.
 		{spl: `index=a | eval d=strftime(_time, "%a") | where d="Sun"`, want: []string{`extend d = strcat(dynamic(["Sun",`}},
-		// The locale's date and time has no fixed form.
-		{spl: `index=a | eval d=strftime(_time, "%c")`, carried: true},
+		// The locale's date and time is written as the US English Linux form.
+		{spl: `index=a | eval d=strftime(_time, "%c")`, want: []string{"format_datetime"}, note: "time-format"},
 	} {
 		out := translate.Translate(plan.SPL, plan.KQL, c.spl, nil)
 		if out.SelfCheck != "" || out.Agreement == translate.Differs {

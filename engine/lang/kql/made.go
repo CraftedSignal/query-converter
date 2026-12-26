@@ -25,6 +25,11 @@ func (r *reader) define(stages []plan.Stage) {
 			r.named[name] = madeColumns{maps.Clone(r.made), r.madeAll}
 		}
 		names, all := plan.Defines(st)
+		if _, join := st.(*plan.Join); join {
+			// The columns a join adds are those of its right side, which
+			// stepColumns records; a dotted name after it is still a path.
+			all = false
+		}
 		r.madeAll = r.madeAll || all
 		for _, name := range names {
 			r.made[name] = true

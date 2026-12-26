@@ -14,6 +14,7 @@ import (
 // memberPath is a JSON path of names and positions, without wildcards.
 var (
 	memberPath = regexp.MustCompile(`^\$(\.[A-Za-z_]\w*|\[\d+\])+$`)
+	simplePath = regexp.MustCompile(`^\$[A-Za-z_]\w*$`)
 	pathStep   = regexp.MustCompile(`\.[A-Za-z_]\w*|\[\d+\]`)
 )
 
@@ -110,7 +111,15 @@ func (p *parser) lower(out *plan.Call) plan.Expr {
 			break
 		}
 		path, ok := text(0)
-		if !ok || !memberPath.MatchString(path) {
+		if !ok {
+			break
+		}
+		if simplePath.MatchString(path) {
+			// "$runId" is read as the documented "$.runId".
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "extractjson path %s is read as $.%s.", path, path[1:]))
+			path = "$." + path[1:]
+		}
+		if !memberPath.MatchString(path) {
 			break
 		}
 		// The result is text unless a type is named.
