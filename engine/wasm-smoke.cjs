@@ -112,7 +112,8 @@ require('../public/wasm_exec.js');
     ['index=alpha x!=-6 | table id', '// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=alpha\nSource\n| where isnotempty(x) and x != -6\n| project id'],
   ]) {
     const result = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'spl', target: 'kql', query })));
-    assertExact(result, expected, query.startsWith('(index=') ? [] : ['index=alpha']);
+    if (query.startsWith('(index=')) assertNotes(result, expected, [], ['assumed-definition']);
+    else assertExact(result, expected, ['index=alpha']);
     const native = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'spl', target: 'spl', query })));
     assertExact(native, query);
   }
@@ -260,14 +261,15 @@ require('../public/wasm_exec.js');
     ['kql', 'spl', 'Events | summarize n=count() | where false | take 1', '```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| stats count AS n\n| where false()\n| head 1', ['Events']],
   ]) {
     const result = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source, target, query })));
-    assertExact(result, expected, carried);
+    if (source === 'spl') assertNotes(result, expected, carried, ['assumed-definition']);
+    else assertExact(result, expected, carried);
     if (source === 'kql') assert.ok(!result.diagnostics.some(item => item.code === 'row-order'));
   }
   const notANumber = convert('kql', 'spl', 'Events | summarize n=count() | where isnan(n) | take 1');
   assertPartial(notANumber, '```PARTIAL TRANSLATION: 1 part is not translated (fn:isnan). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| stats count AS n\n```NOT TRANSLATED (kql, not-mapped, fn:isnan): no translation rule for this step yet.\n> where isnan(n)```\n| head 1', ['Events', 'where isnan(n)']);
   for (const [source, target, query, expected, carried, noteCodes] of [
     ['kql', 'spl', 'Events | summarize n=count() | where true or isnan(n) | take 1', '```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| stats count AS n\n```NO EFFECT (kql, where): by its usual definition this step changes nothing.\n> where true or isnan(n)```\n| head 1', ['Events', 'where true or isnan(n)'], []],
-    ['spl', 'kql', 'index!=alpha | union [search index=beta earliest=-1h] | table code', 'Source_1\n| where isnotempty(index) and index !~ "alpha"\n// DATA SOURCE (spl, Source_2): replace the placeholder with your data source.\n// > index=beta\n| union (Source_2 | where TimeGenerated >= ago(1h))\n| project code', ['index=beta'], ['assumed-definition']],
+    ['spl', 'kql', 'index!=alpha | union [search index=beta earliest=-1h] | table code', 'Source_1\n| where isnotempty(index) and index !~ "alpha"\n// DATA SOURCE (spl, Source_2): replace the placeholder with your data source.\n// > index=beta\n| union (Source_2 | where TimeGenerated >= ago(1h))\n| project code', ['index=beta'], ['assumed-definition', 'assumed-definition']],
   ]) {
     const result = convert(source, target, query);
     if (noteCodes.length) assertNotes(result, expected, carried, noteCodes);
