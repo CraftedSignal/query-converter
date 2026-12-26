@@ -1,7 +1,36 @@
-import { sourceByteLimit } from './limits.ts';
-import type { Language, Report, Result } from './types.ts';
+import { diagnosticMessageBytes, sourceByteLimit } from './limits.ts';
+import type { Diagnostic, Language, Report, Result } from './types.ts';
 
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
+
+export const DIAGNOSTIC_LIMIT = 16;
+const CUT_MARK = '…';
+
+// The collector accepts at most diagnosticMessageBytes per message. Cut on a
+// character boundary and mark the cut so the report stays valid UTF-8.
+export function cutMessage(message: string, limit: number): string {
+  if (byteLength(message) <= limit) return message;
+  const room = limit - byteLength(CUT_MARK);
+  if (room <= 0) return CUT_MARK.slice(0, limit);
+  let cut = '';
+  let bytes = 0;
+  for (const character of message) {
+    const size = byteLength(character);
+    if (bytes + size > room) break;
+    cut += character;
+    bytes += size;
+  }
+  return cut + CUT_MARK;
+}
+
+// The list and the report both show at most DIAGNOSTIC_LIMIT rows; the
+// partial-translation row stays visible even when notes fill the cap.
+export function shownDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
+  if (diagnostics.length <= DIAGNOSTIC_LIMIT) return diagnostics;
+  const partial = diagnostics.find(d => d.code === 'partial-translation');
+  if (!partial || diagnostics.slice(0, DIAGNOSTIC_LIMIT).includes(partial)) return diagnostics.slice(0, DIAGNOSTIC_LIMIT);
+  return [...diagnostics.slice(0, DIAGNOSTIC_LIMIT - 1), partial];
+}
 
 interface Preview { revision: number; requestId: string; }
 export interface State {
@@ -27,7 +56,7 @@ export function receive(state: State, result: Result): State {
 
 export function canCopy(state: State): boolean {
   return !!state.result && state.result.id === state.revision &&
-    ['success', 'warning'].includes(state.result.status) && !!state.result.output;
+    ['success', 'warning', 'partial'].includes(state.result.status) && !!state.result.output;
 }
 
 // Supplemental draft guard. Authoritative parser completeness is checked again by
@@ -72,7 +101,7 @@ function completedSPLFieldList(text: string): boolean {
 export function canReport(state: State): boolean {
   const result = state.result;
   return !!result && result.id === state.revision && result.reportable &&
-    ['error', 'unsupported'].includes(result.status) &&
+    ['error', 'partial'].includes(result.status) &&
     state.query.trim().length > 0 && byteLength(state.query) <= sourceByteLimit(state.source) &&
     !unfinished(state.query, state.source) && !result.diagnostics.some(d => /^(?:resource|runtime|worker|input\.limit)\b/.test(d.code));
 }
@@ -89,8 +118,9 @@ export function makeReport(state: State, consent: boolean): Report {
   const result = state.result!;
   return {
     schemaVersion: 1, source: state.source, target: state.target, query: state.query,
-    status: result.status as Report['status'],
-    diagnostics: result.diagnostics.slice(0, 16).map(d => ({ ...d })),
+    // The collector knows `error` and `unsupported`; a partial result is the latter.
+    status: result.status === 'partial' ? 'unsupported' : 'error',
+    diagnostics: shownDiagnostics(result.diagnostics).map(d => ({ ...d, message: cutMessage(d.message, diagnosticMessageBytes) })),
     versions: { ...result.versions }, consent: true, completed: true,
     requestId: state.preview.requestId,
   };

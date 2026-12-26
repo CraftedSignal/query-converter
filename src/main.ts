@@ -1,12 +1,15 @@
 import './style.css';
 import { LANGUAGES, LABELS, isLanguage } from './types.ts';
+import { editorRanges } from './offsets.ts';
 import { SOURCE_EXAMPLES } from './examples.ts';
-import { byteLength, initialState, edit, receive, canCopy, canReport, openReport, makeReport } from './state.ts';
+import { byteLength, initialState, edit, receive, canCopy, canReport, openReport, makeReport, shownDiagnostics } from './state.ts';
 import { sourceByteLimit, formatByteLimit } from './limits.ts';
 import { ConverterClient } from './worker-client.ts';
 import { reportingConfig, botToken, sendReport } from './reporting.ts';
 import { abortable } from './abort.ts';
 import type { Port } from './worker-client.ts';
+import type { ByteRange, EditorRange } from './offsets.ts';
+import type { CarriedPart, Result } from './types.ts';
 
 const element = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const from = element<HTMLSelectElement>('source-language');
@@ -20,11 +23,21 @@ const reportMessage = element<HTMLElement>('report-message');
 const diagnostics = element<HTMLElement>('diagnostics');
 const status = element<HTMLElement>('status');
 const outputHelp = element<HTMLElement>('output-help');
+const grade = element<HTMLElement>('grade');
+const carried = element<HTMLElement>('carried');
+const carriedLossy = element<HTMLElement>('carried-lossy');
+const carriedOther = element<HTMLDetailsElement>('carried-other');
+const beside = element<HTMLElement>('beside');
+const besideText = beside.querySelector('pre')!;
+const copyBeside = element<HTMLButtonElement>('copy-beside');
 const config = reportingConfig();
 let state = initialState();
 let debounce: number | undefined;
 let sending = false;
 let controller: AbortController | null = null;
+// A long query can carry thousands of parts; render a bounded list and say how
+// many more there are. The full text stays in the output pane.
+const CARRIED_ITEM_LIMIT = 50;
 
 const { createQueryEditor } = await import('./editor.ts');
 const query = createQueryEditor({
@@ -55,6 +68,7 @@ function closeReport(): void {
   controller?.abort(); controller = null; sending = false;
   state = { ...state, preview: null };
   consent.checked = false; consent.disabled = false; panel.hidden = true;
+  element('report-preview').textContent = '';
   reportMessage.textContent = ''; send.disabled = true; send.textContent = 'Send report';
 }
 
@@ -75,10 +89,78 @@ function changed(): void {
   debounce = window.setTimeout(() => converter.run(snapshot), 250);
 }
 
+const plural = (count: number, one: string, many: string): string => count === 1 ? `1 ${one}` : `${count} ${many}`;
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+// The status says what became of the query, the grade how far it can be trusted.
+function verdict(result: Result): { label: string; tone: string; grade: string } {
+  switch (result.fidelity) {
+    case 'exact': return { label: 'Translated', tone: 'success', grade: 'Exact' };
+    case 'notes': {
+      const count = result.notes?.length ?? 0;
+      return { label: 'Translated', tone: 'success', grade: count ? plural(count, 'note', 'notes') : 'With notes' };
+    }
+    case 'partial': {
+      const count = result.carried?.filter(part => part.lossy).length ?? 0;
+      return { label: result.output ? 'Partly translated' : 'Not translated', tone: result.output ? 'partial' : 'untranslated', grade: plural(count, 'part kept as text', 'parts kept as text') };
+    }
+    case 'unread': return { label: 'Not translated', tone: 'untranslated', grade: 'Not read' };
+  }
+  const labels = { empty: 'Ready', success: 'Translated', warning: 'Review warnings', partial: 'Partly translated', incomplete: 'Incomplete', error: 'Needs attention' };
+  return { label: labels[result.status], tone: result.status, grade: '' };
+}
+
+function selectControl(label: string, editor: { select(range: EditorRange): void }, range: EditorRange, name?: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'link-button'; button.textContent = label;
+  if (name) button.setAttribute('aria-label', name);
+  button.addEventListener('click', () => editor.select(range));
+  return button;
+}
+
+function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => EditorRange, target: (range: ByteRange) => EditorRange): void {
+  const items = (list: CarriedPart[]): HTMLLIElement[] => {
+    const shown = list.slice(0, CARRIED_ITEM_LIMIT).map((part, index) => {
+      const item = document.createElement('li');
+      const summary = document.createElement('p');
+      if (part.what) { const what = document.createElement('strong'); what.textContent = part.what; summary.append(what); }
+      if (part.why) summary.append(`${part.what ? ' ' : ''}${sentence(part.why)}`);
+      summary.append(`${part.what || part.why ? ' ' : ''}Written in ${isLanguage(part.language) ? LABELS[part.language] : part.language}.`);
+      const text = document.createElement('pre'); text.textContent = part.text;
+      const actions = document.createElement('div'); actions.className = 'carried-actions';
+      const partName = part.what ?? part.text;
+      actions.append(selectControl('Show in source', query, source(part), `Show in source for part ${index + 1}: ${partName}`));
+      if (part.place) actions.append(selectControl('Show in output', output, target(part.place), `Show in output for part ${index + 1}: ${partName}`));
+      item.append(summary, text, actions);
+      return item;
+    });
+    if (list.length > CARRIED_ITEM_LIMIT) {
+      const more = document.createElement('li'); more.className = 'carried-more';
+      more.textContent = `and ${list.length - CARRIED_ITEM_LIMIT} more`;
+      shown.push(more);
+    }
+    return shown;
+  };
+  const listed = parts.filter(part => part.reason !== 'comment');
+  const lossy = listed.filter(part => part.lossy);
+  const other = listed.filter(part => !part.lossy);
+  carried.hidden = !listed.length;
+  carriedLossy.hidden = !lossy.length;
+  carriedLossy.querySelector('ul')!.replaceChildren(...items(lossy));
+  carriedOther.hidden = !other.length;
+  carriedOther.open = false;
+  carriedOther.querySelector('summary')!.textContent = `Other parts kept as text (${other.length})`;
+  carriedOther.querySelector('ul')!.replaceChildren(...items(other));
+}
+
 function render(): void {
   const result = state.result;
   const editing = !!state.query.trim() && !result;
-  output.setValue(canCopy(state) ? result!.output : '');
+  const text = canCopy(state) ? result!.output : '';
+  const source = editorRanges(result ? state.query : '');
+  const target = editorRanges(text);
+  output.setValue(text);
+  output.setMarks((text ? result!.carried ?? [] : []).flatMap(part => part.place ? [{ ...target(part.place), lossy: !!part.lossy }] : []));
   output.setBusy(editing);
   copy.disabled = !canCopy(state);
   copy.querySelector('span')!.textContent = 'Copy';
@@ -87,25 +169,43 @@ function render(): void {
   const bytes = state.query.length > limit ? limit + 1 : byteLength(state.query);
   element('query-size').textContent = bytes > limit ? `Over ${label}` : `${bytes ? (bytes / 1024).toFixed(1) + ' KB' : '0'} / ${label}`;
   element('query-size').classList.toggle('over-limit', bytes > limit);
-  status.dataset.status = editing ? 'working' : result?.status || 'empty';
-  const labels = { empty: 'Ready', success: 'Translated', warning: 'Review warnings', incomplete: 'Incomplete', unsupported: 'Unsupported', error: 'Needs attention' };
-  status.textContent = editing ? 'Translating…' : labels[result?.status || 'empty'];
-  outputHelp.textContent = editing ? 'Updating your translation' : canCopy(state) ? 'Check field names and data sources before use' : result?.status === 'incomplete' ? 'Finish your query to continue' : result ? 'Review the message below' : 'Waiting for a query';
+  const shown = result ? verdict(result) : { label: editing ? 'Translating…' : 'Ready', tone: editing ? 'working' : 'empty', grade: '' };
+  status.dataset.status = shown.tone;
+  status.textContent = shown.label;
+  grade.hidden = !shown.grade;
+  grade.textContent = shown.grade;
+  grade.dataset.grade = result?.fidelity ?? '';
+  outputHelp.textContent = editing ? 'Updating your translation'
+    : result?.fidelity === 'unread' ? 'This query could not be read'
+    : result?.status === 'partial' ? (canCopy(state) ? 'Check field names and data sources before use. Some parts are kept as text; see below' : 'Some parts are kept as text; see below')
+    : canCopy(state) ? 'Check field names and data sources before use'
+    : result?.status === 'incomplete' ? 'Finish your query to continue'
+    : result ? 'Review the message below' : 'Waiting for a query';
   diagnostics.replaceChildren();
   if (result?.diagnostics.length) {
-    for (const diagnostic of result.diagnostics.slice(0, 16)) {
+    // Each note is also a diagnostic; its row can show what it is about.
+    const notes = [...result.notes ?? []];
+    for (const [position, diagnostic] of shownDiagnostics(result.diagnostics).entries()) {
       const row = document.createElement('p'); row.className = `diagnostic ${diagnostic.severity}`;
       const label = document.createElement('strong');
       label.textContent = diagnostic.severity === 'warning' ? 'Warning' : diagnostic.severity === 'error' ? 'Error' : 'Note';
       const detail = document.createElement('span'); detail.textContent = diagnostic.message;
       if (diagnostic.line && diagnostic.line > 0) detail.textContent += ` (line ${diagnostic.line}${diagnostic.column ? `, column ${diagnostic.column}` : ''})`;
       row.append(label, detail); diagnostics.append(row);
+      const index = notes.findIndex(note => note.code === diagnostic.code && note.message === diagnostic.message);
+      const [note] = index < 0 ? [] : notes.splice(index, 1);
+      if (note && note.end > note.start) row.append(selectControl('Show in source', query, source(note), `Show in source for note ${position + 1}: ${note.message}`));
     }
   } else if (editing || result?.status === 'success') {
     const note = document.createElement('p'); note.className = 'quiet-note';
     note.textContent = editing ? 'Translation happens locally. Nothing is being uploaded.' : 'Translation ready.';
     diagnostics.append(note);
   }
+  renderCarried(result?.carried ?? [], source, target);
+  beside.hidden = !result?.beside;
+  besideText.textContent = result?.beside ?? '';
+  element('beside-title').textContent = result?.beside ? `${LABELS[state.target]} cannot hold these parts` : '';
+  copyBeside.textContent = 'Copy parts';
   report.hidden = !canReport(state);
   element('report-controls').hidden = !canReport(state);
   element('report-unavailable').hidden = !!config;
@@ -122,6 +222,16 @@ copy.addEventListener('click', async () => {
     await navigator.clipboard.writeText(state.result!.output);
     if (revision === state.revision) copy.querySelector('span')!.textContent = 'Copied';
   } catch { output.selectAll(); outputHelp.textContent = 'Press Ctrl+C or ⌘C to copy the selected translation'; }
+});
+
+copyBeside.addEventListener('click', async () => {
+  const text = state.result?.beside;
+  if (!text) return;
+  const revision = state.revision;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (revision === state.revision) copyBeside.textContent = 'Copied';
+  } catch { getSelection()?.selectAllChildren(besideText); copyBeside.textContent = 'Press Ctrl+C or ⌘C'; }
 });
 
 report.addEventListener('click', () => {

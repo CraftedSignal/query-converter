@@ -1,4 +1,14 @@
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+async function outputDocument(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const path = '/node_modules/.vite/deps/@codemirror_view.js';
+    const { EditorView } = await import(/* @vite-ignore */ path);
+    const content = document.querySelector('#output')!.shadowRoot!.querySelector('.cm-content');
+    return EditorView.findFromDOM(content).state.doc.toString();
+  });
+}
 
 test('empty source examples follow the selected language without starting conversion', async ({ page }) => {
   const conversionOrOutboundRequests: string[] = [];
@@ -61,7 +71,14 @@ test('changing source language preserves the draft and clearing reveals the late
 test('the displayed source examples produce the expected filter with the pinned engine', async ({ page }) => {
   await page.goto('/');
   const source = page.getByRole('textbox', { name: 'Source query' });
-  const output = page.getByRole('textbox', { name: 'Translated query' });
+  const expected: Record<string, string> = {
+    kql: '// DATA SOURCE (kql): replace the placeholder with your data source.\n// > YourTable\nany where EventID == 4625 and LogonType == 3',
+    spl: 'any where EventID == 4625 and LogonType == 3',
+    eql: 'Source\n| where EventID == 4625 and LogonType == 3',
+    sigma: '// RULE METADATA (sigma, title)\n// > title: Failed network logon\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   product: windows\n// >   service: security\nany where EventID == 4625 and LogonType == 3',
+    fql: 'any where EventID == 4625 and LogonType == 3',
+    leql: 'any where EventID == 4625 and LogonType == 3',
+  };
   for (const value of ['kql', 'spl', 'eql', 'sigma', 'fql', 'leql']) {
     await source.fill('');
     await page.getByRole('combobox', { name: 'Source language' }).selectOption(value);
@@ -69,8 +86,6 @@ test('the displayed source examples produce the expected filter with the pinned 
     const example = await source.locator('.cm-placeholder').textContent();
     expect(example).toBeTruthy();
     await source.fill(example!);
-    await expect(output).toHaveText(value === 'eql'
-      ? 'Source | where (EventID == 4625 and LogonType == 3)'
-      : 'any where (EventID == 4625 and LogonType == 3)', { timeout: 20_000 });
+    await expect.poll(() => outputDocument(page), { timeout: 20_000 }).toBe(expected[value]);
   }
 });
