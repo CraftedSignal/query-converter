@@ -74,6 +74,15 @@ func (r *reader) block(span plan.Span, reason plan.Reason, what string) {
 	r.q.Blocks = append(r.q.Blocks, &plan.Opaque{Span: span, Lang: plan.KQL, Text: r.q.Text[span.Start:span.End], Reason: reason, What: what})
 }
 
+// fenceLine reports whether a line is a Markdown fence, with or without a
+// language tag.
+func fenceLine(line string) bool {
+	if !strings.HasPrefix(line, "```") {
+		return false
+	}
+	return !strings.Contains(strings.TrimSpace(line[3:]), "`")
+}
+
 // scan splits the text into comments, queries and other text.
 func (r *reader) scan() {
 	text := r.q.Text
@@ -99,7 +108,7 @@ func (r *reader) scan() {
 		}
 		line := text[i:lineEnd(text, i)]
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") && isFence(trimmed) {
+		if fenceLine(trimmed) {
 			switch {
 			case fenced:
 				fenced, afterFence = false, true
