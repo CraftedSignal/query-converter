@@ -419,6 +419,17 @@ func (p *printer) kqlNative(c *plan.Call) (piece, bool, *emit.Cannot) {
 		if n == 1 {
 			return p.eval(func(a []string) string { return "json_array_to_mv(json_keys(" + a[0] + "))" }, c.Args...)
 		}
+	case "range":
+		if n >= 2 && n <= 3 {
+			// Kusto's range includes stop; SPL's mvrange excludes end.
+			var step plan.Expr = &plan.Lit{Span: c.Span, Kind: plan.Int, Text: "1"}
+			if n == 3 {
+				step = c.Args[2]
+			}
+			end := &plan.Arith{Span: c.Span, Op: "+", L: c.Args[1], R: step}
+			p.note(c.Span, "function-nuance", "Kusto's range includes stop; SPL's mvrange excludes end, so the end is written as stop + step.")
+			return p.eval(func(a []string) string { return "mvrange(" + a[0] + ", " + a[1] + ", " + a[2] + ")" }, c.Args[0], end, step)
+		}
 	}
 	return piece{}, false, nil
 }

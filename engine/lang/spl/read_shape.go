@@ -595,6 +595,13 @@ func (c *command) spath() ([]plan.Stage, error) {
 	if o, ok := opts["output"]; ok {
 		output = o.value
 	}
+	if path == "" && output == "" {
+		// Auto-extract mode reads every key of the object as a column: "If you
+		// don't specify a path, the command runs in auto-extract mode and finds
+		// and extracts all the fields from the first 5,000 characters in the
+		// input field" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/spath).
+		return []plan.Stage{&plan.BagUnpack{Span: c.span, Column: input}}, nil
+	}
 	// a{} is every item of the array a, which is the array as a multivalue.
 	if list, all := strings.CutSuffix(path, "{}"); all && !strings.Contains(list, "{") {
 		path = list

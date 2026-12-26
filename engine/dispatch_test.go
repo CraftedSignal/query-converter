@@ -319,7 +319,7 @@ func TestCarriedPartsHaveTheirPlace(t *testing.T) {
 		}
 		return out
 	}
-	const step = "evaluate bag_unpack(d)"
+	const step = "evaluate f(d)"
 	query := "SecurityEvent\n| where EventID == 4624\n| " + step
 
 	for target, ends := range map[string][2]string{
@@ -391,7 +391,7 @@ func TestCarriedPartsHaveTheirPlace(t *testing.T) {
 		t.Errorf("after text of several bytes a character, the place holds %q", at)
 	}
 
-	const second = "evaluate bag_unpack(e)"
+	const second = "evaluate f(e)"
 	both := ConvertTotalForTest(Request{Source: "kql", Target: "eql", Query: "T\n| where a == 1\n| " + step + ";\nU\n| where b == 2\n| " + second})
 	if at := placed(t, both, second); !strings.HasPrefix(at[0], "// NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "// > "+second) {
 		t.Errorf("the second query's step stands at %q in\n%s", at, both.Output)

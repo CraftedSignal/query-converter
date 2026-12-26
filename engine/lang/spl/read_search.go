@@ -290,6 +290,11 @@ func (p *searchParser) primary() (*searchNode, error) {
 	if e == nil {
 		return &searchNode{kind: nAll, start: t.start, end: t.end}, nil
 	}
+	if m, ok := e.(*plan.Match); ok && m.Kind == plan.Glob {
+		if _, any := m.X.(*plan.AnyField); any {
+			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "term-match", "SPL matches a term of the event text; the glob matches the whole text."))
+		}
+	}
 	return leaf(t.start, t.end, e), nil
 }
 
@@ -648,7 +653,30 @@ func (r *reader) subsearch(t token) plan.Expr {
 	if !ok {
 		return kept
 	}
+	if stripped, name, ok := stripOutputRename(sub); ok {
+		return &plan.InQuery{Span: span, X: &plan.Field{Span: span, Name: name}, Sub: stripped, CI: true}
+	}
 	return &plan.InQuery{Span: span, X: &plan.Field{Span: span, Name: column}, Sub: sub, CI: true}
+}
+
+// stripOutputRename takes off the rename the writer puts at the end of a
+// subsearch to give its column the name of the tested field: the plan keeps
+// the tested field and the column the subsearch returns.
+func stripOutputRename(sub *plan.Pipeline) (*plan.Pipeline, string, bool) {
+	n := len(sub.Stages)
+	if n == 0 {
+		return nil, "", false
+	}
+	rn, ok := sub.Stages[n-1].(*plan.Project)
+	if !ok || rn.Mode != plan.Rename || len(rn.Cols) != 1 || rn.Cols[0].Glob {
+		return nil, "", false
+	}
+	if _, ok := rn.Cols[0].From.(*plan.Field); !ok {
+		return nil, "", false
+	}
+	out := *sub
+	out.Stages = append([]plan.Stage(nil), sub.Stages[:n-1]...)
+	return &out, rn.Cols[0].Name, true
 }
 
 // patterns reads a subsearch whose one column is a value of its rows between

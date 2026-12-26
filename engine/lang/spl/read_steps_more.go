@@ -103,7 +103,7 @@ func (c *command) appendpipe() ([]plan.Stage, error) {
 	// Only steps that mean the same behind the rows so far as on their own.
 	for _, st := range sub.Stages {
 		switch x := st.(type) {
-		case *plan.Filter, *plan.Extend, *plan.Project:
+		case *plan.Filter, *plan.Extend, *plan.Project, *plan.Expand:
 		case *plan.Aggregate:
 			if x.Scope != plan.PerGroup {
 				return nil, errNotMapped

@@ -38,6 +38,14 @@ func (r *reader) aggregate(toks []token, i int) (plan.Agg, int, error) {
 	name := strings.ToLower(word.text)
 	agg.Native, agg.Span = word.text, span(word)
 	agg.Fn = aggregates[name]
+	if name == "sparkline" {
+		// A sparkline is "inline charts that appear within table cells in
+		// search results to display time-based trends associated with the
+		// primary key of each row"; "If it is not scoped to a field, only the
+		// count aggregator is permitted" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/stats).
+		// The plan holds the values as a list.
+		agg.Fn = plan.AggList
+	}
 	pct := percentile.FindStringSubmatch(name)
 	if pct != nil && pct[1] != "upperperc" {
 		agg.Fn = plan.AggPercentile
@@ -64,6 +72,7 @@ func (r *reader) aggregate(toks []token, i int) (plan.Agg, int, error) {
 			agg.Name = "count"
 		case name == "sparkline":
 			agg.Name = name
+			agg.Args = []plan.Expr{&plan.Field{Span: agg.Span, Name: "count"}}
 		default:
 			return agg, i, errSyntax
 		}
@@ -76,10 +85,13 @@ func (r *reader) aggregate(toks []token, i int) (plan.Agg, int, error) {
 			return agg, i, errSyntax
 		}
 		agg.Name, agg.End = toks[i+1].name(), toks[i+1].end
-		if strings.Contains(agg.Name, "*") {
+		if agg.Name != "*" && strings.Contains(agg.Name, "*") {
 			return agg, i, errNotMapped
 		}
 		i += 2
+	}
+	if name == "sparkline" {
+		r.q.Notes = append(r.q.Notes, plan.Notef(agg.Span, "result-shape", "SPL's sparkline draws a chart of the values per time bin; the list holds the values."))
 	}
 	return agg, i, nil
 }
@@ -89,6 +101,13 @@ func (r *reader) aggregateArgument(agg *plan.Agg, inner []token) error {
 	case len(inner) == 0:
 		return nil
 	case len(inner) == 1 && isName(inner[0]):
+		if inner[0].name() == "*" {
+			if agg.Fn != plan.AggValues && agg.Fn != plan.AggList {
+				return errNotMapped
+			}
+			agg.Args = []plan.Expr{&plan.Star{Span: span(inner[0])}}
+			return nil
+		}
 		if strings.Contains(inner[0].name(), "*") {
 			return errNotMapped
 		}

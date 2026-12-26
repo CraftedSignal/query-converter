@@ -107,10 +107,10 @@ func stageCases() map[string][]struct {
 		"Pivot":       {{&plan.Pivot{Keys: []plan.Key{{Name: "g"}}, Split: []plan.Key{{Name: "s"}}, Aggs: []plan.Agg{{Name: "t", Fn: plan.AggCount, Native: "count"}}}, nil, "chart count AS t over g by s"}},
 		"Totals":      {{&plan.Totals{Row: true}, nil, "addtotals"}},
 		"Transaction": {{&plan.Transaction{By: []string{"k"}}, nil, "transaction k"}},
-		"BagUnpack":   {{&plan.BagUnpack{Column: "f"}, nil, ""}},
-		"MakeSeries":  {{&plan.MakeSeries{TimeColumn: "t", Aggs: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}, nil, ""}},
-		"MvApply":     {{&plan.MvApply{Name: "f", Value: field("f"), Sub: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: []plan.Stage{&plan.Filter{Cond: truth}}}}, nil, ""}},
-		"TopNested":   {{&plan.TopNested{Levels: []plan.TopLevel{{N: "5", Of: []string{"f"}, By: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}}}, nil, ""}},
+		"BagUnpack":   {{&plan.BagUnpack{Column: "f"}, nil, "spath input=f"}},
+		"MakeSeries":  {{&plan.MakeSeries{TimeColumn: "t", Aggs: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}, nil, "stats count AS c BY _time"}},
+		"MvApply":     {{&plan.MvApply{Name: "f", Value: field("f"), Sub: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}, Stages: []plan.Stage{&plan.Filter{Cond: truth}}}}, nil, "mvexpand f"}},
+		"TopNested":   {{&plan.TopNested{Levels: []plan.TopLevel{{N: "5", Of: []string{"f"}, By: []plan.Agg{{Name: "c", Fn: plan.AggCount, Native: "count"}}}}}, nil, "stats count AS c BY f"}},
 		"Opaque":      {{&plan.Opaque{Lang: plan.KQL, Reason: plan.NotMapped, What: "x", Text: "x"}, nil, ""}},
 	}
 }

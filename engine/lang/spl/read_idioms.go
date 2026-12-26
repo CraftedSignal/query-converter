@@ -124,34 +124,55 @@ func valueMatch(x, pattern plan.Expr, span plan.Span) (plan.Expr, plan.Expr, boo
 	return m, value, true
 }
 
-// found reads mvfind(a, "^text$"), which has a value when the list holds the
-// text, as the test that it does.
-func found(e plan.Expr) (plan.Expr, bool) {
+// found reads mvfind(a, pattern), which has a value when the list holds a
+// value that matches the pattern, as the test that it does. exact reports a
+// pattern that asks for one value as it is: "^text$" or a value with no
+// regular expression syntax.
+func found(e plan.Expr) (plan.Expr, bool, bool) {
 	c, ok := e.(*plan.Call)
-	if !ok || c.Fn != "" || !strings.EqualFold(c.Native, "mvfind") || len(c.Args) != 2 {
-		return nil, false
+	if !ok || !strings.EqualFold(c.Native, "mvfind") || len(c.Args) != 2 {
+		return nil, false, false
+	}
+	if c.Fn != "" && c.Fn != plan.FnArrayIndexOf {
+		return nil, false, false
 	}
 	var value plan.Expr
+	exact := false
 	if s, lit := stringLit(c.Args[1]); lit {
 		middle, start := strings.CutPrefix(s, "^")
 		middle, end := strings.CutSuffix(middle, "$")
 		text := literalPattern.ReplaceAllString(middle, "$1")
-		if !start || !end || regexp.QuoteMeta(text) != middle {
-			return nil, false
+		if regexp.QuoteMeta(text) != middle {
+			return nil, false, false
 		}
+		exact = start && end
 		value = &plan.Lit{Span: c.Args[1].Pos(), Kind: plan.String, Text: text}
 	} else {
 		v, before, after, ci, ok := valuePattern(c.Args[1])
-		if !ok || ci || before != "^" || after != "$" {
-			return nil, false
+		if !ok || ci || (before != "" && before != "^") || (after != "" && after != "$") {
+			return nil, false, false
 		}
+		exact = before == "^" && after == "$"
 		value = v
 	}
-	return call(plan.FnArrayHas, c.Native, c.Span, c.Args[0], value), true
+	return call(plan.FnArrayHas, c.Native, c.Span, c.Args[0], value), true, exact
 }
 
 // literalPattern is a character written with a backslash.
 var literalPattern = regexp.MustCompile(`\\([^A-Za-z0-9])`)
+
+// anchoredLiteral reports a pattern that asks for one value as it is: "^text$"
+// with no regular expression syntax in text.
+func anchoredLiteral(e plan.Expr) bool {
+	s, ok := stringLit(e)
+	if !ok {
+		return false
+	}
+	middle, start := strings.CutPrefix(s, "^")
+	middle, end := strings.CutSuffix(middle, "$")
+	text := literalPattern.ReplaceAllString(middle, "$1")
+	return start && end && regexp.QuoteMeta(text) == middle
+}
 
 var isoInstant = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?$`)
 
@@ -376,7 +397,7 @@ func idioms(q *plan.Query) {
 	// The inner pipelines come first: reading a join copies its right side.
 	for _, p := range slices.Backward(plan.Pipelines(q)) {
 		rowsSet(p)
-		p.Stages = lastRows(filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages))))))))
+		p.Stages = pickedRows(lastRows(filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages)))))))))
 	}
 	// Mapping copies the sub-queries, which a writer then no longer finds in
 	// the query, so it is done only where the raw event is named.
@@ -425,6 +446,64 @@ func wholeEvent(m *plan.Match) plan.Expr {
 
 // lastRows reads tail of sorted rows, which gives them "in reverse order",
 // followed by the same sort as the last rows of that order.
+// pickedRows reads "sort 0 -by | dedup keys", the writer's form of
+// arg_max(by, *) by keys, as that aggregation: the first row of each key in
+// the order by is the row where by is largest.
+func pickedRows(stages []plan.Stage) []plan.Stage {
+	for i := 0; i+1 < len(stages); i++ {
+		sort, a := stages[i].(*plan.Sort)
+		dedup, b := stages[i+1].(*plan.Dedup)
+		if !a || !b || len(sort.Keys) != 1 || dedup.N != "" && dedup.N != "1" || len(dedup.Keys) == 0 {
+			continue
+		}
+		// A sort the reader added in front of dedup has the dedup's span; a
+		// sort written before dedup has its own.
+		if sort.Span == dedup.Span {
+			continue
+		}
+		if i+2 < len(stages) {
+			switch stages[i+2].(type) {
+			case *plan.Join, *plan.Extend, *plan.Project:
+				continue
+			}
+		}
+		key := sort.Keys[0]
+		if !key.Desc || key.Nulls != plan.NullsLast {
+			continue
+		}
+		var by plan.Expr
+		switch x := key.Value.(type) {
+		case *plan.EventTime:
+			by = x
+		case *plan.Field:
+			if x.Name != timeField && x.Name != plan.TimeName {
+				continue
+			}
+			by = &plan.EventTime{Span: x.Span}
+		default:
+			continue
+		}
+		name := plan.TimeName
+		var keys []plan.Key
+		ok := true
+		for _, k := range dedup.Keys {
+			f, isField := k.(*plan.Field)
+			if !isField {
+				ok = false
+				break
+			}
+			keys = append(keys, plan.Key{Span: f.Span, Name: f.Name})
+		}
+		if !ok {
+			continue
+		}
+		agg := &plan.Aggregate{Span: sort.Span, Keys: keys, Aggs: []plan.Agg{{Span: sort.Span, Name: name, Fn: plan.AggArgMax, Native: "latest", Args: []plan.Expr{by, &plan.Star{Span: sort.Span}}}}}
+		agg.Span.End = dedup.End
+		stages = append(append(stages[:i:i], agg), stages[i+2:]...)
+	}
+	return stages
+}
+
 func lastRows(stages []plan.Stage) []plan.Stage {
 	for i := 0; i+2 < len(stages); i++ {
 		first, a := stages[i].(*plan.Sort)

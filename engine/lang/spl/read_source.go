@@ -96,19 +96,41 @@ func (c *command) inputlookup() {
 }
 
 var (
-	fromDataset = regexp.MustCompile(`(?i)^from\s+(datamodel|inputlookup|lookup|savedsearch)\s*[: ]\s*((?:"[^"]*"|[A-Za-z0-9_\-]+)(?:\.(?:"[^"]*"|[A-Za-z0-9_\-]+))*)$`)
+	fromDataset = regexp.MustCompile(`(?i)^from\s+(datamodel|inputlookup|lookup|savedsearch)\s*[:= ]\s*((?:"[^"]*"|[A-Za-z0-9_\-]+)(?:\.(?:"[^"]*"|[A-Za-z0-9_\-]+))*)(?:\s+where\s+(.+))?$`)
 	quoteMarks  = strings.NewReplacer(`"`, "")
 )
 
 func (c *command) from() {
-	m := fromDataset.FindStringSubmatch(c.r.masked[c.span.Start:c.span.End])
+	text := c.r.masked[c.span.Start:c.span.End]
+	m := fromDataset.FindStringSubmatch(text)
 	switch {
 	case m == nil:
 		c.opaqueSource(plan.NotMapped, c.name)
 	case strings.EqualFold(m[1], "savedsearch"):
 		c.opaqueSource(plan.External, c.name)
 	default:
-		c.p.Source = c.namedSource(quoteMarks.Replace(m[2]), c.text())
+		fromText := text
+		if m[3] != "" {
+			at := strings.Index(strings.ToLower(text), " where ")
+			if at >= 0 {
+				fromText = text[:at]
+			}
+		}
+		c.p.Source = c.namedSource(quoteMarks.Replace(m[2]), fromText)
+		if m[3] != "" {
+			at := strings.Index(strings.ToLower(text), " where ")
+			toks := lexSearch(c.r.masked, c.span.Start+at+7, c.span.End)
+			n, err := c.r.parseSearch(toks)
+			if err != nil {
+				c.keep(plan.Unreadable, "from")
+				return
+			}
+			cond := n.condition()
+			if cond == nil {
+				cond = &plan.Lit{Span: c.span, Kind: plan.Bool, Text: "true"}
+			}
+			c.add(&plan.Filter{Span: c.span, Cond: plan.Simplify(cond)})
+		}
 	}
 }
 

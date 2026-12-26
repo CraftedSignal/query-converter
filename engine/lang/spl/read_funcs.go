@@ -183,6 +183,13 @@ func (r *reader) function(n *node) plan.Expr {
 		if len(args) == 3 {
 			return call(plan.FnArraySlice, n.name, span, args...)
 		}
+	case "mvfind":
+		if len(args) == 2 {
+			if !anchoredLiteral(args[1]) {
+				r.q.Notes = append(r.q.Notes, plan.Notef(span, "function-nuance", "mvfind matches a regular expression; the plan holds the value as it is."))
+			}
+			return call(plan.FnArrayIndexOf, n.name, span, args...)
+		}
 	case "log":
 		if len(args) == 1 {
 			return call(plan.FnLog10, n.name, span, args...)

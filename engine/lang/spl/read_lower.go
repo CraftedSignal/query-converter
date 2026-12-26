@@ -116,7 +116,7 @@ func (r *reader) truth(n *node) plan.Truth {
 		case "isnull", "isnotnull":
 			x := r.value(n.kids[0])
 			test := plan.TNot(plan.Known(&plan.IsNull{Span: span, X: x}))
-			if has, ok := found(x); ok {
+			if has, ok, _ := found(x); ok {
 				test = plan.Known(has)
 			}
 			if name == "isnull" {
@@ -168,6 +168,9 @@ func (r *reader) like(n, subject, operand *node) plan.Truth {
 	if !ok {
 		return kept
 	}
+	if strings.Contains(operand.name, `\\`) {
+		r.q.Notes = append(r.q.Notes, plan.Notef(span, "function-nuance", "Splunk's like page does not say whether a double backslash is one backslash or two; it is read as two."))
+	}
 	at := operand.span()
 	var test plan.Expr
 	kind, text := shape(toks)
@@ -207,7 +210,11 @@ func likePattern(s string) ([]plan.GlobTok, bool) {
 			i++
 			lit.WriteByte(s[i])
 		case c == '\\' && i+1 < len(s) && s[i+1] == '\\':
-			return nil, false
+			// Splunk's like page names % and _ as wildcards and does not say
+			// whether a backslash escapes itself; two backslashes are read as
+			// two characters of the value.
+			lit.WriteString(`\\`)
+			i++
 		case c == '%':
 			flush()
 			if n := len(out); n == 0 || !out[n-1].Any {
@@ -247,7 +254,17 @@ func (r *reader) value(n *node) plan.Expr {
 	case "macro":
 		return &plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: n.name, Reason: plan.External, What: "macro:" + macroName(strings.Trim(n.name, "`"))}
 	case "sub":
-		return &plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: n.name, Reason: plan.NotMapped, What: "subsearch"}
+		if n.sub.kind == tSub {
+			out := r.subsearch(n.sub)
+			if q, ok := out.(*plan.InQuery); ok {
+				q.Span = span
+				if len(n.kids) > 0 {
+					q.X = r.value(n.kids[0])
+				}
+				return q
+			}
+		}
+		return &plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: r.text[span.Start:span.End], Reason: plan.NotMapped, What: "subsearch"}
 	case ".", "+":
 		left, right := r.value(n.kids[0]), r.value(n.kids[1])
 		// + joins only two strings, so a string literal on a side decides it.

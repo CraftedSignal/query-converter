@@ -14,6 +14,7 @@ type node struct {
 	name       string // operator of cmp, function name, field name, literal text
 	kids       []*node
 	start, end int
+	sub        token // the subsearch token of a sub node
 }
 
 func (n *node) span() plan.Span { return plan.Span{Start: n.start, End: n.end} }
@@ -149,7 +150,7 @@ func (p *evalParser) membership(left *node) (*node, error) {
 	p.i++
 	if t := p.peek(); t.kind == tSub {
 		p.i++
-		return &node{op: "sub", name: p.r.text[left.start:t.end], start: left.start, end: t.end}, nil
+		return &node{op: "sub", kids: []*node{left}, name: t.text, start: left.start, end: t.end, sub: t}, nil
 	}
 	if !p.accept("(") {
 		return nil, errSyntax
@@ -242,7 +243,7 @@ func (p *evalParser) unary() (*node, error) {
 	case t.kind == tMacro:
 		return leaf("macro", t.text), nil
 	case t.kind == tSub:
-		return leaf("sub", t.text), nil
+		return &node{op: "sub", name: t.text, start: t.start, end: t.end, sub: t}, nil
 	case t.kind == tWord:
 		if t.text == "AND" || t.text == "OR" || t.text == "NOT" || t.text == "XOR" {
 			return nil, errSyntax

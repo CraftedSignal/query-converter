@@ -187,12 +187,12 @@ spl
 source named [] origin source spl "index=a"
 filter (and (contains~ $* "mimikatz") (termprefix~ $* "mimi") (termsuffix~ $* "katz"))
 
-@@ case: term with inner wildcard is kept
+@@ case: term with inner wildcard is a glob over the text (Splunk search page: "You can use a wildcard character ( * ) to specify values that are similar, such as error IN (40*)")
 index=a a*b
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (opaque not-mapped spl term-wildcard "a*b")
+filter (glob~ $* "a*b")
 
 @@ case: TERM and CASE
 index=a TERM(10.0.0.1) user=CASE(Bob)
@@ -475,12 +475,12 @@ spl
 source named [] origin source spl "index=a"
 extend sequential a=lower($x), b=upper($x), c=len($x), d=substr($x 0 3), e=?spl:substr($x -3), f=replace_re($x "a" "b"), g=split($x "$"), h=trim($x), i=url_decode($x), j=md5($x)
 
-@@ case: multivalue functions
+@@ case: multivalue functions (Splunk mvfind page: "mvfind(<mv>,<regex>) Searches the multivalue field for a value matching the regex. On a match, it returns the zero-based index of the first matching value. If no values match, NULL is returned.")
 index=a | eval a=mvcount(x), b=mvindex(x,0), c=mvindex(x,0,2), d=mvjoin(x,","), e=mvfind(x,"a")
 @@ plan
 spl
 source named [] origin source spl "index=a"
-extend sequential a=array_len($x), b=(index $x 0), c=array_slice($x 0 2), d=array_join($x ","), e=?spl:mvfind($x "a")
+extend sequential a=array_len($x), b=(index $x 0), c=array_slice($x 0 2), d=array_join($x ","), e=array_indexof($x "a")
 
 @@ case: conversion and numbers
 index=a | eval a=tonumber(x), b=tostring(x), c=round(x,2), d=abs(x), e=tostring(x,"hex"), f=log(x), g=coalesce(x,y,"")
@@ -846,12 +846,12 @@ spl
 source named [] origin source spl "index=a"
 extend l=(index (index parse_json($labels) "a") "name")
 
-@@ case: spath extract all is kept
+@@ case: spath extract all is bag_unpack (Splunk spath page: "If you don't specify a path, the command runs in auto-extract mode and finds and extracts all the fields from the first 5,000 characters in the input field"; Microsoft bag_unpack page: "The bag_unpack plugin unpacks a single column of type dynamic, by treating each property bag top-level slot as a column")
 index=a | spath
 @@ plan
 spl
 source named [] origin source spl "index=a"
-opaque not-mapped spl spath "spath"
+bag-unpack _raw
 
 @@ case: transaction
 index=a | transaction user maxspan=30m
@@ -1069,12 +1069,13 @@ spl
 source named [] origin source spl "index=a"
 filter (not! (in~ $p ["a.exe" "b.exe"]))
 
-@@ case: aggregate without a canonical name
+@@ case: sparkline is a list of the values (Splunk stats page: "Sparklines are inline charts that appear within table cells in search results to display time-based trends associated with the primary key of each row"; "If it is not scoped to a field, only the count aggregator is permitted")
 index=a | stats sparkline(count) as trend
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [] [trend=?sparkline($count)]
+sort [$@time desc nulls-last]
+aggregate by [] [trend=list($count)]
 
 @@ case: test function with the wrong argument count
 index=a | where isnull(a,b) | eval x=like(a)
@@ -1091,19 +1092,20 @@ spl
 source named [] origin source spl "index=a"
 filter (eq~ $x "by")
 
-@@ case: sparkline without parentheses
+@@ case: sparkline without parentheses is the count aggregator (Splunk stats page: "If it is not scoped to a field, only the count aggregator is permitted")
 index=a | stats count sparkline by h
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [h] [count=count(), sparkline=?sparkline()]
+sort [$@time desc nulls-last]
+aggregate by [h] [count=count(), sparkline=list($count)]
 
-@@ case: IN with a subsearch in where is kept
+@@ case: IN with a subsearch in where is the values of its one column (Splunk "Use a subsearch": "A subsearch is a search that is used to narrow down the set of events that you search on. The result of the subsearch is then used as an argument to the primary, or outer, search.")
 index=a | where ip IN [search index=b | fields ip]
 @@ plan
 spl
 source named [] origin source spl "index=a"
-filter (opaque not-mapped spl subsearch "ip IN [search index=b | fields ip]")
+filter (inquery~ $ip {source named [] origin source spl "index=b" | project keep [ip]})
 
 @@ case: carrier inside a subsearch stays there
 index=a | append [search index=b

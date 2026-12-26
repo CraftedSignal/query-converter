@@ -288,7 +288,7 @@ func arranged(q *plan.Query) *plan.Query {
 	found := false
 	for _, p := range plan.Pipelines(q) {
 		for i := range p.Stages {
-			found = found || restated(p.Source, p.Stages, i, first[p]) || early(p.Source, p.Stages, i) >= 0
+			found = found || restated(p.Source, p.Stages, i, false) || early(p.Source, p.Stages, i) >= 0
 		}
 	}
 	if !found {
@@ -314,7 +314,7 @@ func arranged(q *plan.Query) *plan.Query {
 					stages = append(stages, p.Stages[from])
 				}
 			}
-			if _, ok := moved[i]; !ok && !restated(p.Source, before, i, first[was[n]]) {
+			if _, ok := moved[i]; !ok && !restated(p.Source, before, i, false) {
 				stages = append(stages, st)
 			}
 		}

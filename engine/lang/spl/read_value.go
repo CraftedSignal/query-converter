@@ -109,7 +109,7 @@ func termTest(raw, written string, span plan.Span) plan.Expr {
 	case plan.Suffix:
 		kind = plan.TermSuffix
 	case plan.Glob:
-		return &plan.OpaqueExpr{Span: span, Lang: plan.SPL, Text: written, Reason: plan.NotMapped, What: "term-wildcard"}
+		return &plan.Match{Span: span, Kind: plan.Glob, X: &plan.AnyField{Span: span}, Glob: toks, CI: true}
 	}
 	return &plan.Match{Span: span, Kind: kind, X: &plan.AnyField{Span: span}, Pattern: &plan.Lit{Span: span, Kind: plan.String, Text: text}, CI: true}
 }

@@ -2,6 +2,7 @@ package spl
 
 import (
 	"cmp"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -81,6 +82,14 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 		return p.totals(x)
 	case *plan.Transaction:
 		return p.transactionStage(x)
+	case *plan.BagUnpack:
+		return p.bagUnpack(x)
+	case *plan.MakeSeries:
+		return p.makeSeries(x)
+	case *plan.MvApply:
+		return p.mvApply(x)
+	case *plan.TopNested:
+		return p.topNested(x)
 	case *plan.Sort:
 		// The reverse of the order there is, with the rows without the key
 		// first, where sort does not put them.
@@ -137,6 +146,12 @@ func (p *printer) plain(st plan.Stage) (string, *emit.Cannot) {
 	case *plan.Extract:
 		return p.extract(x)
 	case *plan.Expand:
+		if len(x.Fields) > 0 {
+			if p.foreign() {
+				p.note(x.Span, "result-shape", fmt.Sprintf("SPL's mvexpand expands one field; the parallel mv-expand of %s is written as the expansion of %s only.", strings.Join(x.Fields, ", "), x.Fields[0]))
+			}
+			return "mvexpand " + column(x.Fields[0]), nil
+		}
 		return "mvexpand " + column(x.Field), nil
 	case *plan.Sequence:
 		return p.sequence(x)
@@ -697,9 +712,31 @@ func (p *printer) rightOnly(x *plan.Join, rows *plan.Pipeline, keys []string, su
 }
 
 func (p *printer) union(x *plan.Union) (string, *emit.Cannot) {
+	// Every table cannot be enumerated: append searches every index, and the
+	// source column holds the index name where the query asks for one.
+	if x.AllTables {
+		text := "append [search index=*]"
+		if x.SourceColumn != "" {
+			text = "append [search index=* | eval " + column(x.SourceColumn) + "=_index]"
+		}
+		if p.foreign() {
+			p.note(x.Span, "result-shape", "Kusto's union * takes every table in the database; SPL's append [search index=*] adds every index behind the placeholder source, and _index holds the index name, not the table name.")
+		}
+		return text, nil
+	}
 	var subs []string
 	for _, b := range x.Branches {
-		text, no := p.pipeline(b)
+		branch := b
+		if x.SourceColumn != "" {
+			table, ok := branchTable(b)
+			if !ok {
+				return "", emit.No(plan.NotMapped, "union-source")
+			}
+			copied := *b
+			copied.Stages = append([]plan.Stage{&plan.Extend{Span: x.Span, Sets: []plan.Assign{{Span: x.Span, Name: x.SourceColumn, Value: &plan.Lit{Span: x.Span, Kind: plan.String, Text: table}}}}}, b.Stages...)
+			branch = &copied
+		}
+		text, no := p.pipeline(branch)
 		if no != nil {
 			return "", no
 		}
@@ -710,11 +747,22 @@ func (p *printer) union(x *plan.Union) (string, *emit.Cannot) {
 	}
 	if p.foreign() {
 		p.note(x.Span, "result-limit", "A subsearch returns at most 50,000 rows.")
+		if x.SourceColumn != "" {
+			p.note(x.Span, "result-shape", "SPL's append/union has no withsource option; the source column is set by eval in each branch.")
+		}
 	}
 	if len(subs) == 1 {
 		return "append " + subs[0], nil
 	}
 	return "union " + strings.Join(subs, " "), nil
+}
+
+// branchTable names the table a union branch reads, when it reads one.
+func branchTable(b *plan.Pipeline) (string, bool) {
+	if b == nil || b.Source == nil || b.Source.Kind != plan.SourceNamed || len(b.Source.Names) != 1 {
+		return "", false
+	}
+	return b.Source.Names[0], true
 }
 
 func (p *printer) lookup(x *plan.Lookup) (string, *emit.Cannot) {

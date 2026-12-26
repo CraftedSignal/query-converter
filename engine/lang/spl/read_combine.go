@@ -106,21 +106,73 @@ func (c *command) join() ([]plan.Stage, error) {
 	if len(toks) == 0 || toks[len(toks)-1].kind != tSub {
 		return nil, errNotMapped
 	}
-	list, err := names(toks[:len(toks)-1])
-	if err != nil {
-		return nil, errNotMapped
-	}
-	for _, t := range list {
-		if t.word("where") || strings.Contains(t.name(), "*") {
+	rest := toks[:len(toks)-1]
+	if len(rest) > 0 && rest[0].word("where") {
+		// "where <left-alias>.<field>=<right-alias>.<field>" joins fields of
+		// different names (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/join).
+		var pairs [][]token
+		var cur []token
+		for _, t := range rest[1:] {
+			if t.op(",") {
+				pairs = append(pairs, cur)
+				cur = nil
+				continue
+			}
+			cur = append(cur, t)
+		}
+		if len(cur) > 0 {
+			pairs = append(pairs, cur)
+		}
+		if len(pairs) == 0 {
 			return nil, errNotMapped
 		}
-		out.Keys = append(out.Keys, plan.JoinKey{Left: t.name(), Right: t.name()})
+		for _, p := range pairs {
+			if len(p) != 3 || !p[1].op("=") || !isName(p[0]) || !isName(p[2]) {
+				return nil, errNotMapped
+			}
+			left, right := p[0].name(), p[2].name()
+			if at := strings.LastIndex(left, "."); at >= 0 {
+				left = left[at+1:]
+			}
+			if at := strings.LastIndex(right, "."); at >= 0 {
+				right = right[at+1:]
+			}
+			out.Keys = append(out.Keys, plan.JoinKey{Left: left, Right: right})
+		}
+	} else {
+		list, err := names(rest)
+		if err != nil {
+			return nil, errNotMapped
+		}
+		for _, t := range list {
+			if t.word("where") || strings.Contains(t.name(), "*") {
+				return nil, errNotMapped
+			}
+			out.Keys = append(out.Keys, plan.JoinKey{Left: t.name(), Right: t.name()})
+		}
 	}
 	right, ok := c.r.sub(toks[len(toks)-1])
 	if !ok {
 		return nil, errSyntax
 	}
 	out.Right = right
+	// The writer copies the right key under the left key's name to join on one
+	// name; read the copy back as the key of the other side.
+	if n := len(out.Right.Stages); n > 0 {
+		if ext, ok := out.Right.Stages[n-1].(*plan.Extend); ok && len(ext.Sets) == 1 && !ext.Sequential {
+			if f, ok := ext.Sets[0].Value.(*plan.Field); ok {
+				for i := range out.Keys {
+					if out.Keys[i].Left == ext.Sets[0].Name && out.Keys[i].Right == ext.Sets[0].Name && f.Name != out.Keys[i].Left {
+						out.Keys[i].Right = f.Name
+						copied := *out.Right
+						copied.Stages = append([]plan.Stage(nil), out.Right.Stages[:n-1]...)
+						out.Right = &copied
+						break
+					}
+				}
+			}
+		}
+	}
 	if out.FirstMatch && !c.r.anyRowAlike(out) {
 		c.firstMatch(right)
 	}

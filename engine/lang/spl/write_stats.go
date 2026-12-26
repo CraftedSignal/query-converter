@@ -82,6 +82,8 @@ func (p *printer) aggregate(a plan.Agg) (string, *emit.Cannot) {
 			argument = column(x.Name)
 		case *plan.EventTime:
 			argument = timeField
+		case *plan.Star:
+			argument = "*"
 		default:
 			v, no := p.value(x)
 			if no != nil {
@@ -97,7 +99,7 @@ func (p *printer) aggregate(a plan.Agg) (string, *emit.Cannot) {
 		return "", emit.No(plan.NotMapped, "fn:"+strings.ToLower(a.Native))
 	}
 	if a.Name != text {
-		if a.Name == "" || strings.Contains(a.Name, "*") {
+		if a.Name == "" || a.Name != "*" && strings.Contains(a.Name, "*") {
 			return "", emit.No(plan.NotMapped, "aggregate-name")
 		}
 		text += " AS " + column(a.Name)
