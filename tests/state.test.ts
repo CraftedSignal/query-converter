@@ -57,7 +57,7 @@ test('only current successful, warned or partial output can be copied', () => {
   assert.equal(canReport(state), false);
 });
 
-for (const status of ['empty', 'incomplete', 'success', 'warning'] as const) {
+for (const status of ['empty', 'incomplete', 'success', 'warning', 'error'] as const) {
   test(`${status} cannot be reported even if an engine sets reportable`, () => {
     const state = edit(initialState(), { query });
     assert.equal(canReport(receive(state, failure(state.revision, { status }))), false);

@@ -76,12 +76,18 @@ func (c *command) unfinished() bool {
 			switch first {
 			case "table", "fields", "dedup", "sort":
 			case "rename":
-				if last.text != "AS" && last.text != "as" {
+				if last.text == "AS" || last.text == "as" {
+					return true
+				}
+				if len(toks) > 1 && (toks[len(toks)-2].text == "AS" || toks[len(toks)-2].text == "as") {
 					break
 				}
 				return true
 			case "stats", "top", "rare":
-				if last.text != "BY" && last.text != "by" {
+				if last.text == "BY" || last.text == "by" {
+					return true
+				}
+				if len(toks) > 1 && (toks[len(toks)-2].text == "BY" || toks[len(toks)-2].text == "by") {
 					break
 				}
 				return true

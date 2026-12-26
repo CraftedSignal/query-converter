@@ -137,8 +137,7 @@ require('../public/wasm_exec.js');
     const swapped = convert('kql', 'spl', query);
     assertExact(swapped, expected, ['Events']);
     const native = convert('kql', 'kql', query);
-    assert.equal(native.status, 'success');
-    assert.equal(native.output, query);
+    assertExact(native, query);
     assert.ok(!native.diagnostics.some(item => item.code === 'target-compatibility'));
   }
   // A scientific number is written as the decimal number it stands for; the

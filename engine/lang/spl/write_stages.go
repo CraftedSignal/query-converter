@@ -79,7 +79,11 @@ func (p *printer) makeSeries(x *plan.MakeSeries) (string, *emit.Cannot) {
 	}
 	lines = append(lines, after...)
 	if p.foreign() {
-		p.note(x.Span, "result-shape", "SPL's timechart puts one column per key and one row per time bin; make-series puts one row per key with arrays of the values and the time axis.")
+		if len(keys) == 0 {
+			p.note(x.Span, "result-shape", "SPL's stats BY _time puts one row per time bin; make-series puts one row with arrays of the values and the time axis.")
+		} else {
+			p.note(x.Span, "result-shape", "SPL's timechart puts one column per key and one row per time bin; make-series puts one row per key with arrays of the values and the time axis.")
+		}
 		if x.From != nil || x.To != nil {
 			p.note(x.Span, "assumed-definition", "timechart uses the search time range; make-series's from and to are not written.")
 		}
@@ -87,7 +91,11 @@ func (p *printer) makeSeries(x *plan.MakeSeries) (string, *emit.Cannot) {
 			p.note(x.Span, "assumed-definition", fmt.Sprintf("timechart fills gaps with its own default; make-series fills missing bins with %s.", plan.DumpExpr(x.Default)))
 		}
 		if x.TimeColumn != plan.TimeName && x.TimeColumn != "" {
-			p.note(x.Span, "assumed-definition", fmt.Sprintf("timechart bins the event time; make-series bins %s.", x.TimeColumn))
+			if len(keys) == 0 {
+				p.note(x.Span, "assumed-definition", fmt.Sprintf("stats BY _time bins the event time; make-series bins %s.", x.TimeColumn))
+			} else {
+				p.note(x.Span, "assumed-definition", fmt.Sprintf("timechart bins the event time; make-series bins %s.", x.TimeColumn))
+			}
 		}
 	}
 	return strings.Join(lines, p.br()), nil

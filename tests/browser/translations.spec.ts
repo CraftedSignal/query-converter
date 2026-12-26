@@ -151,7 +151,7 @@ test('parts kept as text are listed, explained and selectable', async ({ page })
   if (other.length) {
     await expect(section.locator('details')).not.toHaveAttribute('open');
     await expect(section.locator('details li')).toHaveCount(other.length);
-    await expect(section.locator('details li').first().locator('button').first()).toHaveAttribute('aria-label', `Show in source for part 1: ${other[0].what ?? other[0].text}`);
+    await expect(section.locator('details li').first().locator('button').first()).toHaveAttribute('aria-label', `Show in source for part ${lossy.length + 1}: ${other[0].what ?? other[0].text}`);
   } else await expect(section.locator('details')).toBeHidden();
 
   for (const [index, part] of lossy.entries()) {

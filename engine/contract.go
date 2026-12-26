@@ -32,7 +32,7 @@ type Note struct {
 // CarriedPart is one part of the source that is kept as text because the
 // target language cannot say it. Reason is one of no-equivalent, not-mapped,
 // unreadable, external (these make the result partial), metadata, comment,
-// source, display (these do not).
+// source, display, no-effect, time-range (these do not).
 //
 // Start and End are byte offsets into the source query. Lossy says that the
 // part makes the result partial, and Why is the sentence that explains the

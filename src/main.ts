@@ -119,7 +119,7 @@ function selectControl(label: string, editor: { select(range: EditorRange): void
 }
 
 function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => EditorRange, target: (range: ByteRange) => EditorRange): void {
-  const items = (list: CarriedPart[]): HTMLLIElement[] => {
+  const items = (list: CarriedPart[], start: number): HTMLLIElement[] => {
     const shown = list.slice(0, CARRIED_ITEM_LIMIT).map((part, index) => {
       const item = document.createElement('li');
       const summary = document.createElement('p');
@@ -129,8 +129,9 @@ function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => Edito
       const text = document.createElement('pre'); text.textContent = part.text;
       const actions = document.createElement('div'); actions.className = 'carried-actions';
       const partName = part.what ?? part.text;
-      actions.append(selectControl('Show in source', query, source(part), `Show in source for part ${index + 1}: ${partName}`));
-      if (part.place) actions.append(selectControl('Show in output', output, target(part.place), `Show in output for part ${index + 1}: ${partName}`));
+      const number = start + index + 1;
+      actions.append(selectControl('Show in source', query, source(part), `Show in source for part ${number}: ${partName}`));
+      if (part.place) actions.append(selectControl('Show in output', output, target(part.place), `Show in output for part ${number}: ${partName}`));
       item.append(summary, text, actions);
       return item;
     });
@@ -146,11 +147,11 @@ function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => Edito
   const other = listed.filter(part => !part.lossy);
   carried.hidden = !listed.length;
   carriedLossy.hidden = !lossy.length;
-  carriedLossy.querySelector('ul')!.replaceChildren(...items(lossy));
+  carriedLossy.querySelector('ul')!.replaceChildren(...items(lossy, 0));
   carriedOther.hidden = !other.length;
   carriedOther.open = false;
   carriedOther.querySelector('summary')!.textContent = `Other parts kept as text (${other.length})`;
-  carriedOther.querySelector('ul')!.replaceChildren(...items(other));
+  carriedOther.querySelector('ul')!.replaceChildren(...items(other, lossy.length));
 }
 
 function render(): void {

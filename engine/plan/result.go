@@ -46,7 +46,6 @@ func CarriedOf(o *Opaque) Carried {
 //	result-limit        the target caps this step (SPL subsearch, sort and list limits)
 //	approximate-distinct the distinct count is an estimate in one language and exact in the other
 //	assignment-order    values assigned in one step may see each other differently
-//	multi-value         a multi-value field is compared differently
 //	time-format         a time format or time zone rule differs
 //	assumed-definition  a well-known macro or function was read by its published definition
 //	function-nuance     a function differs in a named detail (rounding, indexing base, null result)

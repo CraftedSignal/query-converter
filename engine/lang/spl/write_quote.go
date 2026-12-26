@@ -98,7 +98,13 @@ func tokens(m *plan.Match) ([]plan.GlobTok, bool) {
 	if !ok || lit.Kind != plan.String && !number(lit) {
 		return nil, false
 	}
-	any, text := plan.GlobTok{Any: true}, plan.GlobTok{Lit: lit.Text}
+	value := lit.Text
+	if lit.Kind != plan.String {
+		if text, ok := numberText(lit); ok {
+			value = text
+		}
+	}
+	any, text := plan.GlobTok{Any: true}, plan.GlobTok{Lit: value}
 	switch m.Kind {
 	case plan.Contains:
 		return []plan.GlobTok{any, text, any}, true

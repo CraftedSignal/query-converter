@@ -45,7 +45,6 @@ From `plan/result.go`. The page and the server do not enumerate them, so a new c
 | `result-limit` | The target caps this step. |
 | `approximate-distinct` | The distinct count is an estimate in one language and exact in the other. |
 | `assignment-order` | Values assigned in one step may see each other differently. |
-| `multi-value` | A multivalue field is compared differently. |
 | `time-format` | A time format or time zone rule differs. |
 | `assumed-definition` | A well-known macro or function was read by its published definition. |
 | `function-nuance` | A function differs in a named detail. |

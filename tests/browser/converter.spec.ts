@@ -87,7 +87,7 @@ test('editor and footer fit on a small screen', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Source query' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents | where foo >= 1.5');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('search index=YOUR_INDEX', { timeout: 60_000 });
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceEvents```\nsearch index=YOUR_INDEX foo>=1.5');
   await expect(page.locator('#diagnostics')).toContainText('YOUR_INDEX');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -194,7 +194,7 @@ test('queries above the former 16 KB cap translate locally and parser budgets fo
   await page.goto('/');
   const source = page.getByRole('textbox', { name: 'Source query' });
   await source.fill('Events | where a == 1' + ' '.repeat(17_000) + ' and b == 2');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('b=2', { timeout: 60_000 });
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX a=1 b=2');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await expect(page.locator('#query-size')).toContainText('/ 128 KB');
   await page.getByRole('combobox', { name: 'Source language' }).selectOption('eql');
@@ -228,8 +228,8 @@ test('multi-source queries preserve repeated filters, sort keys and row limits l
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await source.fill('union kind=inner SecurityEvent, DeviceEvents | where score > 1');
   await expect(page.locator('#status')).toHaveText('Partly translated');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('NOT TRANSLATED');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('search index=YOUR_INDEX score>1');
+  await expect(page.locator('#grade')).toHaveText('1 part kept as text');
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```PARTIAL TRANSLATION: 1 part is not translated (union). Each is kept below in a NOT TRANSLATED comment at its place.```\n```NOT TRANSLATED (kql, not-mapped, union): no translation rule for this step yet.\n> union kind=inner SecurityEvent, DeviceEvents```\nsearch index=YOUR_INDEX score>1');
   await expect(page.locator('#carried-lossy pre')).toHaveText('union kind=inner SecurityEvent, DeviceEvents');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   expect(outbound).toEqual([]);

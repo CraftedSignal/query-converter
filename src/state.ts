@@ -101,7 +101,7 @@ function completedSPLFieldList(text: string): boolean {
 export function canReport(state: State): boolean {
   const result = state.result;
   return !!result && result.id === state.revision && result.reportable &&
-    ['error', 'partial'].includes(result.status) &&
+    result.status === 'partial' &&
     state.query.trim().length > 0 && byteLength(state.query) <= sourceByteLimit(state.source) &&
     !unfinished(state.query, state.source) && !result.diagnostics.some(d => /^(?:resource|runtime|worker|input\.limit)\b/.test(d.code));
 }
