@@ -320,7 +320,7 @@ func (p *printer) kqlNative(c *plan.Call) (piece, bool, *emit.Cannot) {
 			size, ok := seconds(c.Args[1])
 			step := strconv.Itoa(size)
 			if l, lit := c.Args[1].(*plan.Lit); !ok && lit && number(l) {
-				step, ok = l.Text, true
+				step, ok = numberText(l)
 			}
 			if ok {
 				return summed(p.eval(func(a []string) string {

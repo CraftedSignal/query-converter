@@ -57,9 +57,10 @@ func cidrText(s string) bool {
 // searchLiteral writes the value of field=value for a test that ignores case,
 // or a number.
 func searchLiteral(l *plan.Lit, ci bool) (string, bool) {
+	if text, ok := numberText(l); ok {
+		return text, true
+	}
 	switch {
-	case number(l):
-		return l.Text, true
 	case l.Kind == plan.String && ci && !cidrText(l.Text):
 		return `"` + wildcard.Replace(l.Text) + `"`, true
 	}
@@ -213,6 +214,9 @@ func (p *printer) searchCmp(x *plan.Cmp) (term, bool) {
 	v := l.Text
 	switch {
 	case number(l):
+		if text, ok := numberText(l); ok {
+			v = text
+		}
 	case l.Kind == plan.String && !x.CI && !strings.Contains(l.Text, "*"):
 		v = `"` + wildcard.Replace(l.Text) + `"`
 	default:
@@ -445,8 +449,10 @@ func (p *printer) window(x *plan.Cmp) (term, bool) {
 	case *plan.Call:
 		if v.Fn == plan.FnFromUnix && len(v.Args) == 1 {
 			if l, ok := v.Args[0].(*plan.Lit); ok && number(l) && !strings.HasPrefix(l.Text, "-") {
-				p.boundary(x)
-				return atom(key + l.Text), true
+				if text, ok := numberText(l); ok {
+					p.boundary(x)
+					return atom(key + text), true
+				}
 			}
 		}
 	case *plan.Lit:

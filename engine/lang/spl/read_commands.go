@@ -67,14 +67,29 @@ func (c *command) unfinished() bool {
 	if last.kind == tOp && (last.text == "," || isComparison(last.text)) {
 		return true
 	}
+	first := strings.ToLower(toks[0].text)
 	// A word behind a comparison is its value, also when it spells a keyword.
+	// A field name in a field-list command may spell a keyword too.
 	if last.kind == tWord && !(len(toks) > 1 && toks[len(toks)-2].kind == tOp && isComparison(toks[len(toks)-2].text)) {
 		switch last.text {
 		case "AND", "OR", "NOT", "XOR", "BY", "AS", "by", "as", "WHERE", "where", "over":
-			return true
+			switch first {
+			case "table", "fields", "dedup", "sort":
+			case "rename":
+				if last.text != "AS" && last.text != "as" {
+					break
+				}
+				return true
+			case "stats", "top", "rare":
+				if last.text != "BY" && last.text != "by" {
+					break
+				}
+				return true
+			default:
+				return true
+			}
 		}
 	}
-	first := strings.ToLower(toks[0].text)
 	if len(toks) == 1 {
 		switch first {
 		case "search", "where", "eval", "stats", "sort", "rex", "rename", "table", "lookup", "join", "regex", "append":

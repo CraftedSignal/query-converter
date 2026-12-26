@@ -1,6 +1,7 @@
 package spl
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -109,8 +110,28 @@ func tokens(m *plan.Match) ([]plan.GlobTok, bool) {
 	return nil, false
 }
 
+// numberText writes a number literal in decimal form. A floating-point literal
+// written with an exponent (165.125e-2) is the decimal number it stands for.
+func numberText(l *plan.Lit) (string, bool) {
+	if l.Kind == plan.Int && intText.MatchString(l.Text) {
+		return l.Text, true
+	}
+	if l.Kind == plan.Float {
+		if floatText.MatchString(l.Text) {
+			return l.Text, true
+		}
+		f, err := strconv.ParseFloat(l.Text, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return "", false
+		}
+		return strconv.FormatFloat(f, 'f', -1, 64), true
+	}
+	return "", false
+}
+
 func number(l *plan.Lit) bool {
-	return l.Kind == plan.Int && intText.MatchString(l.Text) || l.Kind == plan.Float && floatText.MatchString(l.Text)
+	_, ok := numberText(l)
+	return ok
 }
 
 var spanParts = regexp.MustCompile(`^[0-9]+(ms|s|m|h|d|w)?$`)

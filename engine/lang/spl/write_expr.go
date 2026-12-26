@@ -723,8 +723,8 @@ func (p *printer) literal(l *plan.Lit) (piece, *emit.Cannot) {
 		if n, err := strconv.ParseUint(strings.TrimPrefix(l.Text, "0x"), 16, 63); err == nil && strings.HasPrefix(l.Text, "0x") {
 			return atomic(strconv.FormatUint(n, 10)), nil
 		}
-		if number(l) {
-			return atomic(l.Text), nil
+		if text, ok := numberText(l); ok {
+			return atomic(text), nil
 		}
 		return piece{}, emit.No(plan.NotMapped, "number")
 	case plan.Bool:

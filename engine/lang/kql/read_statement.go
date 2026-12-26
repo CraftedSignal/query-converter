@@ -365,7 +365,13 @@ func (p *parser) source() (*plan.Source, []plan.Stage) {
 	}
 	if p.peek().kind == tIdent && p.peek().text == "union" {
 		p.pos++
-		u := p.unionStage(span, false)
+		var u *plan.Union
+		reason := try(func() { u = p.unionStage(span, false) })
+		if reason != "" {
+			// A union option the plan does not hold keeps the union step as text;
+			// the steps behind it still translate.
+			return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: &plan.Opaque{Span: span, Lang: plan.KQL, Text: p.text(start, p.end), Reason: reason, What: "union"}}, nil
+		}
 		if u.SourceColumn != "" || u.AllTables {
 			return &plan.Source{Span: span, Kind: plan.SourceNone}, []plan.Stage{u}
 		}

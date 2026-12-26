@@ -12,5 +12,6 @@
   "initializationTimeoutMs": 60000,
   "maxSourceBytes": 1048576,
   "maxJSONBytes": 6356992,
-  "semanticProofNodes": 65536
+  "semanticProofNodes": 65536,
+  "diagnosticMessageBytes": 1024
 }
