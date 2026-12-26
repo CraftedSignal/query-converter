@@ -308,7 +308,7 @@ func (p *printer) subquery(x *plan.InQuery) (term, bool) {
 	if !ok || x.Sub == nil {
 		return term{}, false
 	}
-	found, ok := outputColumn(x.Sub.Stages)
+	found, ok := outputColumn(x.Sub)
 	if !ok {
 		return term{}, false
 	}

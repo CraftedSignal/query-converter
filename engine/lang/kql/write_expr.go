@@ -725,11 +725,28 @@ func (c *speller) inQuery(x *plan.InQuery, negated bool) frag {
 	if x.Kind != "" && (x.Kind != plan.Term || !x.CI) {
 		return c.cannot(plan.NoEquivalent, "sub-query-match")
 	}
+	// A table of rows of its own with one column is a list of its values in KQL:
+	// the reader reads datatable(...) in the brackets as that list.
+	if x.Kind == "" && x.Sub != nil && len(x.Sub.Stages) == 0 && x.Sub.Source != nil && x.Sub.Source.Kind == plan.SourceRows && len(x.Sub.Source.Names) == 1 && len(x.Sub.Source.Rows) > 0 {
+		items := make([]plan.Expr, len(x.Sub.Source.Rows))
+		ok := true
+		for i, row := range x.Sub.Source.Rows {
+			if len(row) != 1 {
+				ok = false
+				break
+			}
+			items[i] = row[0]
+		}
+		if ok {
+			c.w.Note(x.Span, "assumed-definition", "The rows of the table are written as a list of their values; the source tests the values of its one column.")
+			return c.in(&plan.In{Span: x.Span, X: x.X, Items: items, CI: x.CI}, negated)
+		}
+	}
 	sub, no := subquery(x.Sub, c.w)
 	if no != nil {
 		return c.cannot(no.Reason, no.What)
 	}
-	bare := x.Sub != nil && len(x.Sub.Stages) == 0 && x.Sub.Source.Kind != plan.SourceUnion
+	bare := x.Sub != nil && len(x.Sub.Stages) == 0 && x.Sub.Source.Kind != plan.SourceUnion && x.Sub.Source.Kind != plan.SourceRows
 	if x.Kind == plan.Term {
 		test := atom(c.operand(x.X, lvlAdd) + " has_any (" + sub + ")")
 		if negated {

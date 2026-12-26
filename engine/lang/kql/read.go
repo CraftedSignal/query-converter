@@ -158,8 +158,13 @@ func (r *reader) chunk(from int) int {
 	for i := 0; i < len(c.toks); {
 		j := p.find(i, len(c.toks), ";")
 		if j > i {
-			if span, whole := r.statement(p.sub(i, j)); whole {
+			span, whole, next := r.statement(p.sub(i, j))
+			if whole {
 				kept = append(kept, span)
+			}
+			if next < j {
+				i = next
+				continue
 			}
 		}
 		i = j + 1
@@ -199,13 +204,15 @@ func onlyComments(text string) bool {
 }
 
 // statement reads one statement. whole is true when the statement is kept as
-// one block of text, comments included.
-func (r *reader) statement(p *parser) (span plan.Span, whole bool) {
+// one block of text, comments included. next is the token where the next
+// statement starts; a let statement without a semicolon ends before the tokens
+// that follow its value.
+func (r *reader) statement(p *parser) (span plan.Span, whole bool, next int) {
 	span = p.span(p.pos, p.end)
 	first := p.peek()
 	switch {
 	case r.rest >= 0:
-		return span, true
+		return span, true, p.end
 	case r.hasQuery && first.text == "|":
 		// Steps that follow text between two steps go on with the query.
 		r.q.Root.Stages = append(r.q.Root.Stages, p.pipeline().Stages...)
@@ -222,18 +229,19 @@ func (r *reader) statement(p *parser) (span plan.Span, whole bool) {
 		default:
 			r.block(span, plan.Unreadable, whatProse)
 		}
-		return span, true
+		return span, true, p.end
 	case first.text == "let" && first.kind == tIdent:
 		r.let(p)
+		return span, false, p.pos
 	case first.kind == tIdent && (first.text == "set" || first.text == "declare" || first.text == "alias" || first.text == "restrict"):
 		r.block(span, plan.NotMapped, first.text)
-		return span, true
+		return span, true, p.end
 	default:
 		r.hasQuery, r.queryStart, r.headless = true, span.Start, first.text == "|"
 		root := p.pipeline()
 		r.q.Root.Source, r.q.Root.Stages = root.Source, root.Stages
 	}
-	return span, false
+	return span, false, p.end
 }
 
 // finish places the comments and the other text, and handles a text in which

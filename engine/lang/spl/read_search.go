@@ -649,7 +649,7 @@ func (r *reader) subsearch(t token) plan.Expr {
 		m.Span = span
 		return m
 	}
-	column, ok := outputColumn(sub.Stages)
+	column, ok := outputColumn(sub)
 	if !ok {
 		return kept
 	}
@@ -769,8 +769,10 @@ func (r *reader) bracket(t token, read func(from, to int) *plan.Pipeline) (*plan
 }
 
 // outputColumn names the only column a pipeline returns, when its last
-// reshaping step says so.
-func outputColumn(stages []plan.Stage) (string, bool) {
+// reshaping step says so. A pipeline of rows of its own with no reshaping step
+// returns the column its rows are declared with.
+func outputColumn(sub *plan.Pipeline) (string, bool) {
+	stages := sub.Stages
 	renames, dropped := map[string]string{}, map[string]bool{}
 	for i := len(stages) - 1; i >= 0; i-- {
 		var names []string
@@ -838,6 +840,19 @@ func outputColumn(stages []plan.Stage) (string, bool) {
 			name = to
 		}
 		// Columns called search or query are pasted as search text.
+		if name == "search" || name == "query" {
+			return "", false
+		}
+		return name, true
+	}
+	if sub.Source != nil && sub.Source.Kind == plan.SourceRows && len(sub.Source.Names) == 1 {
+		name := sub.Source.Names[0]
+		if dropped[name] {
+			return "", false
+		}
+		if to, ok := renames[name]; ok {
+			name = to
+		}
 		if name == "search" || name == "query" {
 			return "", false
 		}

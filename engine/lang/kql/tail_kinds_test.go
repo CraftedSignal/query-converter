@@ -43,15 +43,15 @@ func TestSPLKinds(t *testing.T) {
 		// The earliest and the latest time of the events are the least and
 		// the greatest time (min, max).
 		{spl: `index=a | stats earliest(_time) as first_seen latest(_time) as last_seen by user`, want: []string{"summarize first_seen = min(TimeGenerated), last_seen = max(TimeGenerated) by user"}},
-		// The least time of the events that pass a test is that too, but the
-		// plan does not compare the two forms as the same: it stays as text.
-		{spl: `index=a | stats earliest(eval(if(r=1, _time, null()))) as d by u`, carried: true},
+		// The least time of the events that pass a test is that too: the value of
+		// the expression in the row with the least event time is arg_min over it.
+		{spl: `index=a | stats earliest(eval(if(r=1, _time, null()))) as d by u`, want: []string{"summarize d = arg_min(TimeGenerated, iff(r == 1, TimeGenerated, datetime(null))) by u"}},
 		// A time or nothing is a time or a null of the time type: the two
 		// branches of iff have one type.
 		{spl: `index=a | eval d=if(r=1, _time, null())`, want: []string{"extend d = iff(r == 1, TimeGenerated, datetime(null))"}},
-		// Of another field it is the value in the earliest event, which min
-		// does not give.
-		{spl: `index=a | stats earliest(login) as login by user`, carried: true},
+		// Of another field it is the value in the earliest event: arg_min over
+		// the event time, which min does not give.
+		{spl: `index=a | stats earliest(login) as login by user`, want: []string{"summarize login = arg_min(TimeGenerated, login) by user"}},
 		// Names of weekdays and months, which format_datetime does not have
 		// (dayofweek, monthofyear).
 		{

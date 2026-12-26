@@ -729,7 +729,14 @@ func (c *speller) agg(a plan.Agg) (string, *emit.Cannot) {
 			return "", no
 		}
 		if !isEventTime(a.Args[0]) {
-			return "", no
+			// The value of another column in the row with the earliest or latest
+			// event time is arg_min or arg_max over the event time.
+			time := c.eventTime(&plan.EventTime{Span: a.Span})
+			c.w.Note(a.Span, "assumed-definition", "The earliest or latest value of a column is written as arg_min or arg_max over the event time.")
+			if a.Fn == plan.AggEarliest {
+				return call("arg_min", time, args[0])
+			}
+			return call("arg_max", time, args[0])
 		}
 		if a.Fn == plan.AggEarliest {
 			return call("min", args...)

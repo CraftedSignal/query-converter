@@ -47,9 +47,6 @@ func (r *reader) let(p *parser) {
 			}
 		}
 		p.binding(let)
-		if !p.done() {
-			p.fail()
-		}
 	})
 	if reason != "" {
 		if let.Name == "" && start+1 < p.end {
@@ -57,6 +54,9 @@ func (r *reader) let(p *parser) {
 		}
 		let.Params, let.Value, let.Table = nil, nil, nil
 		let.Opaque = &plan.Opaque{Span: let.Span, Lang: plan.KQL, Text: p.text(start, p.end), Reason: reason, What: whatLet}
+		p.pos = p.end
+	} else {
+		let.Span = p.span(start, p.pos)
 	}
 	r.q.Lets = append(r.q.Lets, let)
 	r.lets[let.Name] = let
@@ -100,8 +100,47 @@ func (p *parser) binding(let *plan.Let) {
 		}
 	}
 	rest := p.sub(p.pos, p.end)
-	p.pos = p.end
-	p.value(let, rest)
+	p.valueRest(let, rest)
+}
+
+// valueRest reads the value of a let statement that has no semicolon: the
+// tokens that follow the value are the next statement, and p.pos is left where
+// the value ends. A tabular value takes the rest of the statement.
+func (p *parser) valueRest(let *plan.Let, v *parser) {
+	if v.done() {
+		p.fail()
+	}
+	outerEnd := v.end
+	for {
+		i := v.pos
+		if v.toks[i].text == wordMaterial {
+			i++
+		}
+		if i < v.end && v.toks[i].text == "(" && v.match[i] == v.end-1 {
+			inner := v.sub(i+1, v.end-1)
+			if i == v.pos && !inner.tabular() {
+				break
+			}
+			outerEnd = v.end
+			v = inner
+			if v.done() {
+				p.fail()
+			}
+			continue
+		}
+		break
+	}
+	if v.tabular() {
+		let.Table = v.pipeline()
+	} else {
+		n := v.expr()
+		let.Value = n.value()
+	}
+	if v.pos == v.end {
+		p.pos = outerEnd
+	} else {
+		p.pos = v.pos
+	}
 }
 
 // value reads a tabular or a scalar value into let.
@@ -146,7 +185,11 @@ func (p *parser) tabular() bool {
 		return false
 	}
 	if p.find(p.pos, p.end, "|") < p.end {
-		return true
+		// A scalar function call cannot hold a pipe of its own; the pipe is of
+		// the statement that follows a let without a semicolon.
+		if p.peek().kind != tIdent || !isScalarFunction(p.peek().text) {
+			return true
+		}
 	}
 	first, second := p.peek(), p.peekAt(1)
 	if first.text == "(" {

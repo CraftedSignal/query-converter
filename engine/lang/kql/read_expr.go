@@ -821,8 +821,18 @@ func (p *parser) primary() node {
 			}
 			return n
 		case "[":
-			name := p.name()
-			return value(&plan.Field{Span: p.since(start), Name: name})
+			if p.peekAt(1).kind == tString && p.peekAt(2).text == "]" {
+				name := p.name()
+				return value(&plan.Field{Span: p.since(start), Name: name})
+			}
+			// A list of values: ["a", "b"]. A single quoted name is a column.
+			inner := p.group()
+			items := inner.list()
+			vals := make([]plan.Expr, len(items))
+			for i, item := range items {
+				vals[i] = item.value()
+			}
+			return value(&plan.Call{Span: p.since(start), Fn: plan.FnArray, Native: "array", Lang: plan.KQL, Args: vals})
 		case "*":
 			p.pos++
 			return value(&plan.Star{Span: p.since(start)})
