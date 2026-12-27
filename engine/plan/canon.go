@@ -1013,6 +1013,23 @@ func (c *canon) stage(st Stage) []Stage {
 			// One window, or none to count rows in.
 			x.AcrossKeys = false
 		}
+		// Complete field tuples with their original names carry no renaming.
+		if x.Scope == PerGroup {
+			for i := range x.Aggs {
+				a := &x.Aggs[i]
+				if _, valid := RowProjection(*a, x.Keys); !valid {
+					continue
+				}
+				same := true
+				for j, arg := range a.Args {
+					name, ok := fieldName(arg)
+					same = same && ok && name == a.Names[j]
+				}
+				if same {
+					a.Names = nil
+				}
+			}
+		}
 		if first := c.firstRow(x); first != nil {
 			return first
 		}
@@ -1179,16 +1196,15 @@ func lookedUp(x *Lookup) Stage {
 	return &Join{Span: x.Span, Kind: JoinLeftOuter, Keys: x.Keys, Right: right}
 }
 
-// firstRow writes "the row with the greatest value, for every key" as what it
-// is: the rows by that value, greatest first, the first row of every key, or
-// the first row of all when there is no key, and those rows in no order: the
-// groups of an aggregation come in none. A row without the value is never
-// the one, so such rows go last. Of the row either all is kept, or the keys,
-// the value and the fields that are listed.
+// firstRow writes a grouped extremal aggregate as sorting and the first row of
+// every key, in no output order. Missing selector values sort last. Global
+// aggregates retain their own form: they also return a default row for empty
+// input, whereas sorting and limiting return none. Of a grouped row either all
+// is kept, or the keys, the value and the fields that are listed.
 // A key that is computed is assigned first, unless the value or another key
 // reads a field of that name: they mean the field as it was.
 func (c *canon) firstRow(x *Aggregate) []Stage {
-	if x.Scope != PerGroup || len(x.Aggs) != 1 {
+	if x.Scope != PerGroup || len(x.Aggs) != 1 || len(x.Keys) == 0 {
 		return nil
 	}
 	a := x.Aggs[0]

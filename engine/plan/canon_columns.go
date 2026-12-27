@@ -51,11 +51,41 @@ func canonicalColumns(stages []Stage) []Stage {
 }
 
 func composedProjection(stages []Stage) (*Project, bool) {
+	out, ok := ComposeProjection(stages)
+	if !ok {
+		return nil, false
+	}
+	var sets []Assign
+	for _, col := range out.Cols {
+		if col.From != nil {
+			sets = append(sets, Assign{Name: col.Name, Value: col.From})
+		}
+	}
+	if !AssignmentsConflict(sets) {
+		return nil, false
+	}
+	return out, true
+}
+
+// ComposeProjection expresses a closed run of row-local assignments and plain
+// column lists in terms of its original input. Sequential assignments read the
+// values set before them; simultaneous assignments retain their input values.
+// It rejects unknown computations, patterns, duplicate names and removed reads.
+func ComposeProjection(stages []Stage) (*Project, bool) {
 	last := -1
 	for i, st := range stages {
 		// Even a computation later discarded must remain where it was if
 		// it can depend on something beyond the input row.
 		if !Derived(st) {
+			return nil, false
+		}
+		switch x := st.(type) {
+		case *Extend:
+		case *Project:
+			if x.Mode != Keep {
+				return nil, false
+			}
+		default:
 			return nil, false
 		}
 		if list, ok := st.(*Project); ok {
@@ -94,7 +124,6 @@ func composedProjection(stages []Stage) (*Project, bool) {
 		}
 	}
 	out := &Project{Span: list.Span, Mode: Keep}
-	var sets []Assign
 	for _, col := range list.Cols {
 		value, changed, ok := columns.read(col.Name)
 		if !ok {
@@ -102,12 +131,8 @@ func composedProjection(stages []Stage) (*Project, bool) {
 		}
 		if changed && DumpExpr(value) != DumpExpr(named(col.Name)) {
 			col.From = value
-			sets = append(sets, Assign{Name: col.Name, Value: value})
 		}
 		out.Cols = append(out.Cols, col)
-	}
-	if !AssignmentsConflict(sets) {
-		return nil, false
 	}
 	return out, true
 }

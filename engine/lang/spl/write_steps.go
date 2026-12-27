@@ -12,23 +12,34 @@ import (
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
-// enter takes the stage being written: it notes what the columns hold there
-// and gives the stage with its expressions written for that.
-func (p *printer) enter(st plan.Stage) plan.Stage {
+func (p *printer) prefixKinds() kinds {
 	if p.stages != nil {
-		p.kinds = kindsAfter(p.from, p.came[:p.at])
+		return kindsAfter(p.from, p.came[:p.at])
 	}
+	return p.kinds
+}
+
+// enter also prepares the leading filter that can be written with a source.
+func (p *printer) enter(st plan.Stage) plan.Stage {
+	p.kinds = p.prefixKinds()
 	return p.typed(st)
 }
 
 func (p *printer) stage(st plan.Stage) (string, *emit.Cannot) {
+	return p.stageWithKinds(st, p.prefixKinds())
+}
+
+// stageWithKinds uses a nested prefix's column facts without changing the
+// containing pipeline, which still owns order, lookups and helper names.
+func (p *printer) stageWithKinds(st plan.Stage, k kinds) (string, *emit.Cannot) {
+	outer := p.kinds
+	p.kinds = k
+	defer func() { p.kinds = outer }()
 	if prefix, address, ok := located(st); ok {
 		return p.iplocation(prefix, address)
 	}
 	written := st
-	outer := p.kinds
-	defer func() { p.kinds = outer }()
-	st = p.enter(st)
+	st = p.typed(st)
 	if writable, behind := p.afterSequence(); behind && !writable {
 		return "", emit.No(plan.NotMapped, "after-sequence")
 	}
@@ -265,25 +276,33 @@ func (p *printer) placed(span plan.Span, keys []plan.SortKey) []plan.SortKey {
 func (p *printer) ordered(span plan.Span, keys []plan.SortKey, count string) (string, *emit.Cannot) {
 	var before, names []string
 	keys = p.placed(span, keys)
-	for i, k := range keys {
-		switch x := k.Value.(type) {
+	for i, key := range keys {
+		operand, wrapper := sortOperand(key.Value)
+		kind := p.kinds.of(operand)
+		// Foreign truth values are encoded as the nonnumeric strings true
+		// and false, whose automatic order is also lexical.
+		if wrapper == "" && (kind == textKind || p.foreign() && kind == truthKind) {
+			wrapper = "str"
+		}
+		switch operand.(type) {
 		case *plan.Field, *plan.EventTime:
-			continue
-		case *plan.Call:
-			if x.Fn == "" && x.Lang == plan.SPL {
-				continue
+		default:
+			name := p.unused("sort_key")
+			if i > 0 {
+				name = p.unused("sort_key_" + strconv.Itoa(i+1))
 			}
+			step, no := p.extend(&plan.Extend{Span: span, Sets: []plan.Assign{{Span: span, Name: name, Value: operand}}})
+			if no != nil {
+				return "", no
+			}
+			before, names = append(before, step), append(names, column(name))
+			operand = &plan.Field{Span: span, Name: name}
 		}
-		name := p.unused("sort_key")
-		if i > 0 {
-			name = p.unused("sort_key_" + strconv.Itoa(i+1))
+		key.Value = operand
+		if wrapper != "" {
+			key.Value = sortCall(wrapper, operand)
 		}
-		step, no := p.extend(&plan.Extend{Span: span, Sets: []plan.Assign{{Span: span, Name: name, Value: k.Value}}})
-		if no != nil {
-			return "", no
-		}
-		before, names = append(before, step), append(names, column(name))
-		keys[i].Value = &plan.Field{Span: span, Name: name}
+		keys[i] = key
 	}
 	text, no := p.sortKeys(span, keys)
 	if no != nil {

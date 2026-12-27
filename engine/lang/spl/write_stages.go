@@ -101,17 +101,7 @@ func (p *printer) makeSeries(x *plan.MakeSeries) (string, *emit.Cannot) {
 	return strings.Join(lines, p.br()), nil
 }
 
-// mvApply writes mv-apply as mvexpand followed by the sub-pipeline: mv-apply
-// "Uses the mv-expand operator to expand each record in the input into
-// subtables" and applies the subquery to each subtable
-// (https://learn.microsoft.com/en-us/kusto/query/mv-apply-operator); mvexpand
-// "Expands the values of a multivalue field into separate events, one event
-// for each value in the multivalue field"
-// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/mvexpand).
-func (p *printer) mvApply(x *plan.MvApply) (string, *emit.Cannot) {
-	if x.Sub == nil {
-		return "", emit.No(plan.NotMapped, "mv-apply")
-	}
+func mvApplyName(x *plan.MvApply) string {
 	name := x.Name
 	if name == "" {
 		if f, ok := fieldName(x.Value); ok {
@@ -122,7 +112,19 @@ func (p *printer) mvApply(x *plan.MvApply) (string, *emit.Cannot) {
 			}
 		}
 	}
-	if name == "" {
+	return name
+}
+
+// mvApply writes mv-apply as mvexpand followed by the sub-pipeline: mv-apply
+// "Uses the mv-expand operator to expand each record in the input into
+// subtables" and applies the subquery to each subtable
+// (https://learn.microsoft.com/en-us/kusto/query/mv-apply-operator); mvexpand
+// "Expands the values of a multivalue field into separate events, one event
+// for each value in the multivalue field"
+// (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/mvexpand).
+func (p *printer) mvApply(x *plan.MvApply) (string, *emit.Cannot) {
+	name := mvApplyName(x)
+	if x.Sub == nil || name == "" {
 		return "", emit.No(plan.NotMapped, "mv-apply")
 	}
 	var lines []string
@@ -141,7 +143,7 @@ func (p *printer) mvApply(x *plan.MvApply) (string, *emit.Cannot) {
 		lines = append(lines, step)
 	}
 	lines = append(lines, "mvexpand "+column(name))
-	sub, no := p.mvSub(x.Sub)
+	sub, no := p.mvSub(x)
 	if no != nil {
 		return "", no
 	}
@@ -163,33 +165,35 @@ func (p *printer) mvApply(x *plan.MvApply) (string, *emit.Cannot) {
 // mvSub writes the steps of an mv-apply sub-pipeline. mv-apply adds the
 // source columns to the subquery's result, so a project keeps them: only its
 // computed columns are written, as eval.
-func (p *printer) mvSub(sub *plan.Pipeline) ([]string, *emit.Cannot) {
+func (p *printer) mvSub(x *plan.MvApply) ([]string, *emit.Cannot) {
 	var lines []string
-	for _, st := range sub.Stages {
-		if x, ok := st.(*plan.Project); ok && x.Mode == plan.Keep {
-			var sets []plan.Assign
-			for _, c := range x.Cols {
-				if c.From != nil && !sameField(c.From, c.Name) {
-					sets = append(sets, plan.Assign{Span: c.Span, Name: c.Name, Value: c.From})
-				}
-			}
-			if len(sets) == 0 {
-				continue
-			}
-			text, no := p.extend(&plan.Extend{Span: x.Span, Sets: sets})
-			if no != nil {
-				return nil, no
-			}
-			lines = append(lines, text)
-			continue
-		}
-		text, no := p.stage(st)
+	_, no := p.kinds.mvApplied(x, func(st plan.Stage, k kinds) *emit.Cannot {
+		text, no := p.stageWithKinds(st, k)
 		if no != nil {
-			return nil, no
+			return no
 		}
 		lines = append(lines, text)
+		return nil
+	})
+	return lines, no
+}
+
+// mvSubStage is the row-local spelling used both by writing and kind inference.
+// A keep projection adds its computed columns; it does not drop the outer row.
+func mvSubStage(st plan.Stage) plan.Stage {
+	if x, ok := st.(*plan.Project); ok && x.Mode == plan.Keep {
+		var sets []plan.Assign
+		for _, c := range x.Cols {
+			if c.From != nil && !sameField(c.From, c.Name) {
+				sets = append(sets, plan.Assign{Span: c.Span, Name: c.Name, Value: c.From})
+			}
+		}
+		if len(sets) == 0 {
+			return nil
+		}
+		return &plan.Extend{Span: x.Span, Sets: sets}
 	}
-	return lines, nil
+	return st
 }
 
 // topNested writes top-nested as one stats over the levels' fields followed

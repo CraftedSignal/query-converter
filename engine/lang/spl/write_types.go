@@ -209,6 +209,31 @@ func columnKinds(p *plan.Pipeline) kinds {
 	return kindsAfter(p.Source, p.Stages)
 }
 
+// mvApplied follows the actual row-local lowering. The same prefix facts feed
+// the child writer and describe the columns visible after the apply.
+func (k kinds) mvApplied(x *plan.MvApply, visit func(plan.Stage, kinds) *emit.Cannot) (kinds, *emit.Cannot) {
+	name := mvApplyName(x)
+	if x.Sub == nil || name == "" {
+		return someColumns(), nil
+	}
+	// through owns a clone, including the item assignment and expansion.
+	out := k.through(&plan.Extend{Span: x.Span, Sets: []plan.Assign{{Span: x.Span, Name: name, Value: x.Value}}})
+	out = out.through(&plan.Expand{Span: x.Span, Field: name})
+	for _, child := range x.Sub.Stages {
+		st := mvSubStage(child)
+		if st == nil {
+			continue
+		}
+		if visit != nil {
+			if no := visit(st, out); no != nil {
+				return out, no
+			}
+		}
+		out = out.through(st)
+	}
+	return out, nil
+}
+
 func sourceKinds(source *plan.Source) kinds {
 	if source == nil || len(source.Sub) == 0 {
 		return someColumns()
@@ -323,6 +348,9 @@ func (k kinds) through(st plan.Stage) kinds {
 		if of := k.cols[x.Field]; isTruthList(of) || of == listKind {
 			out.cols[x.Field] = itemKind(of)
 		}
+	case *plan.MvApply:
+		result, _ := k.mvApplied(x, nil)
+		return result
 	default:
 		// A sequence gives other rows, and an unread step may do anything.
 		return someColumns()
@@ -602,6 +630,12 @@ func (p *printer) typed(st plan.Stage) plan.Stage {
 	// Their expressions are in their sub-queries.
 	case *plan.Join, *plan.Union:
 		return st
+	case *plan.MvApply:
+		// Only the item value reads the outer row. The child pipeline is
+		// typed later with its own prefix, including any shadowed columns.
+		c := *x
+		c.Value = rewrite(c.Value)
+		out = &c
 	case *plan.Extend:
 		// With an order, a value reads the columns set before it.
 		c := *x

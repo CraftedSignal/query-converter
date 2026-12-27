@@ -912,13 +912,13 @@ func TestAgree(t *testing.T) {
 		{name: "the row with the greatest value under a name, twice", source: plan.KQL, query: `let m = U | summarize arg_max(t, *); T | join kind=inner (m) on k | take 10`, target: plan.KQL, text: `let m = U | summarize arg_max(t, *); T | join kind=inner (m) on k | take 10`, want: Same},
 		// The latest row of every key is found in an order that ends with
 		// the groups: one of those rows is any of them.
-		{name: "any one of the latest rows per key, or the one of them with the greatest value", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | take 1`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | summarize arg_max(x, *)`, want: Same},
+		{name: "any one of the latest rows per key, or the one of them with the greatest value", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | take 1`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | summarize arg_max(x, *)`, want: Differs},
 		{name: "the one of the latest rows per key with the greatest value is not any one of them", source: plan.KQL, query: `T | summarize arg_max(t, *) by k | summarize arg_max(x, *)`, target: plan.KQL, text: `T | summarize arg_max(t, *) by k | take 1`, want: Differs},
 		// Splunk on sort: a minus sign before a field sorts in descending
 		// order, and head keeps the first results: the first row of such a
 		// sort is the row with the greatest value.
-		{name: "the row with the greatest value, as the first row of a sort", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 5`, target: plan.SPL, text: `search index=a | sort 0 -t | head 1 | head 5`, want: Same},
-		{name: "the row with the greatest value of any five rows, as the first row of a sort of the first five", source: plan.KQL, query: `T | take 5 | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | head 5 | sort 0 -t | head 1`, want: Same},
+		{name: "the row with the greatest value, as the first row of a sort", source: plan.KQL, query: `T | summarize arg_max(t, *) | take 5`, target: plan.SPL, text: `search index=a | sort 0 -t | head 1 | head 5`, want: Differs},
+		{name: "the row with the greatest value of any five rows, as the first row of a sort of the first five", source: plan.KQL, query: `T | take 5 | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | head 5 | sort 0 -t | head 1`, want: Differs},
 		// Splunk on join: "By default, only the first row of the subsearch
 		// that matches a row of the main search is returned." A subsearch
 		// with one row for every k has one row to return for a k, with a
@@ -970,7 +970,7 @@ func TestAgree(t *testing.T) {
 		{name: "the row with the greatest value in a join, and the first row of another sort there", source: plan.KQL, query: `U | join kind=inner (T | summarize arg_max(t, *)) on k`, target: plan.KQL, text: `U | join kind=inner (T | sort by t desc | top 1 by u) on k`, want: Differs},
 		{name: "the row with the greatest value per key, and the first row per key of a second sort", source: plan.KQL, query: `T | summarize arg_max(t, *) by k`, target: plan.SPL, text: `search index=a | fillnull value="" k | sort 0 -t | sort 0 -u | dedup k`, want: Differs},
 		{name: "the row with the greatest value per key, and the first row per key of that sort", source: plan.KQL, query: `T | summarize arg_max(t, *) by k`, target: plan.SPL, text: `search index=a | fillnull value="" k | sort 0 -t | dedup k`, want: Same},
-		{name: "the row with the greatest value, and the first row of that sort", source: plan.KQL, query: `T | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | sort 0 -t | head 1`, want: Same},
+		{name: "the row with the greatest value, and the first row of that sort", source: plan.KQL, query: `T | summarize arg_max(t, *)`, target: plan.SPL, text: `search index=a | sort 0 -t | head 1`, want: Differs},
 		// Two joins that share no rows: each lists its key again, as each
 		// join of Kusto does.
 		{name: "a copy of the key in each of two branches", source: plan.KQL, query: `T | project k, a | join kind=inner (U | project k, v) on k | union (V | project k, a | join kind=inner (U | project k, v) on k)`, target: plan.SPL, text: `search index=a | table k a | join max=0 k [search index=b | table k v | eval k1=k] | append [search index=c | table k a | join max=0 k [search index=b | table k v | eval k1=k]]`, want: Same},

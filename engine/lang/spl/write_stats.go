@@ -390,7 +390,7 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 	// The column of the compared value keeps its name; the event time gets
 	// the name the source calls it.
 	_, eventTime := agg.Args[0].(*plan.EventTime)
-	if !ok || projection == nil && agg.Name != by && !eventTime {
+	if projection == nil && (!ok || agg.Name != by && !eventTime) {
 		return "", no
 	}
 	var keys, fill, lines, cut []string
@@ -465,10 +465,6 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 			}
 		}
 	}
-	sign := ""
-	if agg.Fn == plan.AggArgMax {
-		sign = "-"
-	}
 	// The latest event of each value is the first in search order, which
 	// dedup keeps without a sort.
 	picked := a
@@ -478,13 +474,24 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		copied.Keys = append(slices.DeleteFunc(slices.Clone(a.Keys), func(k plan.Key) bool { return k.Name == plan.TimeName }), plan.Key{Name: span})
 		picked = &copied
 	}
-	if o := p.orderHere(); !o.inOrder(picked, at) {
-		latest := agg.Fn == plan.AggArgMax
-		key, byTime := timeKey(o.keys, colName(by))
-		already := o.state == sorted && o.lost < 0 && o.expanded == 0 && byTime && key.Desc == latest
-		if !already {
-			lines = append(lines, "sort 0 "+sign+column(by))
+	needSort := !ok
+	if ok {
+		o := p.orderHere()
+		if !o.inOrder(picked, at) {
+			latest := agg.Fn == plan.AggArgMax
+			key, byTime := timeKey(o.keys, colName(by))
+			already := o.state == sorted && o.lost < 0 && o.expanded == 0 && byTime && key.Desc == latest
+			needSort = !already
 		}
+	}
+	if needSort {
+		// A complete tuple can return a computed selector. Keep its temporary
+		// sort field out of both the selected row and the output projection.
+		step, cannot := p.ordered(a.Span, []plan.SortKey{{Value: agg.Args[0], Desc: agg.Fn == plan.AggArgMax, Nulls: plan.NullsLast}}, "0")
+		if cannot != nil {
+			return "", cannot
+		}
+		lines = append(lines, step)
 	}
 	if len(keys) > 0 {
 		lines = append(lines, "dedup "+strings.Join(keys, " "))
@@ -502,7 +509,15 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		if cannot != nil {
 			return "", cannot
 		}
-		return strings.Join(append(lines, step), p.br()), nil
+		lines = append(lines, step)
+		if len(keys) == 0 {
+			var names []string
+			for _, col := range projection.Cols {
+				names = append(names, column(col.Name))
+			}
+			lines = p.defaultRow(lines, names)
+		}
+		return strings.Join(lines, p.br()), nil
 	}
 	if agg.Name != by {
 		lines = append(lines, "eval "+reference(agg.Name)+"="+reference(by))
@@ -513,7 +528,21 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 	if columns != nil {
 		lines = append(lines, "table "+strings.Join(columns, " "))
 	}
+	if len(keys) == 0 && len(a.Aggs) == 1 {
+		lines = p.defaultRow(lines, columns)
+	}
 	return strings.Join(lines, p.br()), nil
+}
+
+// defaultRow adds one empty result only when no selected row exists. Output
+// expressions have already run; even a constant stays null on this default.
+func (p *printer) defaultRow(lines, columns []string) []string {
+	name := p.unused("empty_rows")
+	lines = append(lines, "appendpipe [stats count AS "+column(name)+" | where "+reference(name)+" = 0 | fields - "+column(name)+"]")
+	if columns != nil {
+		lines = append(lines, "table "+strings.Join(columns, " "))
+	}
+	return lines
 }
 
 // reads reports whether an aggregation reads the field before its grouping.

@@ -588,9 +588,9 @@ func TestOrderEnds(t *testing.T) {
 			one(greatest(k), two()), one(greatest(k), two()), Loose{}, true},
 		// Without a key it is one row.
 		{"the first row of a sort, and the row with the greatest value",
-			one(latestFirst(), one1()), one(greatest()), Loose{}, true},
+			one(latestFirst(), one1()), one(greatest()), Loose{}, false},
 		{"the row with the greatest value, and the first row of a sort",
-			one(greatest()), one(latestFirst(), one1()), Loose{}, true},
+			one(greatest()), one(latestFirst(), one1()), Loose{}, false},
 
 		// The row with the greatest t is the first row of the order by t. A
 		// result that sorts again before it takes that row takes the row of
@@ -608,7 +608,7 @@ func TestOrderEnds(t *testing.T) {
 		{"the row with the greatest value, and the first row of a second sort, in a language with an order",
 			one(greatest()), one(latestFirst(), by("u"), one1()), Loose{}, false},
 		{"the row with the greatest value, and the first row of that sort, in a language without an order",
-			one(greatest()), one(latestFirst(), one1()), anyOrder, true},
+			one(greatest()), one(latestFirst(), one1()), anyOrder, false},
 		{"the row with the greatest value per key, and the first row per key of that sort, in a language without an order",
 			one(greatest(k)), one(latestFirst(), firstOf("k")), anyOrder, true},
 

@@ -748,7 +748,7 @@ func TestCanonBetweenLanguages(t *testing.T) {
 			one(keep(&Match{Kind: Regex, X: F("p"), Pattern: Str(`a\<1-9\>`), Full: true, Flavor: EQL})), one(rx(`a<1-9>`, false, true)), Loose{}, true},
 		{"the whole row with the greatest value of all rows, or the rows by that value and the first one",
 			one(&Aggregate{Aggs: []Agg{{Name: "v", Fn: AggArgMax, Native: "arg_max", Args: []Expr{F("v"), &Star{}}}}}),
-			one(sortBy(F("v"), true, NullsLast), &Limit{N: "1"}), Loose{}, true},
+			one(sortBy(F("v"), true, NullsLast), &Limit{N: "1"}), Loose{}, false},
 		{"some fields of the row with the greatest value for every key, or the first row of each key and those columns",
 			one(&Aggregate{Keys: []Key{k}, Aggs: []Agg{{Name: "v", Fn: AggArgMax, Native: "arg_max", Args: []Expr{F("v"), F("a"), F("b")}}}}),
 			one(sortBy(F("v"), true, NullsLast), &Dedup{Keys: []Expr{F("k")}}, columns(Col{Name: "k"}, Col{Name: "v"}, Col{Name: "a"}, Col{Name: "b"}), &Unsorted{}), Loose{}, true},
