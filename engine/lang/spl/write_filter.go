@@ -118,6 +118,9 @@ func selects(e plan.Expr) bool {
 func prepared(cond plan.Expr) plan.Expr {
 	// Mapping copies sub-queries, so it is done only where there is something
 	// to change.
+	if has(cond, func(e plan.Expr) bool { return preparedTime(e) != e }) {
+		cond = plan.Map(cond, preparedTime)
+	}
 	if has(cond, func(e plan.Expr) bool { return guardedNegation(e) != e }) {
 		cond = plan.Map(cond, guardedNegation)
 	}
@@ -148,6 +151,27 @@ func prepared(cond plan.Expr) plan.Expr {
 		}
 		return plan.OrOf(tests...)
 	}))
+}
+
+// preparedTime recognizes known timestamp values and puts literal comparison
+// operands on the right, as SPL reads them, before choosing search or where.
+func preparedTime(e plan.Expr) plan.Expr {
+	if lit, known := literalTime(e); known {
+		return lit
+	}
+	x, ok := e.(*plan.Cmp)
+	if !ok {
+		return e
+	}
+	lit, known := x.L.(*plan.Lit)
+	_, both := x.R.(*plan.Lit)
+	op, ordered := mirrored[x.Op]
+	if !known || lit.Kind != plan.Time || both || !ordered {
+		return e
+	}
+	c := *x
+	c.L, c.R, c.Op = x.R, x.L, op
+	return &c
 }
 
 // guardedNegation writes a strict negation of a test that eval has no value

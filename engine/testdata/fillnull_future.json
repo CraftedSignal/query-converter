@@ -1,0 +1,1860 @@
+{
+  "phase": "future-public-expectations-before-production-and-semantic-red",
+  "productionLease": false,
+  "runtimeProof": "Documented spec composition; conflicting DB Connect wording retained in frozen evidence; no live vendor execution.",
+  "scope": "One bounded named fillnull owner. Native whole-step identity or atomic NotMapped; no NoEquivalent fixtures.",
+  "copy": {
+    "what": "fillnull-presence",
+    "notMappedWhy": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step."
+  },
+  "numericControlIndependentRows": [
+    {
+      "case": "numeric-fallback-unchanged-control",
+      "input": {},
+      "afterAssignment": {
+        "counter": 7
+      },
+      "expectedSource": {
+        "counter": 7
+      },
+      "expectedTarget": {
+        "counter": 7
+      },
+      "scope": "Existing numeric fallback remains native outside the new string owner; no numeric proof or target coercion added."
+    }
+  ],
+  "fixtures": [
+    {
+      "case": "literal-schema-qualified",
+      "request": {
+        "id": 0,
+        "source": "spl",
+        "target": "kql",
+        "query": "| makeresults format=json data=\"[{\\\"password\\\":\\\"\\\"},{\\\"password\\\":\\\"seed\\\"}]\" | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 0,
+        "status": "success",
+        "output": "datatable(password:string)[\"\", \"seed\"]\n| extend password = password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "exact",
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "datatable(password:string)[\"\", \"seed\"]\n| extend password = password\n| project password",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 2,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": true,
+      "proof": "Immediate SourceRows; every password cell string, seed is explicit schema witness; native identity removes the incorrect coalesce operation.",
+      "parts": [
+        {
+          "source": "fillnull value=\"x\" password",
+          "native": "| extend password = password"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ],
+      "rows": [
+        {
+          "input": {
+            "password": ""
+          },
+          "expectedSource": {
+            "password": ""
+          },
+          "expectedTarget": {
+            "password": ""
+          }
+        },
+        {
+          "input": {
+            "password": "seed"
+          },
+          "expectedSource": {
+            "password": "seed"
+          },
+          "expectedTarget": {
+            "password": "seed"
+          }
+        }
+      ]
+    },
+    {
+      "case": "no-fill-control",
+      "request": {
+        "id": 1,
+        "source": "spl",
+        "target": "kql",
+        "query": "| makeresults format=json data=\"[{\\\"password\\\":\\\"\\\"},{\\\"password\\\":\\\"seed\\\"}]\" | table password"
+      },
+      "expectedResponse": {
+        "id": 1,
+        "status": "success",
+        "output": "datatable(password:string)[\"\", \"seed\"]\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "exact",
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "datatable(password:string)[\"\", \"seed\"]\n| project password",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": true,
+      "proof": "Unchanged safe control.",
+      "parts": [
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ],
+      "rows": [
+        {
+          "input": {
+            "password": ""
+          },
+          "expectedSource": {
+            "password": ""
+          },
+          "expectedTarget": {
+            "password": ""
+          }
+        },
+        {
+          "input": {
+            "password": "seed"
+          },
+          "expectedSource": {
+            "password": "seed"
+          },
+          "expectedTarget": {
+            "password": "seed"
+          }
+        }
+      ]
+    },
+    {
+      "case": "nonempty-prior-assignment",
+      "request": {
+        "id": 2,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"seed\" | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 2,
+        "status": "success",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "exact",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 0,
+              "end": 81
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = password\n| project password",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 3,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 81
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": true,
+      "proof": "Nonempty literal origin gives local nonnull string and per-reaching-row schema witness.",
+      "parts": [
+        {
+          "source": "eval password=\"seed\"",
+          "native": "| extend password = \"seed\""
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "native": "| extend password = password"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ],
+      "rows": [
+        {
+          "input": {},
+          "expectedSource": {
+            "password": "seed"
+          },
+          "expectedTarget": {
+            "password": "seed"
+          }
+        }
+      ]
+    },
+    {
+      "case": "nonempty-alias",
+      "request": {
+        "id": 3,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval original=\"seed\" | eval password=original | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 3,
+        "status": "success",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend original = \"seed\"\n| extend password = original\n| extend password = password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "exact",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 0,
+              "end": 81
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend original = \"seed\"\n| extend password = original\n| extend password = password\n| project password",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          }
+        ],
+        "Steps": 4,
+        "Native": 4,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 81
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": true,
+      "proof": "Readonly alias chain to nonempty literal through existing scanner; no new generic field/schema inference.",
+      "parts": [
+        {
+          "source": "eval original=\"seed\"",
+          "native": "| extend original = \"seed\""
+        },
+        {
+          "source": "eval password=original",
+          "native": "| extend password = original"
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "native": "| extend password = password"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ],
+      "rows": [
+        {
+          "input": {},
+          "expectedSource": {
+            "password": "seed"
+          },
+          "expectedTarget": {
+            "password": "seed"
+          }
+        }
+      ]
+    },
+    {
+      "case": "named-multifield-native",
+      "request": {
+        "id": 4,
+        "source": "spl",
+        "target": "kql",
+        "query": "| makeresults format=json data=\"[{\\\"a\\\":\\\"\\\",\\\"b\\\":\\\"seed\\\"},{\\\"a\\\":\\\"seed\\\",\\\"b\\\":\\\"\\\"}]\" | fillnull value=\"x\" a b | table a b"
+      },
+      "expectedResponse": {
+        "id": 4,
+        "status": "success",
+        "output": "datatable(a:string, b:string)[\"\", \"seed\", \"seed\", \"\"]\n| extend a = a, b = b\n| project a, b",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "exact",
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "datatable(a:string, b:string)[\"\", \"seed\", \"seed\", \"\"]\n| extend a = a, b = b\n| project a, b",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 2,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": true,
+      "proof": "Each named field independently has only string cells and a nonempty witness; all assignments lowered atomically.",
+      "parts": [
+        {
+          "source": "fillnull value=\"x\" a b",
+          "native": "| extend a = a, b = b"
+        },
+        {
+          "source": "table a b",
+          "native": "| project a, b"
+        }
+      ],
+      "rows": [
+        {
+          "input": {
+            "a": "",
+            "b": "seed"
+          },
+          "expectedSource": {
+            "a": "",
+            "b": "seed"
+          },
+          "expectedTarget": {
+            "a": "",
+            "b": "seed"
+          }
+        },
+        {
+          "input": {
+            "a": "seed",
+            "b": ""
+          },
+          "expectedSource": {
+            "a": "seed",
+            "b": ""
+          },
+          "expectedTarget": {
+            "a": "seed",
+            "b": ""
+          }
+        }
+      ]
+    },
+    {
+      "case": "named-multifield-atomic-refusal",
+      "request": {
+        "id": 5,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval a=\"seed\" | fillnull value=\"x\" a b | table a b"
+      },
+      "expectedResponse": {
+        "id": 5,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend a = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" a b\n| project a, b",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" a b",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 33,
+            "end": 55,
+            "place": {
+              "start": 240,
+              "end": 452
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend a = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" a b\n| project a, b",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" a b",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 33,
+              "End": 55
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 240,
+            "End": 452
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "b lacks schema/presence proof; retain whole named fillnull, no native a assignment from that step.",
+      "parts": [
+        {
+          "source": "eval a=\"seed\"",
+          "native": "| extend a = \"seed\""
+        },
+        {
+          "source": "fillnull value=\"x\" a b",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table a b",
+          "native": "| project a, b"
+        }
+      ]
+    },
+    {
+      "case": "empty-assignment-schema-unknown",
+      "request": {
+        "id": 6,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"\" | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 6,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 36,
+            "end": 63,
+            "place": {
+              "start": 243,
+              "end": 460
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 36,
+              "End": 63
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 243,
+            "End": 460
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "Existing local ValueFactsAt nonnull string is insufficient for this spec's explicit nonempty schema qualification.",
+      "parts": [
+        {
+          "source": "eval password=\"\"",
+          "native": "| extend password = \"\""
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "unknown-source-field",
+      "request": {
+        "id": 7,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 7,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 17,
+            "end": 44,
+            "place": {
+              "start": 220,
+              "end": 437
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 17,
+              "End": 44
+            }
+          }
+        ],
+        "Steps": 2,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 220,
+            "End": 437
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "Unconstrained field and event-set schema unknown; NotMapped, no blanket NoEquivalent.",
+      "parts": [
+        {
+          "source": "fillnull value=\"x\" password",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "barrier-invalidates",
+      "request": {
+        "id": 8,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"seed\" | anomalousvalue password | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 8,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (anomalousvalue, fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, anomalousvalue): no translation rule for this step yet.\n// > anomalousvalue password\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 149,
+              "end": 230
+            }
+          },
+          {
+            "language": "spl",
+            "text": "anomalousvalue password",
+            "reason": "not-mapped",
+            "what": "anomalousvalue",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 40,
+            "end": 63,
+            "place": {
+              "start": 265,
+              "end": 385
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 66,
+            "end": 93,
+            "place": {
+              "start": 386,
+              "end": 603
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 2 parts are not translated (anomalousvalue, fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, anomalousvalue): no translation rule for this step yet.\n// > anomalousvalue password\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "anomalousvalue password",
+            "Reason": "not-mapped",
+            "What": "anomalousvalue",
+            "Span": {
+              "Start": 40,
+              "End": 63
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 66,
+              "End": 93
+            }
+          }
+        ],
+        "Steps": 4,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 149,
+            "End": 230
+          },
+          {
+            "Start": 265,
+            "End": 385
+          },
+          {
+            "Start": 386,
+            "End": 603
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "Unfaithful command blocks older literal/schema proof; both source steps retained.",
+      "parts": [
+        {
+          "source": "eval password=\"seed\"",
+          "native": "| extend password = \"seed\""
+        },
+        {
+          "source": "anomalousvalue password",
+          "reason": "not-mapped",
+          "what": "anomalousvalue"
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "child-does-not-inherit-parent",
+      "request": {
+        "id": 9,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"seed\" | append [search index=y | fillnull value=\"x\" password] | table password"
+      },
+      "expectedResponse": {
+        "id": 9,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl, Source_1): replace the placeholder with your data source.\n// > index=x\nSource_1\n| extend password = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > append [search index=y | fillnull value=\"x\" password]\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "what": "Source_1",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 222
+            }
+          },
+          {
+            "language": "spl",
+            "text": "append [search index=y | fillnull value=\"x\" password]",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 40,
+            "end": 93,
+            "place": {
+              "start": 259,
+              "end": 502
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl, Source_1): replace the placeholder with your data source.\n// > index=x\nSource_1\n| extend password = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > append [search index=y | fillnull value=\"x\" password]\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "Source_1",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "append [search index=y | fillnull value=\"x\" password]",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 40,
+              "End": 93
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 222
+          },
+          {
+            "Start": 259,
+            "End": 502
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "Fresh child frame; parent nonempty assignment cannot prove child operand or schema. Entire append source step retained.",
+      "parts": [
+        {
+          "source": "eval password=\"seed\"",
+          "native": "| extend password = \"seed\""
+        },
+        {
+          "source": "append [search index=y | fillnull value=\"x\" password]",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "overlap-overwrite-invalidates",
+      "request": {
+        "id": 10,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"seed\" | eval password=other | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 10,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = other\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 62,
+            "end": 89,
+            "place": {
+              "start": 273,
+              "end": 490
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = other\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 62,
+              "End": 89
+            }
+          }
+        ],
+        "Steps": 4,
+        "Native": 3,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 273,
+            "End": 490
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "Exact destination overlap/overwrite shadows old literal origin. No stale schema proof from prior seed.",
+      "parts": [
+        {
+          "source": "eval password=\"seed\"",
+          "native": "| extend password = \"seed\""
+        },
+        {
+          "source": "eval password=other",
+          "native": "| extend password = other"
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "numeric-operand-excluded",
+      "request": {
+        "id": 11,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=7 | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 11,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 35,
+            "end": 62,
+            "place": {
+              "start": 242,
+              "end": 459
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 35,
+              "End": 62
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 242,
+            "End": 459
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "No numeric/string coercion or numeric operand admission.",
+      "parts": [
+        {
+          "source": "eval password=7",
+          "native": "| extend password = 7"
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "null-operand-excluded",
+      "request": {
+        "id": 12,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=null() | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 12,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"x\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 40,
+            "end": 67,
+            "place": {
+              "start": 254,
+              "end": 471
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"x\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 40,
+              "End": 67
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 254,
+            "End": 471
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "No null/schema materialization or dynamic/string coercion proof.",
+      "parts": [
+        {
+          "source": "eval password=null()",
+          "native": "| extend password = dynamic(null)"
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "reason": "not-mapped",
+          "what": "fillnull-presence"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "fresh-nonempty-after-barrier",
+      "request": {
+        "id": 13,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | anomalousvalue password | eval password=\"seed\" | fillnull value=\"x\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 13,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (anomalousvalue). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, anomalousvalue): no translation rule for this step yet.\n// > anomalousvalue password\n| extend password = \"seed\"\n| extend password = password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 128,
+              "end": 209
+            }
+          },
+          {
+            "language": "spl",
+            "text": "anomalousvalue password",
+            "reason": "not-mapped",
+            "what": "anomalousvalue",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 17,
+            "end": 40,
+            "place": {
+              "start": 217,
+              "end": 337
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (anomalousvalue). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, anomalousvalue): no translation rule for this step yet.\n// > anomalousvalue password\n| extend password = \"seed\"\n| extend password = password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "anomalousvalue password",
+            "Reason": "not-mapped",
+            "What": "anomalousvalue",
+            "Span": {
+              "Start": 17,
+              "End": 40
+            }
+          }
+        ],
+        "Steps": 4,
+        "Native": 3,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 128,
+            "End": 209
+          },
+          {
+            "Start": 217,
+            "End": 337
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "Fresh unconditional nonempty string reestablishes local and schema facts after barrier; source command remains retained.",
+      "parts": [
+        {
+          "source": "anomalousvalue password",
+          "reason": "not-mapped",
+          "what": "anomalousvalue"
+        },
+        {
+          "source": "eval password=\"seed\"",
+          "native": "| extend password = \"seed\""
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "native": "| extend password = password"
+        },
+        {
+          "source": "table password",
+          "native": "| project password"
+        }
+      ]
+    },
+    {
+      "case": "numeric-fallback-unchanged-control",
+      "request": {
+        "id": 14,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval counter=7 | fillnull value=0 counter | table counter"
+      },
+      "expectedResponse": {
+        "id": 14,
+        "status": "success",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend counter = 7\n| extend counter = coalesce(counter, 0)\n| project counter",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "exact",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 0,
+              "end": 81
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend counter = 7\n| extend counter = coalesce(counter, 0)\n| project counter",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 3,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 81
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": true,
+      "proof": "The wholly numeric fallback is not applicable to the string fillnull owner. Existing native emission and strict Canon remain unchanged; independently, assigned counter 7 remains 7.",
+      "parts": [
+        {
+          "source": "eval counter=7",
+          "native": "| extend counter = 7"
+        },
+        {
+          "source": "fillnull value=0 counter",
+          "native": "| extend counter = coalesce(counter, 0)"
+        },
+        {
+          "source": "table counter",
+          "native": "| project counter"
+        }
+      ]
+    },
+    {
+      "case": "fillnull-does-not-expand-regex-profile",
+      "request": {
+        "id": 15,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"seed\" | fillnull value=\"x\" password | where NOT match(password,\"^x.*[a-z]\")"
+      },
+      "expectedResponse": {
+        "id": 15,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+          "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+          "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+          "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+        },
+        "fidelity": "partial",
+        "tier": 2,
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 129,
+              "end": 210
+            }
+          },
+          {
+            "language": "spl",
+            "text": "where NOT match(password,\"^x.*[a-z]\")",
+            "reason": "not-mapped",
+            "what": "string-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
+            "start": 70,
+            "end": 107,
+            "place": {
+              "start": 274,
+              "end": 477
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "where NOT match(password,\"^x.*[a-z]\")",
+            "Reason": "not-mapped",
+            "What": "string-presence",
+            "Span": {
+              "Start": 70,
+              "End": 107
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 129,
+            "End": 210
+          },
+          {
+            "Start": 274,
+            "End": 477
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "strictReadback": false,
+      "proof": "The writer and prior regex facts still inspect the actual original FnCoalesce stage. Proved named-fillnull identity does not transfer new facts into that lane. Canon runs NormalizeStringPresence on the original shape before named-fillnull normalization; the regex stays atomic NotMapped.",
+      "parts": [
+        {
+          "source": "eval password=\"seed\"",
+          "native": "| extend password = \"seed\""
+        },
+        {
+          "source": "fillnull value=\"x\" password",
+          "native": "| extend password = password"
+        },
+        {
+          "source": "where NOT match(password,\"^x.*[a-z]\")",
+          "reason": "not-mapped",
+          "what": "string-presence"
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/craftedsignal/query-converter/engine/emit"
 	"github.com/craftedsignal/query-converter/engine/plan"
+	"gopkg.in/yaml.v3"
 )
 
 // aggregation is "function(field) by fields" and the length of the time
@@ -107,11 +108,25 @@ var compareSigns = map[plan.CmpOp]string{plan.Eq: "=", plan.Lt: "<", plan.Le: "<
 type bound struct {
 	op     plan.CmpOp
 	number string
+	neq    bool
 }
 
-// thresholdsOf reads a filter on the result of the aggregation: comparisons of
-// the aggregate with numbers, all of which must hold.
+// thresholdsOf retains the legacy/count comparison and literal profile.
 func thresholdsOf(agg *plan.Aggregate, f *plan.Filter) ([]bound, bool) {
+	return aggregateThresholds(agg, f, false, 0)
+}
+
+// sumThresholds uses the same comparison owner with metric-specific forms.
+func sumThresholds(agg *plan.Aggregate, f *plan.Filter, inputBytes int) ([]bound, bool) {
+	if agg == nil || len(agg.Aggs) != 1 || agg.Aggs[0].Fn != plan.AggSum {
+		return nil, false
+	}
+	return aggregateThresholds(agg, f, true, inputBytes)
+}
+
+// aggregateThresholds owns aggregate-result binding, comparison shape and
+// duplicate keys; metric extends only the literal and negation profile.
+func aggregateThresholds(agg *plan.Aggregate, f *plan.Filter, metric bool, inputBytes int) ([]bound, bool) {
 	if agg == nil || len(agg.Aggs) != 1 {
 		return nil, false
 	}
@@ -119,25 +134,111 @@ func thresholdsOf(agg *plan.Aggregate, f *plan.Filter) ([]bound, bool) {
 	if and, ok := f.Cond.(*plan.And); ok {
 		items = and.Items
 	}
-	var out []bound
-	seen := map[plan.CmpOp]bool{}
-	for _, item := range items {
-		cmp, ok := item.(*plan.Cmp)
-		if !ok {
-			return nil, false
-		}
-		field, isField := cmp.L.(*plan.Field)
-		number, isNumber := cmp.R.(*plan.Lit)
-		if !isField || !isNumber || field.Name != agg.Aggs[0].Name || compareSigns[cmp.Op] == "" || seen[cmp.Op] {
-			return nil, false
-		}
-		if number.Kind != plan.Int && number.Kind != plan.Float || !decimalInt.MatchString(number.Text) && !decimalFloat.MatchString(number.Text) {
-			return nil, false
-		}
-		seen[cmp.Op] = true
-		out = append(out, bound{cmp.Op, number.Text})
+	if len(items) == 0 || metric && len(items) > 2 {
+		return nil, false
 	}
-	return out, len(out) > 0
+	seen := map[string]bool{}
+	var out []bound
+	for _, item := range items {
+		negated := false
+		if n, ok := item.(*plan.Not); ok {
+			if !metric {
+				return nil, false
+			}
+			negated = true
+			item = n.X
+		}
+		cmp, ok := item.(*plan.Cmp)
+		if !ok || compareSigns[cmp.Op] == "" || negated && cmp.Op != plan.Eq {
+			return nil, false
+		}
+		field, ok := cmp.L.(*plan.Field)
+		if !ok || field.Name != agg.Aggs[0].Name {
+			return nil, false
+		}
+		value := cmp.R
+		negative := false
+		if n, ok := value.(*plan.Neg); ok {
+			if !metric {
+				return nil, false
+			}
+			negative = true
+			value = n.X
+		}
+		number, ok := value.(*plan.Lit)
+		if !ok || number.Kind != plan.Int && number.Kind != plan.Float {
+			return nil, false
+		}
+		text := number.Text
+		if negative {
+			text = "-" + text
+		}
+		if !decimalInt.MatchString(text) && !decimalFloat.MatchString(text) {
+			return nil, false
+		}
+		if metric {
+			if number.Kind == plan.Int && !decimalInt.MatchString(text) {
+				return nil, false
+			}
+			if number.Kind == plan.Float {
+				// Use the reader's exact bounded decimal expansion, so written exponents
+				// reach the same fixed point without changing value or Float kind.
+				node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: text}
+				normalized, ok := metricNumberLit(node, inputBytes)
+				if !ok {
+					return nil, false
+				}
+				text = normalized.Text
+			}
+		}
+		key := boundKeys[cmp.Op]
+		if negated {
+			key = "neq"
+		}
+		if seen[key] {
+			return nil, false
+		}
+		seen[key] = true
+		out = append(out, bound{op: cmp.Op, number: text, neq: negated})
+	}
+	return out, true
+}
+
+// sumInWindows admits only a positive representable window and distinct named groups.
+func sumInWindows(agg *plan.Aggregate, bounds []bound, t timeField) bool {
+	if agg == nil || len(agg.Aggs) != 1 || agg.Aggs[0].Fn != plan.AggSum || len(bounds) < 1 || len(bounds) > 2 {
+		return false
+	}
+	head, c := aggregationText(agg, t, nil)
+	if c != nil || len(head.window) < 2 {
+		return false
+	}
+	// The compiled Sigma target rejects week units even though the reader
+	// recognizes them; use the target-supported correlation units only.
+	unit := head.window[len(head.window)-1:]
+	if !strings.Contains("smhd", unit) || strings.Trim(head.window[:len(head.window)-1], "0") == "" {
+		return false
+	}
+	groups := map[string]bool{}
+	for _, key := range agg.Keys {
+		if key.Value == nil {
+			if key.Name == "" || groups[key.Name] {
+				return false
+			}
+			groups[key.Name] = true
+		}
+	}
+	return len(groups) > 0
+}
+
+func sumResultName(agg *plan.Aggregate) string {
+	used := map[string]bool{}
+	for _, key := range agg.Keys {
+		if key.Value == nil {
+			used[key.Name] = true
+		}
+	}
+	return metricResultName(used)
 }
 
 // countsInWindows says whether a correlation can hold the count: it counts

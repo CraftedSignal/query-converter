@@ -401,6 +401,12 @@ func (k kinds) aggregated(x *plan.Aggregate) kinds {
 		}
 	}
 	for _, agg := range x.Aggs {
+		if projection, ok := plan.RowProjection(agg, x.Keys); ok {
+			for _, col := range projection.Cols[len(x.Keys):] {
+				out.cols[col.Name] = k.of(col.From)
+			}
+			continue
+		}
 		one := unknownKind
 		var first plan.Expr
 		if len(agg.Args) > 0 {

@@ -326,7 +326,7 @@ func fillValue(x *plan.Extend) (*plan.Lit, []string, bool) {
 	var names []string
 	for _, set := range x.Sets {
 		c, ok := set.Value.(*plan.Call)
-		if !ok || c.Fn != plan.FnCoalesce || c.Native != "fillnull" || len(c.Args) != 2 {
+		if !ok || c.Fn != plan.FnCoalesce || c.Native != nativeFillnull && c.Native != nativeTstatsFillnull || len(c.Args) != 2 {
 			return nil, nil, false
 		}
 		f, ok := fieldName(c.Args[0])
@@ -413,19 +413,7 @@ func (p *printer) inputs(sets []plan.Assign) (out []plan.Assign, steps, names []
 // conflicts reports whether a later assignment reads a field an earlier one
 // sets, so that eval would give another result than one step over the input.
 func conflicts(sets []plan.Assign) bool {
-	written := map[string]bool{}
-	for _, set := range sets {
-		bad := false
-		plan.Walk(set.Value, func(e plan.Expr) {
-			name, ok := fieldName(e)
-			bad = bad || ok && written[name]
-		})
-		if bad {
-			return true
-		}
-		written[set.Name] = true
-	}
-	return false
+	return plan.AssignmentsConflict(sets)
 }
 
 // captured writes field=extract(source, regex, group) as rex.

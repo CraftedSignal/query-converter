@@ -50,11 +50,20 @@ var oneOf = map[string]bool{AggMin: true, AggMax: true, AggFirst: true, AggLast:
 // presentFrom is Present for the stages of a pipeline that reads from a
 // source.
 func presentFrom(from *Source, stages []Stage, i int, name string) bool {
+	return scanPresence(from, stages, i, name, nil).facts.NonNull
+}
+
+func scanPresence(from *Source, stages []Stage, i int, name string, at *PresenceContext) valueEvidence {
+	legacy := func(value bool) valueEvidence { return valueEvidence{facts: ValueFacts{NonNull: value}} }
 	for j := min(i, len(stages)) - 1; j >= 0; j-- {
-		switch st := stages[j].(type) {
+		st := stages[j]
+		if at != nil && at.Unfaithful[st] {
+			return valueEvidence{}
+		}
+		switch st := st.(type) {
 		case *Filter:
-			if requires(st.Cond, name) {
-				return true
+			if at == nil && requires(st.Cond, name) {
+				return legacy(true)
 			}
 		case *Sort, *Limit, *Top, *Dedup:
 			// These only drop or reorder rows.
@@ -62,17 +71,25 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 			// A step that changes nothing by its definition changes no
 			// column and adds no row. Any other text may do either.
 			if st.Reason != NoEffect {
-				return false
+				return valueEvidence{}
 			}
 		case *Extend:
 			for k := len(st.Sets) - 1; k >= 0; k-- {
 				if st.Sets[k].Name == name {
 					// With an order, an earlier assignment of the same step
 					// could change what the value reads.
-					return !st.Sequential && valueFrom(from, stages, j, st.Sets[k].Value)
+					if at != nil {
+						before := *at
+						before.Before, before.Visible = j, nil
+						if st.Sequential {
+							before.Visible = st.Sets[:k]
+						}
+						return valueEvidenceAt(before, st.Sets[k].Value)
+					}
+					return legacy(!st.Sequential && valueFrom(from, stages, j, st.Sets[k].Value))
 				}
 				if Under(name, st.Sets[k].Name) {
-					return false // a member of a column the step makes
+					return valueEvidence{} // a member of a column the step makes
 				}
 			}
 		case *Project:
@@ -80,16 +97,19 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 				continue
 			}
 			if !untouched(st, name) {
-				return false
+				return valueEvidence{}
 			}
 		case *Aggregate:
+			if at != nil {
+				return valueEvidence{}
+			}
 			for _, a := range st.Aggs {
 				if a.Name == name || slices.Contains(a.Names, name) {
 					// A count is a number for every row of the result. Every
 					// group has a row: one value of a value that every row
 					// had is there too.
-					return a.Fn == AggCount || a.Fn == AggDCount ||
-						oneOf[a.Fn] && a.Cond == nil && len(a.Args) == 1 && valueFrom(from, stages, j, a.Args[0])
+					return legacy(a.Fn == AggCount || a.Fn == AggDCount ||
+						oneOf[a.Fn] && a.Cond == nil && len(a.Args) == 1 && valueFrom(from, stages, j, a.Args[0]))
 				}
 			}
 			if st.Scope != PerGroup {
@@ -105,35 +125,44 @@ func presentFrom(from *Source, stages []Stage, i int, name string) bool {
 			switch {
 			case key < 0:
 				// Of the rows only the keys and the results are left.
-				return false
+				return valueEvidence{}
 			case !st.KeepMissing:
-				return true
+				return legacy(true)
 			case st.Keys[key].Value != nil:
-				return valueFrom(from, stages, j, st.Keys[key].Value)
+				return legacy(valueFrom(from, stages, j, st.Keys[key].Value))
 			}
 			// The key is the field as it was before.
 		case *Join:
+			if at != nil {
+				return valueEvidence{}
+			}
 			switch st.Kind {
 			case JoinInner, JoinInnerUnique, JoinLeftOuter, JoinLeftSemi, JoinLeftAnti:
 				// Every row is a row of the left side with its own fields.
 				continue
 			}
-			return false
+			return valueEvidence{}
 		case *Union:
+			if at != nil {
+				return valueEvidence{}
+			}
 			// The rows before the union are among its rows, with the rows
 			// of every branch.
 			for _, branch := range st.Branches {
 				if !presentAtEnd(branch, name) {
-					return false
+					return valueEvidence{}
 				}
 			}
 		default:
 			if !untouched(st, name) {
-				return false
+				return valueEvidence{}
 			}
 		}
 	}
-	return atStart(from, name)
+	if at != nil {
+		return valueEvidence{open: from == nil || from.Kind == SourceNone || from.Kind == SourceNamed}
+	}
+	return legacy(atStart(from, name))
 }
 
 // valuePresent reports whether a computed value is known for every row that

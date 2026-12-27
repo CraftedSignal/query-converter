@@ -37,9 +37,15 @@ func SourceByteLimit(language string) int { return limits.SourceBytes[language] 
 func DiagnosticMessageByteLimit() int { return limits.DiagnosticMessageBytes }
 
 func parseWithTimeout(language, query string) parsedSource {
+	return withParseTimeout(func(ctx context.Context) parsedSource {
+		return parseSource(ctx, language, query)
+	})
+}
+
+func withParseTimeout(parse func(context.Context) parsedSource) parsedSource {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(limits.ParseTimeoutMs)*time.Millisecond)
 	defer cancel()
-	parsed := parseSource(ctx, language, query)
+	parsed := parse(ctx)
 	if ctx.Err() != nil {
 		parsed.complete = false
 		parsed.resource = true

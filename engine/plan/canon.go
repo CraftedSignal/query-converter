@@ -544,7 +544,7 @@ func inRowOrder(x *Aggregate) bool {
 
 // canonical returns the query that Canon dumps.
 func canonical(q *Query, loose Loose) *Query {
-	in := InlineLets(q).Query
+	in := NormalizeNamedFillnull(NormalizeStringPresence(InlineLets(q).Query))
 	if loose.KeyCopies {
 		in = keyCopiesLeft(in)
 	}
@@ -698,9 +698,12 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 	// another query bring the columns that query made.
 	c.made = map[string]bool{}
 	c.madeAny = brings(p.Source, c.made)
-	for i, st := range p.Stages {
+	// Normalize raw assignments before stage splits them: mixed Extend stages
+	// must not become eligible count copies one assignment at a time.
+	stages := NormalizeCountCopies(p.Stages)
+	for i, st := range stages {
 		if c.loose.Counted {
-			st = uncounted(st, p.Stages[i+1:])
+			st = uncounted(st, stages[i+1:])
 		}
 		names, all := Defines(st)
 		for _, part := range c.stage(st) {
@@ -719,6 +722,7 @@ func (c *canon) pipeline(p *Pipeline) *Pipeline {
 			c.made[name] = true
 		}
 	}
+	out.Stages = canonicalColumns(out.Stages)
 	if c.loose.Names {
 		out.Stages = unnamed(out.Stages)
 	}
@@ -1192,7 +1196,13 @@ func (c *canon) firstRow(x *Aggregate) []Stage {
 		return nil
 	}
 	var cols []Col
-	if _, row := a.Args[1].(*Star); !row || len(a.Args) != 2 {
+	if len(a.Names) > 0 {
+		projection, ok := RowProjection(a, x.Keys)
+		if !ok {
+			return nil
+		}
+		cols = projection.Cols
+	} else if _, row := a.Args[1].(*Star); !row || len(a.Args) != 2 {
 		// The value keeps its name only when it is a field by that name.
 		if of, ok := fieldName(a.Args[0]); !ok || of != a.Name {
 			return nil
@@ -1220,6 +1230,11 @@ func (c *canon) firstRow(x *Aggregate) []Stage {
 	// holds the key under that name.
 	for i, set := range sets {
 		read := Reads(a.Args[0])
+		if len(a.Names) > 0 {
+			for _, arg := range a.Args[1:] {
+				read = append(read, Reads(arg)...)
+			}
+		}
 		for j, other := range sets {
 			if j != i {
 				read = append(read, Reads(other.Value)...)
@@ -1238,7 +1253,10 @@ func (c *canon) firstRow(x *Aggregate) []Stage {
 		stages = append(c.assignments(&Extend{Sets: sets}), stages...)
 	}
 	if cols != nil {
-		stages = append(stages, &Project{Mode: Keep, Cols: cols})
+		// A tuple can compute and rename its members. Use the same assignment
+		// normalization as an authored projection, preserving simultaneous
+		// input ownership rather than comparing a composite Project verbatim.
+		stages = append(stages, c.stage(&Project{Mode: Keep, Cols: cols})...)
 	}
 	// The order in which the row was looked for ends here.
 	return append(stages, &Unsorted{})
@@ -1397,18 +1415,7 @@ func (c *canon) assignments(x *Extend) []Stage {
 	if x.Sets = sets; len(sets) == 0 {
 		return nil
 	}
-	dependent, set := false, map[string]bool{}
-	for _, s := range x.Sets {
-		for _, name := range Reads(s.Value) {
-			// The name as it is: a.b beside a is another field (a member of
-			// a column the query made is an Index).
-			if set[name] {
-				dependent = true
-			}
-		}
-		set[s.Name] = true
-	}
-	if dependent && !x.Sequential && !c.loose.Order {
+	if AssignmentsConflict(x.Sets) && !x.Sequential && !c.loose.Order {
 		x.Sequential = false
 		return []Stage{x}
 	}
@@ -2530,6 +2537,9 @@ func (c *canon) node(e Expr) Expr {
 		}
 		return bound(reached(ordered(x)))
 	case *Match:
+		if lowered, ok := LowerRegexLookaheads(x); ok {
+			return c.logic(c.expr(lowered))
+		}
 		x.X = readAsText(x.X)
 		if lit, ok := x.Pattern.(*Lit); ok && number(lit) {
 			// A text test reads what it looks for as text.

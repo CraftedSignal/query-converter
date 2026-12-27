@@ -28,10 +28,29 @@ type Cannot struct {
 	Reason plan.Reason
 	// What names the construct: "join", "fn:geo_distance", "aggregate".
 	What string
+	// Atomic keeps the whole owning source step when no safe partial emission exists.
+	Atomic bool
 }
 
 // No builds a Cannot.
 func No(reason plan.Reason, what string) *Cannot { return &Cannot{Reason: reason, What: what} }
+
+// NoAtomic refuses the owning step without partial-filter extraction.
+func NoAtomic(reason plan.Reason, what string) *Cannot {
+	return &Cannot{Reason: reason, What: what, Atomic: true}
+}
+
+// StepContext is emission evidence for one real stage in its actual pipeline.
+// Unfaithful is an owned snapshot; the pipeline itself is borrowed read-only.
+type StepContext struct {
+	Pipeline   *plan.Pipeline
+	Before     int
+	Lost       bool
+	Unfaithful map[plan.Stage]bool
+	// Refused contains only actual real-group callback refusals. Older order
+	// rules use this narrower evidence; a native note is not a refusal.
+	Refused map[plan.Stage]bool
+}
 
 // Writer is the state of one translation that a language's functions use.
 type Writer struct {
@@ -49,6 +68,73 @@ type Writer struct {
 	extra   []plan.Carried
 	slots   map[string]int
 	order   []string
+	frame   *StepContext
+}
+
+// StepContext returns a snapshot, never the mutable frame map.
+func (w *Writer) StepContext() StepContext {
+	if w.frame == nil {
+		return StepContext{}
+	}
+	out := *w.frame
+	out.Unfaithful = make(map[plan.Stage]bool, len(w.frame.Unfaithful))
+	for st, yes := range w.frame.Unfaithful {
+		out.Unfaithful[st] = yes
+	}
+	out.Refused = make(map[plan.Stage]bool, len(w.frame.Refused))
+	for st, yes := range w.frame.Refused {
+		out.Refused[st] = yes
+	}
+	return out
+}
+
+func (w *Writer) enter(p *plan.Pipeline) func() {
+	parent := w.frame
+	w.frame = &StepContext{Pipeline: p, Unfaithful: map[plan.Stage]bool{}, Refused: map[plan.Stage]bool{}}
+	return func() { w.frame = parent }
+}
+
+func (w *Writer) before(group []plan.Stage) {
+	if w.frame == nil || len(group) == 0 {
+		return
+	}
+	for i, st := range w.frame.Pipeline.Stages {
+		if st == group[0] {
+			w.frame.Before = i
+			return
+		}
+	}
+}
+
+func (w *Writer) unfaithful(group []plan.Stage) {
+	if w.frame == nil {
+		return
+	}
+	w.frame.Lost = true
+	for _, st := range group {
+		w.frame.Unfaithful[st] = true
+	}
+}
+
+// stepGroup is the sole owner of faithful-step evidence. Synthetic partial
+// probes call the dialect directly and cannot commit their made-up stages.
+func (w *Writer) stepGroup(group []plan.Stage) (string, *Cannot) {
+	w.before(group)
+	notes, extra := len(w.notes), len(w.extra)
+	text, no := w.step(group, w)
+	changed := no != nil || text == "" || len(w.notes) != notes
+	for _, c := range w.extra[extra:] {
+		changed = changed || c.Reason.Lossy()
+	}
+	if changed {
+		w.unfaithful(group)
+	}
+	if no != nil && w.frame != nil {
+		for _, st := range group {
+			w.frame.Refused[st] = true
+		}
+	}
+	return text, no
 }
 
 // Note records an assumption. See plan.Note for the codes.
@@ -185,6 +271,7 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 	if p == nil || p.Source == nil {
 		return "", No(plan.NotMapped, "sub-query")
 	}
+	defer w.enter(p)()
 	text, usedLead, no := w.start(p.Source, lead(p))
 	if no != nil {
 		return "", no
@@ -197,7 +284,9 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 		groups = groups[1:]
 	}
 	for _, group := range groups {
+		w.before(group)
 		if o := foreign(group, w.lang); o != nil {
+			w.unfaithful(group)
 			// A step that does not change the rows is carried beside the
 			// step that holds this pipeline, which is then written without it.
 			if len(group) == 1 && (o.Reason == plan.Display || o.Reason == plan.NoEffect) {
@@ -212,7 +301,7 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 			text += " | " + o.Text
 			continue
 		}
-		part, no := w.step(group, w)
+		part, no := w.stepGroup(group)
 		if no != nil {
 			return "", no
 		}
@@ -222,6 +311,38 @@ func (w *Writer) Sub(p *plan.Pipeline) (string, *Cannot) {
 		text += " | " + part
 	}
 	return text, nil
+}
+
+// Inline writes a source-less child pipeline under a fresh evidence frame.
+func (w *Writer) Inline(p *plan.Pipeline) (string, *Cannot) {
+	if p == nil {
+		return "", No(plan.NotMapped, "sub-query")
+	}
+	if p.Source != nil && p.Source.Kind != plan.SourceNone {
+		return w.Sub(p)
+	}
+	defer w.enter(p)()
+	var parts []string
+	for _, group := range plan.Groups(p.Stages) {
+		w.before(group)
+		if o := foreign(group, w.lang); o != nil {
+			w.unfaithful(group)
+			return "", No(lost(o.Reason), o.What)
+		}
+		if o, ok := group[0].(*plan.Opaque); ok && len(group) == 1 {
+			parts = append(parts, o.Text)
+			continue
+		}
+		text, no := w.stepGroup(group)
+		if no != nil {
+			return "", no
+		}
+		if text == "" {
+			return "", No(plan.NotMapped, "step")
+		}
+		parts = append(parts, strings.ReplaceAll(text, "\n| ", " | "))
+	}
+	return strings.Join(parts, " | "), nil
 }
 
 // Dialect is what a pipeline language gives WritePipe.
@@ -480,6 +601,7 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 
 	// Data source, with a leading filter when the language joins them.
 	root := work.Root
+	defer w.enter(root)()
 	groups := plan.Groups(root.Stages)
 	first := lead(root)
 	if first != nil && plan.UsesLet(first, kept) {
@@ -516,8 +638,10 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 
 	// Steps: each is written, restored, or carried at its place.
 	for _, group := range groups {
+		w.before(group)
 		span := group[0].Pos()
 		if o := foreign(group, d.Lang); o != nil {
+			w.unfaithful(group)
 			c := carriedGroup(work, group, o, declare(d.Declare, o.Lang, o.Reason, o.What))
 			body = append(body, piece{text: carry1(c), at: span.Start})
 			continue
@@ -531,11 +655,12 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 			uses = uses || plan.UsesLet(st, kept)
 		}
 		if uses {
+			w.unfaithful(group)
 			body = append(body, piece{text: carry1(carriedStep(work, group, plan.NotMapped, "let")), at: span.Start})
 			continue
 		}
 		mark := len(w.notes)
-		part, no := d.Step(group, w)
+		part, no := w.stepGroup(group)
 		if no == nil && part != "" {
 			for _, c := range w.extra {
 				body = append(body, piece{text: carry1(c), at: span.Start})
@@ -552,8 +677,10 @@ func WritePipe(d Dialect, q *plan.Query) plan.Result {
 		body = append(body, piece{text: carry1(carriedStep(work, group, reason, no.What)), at: span.Start})
 		// A filter still narrows the rows with the tests that can be written.
 		// The whole step stays carried, so translating back restores it.
-		if part, ok := partialFilter(d, w, group); ok {
-			body = append(body, piece{text: "| " + part, at: span.Start})
+		if !no.Atomic {
+			if part, ok := partialFilter(d, w, group); ok {
+				body = append(body, piece{text: "| " + part, at: span.Start})
+			}
 		}
 	}
 

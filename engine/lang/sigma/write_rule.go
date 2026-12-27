@@ -75,6 +75,7 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 	var sequence *plan.Sequence
 	var head aggregation
 	var bounds []bound
+	var metricSum bool
 	aggregateAt := -1
 	for i, group := range taken {
 		for _, st := range group {
@@ -82,6 +83,10 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 			case *plan.Filter:
 				if agg != nil {
 					bounds, _ = thresholdsOf(agg, x)
+					if metric, ok := sumThresholds(agg, x, r.inputBytes); ok && sumInWindows(agg, metric, r.time) {
+						bounds = metric
+						metricSum = true
+					}
 					continue
 				}
 				// A test that always holds keeps every event.
@@ -181,12 +186,21 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		if agg.KeepMissing && !plan.KeysPresent(q.Root.Stages, slices.Index(q.Root.Stages, plan.Stage(agg))) {
 			w.Note(aggregateSpan, noteMissing, "Sigma does not say whether rows without the group field form a group of their own.")
 		}
-		if a := agg.Aggs[0]; a.Name != resultName(a.Fn) {
-			w.Note(aggregateSpan, plan.NoteColumnName, "Sigma cannot name the result of an aggregation: it is called %s here.", resultName(a.Fn))
+		a := agg.Aggs[0]
+		name := resultName(a.Fn)
+		if metricSum {
+			name = sumResultName(agg)
+		}
+		if a.Name != name {
+			w.Note(aggregateSpan, plan.NoteColumnName, "Sigma cannot name the result of an aggregation: it is called %s here.", name)
 		}
 		if head.window != "" {
 			w.Note(aggregateSpan, noteAssumed, "The timeframe is written for fixed windows of that length; a Sigma engine may use a sliding one.")
 		}
+	}
+
+	if agg != nil && metricSum {
+		return correlation(countRules(q, cond, filterSpan), sumSection(agg, head.window, bounds, r.time))
 	}
 
 	// A count in time windows that was a correlation, or that has several

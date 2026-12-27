@@ -13,8 +13,26 @@ import (
 // The ISO 8601 spellings a time held as text is read with.
 var isoFormats = []string{"%Y-%m-%dT%H:%M:%S.%N%Z", "%Y-%m-%dT%H:%M:%S%Z"}
 
+// literalTime recognizes a Kusto conversion of written text. Resolve it before
+// placing a filter as well as when writing a value: a known event-time bound
+// belongs in earliest/latest on the first rendering, not only on a read-back.
+func literalTime(e plan.Expr) (*plan.Lit, bool) {
+	c, ok := e.(*plan.Call)
+	if !ok || c.Fn != plan.FnToTime || c.Lang != plan.KQL || len(c.Args) != 1 {
+		return nil, false
+	}
+	lit, ok := c.Args[0].(*plan.Lit)
+	if !ok || lit.Kind != plan.String {
+		return nil, false
+	}
+	if _, known := readInstant(lit.Text); !known {
+		return nil, false
+	}
+	return &plan.Lit{Span: c.Span, Kind: plan.Time, Text: lit.Text}, true
+}
+
 // textTime writes the conversion of a value to a time.
-func (p *printer) textTime(span plan.Span, x plan.Expr) (piece, *emit.Cannot) {
+func (p *printer) textTime(x plan.Expr) (piece, *emit.Cannot) {
 	v, no := p.value(x)
 	if no != nil {
 		return v, no
@@ -23,7 +41,6 @@ func (p *printer) textTime(span plan.Span, x plan.Expr) (piece, *emit.Cannot) {
 	for _, format := range isoFormats {
 		parts = append(parts, "strptime("+v.text+", "+quote(format)+")")
 	}
-	p.note(span, "time-format", "Text is read as an ISO 8601 time (date, T, time, zone); another form gives nothing.")
 	// A value that is a time already stays.
 	return atomic("coalesce(" + strings.Join(append(parts, "tonumber("+v.text+")"), ", ") + ")"), nil
 }

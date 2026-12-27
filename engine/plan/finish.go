@@ -811,6 +811,11 @@ func fusable(set Assign, agg *Aggregate) bool {
 	if agg.Scope != PerGroup || set.Value == nil {
 		return false
 	}
+	// The ordinary command needs its original stage and pipeline context for
+	// the whole-step String-fillnull proof, in Finish and Canon alike.
+	if namedFillnullCandidate(set.Value) {
+		return false
+	}
 	reads := func(e Expr) bool {
 		found := false
 		Walk(e, func(n Expr) {

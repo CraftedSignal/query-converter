@@ -160,7 +160,7 @@ func (c *speller) call(x *plan.Call) frag {
 	}
 	switch x.Fn {
 	case plan.FnBag:
-		if literalValue(x) {
+		if plan.LiteralValue(x) {
 			return atom("dynamic(" + c.dynamic(x) + ")")
 		}
 	}
@@ -250,7 +250,7 @@ func (c *speller) call(x *plan.Call) frag {
 		}
 		return c.formatTime(x, c.value(x.Args[0]), lit.Text)
 	case plan.FnArray:
-		if literalValue(x) {
+		if plan.LiteralValue(x) {
 			return atom("dynamic(" + c.dynamic(x) + ")")
 		}
 		return invoke("pack_array", args()...)
@@ -427,25 +427,6 @@ func (c *speller) choice(x *plan.Call) frag {
 		name = "iff"
 	}
 	return invoke(name, args...)
-}
-
-// literalValue reports whether e can stand inside dynamic().
-func literalValue(e plan.Expr) bool {
-	switch x := e.(type) {
-	case *plan.Lit:
-		return x.Kind == plan.String || x.Kind == plan.Int || x.Kind == plan.Float || x.Kind == plan.Bool || x.Kind == plan.Null
-	case *plan.Call:
-		if x.Fn != plan.FnArray && (x.Fn != plan.FnBag || len(x.Args)%2 != 0) {
-			return false
-		}
-		for i, a := range x.Args {
-			if x.Fn == plan.FnBag && i%2 == 0 && !stringLit(a) || !literalValue(a) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
 }
 
 // dynamic writes the inside of dynamic().

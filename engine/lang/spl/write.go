@@ -101,6 +101,12 @@ func keptParts(out plan.Result) map[string]int {
 }
 
 func rendered(q *plan.Query) plan.Result {
+	// Render the same raw-stage normal form that the reader and comparison
+	// use. Work on an owned query so writing never changes the caller's view.
+	q = plan.Copy(q)
+	for _, pipeline := range plan.Pipelines(q) {
+		pipeline.Stages = plan.NormalizeCountCopies(pipeline.Stages)
+	}
 	q = arranged(q)
 	// Turning a join round moves the steps before it into a subsearch, where
 	// a step that is kept as text would be lost. It is done only where

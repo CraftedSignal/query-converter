@@ -47,10 +47,11 @@ export default defineConfig(({ mode, command }) => {
           response.end(compressed ? gzipSync(bytes, { level: 9 }) : bytes);
         });
       },
-      generateBundle() {
+      async generateBundle() {
+        const { gzipAsync } = await import('@gfx/zopfli');
         for (const asset of assets) {
           const bytes = readFileSync(asset.path);
-          this.emitFile({ type: 'asset', fileName: asset.fileName, source: asset.fileName.endsWith('.gz') ? gzipSync(bytes, { level: 9 }) : bytes });
+          this.emitFile({ type: 'asset', fileName: asset.fileName, source: asset.fileName.endsWith('.gz') ? await gzipAsync(bytes, { numiterations: 1, blocksplitting: true, blocksplittingmax: 15 }) : bytes });
         }
         for (const font of ['inter', 'space-grotesk']) {
           const path = new URL(`./src/fonts/${font}-LICENSE.txt`, import.meta.url);

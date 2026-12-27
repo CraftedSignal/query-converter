@@ -91,6 +91,7 @@ func Map(e Expr, fn func(Expr) Expr) Expr {
 	case *Match:
 		c := *x
 		c.X, c.Pattern = Map(x.X, fn), Map(x.Pattern, fn)
+		c.Glob = slices.Clone(x.Glob)
 		return fn(&c)
 	case *In:
 		c := *x

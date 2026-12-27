@@ -6,6 +6,26 @@ comparison operators "accept two numbers or two strings". A truth value is there
 "true" or "false", and is compared as that text.
 https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/eval
 
+@@ case: todatetime of a written date uses its date format, not a full timestamp format (learn.microsoft.com/kusto/query/todatetime-function)
+T | extend t = todatetime("2024-01-01")
+@@ plan
+| eval t=strptime("2024-01-01", "%Y-%m-%d")
+
+@@ case: todatetime of a space-separated fractional clock uses the known literal (learn.microsoft.com/kusto/query/todatetime-function)
+T | extend t = todatetime("2015-12-31 23:59:59.9")
+@@ plan
+| eval t=strptime("2015-12-31T23:59:59.9", "%Y-%m-%dT%H:%M:%S.%N")
+
+@@ case: todatetime of a written UTC timestamp keeps its zone
+T | extend t = todatetime("2024-01-01T12:34:56Z")
+@@ plan
+| eval t=strptime("2024-01-01T12:34:56Z", "%Y-%m-%dT%H:%M:%S%Z")
+
+@@ case: todatetime of unknown text keeps its declared fallback
+T | extend t = todatetime("not a time")
+@@ plan
+| eval t=coalesce(strptime("not a time", "%Y-%m-%dT%H:%M:%S.%N%Z"), strptime("not a time", "%Y-%m-%dT%H:%M:%S%Z"), tonumber("not a time"))
+
 @@ case: a made truth value compared with false
 T | extend f = a == "x" | where f == false
 @@ plan

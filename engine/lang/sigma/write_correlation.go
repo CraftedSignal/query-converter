@@ -229,11 +229,22 @@ var boundKeys = map[plan.CmpOp]string{plan.Gt: "gt", plan.Ge: "gte", plan.Lt: "l
 // countSection writes the correlation that counts the events, or the distinct
 // values of a field, in time windows.
 func countSection(agg *plan.Aggregate, window string, bounds []bound, t timeField) func([]string) string {
+	return aggregateSection(agg, window, bounds, t, false)
+}
+
+func sumSection(agg *plan.Aggregate, window string, bounds []bound, t timeField) func([]string) string {
+	return aggregateSection(agg, window, bounds, t, true)
+}
+
+func aggregateSection(agg *plan.Aggregate, window string, bounds []bound, t timeField, sum bool) func([]string) string {
 	return func(rules []string) string {
 		var b strings.Builder
 		kind, field := eventCount, ""
-		if a := agg.Aggs[0]; a.Fn == plan.AggDCount {
+		if a := agg.Aggs[0]; a.Fn == plan.AggDCount || sum {
 			kind = valueCount
+			if sum {
+				kind = valueSum
+			}
 			if f, ok := a.Args[0].(*plan.Field); ok {
 				field, _ = t.spell(f.Name)
 			} else {
@@ -257,7 +268,11 @@ func countSection(agg *plan.Aggregate, window string, bounds []bound, t timeFiel
 			b.WriteString("\n" + indent + indent + "field: " + item(field))
 		}
 		for _, limit := range bounds {
-			b.WriteString("\n" + indent + indent + boundKeys[limit.op] + ": " + limit.number)
+			key := boundKeys[limit.op]
+			if limit.neq {
+				key = "neq"
+			}
+			b.WriteString("\n" + indent + indent + key + ": " + limit.number)
 		}
 		return b.String()
 	}

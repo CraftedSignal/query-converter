@@ -802,6 +802,11 @@ func jsonPath(e plan.Expr) (input plan.Expr, path string, ok bool) {
 }
 
 func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
+	// An exact extractor keeps its native spelling even for a plain literal
+	// key, which jsonPath would otherwise normalize to json_extract.
+	if parsed, ok := x.X.(*plan.Call); !p.foreign() && ok && parsed.Fn == plan.FnParseJSON && parsed.Native == "json_extract_exact" {
+		return p.computedMember(x)
+	}
 	if c, ok := x.X.(*plan.Call); ok && kqlNamed(c, "split", 3) {
 		if at, ok := intValue(x.Key); ok && at == 0 {
 			v, _, no := p.kqlNative(c)
@@ -845,6 +850,105 @@ func (p *printer) index(x *plan.Index) (piece, *emit.Cannot) {
 // arrayItems is the function the items of an array of JSON text are taken out
 // with. A reader records it on the parsed text it reads them from.
 const arrayItems = "json_array_to_mv"
+
+// stringMember handles the additional JSON bases that are safe only when the
+// member is immediately converted to text. Kusto stringifies a missing or null
+// member as empty text; SPL's tostring alone leaves it null.
+func (p *printer) stringMember(c *plan.Call) (piece, bool, *emit.Cannot) {
+	if c.Lang != plan.KQL || len(c.Args) != 1 {
+		return piece{}, false, nil
+	}
+	x, ok := c.Args[0].(*plan.Index)
+	if !ok || !stringMemberBase(x.X) {
+		return piece{}, false, nil
+	}
+	key, stringKey, ok := stringMemberKey(x.Key)
+	if !ok {
+		return piece{}, false, nil
+	}
+	out, no := p.args([]plan.Expr{x.X, key})
+	if no != nil {
+		return piece{}, true, no
+	}
+	if stringKey {
+		out[1] = stringOrEmpty(out[1])
+	}
+	p.json(x.Span)
+	if stringKey {
+		if _, literal := key.(*plan.Lit); !literal {
+			p.note(x.Span, plan.NoteFunctionNuance, "SPL formats Boolean member keys as True/False; KQL uses true/false. Numeric, datetime, duration, array and object key formatting is not confirmed to match KQL.")
+		}
+	}
+	if x.X.(*plan.Call).Fn == plan.FnCoalesce {
+		p.note(x.Span, plan.NoteFunctionNuance, "SPL formats Boolean JSON members as True/False. Other non-string member conversion and formatting is not confirmed to match KQL.")
+	}
+	return atomic(stringOrEmpty("json_extract_exact(" + out[0] + ", " + out[1] + ")")), true, nil
+}
+
+func stringOrEmpty(value string) string { return "coalesce(tostring(" + value + "), \"\")" }
+
+// stringMemberKey excludes composed text calls: their inner null-sensitive
+// conversions are not repaired by wrapping only the final value. A field's
+// literal member path has no computed key or call subtree to hide such a cast.
+func stringMemberKey(e plan.Expr) (plan.Expr, bool, bool) {
+	if isString(e) {
+		return e, false, true
+	}
+	c, ok := e.(*plan.Call)
+	if !ok || c.Lang != plan.KQL || c.Fn != plan.FnToString || len(c.Args) != 1 {
+		return nil, false, false
+	}
+	value := c.Args[0]
+	if literal, ok := value.(*plan.Lit); ok {
+		return value, true, literal.Kind == plan.String || literal.Kind == plan.Null
+	}
+	for root := value; ; {
+		switch x := root.(type) {
+		case *plan.Field:
+			return value, true, true
+		case *plan.Index:
+			if !isString(x.Key) {
+				return nil, false, false
+			}
+			root = x.X
+		default:
+			return nil, false, false
+		}
+	}
+}
+
+// stringMemberBase deliberately excludes arbitrary dynamic values. A literal
+// string/null bag cannot yield a Boolean or flatten a nested array, and the
+// optional-column/null pair is exactly column_ifexists(name, dynamic(null)).
+func stringMemberBase(e plan.Expr) bool {
+	c, ok := e.(*plan.Call)
+	if !ok {
+		return false
+	}
+	switch c.Fn {
+	case plan.FnBag:
+		if len(c.Args) == 0 || len(c.Args)%2 != 0 {
+			return false
+		}
+		seen := make(map[string]bool, len(c.Args)/2)
+		for i := 0; i < len(c.Args); i += 2 {
+			key, named := stringLit(c.Args[i])
+			value, literal := c.Args[i+1].(*plan.Lit)
+			if !named || seen[key] || !literal || value.Kind != plan.String && value.Kind != plan.Null {
+				return false
+			}
+			seen[key] = true
+		}
+		return true
+	case plan.FnCoalesce:
+		if len(c.Args) == 2 {
+			field, optional := c.Args[0].(*plan.Field)
+			fallback, literal := c.Args[1].(*plan.Lit)
+			return optional && field.Optional && literal && fallback.Kind == plan.Null
+		}
+	}
+	return false
+}
 
 // computedMember writes a member whose key is a position or a value. An item
 // by position is taken from a multivalue field, never from JSON text.

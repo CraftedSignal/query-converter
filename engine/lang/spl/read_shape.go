@@ -505,6 +505,11 @@ func (c *command) mvexpand() ([]plan.Stage, error) {
 	return []plan.Stage{&plan.Expand{Span: c.span, Field: c.toks[0].name()}}, nil
 }
 
+const (
+	nativeFillnull       = "fillnull"
+	nativeTstatsFillnull = "fillnull_value"
+)
+
 func (c *command) fillnull() ([]plan.Stage, error) {
 	opts, toks := options(c.toks, "value")
 	fill := &plan.Lit{Span: c.span, Kind: plan.Int, Text: "0"}
@@ -524,14 +529,14 @@ func (c *command) fillnull() ([]plan.Stage, error) {
 		if strings.Contains(t.name(), "*") {
 			return nil, errNotMapped
 		}
-		out.Sets = append(out.Sets, coalesce(t.name(), fill, span(t)))
+		out.Sets = append(out.Sets, coalesce(t.name(), fill, nativeFillnull, span(t)))
 	}
 	return []plan.Stage{out}, nil
 }
 
-// coalesce is the assignment that fills a missing field.
-func coalesce(name string, fill plan.Expr, at plan.Span) plan.Assign {
-	return plan.Assign{Span: at, Name: name, Value: call(plan.FnCoalesce, "fillnull", at, &plan.Field{Span: at, Name: name}, fill)}
+// coalesce builds a null-fill assignment and retains its source construct.
+func coalesce(name string, fill plan.Expr, native string, at plan.Span) plan.Assign {
+	return plan.Assign{Span: at, Name: name, Value: call(plan.FnCoalesce, native, at, &plan.Field{Span: at, Name: name}, fill)}
 }
 
 // convertTime is the format of convert when none is written.

@@ -22,6 +22,9 @@ type parser struct {
 	depth    int
 	// search reads the predicate of a search step.
 	search, searchCS bool
+	// aggregateExpression discovers built-in aggregate calls while reading a
+	// summarize expression. It belongs to the local parser copy, not the reader.
+	aggregateExpression bool
 }
 
 func newParser(r *reader, toks []token) *parser {

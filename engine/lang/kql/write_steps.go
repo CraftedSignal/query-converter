@@ -13,7 +13,7 @@ import (
 const lineBreak = "\n| "
 
 // writeStep writes the stages of one source step, one line each.
-func writeStep(group []plan.Stage, w *emit.Writer, lost bool, refused map[plan.Stage]bool) (string, *emit.Cannot) {
+func writeStep(group []plan.Stage, w *emit.Writer) (string, *emit.Cannot) {
 	// A parse step of KQL is written back as it was, once for all its stages.
 	if at := group[0].Pos(); w.Query().Lang == plan.KQL && isParse(w.Query().Text, at) && sameSpan(group) {
 		return w.Text(at), nil
@@ -25,9 +25,13 @@ func writeStep(group []plan.Stage, w *emit.Writer, lost bool, refused map[plan.S
 	}
 	var lines []string
 	plain := plainTimeNames(w.Query())
-	for _, st := range group {
+	at := w.StepContext()
+	active := stringPresenceQuery(w.Query())
+	for i, st := range group {
 		c := newSpeller(w)
-		c.lost, c.plain, c.refused = lost, plain[st], refused
+		c.lost, c.plain, c.refused = len(at.Refused) > 0, plain[st], at.Refused
+		c.presence = plan.PresenceContext{Pipeline: at.Pipeline, Before: at.Before + i, Unfaithful: at.Unfaithful}
+		c.stringPresence = active
 		out, no := c.stage(st)
 		if no == nil {
 			no = c.no
@@ -36,13 +40,56 @@ func writeStep(group []plan.Stage, w *emit.Writer, lost bool, refused map[plan.S
 			// A sub-query keeps its step for the command inside it, which
 			// reads back as that command: declare it the same way now.
 			if no.Reason == plan.NotMapped && declare(w.Query().Lang, no.What) == plan.NoEquivalent {
-				no = emit.No(plan.NoEquivalent, no.What)
+				copy := *no
+				copy.Reason = plan.NoEquivalent
+				no = &copy
 			}
 			return "", no
 		}
 		lines = append(lines, out...)
 	}
 	return strings.Join(lines, lineBreak), nil
+}
+
+// Admission is enabled by original SPL ordinary-regex syntax, never a regex
+// node subsequently manufactured by the independent lookahead lowering.
+func stringPresenceQuery(q *plan.Query) bool {
+	if q.Lang != plan.SPL {
+		return false
+	}
+	for _, p := range plan.Pipelines(q) {
+		for _, st := range p.Stages {
+			for _, e := range plan.StageExprs(st) {
+				if plan.HasStringPresence(e) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (c *speller) presenceBoundary(e plan.Expr) *emit.Cannot {
+	if !c.stringPresence {
+		return nil
+	}
+	relevant := plan.HasStringPresence(e)
+	plan.Walk(e, func(node plan.Expr) {
+		if _, ok := node.(*plan.IsNull); ok {
+			relevant = true
+		}
+	})
+	if !relevant {
+		return nil
+	}
+	switch plan.StringCollapseAt(c.presence, e) {
+	case plan.StringCollapseInvariant:
+		return nil
+	case plan.StringCollapseAmbiguous:
+		return emit.NoAtomic(plan.NoEquivalent, plan.WhatStringPresence)
+	default:
+		return emit.NoAtomic(plan.NotMapped, plan.WhatStringPresence)
+	}
 }
 
 func sameSpan(group []plan.Stage) bool {
@@ -59,8 +106,17 @@ func line(text string) ([]string, *emit.Cannot) { return []string{text}, nil }
 func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 	switch x := st.(type) {
 	case *plan.Filter:
+		if no := c.presenceBoundary(x.Cond); no != nil {
+			return nil, no
+		}
 		return line("where " + c.condition(x.Cond).String())
 	case *plan.Extend:
+		if lowered, proof, applicable := plan.LowerNamedFillnull(c.presence, x); applicable {
+			if proof != plan.NamedFillnullIdentity {
+				return nil, emit.NoAtomic(plan.NotMapped, plan.WhatNamedFillnull)
+			}
+			x = lowered
+		}
 		return c.extend(x)
 	case *plan.Project:
 		return c.project(x)
@@ -315,15 +371,7 @@ func inlinePipeline(p *plan.Pipeline, w *emit.Writer) (string, *emit.Cannot) {
 	if p.Source != nil && p.Source.Kind != plan.SourceNone {
 		return subquery(p, w)
 	}
-	var parts []string
-	for _, group := range plan.Groups(p.Stages) {
-		text, no := writeStep(group, w, false, map[plan.Stage]bool{})
-		if no != nil {
-			return "", no
-		}
-		parts = append(parts, strings.ReplaceAll(text, "\n| ", " | "))
-	}
-	return strings.Join(parts, " | "), nil
+	return w.Inline(p)
 }
 
 // extend writes assignments; where a later value of a sequential step reads an
@@ -337,7 +385,17 @@ func (c *speller) extend(x *plan.Extend) ([]string, *emit.Cannot) {
 			items, set = nil, map[string]bool{}
 		}
 	}
-	for _, a := range x.Sets {
+	for i, a := range x.Sets {
+		c.presence.Visible = nil
+		if x.Sequential {
+			c.presence.Visible = x.Sets[:i]
+		}
+		if no := c.presenceBoundary(a.Value); no != nil {
+			if no.Reason == plan.NoEquivalent && no.What == plan.WhatStringPresence && !c.assignmentSurvives(x, i) {
+				no = emit.NoAtomic(plan.NotMapped, plan.WhatStringPresence)
+			}
+			return nil, no
+		}
 		if x.Sequential {
 			for _, name := range plan.Reads(a.Value) {
 				if set[name] {
@@ -357,6 +415,29 @@ func (c *speller) extend(x *plan.Extend) ([]string, *emit.Cannot) {
 		return nil, emit.No(plan.NotMapped, "extend")
 	}
 	return lines, nil
+}
+
+// assignmentSurvives bounds an assignment-level ambiguity witness to the
+// complete owning source step. Later overwrites/overlaps destroy that proof;
+// a remaining grouped stage is also unknown without a whole-step witness.
+// This does not optimize, delete or emit any part of the refused eval.
+func (c *speller) assignmentSurvives(x *plan.Extend, i int) bool {
+	name := x.Sets[i].Name
+	for _, a := range x.Sets[i+1:] {
+		if plan.Under(name, a.Name) || plan.Under(a.Name, name) {
+			return false
+		}
+	}
+	if p := c.presence.Pipeline; p != nil {
+		for _, group := range plan.Groups(p.Stages) {
+			for k, st := range group {
+				if st == x {
+					return k == len(group)-1
+				}
+			}
+		}
+	}
+	return false
 }
 
 // globPattern matches the name patterns that can be written without brackets.

@@ -520,13 +520,65 @@ func (p *parser) summarize(span plan.Span) []plan.Stage {
 	}
 	var after []plan.Assign
 	var drop []plan.Col
+	used := map[string]bool{}
+	reserve := func(name string) {
+		used[name] = true
+		used[strings.ReplaceAll(name, ".", "_")] = true
+	}
+	reads := func(value plan.Expr) {
+		for _, name := range plan.Reads(value) {
+			reserve(name)
+		}
+	}
+	for _, key := range out.Keys {
+		reserve(key.Name)
+		reads(key.Value)
+	}
+	for name := range p.r.lets {
+		reserve(name)
+	}
+	// Parse every authored output before choosing internal names. Semantic
+	// names include bracket member paths and tuple/implicit aggregate outputs;
+	// a token inventory cannot reliably reconstruct them.
+	type aggregateItem struct {
+		aggs []plan.Agg
+		wrap *wrappedAggregate
+	}
+	var parsed []aggregateItem
+	needsHelpers := false
 	columns := 0 // unnamed expressions, which Kusto calls Column1, Column2, …
 	for _, item := range items {
+		var part aggregateItem
 		if item.is("(") && item.match[item.pos]+1 < item.end && item.toks[item.match[item.pos]+1].text == "=" {
-			out.Aggs = append(out.Aggs, p.tupleAggregate(item)...)
-			continue
+			part.aggs = p.tupleAggregate(item)
+		} else if part.wrap = item.wrapped(out.Keys, &columns); part.wrap != nil {
+			part.aggs = part.wrap.aggs
+			reserve(part.wrap.name)
+			reads(part.wrap.value)
+			needsHelpers = needsHelpers || len(part.wrap.calls) > 1
+		} else {
+			part.aggs = item.aggregate()
 		}
-		if aggs, set, temps, ok := item.wrapped(out.Keys, &columns); ok {
+		for _, agg := range part.aggs {
+			reserve(agg.Name)
+			for _, name := range agg.Names {
+				reserve(name)
+			}
+			for _, arg := range agg.Args {
+				reads(arg)
+			}
+			reads(agg.Cond)
+		}
+		parsed = append(parsed, part)
+	}
+	for _, part := range parsed {
+		for _, agg := range part.aggs {
+			if needsHelpers && wildcardAggregate(agg) {
+				p.notMapped()
+			}
+		}
+		if part.wrap != nil {
+			aggs, set, temps := part.wrap.lower(used)
 			out.Aggs = append(out.Aggs, aggs...)
 			after = append(after, set)
 			for _, name := range temps {
@@ -534,7 +586,7 @@ func (p *parser) summarize(span plan.Span) []plan.Stage {
 			}
 			continue
 		}
-		out.Aggs = append(out.Aggs, item.aggregate()...)
+		out.Aggs = append(out.Aggs, part.aggs...)
 	}
 	if len(out.Aggs) == 0 && len(out.Keys) == 0 {
 		p.fail()

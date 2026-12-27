@@ -14,7 +14,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 var (
 	identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// bareColumn is a field name that a command argument takes without quotes.
-	bareColumn = regexp.MustCompile(`^[A-Za-z_@*][A-Za-z0-9_.*@{}]*$`)
+	bareColumn = regexp.MustCompile(`^[A-Za-z_*][A-Za-z0-9_.*{}]*$`)
 	bareSearch = regexp.MustCompile(`^[A-Za-z_@][A-Za-z0-9_.@{}:\-]*$`)
 	bareTerm   = regexp.MustCompile(`^\*?[A-Za-z0-9_]+\*?$`)
 )

@@ -3,6 +3,7 @@ package sigma
 import (
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/craftedsignal/query-converter/engine/plan"
@@ -15,7 +16,12 @@ const (
 	temporalOrdered = "temporal_ordered"
 	eventCount      = "event_count"
 	valueCount      = "value_count"
+	valueSum        = "value_sum"
 )
+
+// Metric decimal expansion may add text to a short source. This bounds only
+// that new text; the source and native parser budgets have their own owners.
+const metricExpansionMinBytes = 1024
 
 var timespan = regexp.MustCompile(`^[0-9]+[smhdw]$`)
 
@@ -37,6 +43,7 @@ type correlationRules struct {
 	by       []string
 	timespan string
 	field    string     // the counted field of value_count
+	result   string     // the generated result name of value_sum
 	aliases  [][]string // for each aliased group field, the field of each rule
 	bounds   []plan.Expr
 }
@@ -45,11 +52,19 @@ type correlationRules struct {
 // correlation whose rules are all the other documents, plain event filters
 // over any data sources.
 func fileCorrelation(docs []*document) (*correlationRules, bool) {
+	// The writer's existing count lookup has no source text to expand.
+	return fileCorrelationInput(docs, 0)
+}
+
+// fileCorrelationInput is the reader's lookup with the full source byte count
+// available for exact metric-number expansion. A zero count retains the
+// existing writer lookup's correlation profile.
+func fileCorrelationInput(docs []*document, inputBytes int) (*correlationRules, bool) {
 	var correlation *document
 	named := map[string]*document{}
 	rules := 0
 	for _, d := range docs {
-		if isCorrelation(d) {
+		if isCorrelation(d) || inputBytes > 0 && isValueSumCorrelation(d) {
 			if correlation != nil {
 				return nil, false
 			}
@@ -112,6 +127,10 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 		if !out.readCondition(condition) {
 			return nil, false
 		}
+	case valueSum:
+		if inputBytes <= 0 || !out.readMetricCondition(correlation.find(keyCorrelation).value, inputBytes) {
+			return nil, false
+		}
 	default:
 		return nil, false
 	}
@@ -131,6 +150,29 @@ func fileCorrelation(docs []*document) (*correlationRules, bool) {
 		out.docs = append(out.docs, d)
 	}
 	return out, true
+}
+
+// isValueSumCorrelation recognizes a metric whose identifying keys come from
+// a merge. The shared classifier keeps its existing profile for other types.
+func isValueSumCorrelation(d *document) bool {
+	section := d.find(keyCorrelation)
+	if section == nil || d.find(keyDetection) != nil {
+		return false
+	}
+	mapping := resolve(section.value)
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return false
+	}
+	var values map[string]yaml.Node
+	if mapping.Decode(&values) != nil {
+		return false
+	}
+	kind, ok := values["type"]
+	if !ok {
+		return false
+	}
+	node := resolve(&kind)
+	return node != nil && node.Kind == yaml.ScalarNode && node.ShortTag() == "!!str" && node.Value == valueSum
 }
 
 // readAliases takes the aliased group fields out of the shared ones: each
@@ -188,6 +230,174 @@ func (c *correlationRules) readCondition(condition map[string]any) bool {
 	return len(c.bounds) > 0 && known == len(condition)
 }
 
+// readMetricCondition selects the effective YAML nodes at both mapping levels.
+// Decoding into nodes retains merge winners and scalar tags/text without using
+// the rounded numeric values of the legacy decoded condition map.
+func (c *correlationRules) readMetricCondition(section *yaml.Node, inputBytes int) bool {
+	var sections map[string]yaml.Node
+	if section.Decode(&sections) != nil {
+		return false
+	}
+	condition, ok := sections[keyCondition]
+	if !ok {
+		return false
+	}
+	mapping := resolve(&condition)
+	if mapping == nil || mapping.Kind != yaml.MappingNode || mapping.ShortTag() != "!!map" {
+		return false
+	}
+	var values map[string]yaml.Node
+	if mapping.Decode(&values) != nil || len(values) < 2 || len(values) > 3 {
+		return false
+	}
+	field, ok := values["field"]
+	if !ok {
+		return false
+	}
+	f := resolve(&field)
+	if f == nil || f.Kind != yaml.ScalarNode || f.ShortTag() != "!!str" || f.Value == "" {
+		return false
+	}
+	c.field, c.result = f.Value, c.metricResultName()
+	known := 1
+	bound := func(node yaml.Node, op plan.CmpOp, negated bool) bool {
+		number, ok := metricNumberLit(resolve(&node), inputBytes)
+		if !ok {
+			return false
+		}
+		var comparison plan.Expr = &plan.Cmp{Op: op, L: &plan.Field{Name: c.result}, R: number}
+		if negated {
+			comparison = &plan.Not{X: comparison}
+		}
+		c.bounds = append(c.bounds, comparison)
+		known++
+		return true
+	}
+	for _, t := range thresholds {
+		if node, exists := values[t.key]; exists && !bound(node, t.op, false) {
+			return false
+		}
+	}
+	if node, exists := values["neq"]; exists && !bound(node, plan.Eq, true) {
+		return false
+	}
+	return len(c.bounds) >= 1 && len(c.bounds) <= 2 && known == len(values)
+}
+
+// metricResultName is the one owner of the alias used by the sum and all its
+// bounds. Group keys are authored output columns and must keep their names.
+func (c *correlationRules) metricResultName() string {
+	used := make(map[string]bool, len(c.by))
+	for _, name := range c.by {
+		used[name] = true
+	}
+	return metricResultName(used)
+}
+
+func metricResultName(used map[string]bool) string {
+	name := plan.AggSum
+	for suffix := 1; used[name]; suffix++ {
+		name = plan.AggSum + strconv.Itoa(suffix)
+	}
+	return name
+}
+
+var metricDecimalFloat = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+
+// metricNumberLit reuses the scalar literal owner for integer values. A typed
+// Float gets exact decimal spelling before either writer sees it, avoiding a
+// writer's float64 exponent fallback and retaining an integral Float as .0.
+func metricNumberLit(node *yaml.Node, inputBytes int) (*plan.Lit, bool) {
+	if node == nil || node.Kind != yaml.ScalarNode {
+		return nil, false
+	}
+	switch node.ShortTag() {
+	case "!!int":
+		return numberLit(node, plan.Span{})
+	case "!!float":
+	default:
+		return nil, false
+	}
+	text := strings.ReplaceAll(node.Value, "_", "")
+	if !metricDecimalFloat.MatchString(text) {
+		return nil, false
+	}
+	exponent := 0
+	if at := strings.IndexAny(text, "eE"); at >= 0 {
+		var err error
+		exponent, err = strconv.Atoi(text[at+1:])
+		if err != nil {
+			return nil, false
+		}
+		text = text[:at]
+	}
+	sign := ""
+	if text[0] == '-' {
+		sign, text = "-", text[1:]
+	} else if text[0] == '+' {
+		text = text[1:]
+	}
+	whole := len(text)
+	if dot := strings.IndexByte(text, '.'); dot >= 0 {
+		whole = dot
+		text = text[:dot] + text[dot+1:]
+	}
+	// Adding a nonnegative digit count cannot underflow. Check the possible
+	// positive overflow before forming the new decimal-point position.
+	if exponent > 0 && whole > int(^uint(0)>>1)-exponent {
+		return nil, false
+	}
+	point := whole + exponent
+	budget := max(inputBytes, metricExpansionMinBytes)
+	available := budget - len(sign)
+	var length, padding int
+	switch {
+	case point <= 0:
+		if len(text) > available-2 {
+			return nil, false
+		}
+		// Compare before negating point, which may be the minimum int.
+		if point < -(available - 2 - len(text)) {
+			return nil, false
+		}
+		padding = -point
+		length = len(sign) + 2 + padding + len(text)
+	case point >= len(text):
+		if point > available-2 {
+			return nil, false
+		}
+		padding = point - len(text)
+		length = len(sign) + point + 2 // includes Float's .0 suffix
+	default:
+		if len(text) > available-1 {
+			return nil, false
+		}
+		length = len(sign) + len(text) + 1
+	}
+	// Every allocation of zero padding or expanded text follows the checked
+	// final-length calculation, including sign, point and Float suffix.
+	var decimal strings.Builder
+	decimal.Grow(length)
+	decimal.WriteString(sign)
+	switch {
+	case point <= 0:
+		decimal.WriteString("0.")
+		decimal.WriteString(strings.Repeat("0", padding))
+		decimal.WriteString(text)
+	case point >= len(text):
+		decimal.WriteString(text)
+		decimal.WriteString(strings.Repeat("0", padding))
+		decimal.WriteString(".0")
+	default:
+		decimal.WriteString(text[:point])
+		decimal.WriteByte('.')
+		decimal.WriteString(text[point:])
+	}
+	copy := *node
+	copy.Value = decimal.String()
+	return numberLit(&copy, plan.Span{})
+}
+
 const keyTimespan = "timespan"
 
 // plainRule says whether a rule is one event filter and nothing else.
@@ -234,7 +444,7 @@ func stringList(value any) ([]string, bool) {
 // correlation reads a file that is one correlation. It reports false, having
 // read nothing, when the plan would not say the same.
 func (r *reader) correlation(docs []*document) bool {
-	rules, ok := fileCorrelation(docs)
+	rules, ok := fileCorrelationInput(docs, len(r.text))
 	if !ok {
 		return false
 	}
@@ -300,6 +510,8 @@ func (r *reader) correlation(docs []*document) bool {
 		agg := plan.Agg{Span: window, Name: plan.AggCount, Fn: plan.AggCount, Native: rules.kind}
 		if rules.kind == valueCount {
 			agg.Fn, agg.Args = plan.AggDCount, []plan.Expr{&plan.Field{Name: rules.field}}
+		} else if rules.kind == valueSum {
+			agg.Name, agg.Fn, agg.Args = rules.result, plan.AggSum, []plan.Expr{&plan.Field{Name: rules.field}}
 		}
 		r.stage(
 			&plan.Filter{Span: span, Cond: plan.Simplify(plan.OrOf(filters...))},

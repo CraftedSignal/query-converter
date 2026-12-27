@@ -26,7 +26,8 @@ var functions = map[string]function{
 	"toreal": {plan.FnToNumber, 1, 1}, "toint": {plan.FnToInt, 1, 1},
 	"tolong": {plan.FnToInt, 1, 1}, "tobool": {plan.FnToBool, 1, 1},
 	"toboolean": {plan.FnToBool, 1, 1}, "todatetime": {plan.FnToTime, 1, 1},
-	"totimespan": {plan.FnToSpan, 1, 1},
+	// totime is the deprecated alias of totimespan, not of todatetime.
+	"totimespan": {plan.FnToSpan, 1, 1}, "totime": {plan.FnToSpan, 1, 1},
 
 	"iff": {plan.FnIf, 3, 3}, "iif": {plan.FnIf, 3, 3}, "case": {plan.FnCase, 3, -1},
 	"coalesce": {plan.FnCoalesce, 1, -1},
@@ -55,7 +56,8 @@ var functions = map[string]function{
 	"getyear": {plan.FnYearOf, 1, 1},
 
 	"array": {plan.FnArray, 0, -1}, "pack_array": {plan.FnArray, 0, -1},
-	"array_length": {plan.FnArrayLen, 1, 1}, "strcat_array": {plan.FnArrayJoin, 2, 2},
+	"array_length": {plan.FnArrayLen, 1, 1}, "arraylength": {plan.FnArrayLen, 1, 1},
+	"strcat_array":   {plan.FnArrayJoin, 2, 2},
 	"array_sort_asc": {plan.FnArraySort, 1, 1}, "array_concat": {plan.FnArrayConcat, 1, -1},
 	"array_slice": {plan.FnArraySlice, 3, 3}, "set_has_element": {plan.FnArrayHas, 2, 2},
 	"array_index_of": {plan.FnArrayIndexOf, 2, 2},
@@ -122,6 +124,7 @@ func (p *parser) call() node {
 		}
 		return value(e)
 	case "toscalar":
+		inner.aggregateExpression = false
 		sub := inner.nested()
 		return value(&plan.Scalar{Span: p.since(start), Sub: sub})
 	case wordMaterial:
@@ -131,7 +134,12 @@ func (p *parser) call() node {
 	}
 	// Inside a call of a search predicate the values are values again.
 	inner.search = inner.search && name == "not"
-	args := inner.list()
+	var args []node
+	if _, aggregate := aggregateNames[name]; p.aggregateExpression && aggregate && p.r.lets[name] == nil {
+		args, _ = inner.aggregateArguments(name)
+	} else {
+		args = inner.list()
+	}
 	span := p.since(start)
 	vals := make([]plan.Expr, len(args))
 	for i, a := range args {
@@ -162,7 +170,7 @@ func (p *parser) call() node {
 	}
 	p.canonical(out, args)
 	if out.Fn != "" {
-		return value(dayNumber(out))
+		return value(plan.LiteralArrayLength(dayNumber(out)))
 	}
 	return value(p.lower(out))
 }
@@ -491,6 +499,62 @@ var aggregates = map[string]aggregateRule{
 	"percentile": {plan.AggPercentile, 2, false},
 }
 
+// aggregatePredicateArgument identifies the predicate's positional role. Other
+// arguments can affect returned columns, generated names or size, so their
+// expression labels are not interchangeable with predicate labels. Invalid
+// arities retain the ordinary expression reader and its original refusal.
+func aggregatePredicateArgument(name string, count int) int {
+	if name == "countif" && count == 1 {
+		return 0
+	}
+	rule, ok := aggregates[name]
+	if ok && rule.where {
+		want := rule.args + 1
+		if count == want || count == want+1 && (rule.fn == plan.AggList || rule.fn == plan.AggValues) {
+			return rule.args
+		}
+	}
+	return -1
+}
+
+// aggregateArguments is shared by aggregateCall and wrapped-call discovery.
+// A predicate label is neither a row assignment nor a named UDF parameter. Its
+// RHS keeps the existing value/truth path, including symbolic Boolean columns,
+// scalar bindings and calls. Only a proved non-Boolean literal is refused here;
+// open input types remain the caller's precondition as for unlabelled predicates.
+func (p *parser) aggregateArguments(name string) ([]node, []int) {
+	if p.done() {
+		return nil, nil
+	}
+	parts := p.split(p.pos, p.end, ",")
+	predicate := -1
+	if p.r.lets[name] == nil {
+		predicate = aggregatePredicateArgument(name, len(parts))
+	}
+	var args []node
+	var at []int
+	for i, part := range parts {
+		item := p.sub(part[0], part[1])
+		if item.done() {
+			item.fail()
+		}
+		named := false
+		if i == predicate {
+			_, named = item.alias()
+		}
+		n := item.expr()
+		if !item.done() {
+			item.fail()
+		}
+		if lit, ok := n.v.(*plan.Lit); named && ok && lit.Kind != plan.Bool && lit.Kind != plan.Null {
+			item.fail()
+		}
+		args, at = append(args, n), append(at, part[0])
+	}
+	p.pos = p.end
+	return args, at
+}
+
 // aggregate reads one item of summarize: "name = agg(args)" or "agg(args)".
 // percentileTuple reads "(a, b) = percentiles(x, 50, 95)", one name for each
 // rank; nil, with nothing consumed, for anything else.
@@ -552,22 +616,7 @@ func (p *parser) aggregateCall(start int, name string, named bool) []plan.Agg {
 		p.fail()
 	}
 	span := p.since(start)
-	var args []node
-	var at []int
-	for _, part := range inner.split(inner.pos, inner.end, ",") {
-		if part[0] == part[1] {
-			if len(args) == 0 && part[1] == inner.end {
-				break
-			}
-			inner.fail()
-		}
-		item := inner.sub(part[0], part[1])
-		n := item.expr()
-		if !item.done() {
-			item.fail()
-		}
-		args, at = append(args, n), append(at, part[0])
-	}
+	args, at := inner.aggregateArguments(head.text)
 	vals := make([]plan.Expr, len(args))
 	for i, a := range args {
 		vals[i] = a.value()

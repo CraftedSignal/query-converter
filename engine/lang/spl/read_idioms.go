@@ -397,6 +397,7 @@ func idioms(q *plan.Query) {
 	// The inner pipelines come first: reading a join copies its right side.
 	for _, p := range slices.Backward(plan.Pipelines(q)) {
 		rowsSet(p)
+		p.Stages = plan.NormalizeCountCopies(p.Stages)
 		p.Stages = pickedRows(lastRows(filledTests(asAggregated(placedSorts(helpers(lookups(listLimits(unmatched(p.Stages)))))))))
 	}
 	// Mapping copies the sub-queries, which a writer then no longer finds in

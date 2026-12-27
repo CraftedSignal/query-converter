@@ -99,6 +99,11 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 	if out, ok, cannot := p.canonical(c); ok {
 		return out, cannot
 	}
+	if c.Fn == plan.FnToString {
+		if out, written, cannot := p.stringMember(c); written {
+			return out, cannot
+		}
+	}
 	switch c.Fn {
 	case "":
 		if c.Lang == plan.KQL {
@@ -119,7 +124,17 @@ func (p *printer) call(c *plan.Call) (piece, *emit.Cannot) {
 			if _, ok := c.Args[0].(*plan.EventTime); ok {
 				return p.value(c.Args[0])
 			}
-			return p.textTime(c.Span, c.Args[0])
+			// Kusto parses a written date by its known format. An SPL-origin
+			// ISO-or-number call keeps its numeric fallback instead: "2024"
+			// means epoch seconds there, not the first day of that year.
+			if lit, known := literalTime(c); known {
+				return p.literal(lit)
+			}
+			out, no := p.textTime(c.Args[0])
+			if no == nil && c.Lang != plan.SPL {
+				p.note(c.Span, "time-format", "Text is read as an ISO 8601 time (date, T, time, zone); another form gives nothing.")
+			}
+			return out, no
 		}
 	case plan.FnExtract:
 		if len(c.Args) == 3 {

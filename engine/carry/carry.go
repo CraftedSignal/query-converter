@@ -69,7 +69,21 @@ func InText(target string) bool { return target != plan.LEQL && target != plan.F
 // Explain says in one sentence why a part with this reason is kept as text
 // in a result for target: the words a carrier has after its colon. It is ""
 // for a reason that needs none.
-func Explain(target string, reason plan.Reason) string {
+func Explain(target string, reason plan.Reason) string { return ExplainPart(target, reason, "") }
+
+// ExplainPart includes a proved construct-specific representation boundary.
+func ExplainPart(target string, reason plan.Reason, what string) string {
+	if target == plan.KQL && reason == plan.NotMapped && what == plan.WhatNamedFillnull {
+		return "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step."
+	}
+	if target == plan.KQL && what == plan.WhatStringPresence {
+		switch reason {
+		case plan.NoEquivalent:
+			return "KQL string columns cannot distinguish source missing or null values from present empty strings for this step."
+		case plan.NotMapped:
+			return "A faithful translation preserving source null and empty-string behavior has not been proved for this step."
+		}
+	}
 	switch reason {
 	case plan.NoEquivalent:
 		return Name(target) + " has no equivalent for this step."
@@ -169,7 +183,7 @@ func head(target string, c plan.Carried, escaped bool) string {
 		fields = append(fields, escapedMark)
 	}
 	out := word + " (" + strings.Join(fields, ", ") + ")"
-	if why := Explain(target, c.Reason); why != "" {
+	if why := ExplainPart(target, c.Reason, c.What); why != "" {
 		out += ": " + why
 	}
 	return out

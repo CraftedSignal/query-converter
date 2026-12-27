@@ -1552,7 +1552,8 @@ index=a | fillnull value="" u u | stats count BY u u
 @@ plan
 spl
 source named [] origin source spl "index=a"
-aggregate by [u=coalesce($u "")] [count=count()]
+extend u=coalesce($u "")
+aggregate by [u] [count=count()]
 
 @@ case: transaction from an event to a later event is a sequence of two steps (the page https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/transaction : startswith is "A search or eval filtering expression which if satisfied by an event marks the beginning of a new transaction", a filter string is "<search-expression> | (<quoted-search-expression>) | eval(<eval-expression>)", "The events in the transaction must span less than the integer specified for maxspan", keepevicted defaults to false, and the writer's filters before and after it are part of it)
 index=a | search h=* | where (x="1") OR (y="2") | transaction h startswith=eval(x="1") endswith=eval(y="2") maxspan=5m | where eventcount>1
@@ -2088,3 +2089,88 @@ source named [] origin source spl "index=a"
 expand m
 sort [$m asc nulls-last]
 sort [$m desc nulls-first]
+@@ case: a fresh copy of the unconditional group count is the same count
+index=a | stats count AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), copy=count()]
+
+@@ case: several fresh copies of the original count
+index=a | stats count AS n | eval a=n, b=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), a=count(), b=count()]
+
+@@ case: a grouping key is not a fresh count alias
+index=a | stats count AS n BY k | eval k=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [k] [n=count()]
+extend k=$n
+
+@@ case: replacing an existing aggregate is not a fresh alias
+index=a | stats count AS n, sum(x) AS s | eval s=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), s=sum($x)]
+extend s=$n
+
+@@ case: conditional counts are outside unconditional count copies
+index=a | stats count(eval(x=1)) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count() if (eq $x 1)]
+extend copy=$n
+
+@@ case: field counts are outside unconditional count copies
+index=a | stats count(x) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count($x)]
+extend copy=$n
+
+@@ case: arbitrary aggregate copies retain their assignment
+index=a | stats first(x) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [] [n=first($x)]
+extend copy=$n
+
+@@ case: eventstats count copies are outside group count copies
+index=a | eventstats count AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate per-row by [] [n=count()]
+extend copy=$n
+
+@@ case: adjacent copies of the original count
+index=a | stats count AS n | eval a=n | eval b=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), a=count(), b=count()]
+
+@@ case: mixed assignments do not fold into group counts
+index=a | stats count AS n | eval a=n, b=1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count()]
+extend sequential a=$n, b=1
+
+@@ case: an overwritten count name is not an authoritative count
+index=a | stats count AS n, sum(x) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), n=sum($x)]
+extend copy=$n

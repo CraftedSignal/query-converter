@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -246,7 +247,14 @@ func CheckCompleteness(source string, query string) (complete bool, diagnostics 
 	if d := preflight(source, query); len(d) != 0 {
 		return false, d
 	}
-	p := parseWithTimeout(source, query)
+	var p parsedSource
+	if source == "sigma" {
+		p = withParseTimeout(func(ctx context.Context) parsedSource {
+			return parseCompletenessContext(ctx, source, query, parseSource, parseSigmaFileCompleteness)
+		})
+	} else {
+		p = parseWithTimeout(source, query)
+	}
 	if !p.complete || p.invalid != "" {
 		_, d := parseStatus(p)
 		return false, d

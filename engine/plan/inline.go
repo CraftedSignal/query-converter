@@ -45,13 +45,15 @@ func InlineLets(q *Query) Inlined {
 
 	// What is put in place is new: its tests get the plain form that the
 	// tests a reader made have (Finish), as a lower-case value against a
-	// bound list of lower-case texts.
+	// bound list of lower-case texts. Known KQL array lengths are resolved
+	// after substitution exposes their literal arguments.
+	plain := func(e Expr) Expr { return plainTest(LiteralArrayLength(e)) }
 	placed := func(e Expr) Expr {
 		out := in.expr(e)
 		if out != e {
-			return PlainTests(out)
+			return Map(out, plain)
 		}
-		return plainTest(out)
+		return plain(out)
 	}
 	// A sub-query in the value of a binding reads the bindings before it, as
 	// one in a step does.
@@ -91,15 +93,36 @@ func InlineLets(q *Query) Inlined {
 			in.lets[c.Name], inlinable[&c] = &c, true
 		}
 	}
+	// Only source splices in the emitted query prove a tabular use. A
+	// replacement inside an unused definition or an ambiguous membership
+	// expression does not; the whole replaced inventory still owns its text.
+	in.sources = map[*Let]bool{}
 	out.Root = MapPipeline(in.splice(q.Root), placed)
 
-	// A binding stays only while something still refers to it. A table whose
-	// name is a column too is referred to only where a table can stand.
+	// A known table is referred to only where a table can stand; a scalar
+	// field of the same name reads the row's column. A bare named or opaque
+	// source may be a scalar function that the reader took for a table, so its
+	// scalar uses still keep the binding without evidence of a tabular use.
 	used := uses{}
 	used.pipeline(out.Root)
 	kept := func(let *Let) bool {
-		if let.Table != nil && in.made[let.Name] {
-			return used.table[let.Name]
+		if table := let.Table; table != nil {
+			tabular := in.made[let.Name] || in.sources[let] || slices.ContainsFunc(table.Stages, func(st Stage) bool {
+				switch st.(type) {
+				case *Opaque, *Unsorted:
+					return false
+				}
+				return true
+			})
+			if table.Source != nil {
+				switch table.Source.Kind {
+				case SourceRows, SourceUnion:
+					tabular = true
+				}
+			}
+			if tabular {
+				return used.table[let.Name]
+			}
 		}
 		return used.any[let.Name]
 	}
@@ -266,6 +289,9 @@ type inliner struct {
 	// replaced holds the bindings whose value was put in place somewhere. A
 	// name may be bound more than once: each binding counts for itself.
 	replaced map[*Let]bool
+	// sources records bindings spliced as pipeline sources of the emitted
+	// query. It stays nil while resolving definitions: those may be unused.
+	sources map[*Let]bool
 }
 
 func (in *inliner) note(let *Let) {
@@ -447,6 +473,9 @@ func (in *inliner) splice(p *Pipeline) *Pipeline {
 			table = MapPipeline(table, func(e Expr) Expr { return e })
 		}
 		in.note(let)
+		if in.sources != nil {
+			in.sources[let] = true
+		}
 		c.Source = table.Source
 		c.Stages = append(append([]Stage(nil), table.Stages...), c.Stages...)
 	}

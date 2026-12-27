@@ -132,6 +132,7 @@ func isTest(e plan.Expr) bool {
 // aggregates writes the aggregations and the steps that must follow them.
 func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot) {
 	var parts, after []string
+	lastCountCopy := false
 	written := map[string]string{}
 	for _, agg := range a.Aggs {
 		text, no := p.aggregate(agg)
@@ -141,7 +142,14 @@ func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot)
 		// One function can be asked for under one name only.
 		if at := strings.LastIndex(text, " AS "); at >= 0 && agg.Max == "" && a.Scope == plan.PerGroup {
 			if name := written[text[:at]]; name != "" {
-				after = append(after, "eval "+reference(agg.Name)+"="+reference(name))
+				assignment := reference(agg.Name) + "=" + reference(name)
+				countCopy := agg.Fn == plan.AggCount && len(agg.Args) == 0 && agg.Cond == nil
+				if countCopy && lastCountCopy {
+					after[len(after)-1] += ", " + assignment
+				} else {
+					after = append(after, "eval "+assignment)
+				}
+				lastCountCopy = countCopy
 				continue
 			}
 			written[text[:at]] = agg.Name
@@ -153,6 +161,7 @@ func (p *printer) aggregates(a *plan.Aggregate) (string, []string, *emit.Cannot)
 				return "", nil, emit.No(plan.NotMapped, "aggregate-limit")
 			}
 			after = append(after, "eval "+reference(agg.Name)+"=mvindex("+reference(agg.Name)+", 0, "+itoa(max-1)+")")
+			lastCountCopy = false
 		}
 	}
 	return strings.Join(parts, ", "), after, nil
@@ -369,10 +378,19 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		return "", no
 	}
 	by, ok := fieldName(agg.Args[0])
+	var projection *plan.Project
+	if len(agg.Names) > 0 {
+		var named bool
+		projection, named = plan.RowProjection(agg, a.Keys)
+		// eventstats could replace an operand of the returned expressions.
+		if !named || len(a.Aggs) != 1 {
+			return "", no
+		}
+	}
 	// The column of the compared value keeps its name; the event time gets
 	// the name the source calls it.
 	_, eventTime := agg.Args[0].(*plan.EventTime)
-	if !ok || agg.Name != by && !eventTime {
+	if !ok || projection == nil && agg.Name != by && !eventTime {
 		return "", no
 	}
 	var keys, fill, lines, cut []string
@@ -385,6 +403,9 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 			// The computed key must not replace what the row is picked by
 			// or reports.
 			if size, ok := bucketOf(k); ok && eventTime && span == "" {
+				if projection != nil {
+					return "", no
+				}
 				// The rows are picked by the time the spans are cut from.
 				span = p.unused("time_span")
 				lines, keys = append(lines, "bin span="+size+" "+timeField+" AS "+span), append(keys, span)
@@ -411,7 +432,7 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		}
 	}
 	var columns []string
-	if _, all := agg.Args[1].(*plan.Star); !all {
+	if _, all := agg.Args[1].(*plan.Star); projection == nil && !all {
 		columns = append(append(columns, keys...), column(by))
 		for _, arg := range agg.Args[1:] {
 			name, ok := fieldName(arg)
@@ -475,6 +496,13 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 			return "", no
 		}
 		return strings.Join(append(lines, "eval "+timeField+"="+span, "fields - "+span), p.br()), nil
+	}
+	if projection != nil {
+		step, cannot := p.project(projection)
+		if cannot != nil {
+			return "", cannot
+		}
+		return strings.Join(append(lines, step), p.br()), nil
 	}
 	if agg.Name != by {
 		lines = append(lines, "eval "+reference(agg.Name)+"="+reference(by))

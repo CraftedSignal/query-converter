@@ -209,8 +209,106 @@ func (f regexForm) glob() ([]GlobTok, bool) {
 	return tokens, true
 }
 
-// maxRegexGlobs bounds the wildcard patterns one expression is spelled out as.
-const maxRegexGlobs = 32
+// maxRegexExpansions bounds the predicates or wildcard patterns one regular
+// expression is spelled out as, before equivalent parts are combined.
+const maxRegexExpansions = 32
+
+// LowerRegexLookaheads lowers an assertion-only SPL Boolean regex at one
+// unique start position to same-start body searches. It preserves complete
+// bodies and source flavor; it adds no end anchor or full-match requirement.
+// On success the result owns its nodes and slices independently of m and its
+// siblings. On refusal it returns nil, false and leaves m unchanged.
+func LowerRegexLookaheads(m *Match) (Expr, bool) {
+	if m == nil || m.Kind != Regex || m.Flavor != SPL || m.Full || m.CI || m.X == nil || !derived(m.X) {
+		return nil, false
+	}
+	lit, ok := m.Pattern.(*Lit)
+	if !ok || lit.Kind != String {
+		return nil, false
+	}
+	anchor, rest := "", lit.Text
+	switch {
+	case strings.HasPrefix(rest, "^"):
+		anchor, rest = "^", rest[1:]
+	case strings.HasPrefix(rest, `\A`):
+		anchor, rest = `\A`, rest[2:]
+	default:
+		return nil, false
+	}
+	var bodies []string
+	for rest != "" {
+		if len(bodies) == maxRegexExpansions || !strings.HasPrefix(rest, "(?=") {
+			return nil, false
+		}
+		end := -1
+		scanRegex(rest, func(i, depth int) bool {
+			if rest[i] == ')' && depth == 0 {
+				end = i
+				return true
+			}
+			return false
+		})
+		if end < 3 || !lookaheadBody(rest[3:end]) {
+			return nil, false
+		}
+		bodies = append(bodies, rest[3:end])
+		rest = rest[end+1:]
+	}
+	if len(bodies) == 0 {
+		return nil, false
+	}
+	items := make([]Expr, len(bodies))
+	for i, body := range bodies {
+		child := Map(m, func(e Expr) Expr { return e }).(*Match)
+		pattern := *lit
+		pattern.Text = anchor + body
+		child.Pattern = &pattern
+		items[i] = child
+	}
+	if len(items) == 1 {
+		return items[0], true
+	}
+	return &And{Span: m.Span, Items: items}, true
+}
+
+// lookaheadBody admits a literal, prefix+class, or prefix+.*+class in common
+// printable ASCII pattern syntax. This restricts patterns, never string data.
+func lookaheadBody(body string) bool {
+	i := 0
+	for i < len(body) && body[i] >= ' ' && body[i] <= '~' && !strings.ContainsRune(`\.^$*+?{}[]()|`, rune(body[i])) {
+		i++
+	}
+	if i == len(body) {
+		return i > 0
+	}
+	if strings.HasPrefix(body[i:], ".*") {
+		i += 2
+	}
+	if i >= len(body) || body[i] != '[' || body[len(body)-1] != ']' {
+		return false
+	}
+	class := body[i+1 : len(body)-1]
+	if class == "" || class[0] == '^' || strings.Contains(class, "&&") || strings.Contains(class, "--") || strings.Contains(class, "~~") {
+		return false
+	}
+	for j := 0; j < len(class); j++ {
+		if class[j] < ' ' || class[j] > '~' || strings.ContainsRune(`\[]`, rune(class[j])) {
+			return false
+		}
+	}
+	for j := 0; j < len(class); j++ {
+		if class[j] == '-' {
+			return false
+		}
+		if j+1 < len(class) && class[j+1] == '-' {
+			if j+2 >= len(class) || class[j+2] == '-' || class[j] > class[j+2] {
+				return false
+			}
+			j += 2
+		}
+	}
+	return true
+}
 
 // The marks of a spelled-out expression beside its literal characters.
 const (
@@ -308,7 +406,7 @@ func (p *regexSpeller) choice() ([][]rune, bool) {
 			return nil, false
 		}
 		all = append(all, one...)
-		if len(all) > maxRegexGlobs {
+		if len(all) > maxRegexExpansions {
 			return nil, false
 		}
 		if p.at == len(p.text) || p.text[p.at] != '|' {
@@ -324,7 +422,7 @@ func (p *regexSpeller) sequence() ([][]rune, bool) {
 	all := [][]rune{nil}
 	for p.at < len(p.text) && p.text[p.at] != '|' && p.text[p.at] != ')' {
 		next, ok := p.atom()
-		if !ok || len(all)*len(next) > maxRegexGlobs {
+		if !ok || len(all)*len(next) > maxRegexExpansions {
 			return nil, false
 		}
 		var joined [][]rune

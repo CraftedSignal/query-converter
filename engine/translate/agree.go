@@ -58,7 +58,7 @@ const differenceRunes = 400
 // Otherwise it returns Same, or Differs with the first line in which the two
 // differ.
 //
-// Six things are the same on both sides without a note. A text field of
+// Seven things are the same on both sides without a note. A text field of
 // KQL is never missing, it is empty: a query from or to KQL cannot keep the
 // two apart. A source that does not say where the rows without a sort key go
 // leaves every place right, and one that asks for the value of any row of a
@@ -76,7 +76,10 @@ const differenceRunes = 400
 // the other side under its name with a 1 behind it: a query of another
 // language that states a copy of a key under that name, which no step names,
 // lists the column that the Kusto query lists by itself
-// (plan.Loose.KeyCopies, the lens of the query that is not Kusto's).
+// (plan.Loose.KeyCopies, the lens of the query that is not Kusto's). A fresh
+// direct copy of a unique unconditional argumentless group count is that same
+// count under its second name, where the output schema is known
+// (plan.NormalizeCountCopies).
 func compare(q, back *plan.Query, carried []plan.Carried, notes []plan.Note) (agreement, difference string) {
 	source, result := without(q, carried), native(back)
 	kusto := q.Lang == plan.KQL || back.Lang == plan.KQL

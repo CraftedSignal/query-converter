@@ -1,0 +1,54 @@
+package plan
+
+import "strings"
+
+// RowProjection names every member of an explicitly aliased extremal tuple.
+// The selector and returned expressions all read the selected input row. An
+// incomplete alias list needs the source's default-name binder; a wildcard
+// needs its schema. Neither can be inferred here.
+func RowProjection(a Agg, keys []Key) (*Project, bool) {
+	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) < 2 || len(a.Names) != len(a.Args) || a.Name != a.Names[0] {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	out := &Project{Span: a.Span, Mode: Keep}
+	for i, key := range keys {
+		// Grouping expressions read the input together. The row-selection
+		// spelling assigns keys before selecting; it cannot overwrite an
+		// input another key still reads.
+		if key.Value != nil && DumpExpr(key.Value) != DumpExpr(named(key.Name)) {
+			for j, other := range keys {
+				if i != j {
+					for _, read := range Reads(other.Value) {
+						if Under(read, key.Name) {
+							return nil, false
+						}
+					}
+				}
+			}
+		}
+		seen[key.Name] = true
+		out.Cols = append(out.Cols, Col{Span: key.Span, Name: key.Name})
+	}
+	for i, arg := range a.Args {
+		name := a.Names[i]
+		if name == "" || strings.Contains(name, "*") || seen[name] {
+			return nil, false
+		}
+		plain := true
+		Walk(arg, func(e Expr) {
+			switch x := e.(type) {
+			case *Star, *OpaqueExpr:
+				plain = false
+			case *Call:
+				plain = plain && x.Fn != "" && x.Fn != FnRand
+			}
+		})
+		if !plain {
+			return nil, false
+		}
+		seen[name] = true
+		out.Cols = append(out.Cols, Col{Span: arg.Pos(), Name: name, From: arg})
+	}
+	return out, true
+}

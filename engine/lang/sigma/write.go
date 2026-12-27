@@ -54,7 +54,7 @@ func Write(q *plan.Query) plan.Result {
 	case q.Lang == plan.KQL:
 		work, read = emptyAsMissing(q)
 	}
-	rule := &ruleWriter{own: q.Lang == plan.Sigma, time: timeField(q.TimeField), comments: comments}
+	rule := &ruleWriter{own: q.Lang == plan.Sigma, time: timeField(q.TimeField), comments: comments, inputBytes: len(q.Text)}
 	res := emit.WriteShape(emit.Shape{
 		Lang:    plan.Sigma,
 		Accept:  rule.accept,
@@ -190,10 +190,11 @@ func no(what string) *emit.Cannot      { return emit.No(plan.NoEquivalent, what)
 func unruled(what string) *emit.Cannot { return emit.No(plan.NotMapped, what) }
 
 type ruleWriter struct {
-	time     timeField
-	own      bool // the plan was read from Sigma
-	comments []*plan.Opaque
-	placed   []plan.Carried
+	inputBytes int // original query byte length, shared by admission and render
+	time       timeField
+	own        bool // the plan was read from Sigma
+	comments   []*plan.Opaque
+	placed     []plan.Carried
 }
 
 // stageName names a step for the report.
@@ -232,7 +233,9 @@ func (r *ruleWriter) accept(group []plan.Stage, taken [][]plan.Stage) *emit.Cann
 				// Only the threshold of the count may follow it.
 				agg := lastAggregate(earlier)
 				bounds, ok := thresholdsOf(agg, x)
-				if !ok || filtersAfterAggregate(earlier) > 0 || len(bounds) > 1 && !countsInWindows(agg, bounds, r.time) {
+				metric, metricOK := sumThresholds(agg, x, r.inputBytes)
+				metricOK = metricOK && sumInWindows(agg, metric, r.time)
+				if !metricOK && (!ok || len(bounds) > 1 && !countsInWindows(agg, bounds, r.time)) || filtersAfterAggregate(earlier) > 0 {
 					return no(whatFilter)
 				}
 				continue

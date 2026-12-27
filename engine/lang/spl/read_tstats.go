@@ -7,7 +7,7 @@ import (
 )
 
 // tstatsOptions change how tstats runs, not which events it counts.
-var tstatsOptions = []string{"summariesonly", "allow_old_summaries", "local", "chunk_size", "include_reduced_buckets", "use_summariesonly", "prestats", "append", "fillnull_value"}
+var tstatsOptions = []string{"summariesonly", "allow_old_summaries", "local", "chunk_size", "include_reduced_buckets", "use_summariesonly", "prestats", "append", nativeTstatsFillnull}
 
 // tstats reads a data source, a WHERE filter and an aggregation from one
 // command. All of them share its span.
@@ -232,12 +232,12 @@ func (c *command) tstatsParts(toks []token) (*plan.Source, []plan.Stage, error) 
 		stages = append(stages, filter)
 	}
 	// fillnull_value puts a value in the group fields an event lacks.
-	if o, ok := opts["fillnull_value"]; ok && len(agg.Keys) > 0 {
+	if o, ok := opts[nativeTstatsFillnull]; ok && len(agg.Keys) > 0 {
 		fill := &plan.Lit{Span: c.span, Kind: plan.String, Text: o.value}
 		extend := &plan.Extend{Span: c.span}
 		for _, k := range agg.Keys {
 			if k.Name != "_time" {
-				extend.Sets = append(extend.Sets, coalesce(k.Name, fill, c.span))
+				extend.Sets = append(extend.Sets, coalesce(k.Name, fill, nativeTstatsFillnull, c.span))
 			}
 		}
 		if extend.Sets != nil {

@@ -117,7 +117,9 @@ type speller struct {
 	// lost: an earlier step was not written.
 	lost bool
 	// refused are the steps before that were not written.
-	refused map[plan.Stage]bool
+	refused        map[plan.Stage]bool
+	presence       plan.PresenceContext
+	stringPresence bool
 	// extra and firstOf are the steps of the right side of a join that takes
 	// the first match, while the block that keeps that row is written.
 	extra   []plan.Stage
@@ -155,7 +157,20 @@ func (c *speller) cannot(reason plan.Reason, what string) frag {
 }
 
 // condition writes a filter condition.
-func (c *speller) condition(e plan.Expr) frag { return c.expr(c.regroup(plan.NNF(e))) }
+func (c *speller) condition(e plan.Expr) frag {
+	if c.stringPresence && plan.HasStringPresence(e) {
+		e = plan.LowerStringPresence(c.presence, e)
+	}
+	owned := plan.Map(e, func(node plan.Expr) plan.Expr {
+		if match, ok := node.(*plan.Match); ok {
+			if lowered, ok := plan.LowerRegexLookaheads(match); ok {
+				return lowered
+			}
+		}
+		return node
+	})
+	return c.expr(c.regroup(plan.NNF(owned)))
+}
 
 // regroup turns (not a) or (not b) back into not(a and b) where every test
 // keeps the rows without a value under KQL's not() too.
@@ -640,21 +655,6 @@ func (c *speller) match(x *plan.Match, negated bool) frag {
 		}
 		pattern := lit.Text
 		if x.Flavor != plan.KQL {
-			if tests, ok := lookaheadTests(pattern); ok {
-				c.w.Note(x.Span, plan.NoteRegexDialect, "Look-ahead assertions were rewritten as separate RE2 tests.")
-				var frags []frag
-				for _, test := range tests {
-					if x.CI {
-						test = "(?i)" + test
-					}
-					frags = append(frags, leveled(c.subject(x.X)+" matches regex "+quote(test), lvlTest))
-				}
-				all := combine(lvlAnd, frags)
-				if negated {
-					return atom("not(" + all.String() + ")")
-				}
-				return all
-			}
 			var no, repaired bool
 			if pattern, no, repaired = re2(pattern); no {
 				// KQL regular expressions are RE2: no look-around, no back-references.
@@ -777,55 +777,6 @@ func rewriteLookahead(pattern string) (string, bool) {
 		}
 		pattern = pattern[:i] + "[^" + x + "]*" + pattern[j:]
 	}
-}
-
-// lookaheadTests rewrites a pattern made only of look-aheads at the start,
-// such as "^(?=.*[a-z])(?=.*[A-Z])(?=.{10,})", as the tests each asserts.
-func lookaheadTests(pattern string) ([]string, bool) {
-	if !strings.HasPrefix(pattern, "^") {
-		return nil, false
-	}
-	rest := pattern[1:]
-	if rest == "" || !strings.HasPrefix(rest, "(?=") {
-		return nil, false
-	}
-	var tests []string
-	for rest != "" {
-		if !strings.HasPrefix(rest, "(?=") {
-			return nil, false
-		}
-		depth, end := 1, 4
-		for end < len(rest) && depth > 0 {
-			switch rest[end] {
-			case '(':
-				depth++
-			case ')':
-				depth--
-			}
-			end++
-		}
-		if depth != 0 {
-			return nil, false
-		}
-		body := rest[4 : end-1]
-		rest = rest[end:]
-		switch {
-		case strings.HasPrefix(body, ".*"):
-			x := body[2:]
-			if x == "" {
-				return nil, false
-			}
-			tests = append(tests, "^.*"+x+".*$")
-		case strings.HasPrefix(body, ".{"):
-			tests = append(tests, "^"+body+"$")
-		default:
-			return nil, false
-		}
-	}
-	if len(tests) == 0 {
-		return nil, false
-	}
-	return tests, true
 }
 
 // list writes the values of "in"; ci reports whether a value is a text.

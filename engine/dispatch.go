@@ -183,7 +183,7 @@ func convertTotal(request Request, source judgement) (response Response, made *t
 	for i, c := range out.Carried {
 		part := CarriedPart{
 			Language: c.Lang, Text: c.Text, Reason: string(c.Reason), What: c.What,
-			Lossy: c.Reason.Lossy(), Why: carry.Explain(request.Target, c.Reason),
+			Lossy: c.Reason.Lossy(), Why: carry.ExplainPart(request.Target, c.Reason, c.What),
 			Start: c.Span.Start, End: c.Span.End,
 		}
 		if place := out.Places[i]; !place.Empty() {
