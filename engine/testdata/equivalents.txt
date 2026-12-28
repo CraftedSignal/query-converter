@@ -1,0 +1,1277 @@
+The same query in every language that can say it.
+
+Format
+  @@ class: <name>      starts a class: its members all mean the same.
+  @@ <language> [flags] starts a member; its text runs to the next @@ line.
+
+A member without flags is read and written: every other member of the class
+translates to exactly its text, graded exact, and it reads to the same plan as
+the others. Flags:
+
+  source          only read: another spelling of the same meaning
+  target          only written: the writer's spelling of a meaning this
+                  language cannot say exactly, or says in a way that reads back
+                  to a different plan
+  from=a,b        as a target, only for sources in these languages
+  notes=c1,c2     as a target: graded notes, with exactly these note codes
+  gives=c1        as a source: its reader adds these note codes
+  partial=r:w     as a target: graded partial, with exactly these lossy parts
+                  (reason:what)
+  draft           unfinished text: translating it reports a draft
+  many            the text holds several queries; it is not checked as one
+
+The texts are written by hand from the languages' documentation and the rules
+in lang/README.md. They are the expected results; never change one to match
+what the code prints.
+
+@@ class: equals-case-sensitive
+@@ kql
+Source
+| where User == "admin"
+@@ spl
+search index=YOUR_INDEX
+| where User = "admin"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased: 'admin'
+    condition: selection
+@@ eql
+any where User == "admin"
+@@ leql
+where(User = "admin")
+@@ fql
+User:['admin']
+
+@@ class: equals-ignoring-case
+@@ kql
+Source
+| where User =~ "admin"
+@@ spl
+search index=YOUR_INDEX User="admin"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+@@ eql
+any where User : "admin"
+@@ leql
+where(User = NOCASE("admin"))
+@@ fql
+User:~*'admin'
+
+@@ class: equals-number
+@@ kql
+Source
+| where EventCode == 4688
+@@ spl
+search index=YOUR_INDEX EventCode=4688
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        EventCode: 4688
+    condition: selection
+@@ eql
+any where EventCode == 4688
+@@ leql
+where(EventCode = 4688)
+@@ fql
+EventCode:4688
+
+@@ class: and-of-three-tests
+@@ kql
+Source
+| where User =~ "admin" and Cmd contains "mimi" and Count > 5
+@@ spl
+search index=YOUR_INDEX User="admin" Cmd="*mimi*" Count>5
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+        Cmd|contains: 'mimi'
+        Count|gt: 5
+    condition: selection
+@@ eql
+any where User : "admin" and Cmd : "*mimi*" and Count > 5
+@@ leql
+where(User = NOCASE("admin") AND Cmd ICONTAINS "mimi" AND Count > 5)
+@@ fql notes=assumed-definition gives=assumed-definition
+User:~*'admin'+Cmd:~*'*mimi*'+Count:>5
+
+@@ class: or-inside-and
+@@ kql
+Source
+| where User =~ "admin" and (Cmd contains "mimi" or Cmd contains "katz")
+@@ spl
+search index=YOUR_INDEX User="admin" (Cmd="*mimi*" OR Cmd="*katz*")
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+        Cmd|contains:
+            - 'mimi'
+            - 'katz'
+    condition: selection
+@@ eql
+any where User : "admin" and Cmd : ("*mimi*", "*katz*")
+@@ leql
+where(User = NOCASE("admin") AND (Cmd ICONTAINS "mimi" OR Cmd ICONTAINS "katz"))
+@@ fql notes=assumed-definition gives=assumed-definition
+User:~*'admin'+(Cmd:~*'*mimi*',Cmd:~*'*katz*')
+
+@@ class: or-of-two-fields
+@@ kql
+Source
+| where User =~ "admin" or Count > 5
+@@ spl
+search index=YOUR_INDEX User="admin" OR Count>5
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection_1:
+        User: 'admin'
+    selection_2:
+        Count|gt: 5
+    condition: selection_1 or selection_2
+@@ eql
+any where User : "admin" or Count > 5
+@@ leql
+where(User = NOCASE("admin") OR Count > 5)
+@@ fql
+User:~*'admin',Count:>5
+
+@@ class: not-equal-missing-kept
+@@ kql
+Source
+| where User !~ "admin"
+@@ spl
+search index=YOUR_INDEX NOT User="admin"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter:
+        User: 'admin'
+    condition: not filter
+@@ eql
+any where ?User == null or not User : "admin"
+@@ leql
+where(NOT User/ OR User != NOCASE("admin"))
+@@ fql
+User:null,User:~*!'admin'
+
+@@ class: not-equal-missing-dropped
+@@ kql target
+Source
+| where isnotempty(User) and User !~ "admin"
+@@ kql source
+Source
+| where isnotnull(User) and User !~ "admin"
+@@ spl
+search index=YOUR_INDEX User!="admin"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter_1:
+        User: null
+    filter_2:
+        User: 'admin'
+    condition: not filter_1 and not filter_2
+@@ eql
+any where not User : "admin"
+@@ leql
+where(User != NOCASE("admin"))
+@@ fql
+User:~*!'admin'
+
+@@ class: not-equal-case-sensitive-missing-kept
+@@ kql
+Source
+| where User != "admin"
+@@ spl
+search index=YOUR_INDEX
+| where isnull(User) OR User != "admin"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter:
+        User|cased: 'admin'
+    condition: not filter
+@@ eql
+any where ?User == null or User != "admin"
+@@ leql
+where(NOT User/ OR User != "admin")
+@@ fql
+User:null,User:!['admin']
+
+@@ class: contains-ignoring-case
+@@ kql
+Source
+| where Cmd contains "mimi"
+@@ spl
+search index=YOUR_INDEX Cmd="*mimi*"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Cmd|contains: 'mimi'
+    condition: selection
+@@ eql
+any where Cmd : "*mimi*"
+@@ leql
+where(Cmd ICONTAINS "mimi")
+@@ fql notes=assumed-definition gives=assumed-definition
+Cmd:~*'*mimi*'
+
+@@ class: contains-case-sensitive
+@@ kql
+Source
+| where Cmd contains_cs "mimi"
+@@ spl
+search index=YOUR_INDEX
+| where like(Cmd, "%mimi%")
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Cmd|contains|cased: 'mimi'
+    condition: selection
+@@ eql
+any where Cmd like "*mimi*"
+@@ leql
+where(Cmd CONTAINS "mimi")
+@@ fql notes=assumed-definition gives=assumed-definition
+Cmd:*'*mimi*'
+
+@@ class: starts-with-ignoring-case
+@@ kql
+Source
+| where Cmd startswith "powershell"
+@@ spl
+search index=YOUR_INDEX Cmd="powershell*"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Cmd|startswith: 'powershell'
+    condition: selection
+@@ eql
+any where Cmd : "powershell*"
+@@ leql
+where(Cmd ISTARTS-WITH "powershell")
+@@ fql notes=assumed-definition gives=assumed-definition
+Cmd:~*'powershell*'
+
+@@ class: ends-with-a-backslash-path
+@@ kql
+Source
+| where Image endswith "\\cmd.exe"
+@@ spl
+search index=YOUR_INDEX Image="*\\cmd.exe"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Image|endswith: '\cmd.exe'
+    condition: selection
+@@ eql
+any where Image : "*\\cmd.exe"
+@@ leql
+where(Image IENDS-WITH "\cmd.exe")
+@@ fql notes=assumed-definition gives=assumed-definition
+Image:~*'*\\cmd.exe'
+
+@@ class: value-with-quotes
+@@ kql
+Source
+| where Cmd contains "say \"hi\" it's"
+@@ spl
+search index=YOUR_INDEX Cmd="*say \"hi\" it's*"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Cmd|contains: 'say "hi" it''s'
+    condition: selection
+@@ eql
+any where Cmd : "*say \"hi\" it's*"
+
+@@ class: not-contains-missing-kept
+@@ kql
+Source
+| where Cmd !contains "mimi"
+@@ spl
+search index=YOUR_INDEX NOT Cmd="*mimi*"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter:
+        Cmd|contains: 'mimi'
+    condition: not filter
+@@ eql
+any where ?Cmd == null or not Cmd : "*mimi*"
+@@ leql
+where(NOT Cmd/ OR NOT (Cmd ICONTAINS "mimi"))
+@@ fql notes=assumed-definition gives=assumed-definition
+Cmd:null,Cmd:~*!'*mimi*'
+
+@@ class: not-contains-missing-dropped
+@@ kql target
+Source
+| where isnotempty(Cmd) and Cmd !contains "mimi"
+@@ spl
+search index=YOUR_INDEX Cmd!="*mimi*"
+@@ eql
+any where not Cmd : "*mimi*"
+@@ leql
+where(NOT (Cmd ICONTAINS "mimi"))
+@@ fql notes=assumed-definition gives=assumed-definition
+Cmd:~*!'*mimi*'
+
+@@ class: selection-and-not-filter
+@@ kql
+Source
+| where Image endswith "\\powershell.exe" and not(Cmd contains "-File" and User =~ "svc")
+@@ spl
+search index=YOUR_INDEX Image="*\\powershell.exe" NOT (Cmd="*-File*" User="svc")
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Image|endswith: '\powershell.exe'
+    filter:
+        Cmd|contains: '-File'
+        User: 'svc'
+    condition: selection and not filter
+@@ eql
+any where Image : "*\\powershell.exe" and (?Cmd == null or ?User == null or not (Cmd : "*-File*" and User : "svc"))
+
+@@ class: in-list-ignoring-case
+@@ kql
+Source
+| where User in~ ("admin", "root")
+@@ spl
+search index=YOUR_INDEX User IN ("admin", "root")
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User:
+            - 'admin'
+            - 'root'
+    condition: selection
+@@ eql
+any where User : ("admin", "root")
+@@ leql
+where(User IIN ["admin", "root"])
+@@ fql target
+(User:~*'admin',User:~*'root')
+
+@@ class: in-list-case-sensitive
+@@ kql
+Source
+| where User in ("admin", "root")
+@@ spl
+search index=YOUR_INDEX
+| where User IN ("admin", "root")
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased:
+            - 'admin'
+            - 'root'
+    condition: selection
+@@ eql
+any where User in ("admin", "root")
+@@ leql
+where(User IN ["admin", "root"])
+@@ fql
+User:['admin','root']
+
+@@ class: not-in-list-missing-kept
+@@ kql
+Source
+| where User !in~ ("admin", "root")
+@@ spl
+search index=YOUR_INDEX NOT User IN ("admin", "root")
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter:
+        User:
+            - 'admin'
+            - 'root'
+    condition: not filter
+@@ eql
+any where ?User == null or not User : ("admin", "root")
+@@ leql
+where(NOT User/ OR User NOT IIN ["admin", "root"])
+
+@@ class: is-missing
+@@ kql target
+Source
+| where isempty(Host)
+@@ kql source
+Source
+| where isnull(Host)
+@@ spl
+search index=YOUR_INDEX NOT Host=*
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Host: null
+    condition: selection
+@@ eql
+any where ?Host == null
+@@ leql
+where(NOT Host/)
+@@ fql
+Host:null
+
+@@ class: has-a-value
+@@ kql target
+Source
+| where isnotempty(Host)
+@@ kql source
+Source
+| where isnotnull(Host)
+@@ spl
+search index=YOUR_INDEX Host=*
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter:
+        Host: null
+    condition: not filter
+@@ eql
+any where ?Host != null
+@@ leql
+where(Host/)
+@@ fql
+Host:!null
+
+@@ class: missing-or-empty-text
+@@ kql
+Source
+| where isempty(Host)
+@@ spl
+search index=YOUR_INDEX NOT Host=* OR Host=""
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection_1:
+        Host: null
+    selection_2:
+        Host: ''
+    condition: selection_1 or selection_2
+@@ eql
+any where ?Host == null or Host == ""
+@@ leql
+where(NOT Host/ OR Host = "")
+
+@@ class: has-text
+@@ kql
+Source
+| where isnotempty(Host)
+@@ spl
+search index=YOUR_INDEX Host!=""
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    filter_1:
+        Host: null
+    filter_2:
+        Host: ''
+    condition: not filter_1 and not filter_2
+@@ eql
+any where Host != ""
+@@ leql
+where(Host != "")
+
+@@ class: greater-than
+@@ kql
+Source
+| where Count > 5
+@@ spl
+search index=YOUR_INDEX Count>5
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Count|gt: 5
+    condition: selection
+@@ eql
+any where Count > 5
+@@ leql
+where(Count > 5)
+@@ fql
+Count:>5
+
+@@ class: number-range
+@@ kql
+Source
+| where Port >= 1024 and Port <= 2048
+@@ kql source
+Source
+| where Port between (1024 .. 2048)
+@@ spl
+search index=YOUR_INDEX Port>=1024 Port<=2048
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Port|gte: 1024
+        Port|lte: 2048
+    condition: selection
+@@ eql
+any where Port >= 1024 and Port <= 2048
+@@ leql
+where(Port >= 1024 AND Port <= 2048)
+@@ fql
+Port:>=1024+Port:<=2048
+
+@@ class: address-in-network
+@@ kql
+Source
+| where ipv4_is_in_range(SrcIp, "10.0.0.0/8")
+@@ spl
+search index=YOUR_INDEX SrcIp="10.0.0.0/8"
+@@ sigma
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        SrcIp|cidr: '10.0.0.0/8'
+    condition: selection
+@@ eql
+any where cidrMatch(SrcIp, "10.0.0.0/8")
+
+@@ class: free-text-term
+@@ kql
+Source
+| where * has "mimikatz"
+@@ kql source
+Source
+| search "mimikatz"
+@@ spl
+search index=YOUR_INDEX mimikatz
+@@ sigma target notes=term-match
+title: Converted query
+logsource: {}
+detection:
+    keywords:
+        - 'mimikatz'
+    condition: keywords
+
+@@ class: free-text-phrase-and-field
+@@ kql
+Source
+| where * has "failed password" and User =~ "root"
+@@ spl
+search index=YOUR_INDEX "failed password" User="root"
+
+@@ class: time-window
+@@ kql notes=assumed-definition
+Source
+| where TimeGenerated >= ago(1d)
+@@ spl
+search index=YOUR_INDEX earliest=-1d
+
+@@ class: time-window-written-with-greater-than
+@@ kql source
+Source
+| where Timestamp > ago(1d)
+@@ spl target
+search index=YOUR_INDEX earliest=-1d
+
+@@ class: filter-in-a-time-window
+@@ kql notes=assumed-definition
+Source
+| where TimeGenerated >= ago(1d) and User =~ "admin"
+@@ spl
+search index=YOUR_INDEX earliest=-1d User="admin"
+@@ eql target from=kql notes=time-range
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > TimeGenerated >= ago(1d)
+@@ eql target from=spl notes=time-range
+any where User : "admin"
+// TIME RANGE (spl): set this time range on the search.
+// > earliest=-1d
+@@ sigma target from=kql notes=time-range
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: time-range
+      text: 'TimeGenerated >= ago(1d)'
+@@ sigma target from=spl notes=time-range
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+x-untranslated:
+    - language: spl
+      reason: time-range
+      text: 'earliest=-1d'
+@@ leql target notes=time-range
+where(User = NOCASE("admin"))
+
+@@ class: time-window-as-its-own-step
+@@ kql source
+Source
+| where Timestamp > ago(7d)
+| where User =~ "admin"
+@@ eql target notes=time-range
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(7d)
+@@ leql target notes=time-range
+where(User = NOCASE("admin"))
+
+@@ class: time-window-between-two-times
+@@ kql source
+Source
+| where Timestamp between (ago(7d) .. ago(1d)) and User =~ "admin"
+@@ eql target notes=time-range
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp between (ago(7d) .. ago(1d))
+
+@@ class: time-window-read-back-and-written-natively
+@@ eql source
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(7d)
+@@ kql target
+Source
+| where Timestamp > ago(7d)
+| where User =~ "admin"
+@@ spl target
+search index=YOUR_INDEX earliest=-7d
+| search User="admin"
+@@ sigma target notes=time-range
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: time-range
+      text: 'Timestamp > ago(7d)'
+
+
+@@ class: time-window-that-names-a-binding-stays-carried
+@@ eql source
+// let lookback = 7d
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(lookback)
+@@ kql target notes=time-range
+// let lookback = 7d
+Source
+| where User =~ "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp > ago(lookback)
+
+@@ class: time-window-the-target-cannot-write-stays-carried
+@@ eql source
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp >= startofday(ago(7d))
+@@ fql target notes=time-range
+User:~*'admin'
+
+@@ class: time-window-read-back-with-both-ends
+@@ eql source
+any where User : "admin"
+// TIME RANGE (kql): set this time range on the search.
+// > Timestamp between (ago(7d) .. ago(1d))
+@@ kql target
+Source
+| where Timestamp >= ago(7d) and Timestamp <= ago(1d)
+| where User =~ "admin"
+
+@@ class: data-source-carried-and-put-back
+@@ spl source
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=YOUR_INDEX FileName="a.exe"
+@@ eql source
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+any where FileName : "a.exe"
+@@ sigma source
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        FileName: 'a.exe'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: source
+      text: 'DeviceProcessEvents'
+@@ kql target
+DeviceProcessEvents
+| where FileName =~ "a.exe"
+
+@@ class: data-source-not-put-back-over-a-real-source
+@@ spl source
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=main FileName="a.exe"
+@@ kql target
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=main
+Source
+| where FileName =~ "a.exe"
+
+@@ class: two-filters
+@@ kql
+Source
+| where User =~ "admin"
+| where Count > 5
+@@ spl
+search index=YOUR_INDEX User="admin"
+| where Count > 5
+
+@@ class: later-text-filter
+@@ kql
+Source
+| where Count > 5
+| where User =~ "adm" or Cmd contains "mimi"
+@@ spl
+search index=YOUR_INDEX Count>5
+| search User="adm" OR Cmd="*mimi*"
+
+@@ class: mixed-case-rules-in-one-filter
+@@ kql
+Source
+| where User =~ "admin" and Cmd contains_cs "Mimi"
+@@ spl target
+search index=YOUR_INDEX User="admin"
+| where like(Cmd, "%Mimi%")
+
+@@ class: keep-columns
+@@ kql
+Source
+| project User, Count
+@@ spl
+search index=YOUR_INDEX
+| table User Count
+
+@@ class: drop-columns
+@@ kql
+Source
+| project-away Temp, Raw
+@@ spl
+search index=YOUR_INDEX
+| fields - Temp Raw
+
+@@ class: rename-column
+@@ kql
+Source
+| project-rename Account = User
+@@ spl
+search index=YOUR_INDEX
+| rename User AS Account
+
+@@ class: computed-column
+@@ kql
+Source
+| extend Name = tolower(User)
+@@ spl
+search index=YOUR_INDEX
+| eval Name=lower(User)
+
+@@ class: row-count
+@@ kql
+Source
+| count
+@@ spl
+search index=YOUR_INDEX
+| stats count AS Count
+
+@@ class: sort-then-first-rows
+@@ kql
+Source
+| sort by Count desc
+| take 10
+@@ spl
+search index=YOUR_INDEX
+| sort 0 -Count
+| head 10
+
+@@ class: top-rows
+@@ kql
+Source
+| top 10 by Count desc
+@@ spl
+search index=YOUR_INDEX
+| sort 10 -Count
+
+@@ class: count-by-key-with-a-value
+@@ kql
+Source
+| where isnotempty(User)
+| summarize count() by User
+@@ spl
+search index=YOUR_INDEX User!=""
+| stats count AS count_ BY User
+
+@@ class: count-by-key-missing-kept
+@@ kql source
+Source
+| summarize count() by User
+@@ spl target
+search index=YOUR_INDEX
+| fillnull value="" User
+| stats count AS count_ BY User
+
+@@ class: count-by-key-missing-dropped
+@@ spl source
+search index=YOUR_INDEX
+| stats count BY User
+@@ kql target
+Source
+| where isnotempty(User)
+| summarize count = count() by User
+
+@@ class: count-threshold
+@@ kql
+Source
+| where EventCode == 4625 and isnotempty(User)
+| summarize count() by User
+| where count_ > 5
+@@ spl
+search index=YOUR_INDEX EventCode=4625 User!=""
+| stats count AS count_ BY User
+| where count_ > 5
+
+@@ class: count-per-hour
+@@ kql notes=assumed-definition
+Source
+| summarize count() by bin(TimeGenerated, 1h)
+@@ spl
+search index=YOUR_INDEX
+| bin span=1h _time
+| stats count AS count_ BY _time
+@@ spl source
+search index=YOUR_INDEX
+| bin _time span=1h
+| stats count AS count_ BY _time
+@@ leql target notes=assumed-definition,column-name
+calculate(count) timeslice(1h)
+
+@@ class: count-per-hour-from-leql
+@@ leql source gives=assumed-definition
+calculate(count) timeslice(1h)
+@@ kql target
+Source
+| summarize count = count() by bin(TimeGenerated, 1h)
+@@ spl target
+search index=YOUR_INDEX
+| bin span=1h _time
+| stats count BY _time
+
+@@ class: count-per-hour-newest-first
+@@ kql notes=assumed-definition
+Source
+| summarize count() by bin(TimeGenerated, 1h)
+| sort by TimeGenerated desc
+@@ spl
+search index=YOUR_INDEX
+| bin span=1h _time
+| stats count AS count_ BY _time
+| sort 0 -_time
+
+@@ class: count-per-named-day
+@@ kql notes=assumed-definition
+Source
+| summarize count() by Day = bin(TimeGenerated, 1d)
+@@ kql source
+Source
+| extend Day = bin(TimeGenerated, 1d)
+| summarize count() by Day
+@@ spl
+search index=YOUR_INDEX
+| bin span=1d _time AS Day
+| stats count AS count_ BY Day
+
+@@ class: keep-the-time-column
+@@ kql notes=assumed-definition
+Source
+| project TimeGenerated, User
+@@ spl
+search index=YOUR_INDEX
+| table _time User
+
+@@ class: has-any-value-of-another-query
+@@ kql source
+let Bad = Source
+| where Kind == "bad"
+| project Name;
+Source
+| where User has_any (Bad)
+@@ spl target notes=result-limit,term-match
+search index=YOUR_INDEX [search index=YOUR_INDEX | where Kind = "bad" | eval User="*".Name."*" | table User]
+
+@@ class: distinct-count
+@@ kql notes=approximate-distinct
+Source
+| summarize dcount(User)
+@@ spl notes=approximate-distinct
+search index=YOUR_INDEX
+| stats dc(User) AS dcount_User
+
+@@ class: let-value-used-once
+@@ kql source
+let threshold = 5;
+Source
+| where Count > threshold
+@@ spl target
+search index=YOUR_INDEX Count>5
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Count|gt: 5
+    condition: selection
+@@ eql target
+any where Count > 5
+@@ leql target
+where(Count > 5)
+@@ fql target
+Count:>5
+
+@@ class: comment-before-the-query
+@@ kql
+// find admins
+Source
+| where User == "admin"
+@@ spl
+``` find admins```
+search index=YOUR_INDEX
+| where User = "admin"
+@@ eql
+// find admins
+any where User == "admin"
+@@ sigma
+# find admins
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased: 'admin'
+    condition: selection
+@@ leql target
+where(User = "admin")
+@@ fql target
+User:['admin']
+
+@@ class: comment-between-steps
+@@ kql
+Source
+| where User == "admin"
+// only busy accounts
+| where Count > 5
+@@ spl
+search index=YOUR_INDEX
+| where User = "admin"
+``` only busy accounts```
+| where Count > 5
+
+@@ class: data-source-kept
+@@ kql source
+DeviceProcessEvents
+| where User == "admin"
+@@ spl target from=kql
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=YOUR_INDEX
+| where User = "admin"
+@@ eql target from=kql
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+any where User == "admin"
+@@ leql target from=kql
+where(User = "admin")
+@@ fql target from=kql
+User:['admin']
+
+@@ class: data-source-kept-from-spl
+@@ spl source
+index=main sourcetype=WinEventLog User=admin
+@@ kql target from=spl
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=main sourcetype=WinEventLog
+Source
+| where User =~ "admin"
+@@ eql target from=spl
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=main sourcetype=WinEventLog
+any where User : "admin"
+
+@@ class: step-kept-in-place
+@@ spl source
+search index=YOUR_INDEX User="admin"
+| transaction host maxspan=5m
+| where eventcount > 3
+@@ kql target from=spl partial=no-equivalent:transaction
+// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
+Source
+| where User =~ "admin"
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
+// > transaction host maxspan=5m
+| where eventcount > 3
+
+@@ class: let-table-as-source
+@@ kql source
+let Hits = Source
+| where User == "admin";
+Hits
+| where Count > 5
+@@ spl target
+search index=YOUR_INDEX
+| where User = "admin"
+| where Count > 5
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased: 'admin'
+        Count|gt: 5
+    condition: selection
+@@ eql target
+any where User == "admin" and Count > 5
+@@ leql target
+where(User = "admin" AND Count > 5)
+@@ fql target
+User:['admin']+Count:>5
+
+@@ class: let-table-with-a-data-source
+@@ kql source
+let Hits = DeviceProcessEvents
+| where User == "admin";
+Hits
+| where Count > 5
+@@ spl target
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> DeviceProcessEvents```
+search index=YOUR_INDEX
+| where User = "admin"
+| where Count > 5
+@@ eql target
+// DATA SOURCE (kql): replace the placeholder with your data source.
+// > DeviceProcessEvents
+any where User == "admin" and Count > 5
+@@ fql target
+User:['admin']+Count:>5
+
+@@ class: same-comment-twice-one-inside-a-kept-step
+@@ spl source
+search index=YOUR_INDEX User="admin"
+```check```
+| transaction host ```check``` maxspan=5m
+@@ kql target partial=no-equivalent:transaction
+// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
+Source
+| where User =~ "admin"
+// check
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
+// > transaction host ```check``` maxspan=5m
+
+@@ class: two-queries-in-one-text
+@@ kql source many
+Source
+| where User == "admin"
+
+Source
+| where Count > 5
+@@ spl target many
+search index=YOUR_INDEX
+| where User = "admin"
+
+search index=YOUR_INDEX Count>5
+@@ eql target many
+any where User == "admin"
+
+any where Count > 5
+
+@@ class: unfinished-text
+@@ kql draft
+Source
+| where User ==
+@@ spl draft
+search index=YOUR_INDEX
+| stats count BY
+@@ eql draft
+any where User == "adm
+@@ sigma draft
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'adm
+@@ leql draft
+where(User =
+@@ fql draft
+User:'adm
+
+@@ class: test-of-a-computed-column
+@@ kql source
+Source
+| extend Cmd = tolower(ProcessCommandLine)
+| where Cmd contains "-enc"
+@@ sigma target notes=result-shape
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        ProcessCommandLine|contains: '-enc'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: display
+      what: 'computed'
+      text: 'extend Cmd = tolower(ProcessCommandLine)'
+@@ eql target notes=result-shape
+any where ProcessCommandLine : "*-enc*"
+// DISPLAY ONLY (kql, computed): it only changes how results are shown.
+// > extend Cmd = tolower(ProcessCommandLine)
+@@ leql target notes=result-shape
+where(ProcessCommandLine ICONTAINS "-enc")
+
+@@ class: test-of-a-renamed-column
+@@ kql source
+Source
+| project Name = User, Host
+| where Name == "admin"
+@@ sigma target notes=result-shape
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User|cased: 'admin'
+    condition: selection
+x-untranslated:
+    - language: kql
+      reason: display
+      what: 'columns'
+      text: 'project Name = User, Host'
+@@ eql target notes=result-shape
+any where User == "admin"
+// DISPLAY ONLY (kql, columns): it only changes how results are shown.
+// > project Name = User, Host
+
+@@ class: lower-case-value-against-lower-case-text
+@@ kql source
+Source
+| where tolower(User) == "admin"
+@@ spl target
+search index=YOUR_INDEX User="admin"
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        User: 'admin'
+    condition: selection
+@@ eql target
+any where User : "admin"
+
+@@ class: lower-case-value-in-a-bound-list
+@@ kql source
+let names = dynamic(["cmd.exe", "powershell.exe"]);
+Source
+| where tolower(Name) in (names)
+@@ spl target
+search index=YOUR_INDEX Name IN ("cmd.exe", "powershell.exe")
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Name:
+            - 'cmd.exe'
+            - 'powershell.exe'
+    condition: selection
+@@ eql target
+any where Name : ("cmd.exe", "powershell.exe")
+@@ leql target
+where(Name IIN ["cmd.exe", "powershell.exe"])
+
+@@ class: text-of-a-value-contains
+@@ kql source
+Source
+| where tostring(Props) contains "mimi"
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Props|contains: 'mimi'
+    condition: selection
+@@ leql target
+where(Props ICONTAINS "mimi")
+@@ fql target notes=assumed-definition
+Props:~*'*mimi*'
+
+@@ class: text-of-a-value-equals-a-text
+@@ kql source
+Source
+| where tostring(Kind) == "user"
+@@ sigma target
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        Kind|cased: 'user'
+    condition: selection
+@@ leql target
+where(Kind = "user")

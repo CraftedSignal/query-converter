@@ -1,0 +1,1438 @@
+Sigma reader cases. Expected plans come from the Sigma rules and modifier
+specification, the plan model and the reader rules in lang/README.md.
+Temporal correlation (Sigma correlation specification, "temporal"): the rules
+may read different log sources. The first is the source of the plan, each
+further one is kept beside the query.
+Sigma specification version 1, "near": events of all the named searches
+within the timeframe, in any order.
+Sigma specification version 1, "Rule Collections": a document with
+"action: global" is merged into every document after it, and each of those is
+a rule. A match of any of them is a match of the collection.
+The "re" modifier with "s" (Sigma specification, appendix "Modifiers"): a
+regular expression that is only a count of any characters between the two
+anchors says how long the value is.
+
+@@ case: a rule with metadata, a data source and one equality
+title: Test
+logsource:
+    product: windows
+    category: process_creation
+detection:
+    selection:
+        EventID: 4688
+    condition: selection
+level: high
+@@ plan
+sigma
+block metadata sigma title "title: Test"
+block metadata sigma level "level: high"
+source named [] origin source sigma "logsource:\n    product: windows\n    category: process_creation"
+filter (eq $EventID 4688)
+
+@@ case: a plain string is compared ignoring case
+detection:
+    selection:
+        User: admin
+    condition: selection
+@@ plan
+sigma
+source none
+filter (eq~ $User "admin")
+
+@@ case: contains, startswith and endswith
+detection:
+    selection:
+        CommandLine|contains: mimikatz
+        Image|startswith: C:\Temp\
+        ParentImage|endswith: \cmd.exe
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (contains~ $CommandLine "mimikatz") (prefix~ $Image "C:\\Temp\\") (suffix~ $ParentImage "\\cmd.exe"))
+
+@@ case: a list of values is any of them
+detection:
+    selection:
+        User:
+            - admin
+            - root
+    condition: selection
+@@ plan
+sigma
+source none
+filter (in~ $User ["admin" "root"])
+
+@@ case: a list with a modifier is an or of tests
+detection:
+    selection:
+        CommandLine|contains: [whoami, hostname]
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (contains~ $CommandLine "whoami") (contains~ $CommandLine "hostname"))
+
+@@ case: the all modifier asks for every value
+detection:
+    selection:
+        CommandLine|contains|all:
+            - ' -c '
+            - davclnt.dll
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (contains~ $CommandLine " -c ") (contains~ $CommandLine "davclnt.dll"))
+
+@@ case: all on a single value is that value
+detection:
+    selection:
+        CommandLine|contains|all: whoami
+    condition: selection
+@@ plan
+sigma
+source none
+filter (contains~ $CommandLine "whoami")
+
+@@ case: a list of maps is any of the maps
+detection:
+    selection:
+        - Image|endswith: \a.exe
+          User: x
+        - OriginalFileName: b.exe
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (and (suffix~ $Image "\\a.exe") (eq~ $User "x")) (eq~ $OriginalFileName "b.exe"))
+
+@@ case: keywords match anywhere in the event
+detection:
+    keywords:
+        - mimikatz
+        - sekurlsa
+    condition: keywords
+@@ plan
+sigma
+source none
+filter (or (contains~ $* "mimikatz") (contains~ $* "sekurlsa"))
+
+@@ case: keywords under the all modifier
+detection:
+    selection:
+        '|all':
+            - curl
+            - ' -o '
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (contains~ $* "curl") (contains~ $* " -o "))
+
+@@ case: a keyword with an inner wildcard
+detection:
+    keywords:
+        - 'cmd*/c'
+        - '*bitsadmin*'
+    condition: keywords
+@@ plan
+sigma
+source none
+filter (or (glob~ $* "*cmd*/c*") (contains~ $* "bitsadmin"))
+
+@@ case: leading and trailing wildcards
+detection:
+    selection:
+        a: '*foo'
+        b: 'foo*'
+        c: '*foo*'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (suffix~ $a "foo") (prefix~ $b "foo") (contains~ $c "foo"))
+
+@@ case: an inner wildcard is a glob
+detection:
+    selection:
+        a: 'foo*bar'
+        b|contains: 'x*y'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (glob~ $a "foo*bar") (glob~ $b "*x*y*"))
+
+@@ case: a question mark is exactly one character
+detection:
+    selection:
+        a: 'file?.exe'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (glob~ $a "file?.exe")
+
+@@ case: a lone wildcard means the field has a value
+detection:
+    selection:
+        a: '*'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (not (isnull $a))
+
+@@ case: escaped wildcards and backslashes are literal
+detection:
+    selection:
+        a: 'a\*b'
+        b: 'c\?'
+        c: 'd\\*'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (eq~ $a "a*b") (eq~ $b "c?") (prefix~ $c "d\\"))
+
+@@ case: a backslash before any other character is itself
+detection:
+    selection:
+        a: '\Windows\System32'
+        b: "C:\\Users\\\"x\""
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (eq~ $a "\\Windows\\System32") (eq~ $b "C:\\Users\\\"x\""))
+
+@@ case: null is a missing value
+detection:
+    selection:
+        CommandLine: null
+    filter:
+        User: ~
+    condition: selection and not filter
+@@ plan
+sigma
+source none
+filter (and (isnull $CommandLine) (not (isnull $User)))
+
+@@ case: the empty string
+detection:
+    selection:
+        ParentImage: ''
+    condition: selection
+@@ plan
+sigma
+source none
+filter (eq~ $ParentImage "")
+
+@@ case: numbers and booleans
+detection:
+    selection:
+        EventID: 4625
+        Ratio: 1.5
+        Signed: false
+        Code: '10'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (eq $EventID 4625) (eq $Ratio 1.5) (eq $Signed false) (eq~ $Code "10"))
+
+@@ case: a list of numbers
+detection:
+    selection:
+        EventID:
+            - 4624
+            - 4625
+    condition: selection
+@@ plan
+sigma
+source none
+filter (in $EventID [4624 4625])
+
+@@ case: null inside a list
+detection:
+    selection:
+        a:
+            - null
+            - x
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (isnull $a) (eq~ $a "x"))
+
+@@ case: cased compares letter case
+detection:
+    selection:
+        a|cased: Admin
+        b|contains|cased: [X, Y]
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (eq $a "Admin") (or (contains $b "X") (contains $b "Y")))
+
+@@ case: a regular expression is case sensitive
+detection:
+    selection:
+        c-uri|re: '\?d=[0-9]{1,3}'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (regex $c-uri "\\?d=[0-9]{1,3}")
+
+@@ case: regular expression flag i
+detection:
+    selection:
+        a|re|i: 'get-\w+'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (regex~ $a "get-\\w+")
+
+@@ case: regular expression flags m and s are kept inside the pattern
+detection:
+    selection:
+        a|re|m: '^x'
+        b|re|s: 'a.b'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (regex $a "(?m)^x") (regex $b "(?s)a.b"))
+
+@@ case: cidr
+detection:
+    selection:
+        SourceIp|cidr:
+            - 10.0.0.0/8
+            - 192.168.1.1
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (cidr $SourceIp "10.0.0.0/8") (cidr $SourceIp "192.168.1.1/32"))
+
+@@ case: base64
+detection:
+    selection:
+        a|base64|contains: cmd
+    condition: selection
+@@ plan
+sigma
+source none
+filter (contains~ $a "Y21k")
+
+@@ case: base64offset gives three encodings
+detection:
+    selection:
+        a|base64offset|contains: cmd
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (contains~ $a "Y21k") (contains~ $a "NtZ") (contains~ $a "jbW"))
+
+@@ case: wide before base64offset
+detection:
+    selection:
+        a|wide|base64offset|contains: ab
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (contains~ $a "YQBiA") (contains~ $a "EAYg") (contains~ $a "hAGIA"))
+
+@@ case: utf16be before base64
+detection:
+    selection:
+        a|utf16be|base64: ab
+    condition: selection
+@@ plan
+sigma
+source none
+filter (eq~ $a "AGEAYg==")
+
+@@ case: an encoding without base64 needs a processing pipeline
+detection:
+    selection:
+        a|utf16le|contains: ab
+    condition: selection
+@@ plan
+sigma
+source none
+filter (opaque not-mapped sigma modifier:utf16le "a|utf16le|contains: ab")
+
+@@ case: windash expands the dash characters
+detection:
+    selection:
+        CommandLine|contains|windash: ' -f '
+    condition: selection
+@@ plan
+sigma
+source none
+filter (or (contains~ $CommandLine " -f ") (contains~ $CommandLine " /f ") (contains~ $CommandLine " –f ") (contains~ $CommandLine " —f ") (contains~ $CommandLine " ―f "))
+
+@@ case: exists
+detection:
+    selection:
+        a|exists: true
+        b|exists: false
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (not (isnull $a)) (isnull $b))
+
+@@ case: numeric comparisons
+detection:
+    selection:
+        a|gt: 1
+        b|gte: 2
+        c|lt: 3
+        d|lte: 4.5
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (gt $a 1) (ge $b 2) (lt $c 3) (le $d 4.5))
+
+@@ case: fieldref compares two fields
+detection:
+    selection:
+        a|fieldref: b
+        c|fieldref|startswith: d
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (eq~ $a $b) (prefix~ $c $d))
+
+@@ case: neq is a plain negation
+detection:
+    selection:
+        User|neq: root
+    condition: selection
+@@ plan
+sigma
+source none
+filter (not (eq~ $User "root"))
+
+@@ case: a placeholder is defined outside the rule
+detection:
+    selection:
+        Attributes|contains|expand: '%known%'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (opaque external sigma placeholder "Attributes|contains|expand: '%known%'")
+
+@@ case: percent signs without expand are literal
+detection:
+    selection:
+        a|contains: '%userprofile%'
+    condition: selection
+@@ plan
+sigma
+source none
+filter (contains~ $a "%userprofile%")
+
+@@ case: an unknown modifier is kept as text
+detection:
+    selection:
+        User|ne: root
+        a: 1
+    condition: selection
+@@ plan
+sigma
+source none
+filter (and (opaque unreadable sigma modifier:ne "User|ne: root") (eq $a 1))
+
+@@ case: a nested mapping as a value is kept as text
+detection:
+    selection:
+        a|contains:
+            displayName: Global
+    condition: selection
+@@ plan
+sigma
+source none
+filter (opaque unreadable sigma nested-value "a|contains:\n            displayName: Global")
+
+@@ case: not is plain negation
+detection:
+    selection:
+        a: x
+    filter:
+        b|contains: y
+    condition: selection and not filter
+@@ plan
+sigma
+source none
+filter (and (eq~ $a "x") (not (contains~ $b "y")))
+
+@@ case: not of a selection with several fields
+detection:
+    filter:
+        a: x
+        b: y
+    condition: not filter
+@@ plan
+sigma
+source none
+filter (or (not (eq~ $a "x")) (not (eq~ $b "y")))
+
+@@ case: one of a name pattern
+detection:
+    sel_a:
+        a: 1
+    sel_b:
+        b: 2
+    other:
+        c: 3
+    condition: 1 of sel_* and other
+@@ plan
+sigma
+source none
+filter (and (or (eq $a 1) (eq $b 2)) (eq $c 3))
+
+@@ case: all of a name pattern, negated
+detection:
+    f_a:
+        a: 1
+    f_b:
+        b: 2
+    condition: not all of f_*
+@@ plan
+sigma
+source none
+filter (or (not (eq $a 1)) (not (eq $b 2)))
+
+@@ case: one of them leaves out names that start with an underscore
+detection:
+    a:
+        a: 1
+    _helper:
+        h: 1
+    b:
+        b: 1
+    condition: (1 of them) or _helper
+@@ plan
+sigma
+source none
+filter (or (eq $a 1) (eq $b 1) (eq $h 1))
+
+@@ case: all of them
+detection:
+    a:
+        a: 1
+    b:
+        b: 1
+    condition: all of them
+@@ plan
+sigma
+source none
+filter (and (eq $a 1) (eq $b 1))
+
+@@ case: parentheses, precedence and letter case of operators
+detection:
+    a:
+        a: 1
+    b:
+        b: 1
+    c:
+        c: 1
+    condition: a OR b AND NOT (c or a)
+@@ plan
+sigma
+source none
+filter (or (eq $a 1) (and (eq $b 1) (not (eq $c 1)) (not (eq $a 1))))
+
+@@ case: a list of conditions is any of them
+detection:
+    a:
+        a: 1
+    b:
+        b: 1
+    condition:
+        - a
+        - b
+@@ plan
+sigma
+source none
+filter (or (eq $a 1) (eq $b 1))
+
+@@ case: a count of selections is any of the combinations
+detection:
+    s_a:
+        a: 1
+    s_b:
+        b: 1
+    s_c:
+        c: 1
+    condition: 2 of s_*
+@@ plan
+sigma
+source none
+filter (or (and (eq $a 1) (eq $b 1)) (and (eq $a 1) (eq $c 1)) (and (eq $b 1) (eq $c 1)))
+
+@@ case: a count with too many combinations is kept
+detection:
+    s1:
+        a: 1
+    s2:
+        a: 2
+    s3:
+        a: 3
+    s4:
+        a: 4
+    s5:
+        a: 5
+    s6:
+        a: 6
+    s7:
+        a: 7
+    condition: 3 of s*
+@@ plan
+sigma
+source none
+filter (opaque not-mapped sigma n-of "3 of s*")
+
+@@ case: an undefined selection is kept as text
+detection:
+    a:
+        a: 1
+    condition: a and missing
+@@ plan
+sigma
+source none
+filter (and (eq $a 1) (opaque unreadable sigma undefined-selection "missing"))
+
+@@ case: a selection the condition does not use is kept as text
+detection:
+    selection:
+        a: 1
+    unused:
+        b: 2
+    condition: selection
+@@ plan
+sigma
+block no-effect sigma unused-selection "unused:\n        b: 2"
+source none
+filter (eq $a 1)
+
+@@ case: fields are the output columns
+detection:
+    selection:
+        a: 1
+    condition: selection
+fields:
+    - Image
+    - CommandLine
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+project keep [Image, CommandLine]
+
+@@ case: a count over groups
+detection:
+    selection:
+        EventID: 4625
+    condition: selection | count() by User, Computer > 5
+@@ plan
+sigma
+source none
+filter (eq $EventID 4625)
+aggregate by [User, Computer] [count=count()]
+filter (gt $count 5)
+
+@@ case: a count of a field is a distinct count and the time frame is kept
+detection:
+    selection:
+        a: 1
+    timeframe: 10m
+    condition: selection | count(Host) by Ip >= 20
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [Ip, @time=bin($@time span(10m))] [count=dcount($Host)]
+filter (ge $count 20)
+
+@@ case: a sum without groups
+detection:
+    selection:
+        a: 1
+    condition: selection | sum(bytes) > 1000
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [] [sum=sum($bytes)]
+filter (gt $sum 1000)
+
+@@ case: a time frame without aggregation is kept
+detection:
+    x:
+        a: 1
+    condition: x
+    timeframe: 40m
+@@ plan
+sigma
+block metadata sigma timeframe "timeframe: 40m"
+source none
+filter (eq $a 1)
+@@ case: near is an unordered sequence
+detection:
+    a:
+        a: 1
+    b:
+        b: 1
+    c:
+        c: 1
+    timeframe: 1m
+    condition: a | near b and c
+@@ plan
+sigma
+source none
+sequence unordered within span(1m) [(eq $a 1)] [(eq $b 1)] [(eq $c 1)]
+
+@@ case: near with a negated search has no node
+detection:
+    a:
+        a: 1
+    b:
+        b: 1
+    condition: a | near not b
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque not-mapped sigma near "| near not b"
+opaque not-mapped sigma near "b:\n        b: 1"
+
+@@ case: an aggregation outside the syntax is kept
+detection:
+    s:
+        a: 1
+    condition: s | top(u)
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| top(u)"
+
+@@ case: group_by and where, which is not Sigma syntax, reads as it says
+detection:
+    s:
+        a: 1
+    timeframe: 1h
+    condition: s | group_by(u, c) | where count(distinct(ip)) > 1
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [u, c, @time=bin($@time span(1h))] [count=dcount($ip)]
+filter (gt $count 1)
+
+@@ case: two counts of one group_by are more than a Sigma rule can say
+detection:
+    s:
+        a: 1
+    condition: s | group_by(u) | where count(distinct(ip)) > 1 and count() > 5
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| group_by(u) | where count(distinct(ip)) > 1 and count() > 5"
+
+@@ case: a window written after the threshold
+detection:
+    s:
+        a: 1
+    condition: s | count(distinct ip) by u.arn > 1 over 1h
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [u.arn, @time=bin($@time span(1h))] [count=dcount($ip)]
+filter (gt $count 1)
+
+@@ case: count of distinct values written out
+detection:
+    s:
+        a: 1
+    condition: s | count(distinct ip) by u > 1
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+aggregate by [u] [count=dcount($ip)]
+filter (gt $count 1)
+
+@@ case: the time frame of an aggregation nobody read is kept beside it
+detection:
+    s:
+        a: 1
+    timeframe: 1h
+    condition: s | group_by(u) | where
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| group_by(u) | where"
+opaque unreadable sigma timeframe "timeframe: 1h"
+
+@@ case: an unread aggregation in a quoted condition
+detection:
+    s:
+        a: 1
+    condition: 's | count(1) >= 4 and t'   # why
+    t:
+        b: 2
+@@ plan
+sigma
+block comment sigma " why"
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| count(1) >= 4 and t"
+opaque unreadable sigma aggregation "t:\n        b: 2"
+
+@@ case: an unread aggregation in a block condition
+detection:
+    s:
+        a: 1
+    condition: |
+        s | group_by(u)
+        | where x
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma aggregation "| group_by(u)\n        | where x"
+
+@@ case: an ordered temporal correlation over one data source is a sequence
+title: A
+name: rule_a
+logsource:
+    product: windows
+detection:
+    s:
+        a: 1
+    condition: s
+---
+title: B
+name: rule_b
+logsource:
+    product: windows
+detection:
+    s:
+        b: 2
+    condition: s
+---
+title: C
+correlation:
+    type: temporal_ordered
+    rules:
+        - rule_a
+        - rule_b
+    group-by:
+        - Host
+    timespan: 10s
+@@ plan
+sigma
+block metadata sigma title "title: A"
+block metadata sigma name "name: rule_a"
+block metadata sigma title "title: B"
+block metadata sigma name "name: rule_b"
+block metadata sigma title "title: C"
+source named [] origin source sigma "logsource:\n    product: windows"
+sequence by [Host] within span(10s) [(eq $a 1)] [(eq $b 2)]
+
+@@ case: an event count correlation counts in time buckets
+name: base
+detection:
+    s:
+        a: 1
+    condition: s
+---
+title: many
+correlation:
+    type: event_count
+    rules: [base]
+    group-by: [ip]
+    timespan: 5m
+    condition:
+        gte: 5
+@@ plan
+sigma
+block metadata sigma name "name: base"
+block metadata sigma title "title: many"
+source none
+filter (eq $a 1)
+aggregate by [ip, @time=bin($@time span(5m))] [count=count()]
+filter (ge $count 5)
+
+@@ case: a further rule in the file is a further query
+detection:
+    s:
+        a: 1
+    condition: s
+---
+title: second
+detection:
+    s:
+        b: 1
+    condition: s
+@@ plan
+sigma
+block not-mapped sigma statement "title: second\ndetection:\n    s:\n        b: 1\n    condition: s"
+source none
+filter (eq $a 1)
+
+@@ case: a correlation written inside a rule
+detection:
+    s:
+        a: 1
+    condition: s
+correlation:
+    type: temporal
+    timespan: 5m
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque not-mapped sigma correlation "correlation:\n    type: temporal\n    timespan: 5m"
+
+@@ case: comments
+# head one
+# head two
+title: x # trailing
+detection:
+    # inside
+    s:
+        a: '#not a comment'
+    condition: s
+@@ plan
+sigma
+block comment sigma " head one"
+block comment sigma " head two"
+block metadata sigma title "title: x"
+block comment sigma " trailing"
+block comment sigma " inside"
+source none
+filter (eq~ $a "#not a comment")
+
+@@ case: the header of a partial translation is dropped
+# PARTIAL TRANSLATION: 1 part is not translated (join). Each is kept under x-untranslated.
+detection:
+    s:
+        a: 1
+    condition: s
+x-untranslated:
+    - language: kql
+      reason: not-mapped
+      what: join
+      text: join kind=inner (T) on a
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque not-mapped kql join carrier "join kind=inner (T) on a"
+
+@@ case: carried source and metadata are blocks beside a placeholder source
+logsource: {}
+detection:
+    s:
+        a: 1
+    condition: s
+x-untranslated:
+    - language: kql
+      reason: source
+      text: SecurityEvent
+    - language: spl
+      reason: metadata
+      what: title
+      text: a title
+    - language: spl
+      reason: no-equivalent
+      what: transaction
+      text: |-
+          transaction host
+          maxspan=5m
+@@ plan
+sigma
+block source kql carrier "SecurityEvent"
+block metadata spl title carrier "a title"
+source none
+filter (eq $a 1)
+opaque no-equivalent spl transaction carrier "transaction host\nmaxspan=5m"
+
+@@ case: an entry of the carried list that cannot be read
+detection:
+    s:
+        a: 1
+    condition: s
+x-untranslated:
+    - language: kql
+      text: take 5
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque unreadable sigma x-untranslated "x-untranslated:\n    - language: kql\n      text: take 5"
+
+@@ case: a carrier written as a comment is a step after the data source
+logsource: {}
+detection:
+    s:
+        a: 1
+    condition: s
+# NOT TRANSLATED (spl, not-mapped, rex): no translation rule for this step yet.
+# > rex field=a "(?<x>.)"
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+opaque not-mapped spl rex carrier "rex field=a \"(?<x>.)\""
+
+@@ case: a key written twice makes the selection unreadable
+detection:
+    s:
+        a|contains: x
+        a|contains: y
+    other:
+        b: 1
+    condition: s and other
+@@ plan
+sigma
+source none
+filter (and (opaque unreadable sigma duplicate-key "s:\n        a|contains: x\n        a|contains: y") (eq $b 1))
+
+@@ case: document markers
+---
+title: x
+detection:
+    s:
+        a: 1
+    condition: s
+...
+@@ plan
+sigma
+block metadata sigma title "title: x"
+source none
+filter (eq $a 1)
+
+@@ case: a metadata block keeps its lines as written
+description: |
+    one # not a comment
+
+    two
+tags:
+    - attack.execution
+# between
+level: low
+detection:
+    s:
+        a: 1
+    condition: s
+@@ plan
+sigma
+block metadata sigma description "description: |\n    one # not a comment\n\n    two"
+block metadata sigma tags "tags:\n    - attack.execution"
+block comment sigma " between"
+block metadata sigma level "level: low"
+source none
+filter (eq $a 1)
+
+@@ case: text that is not YAML is a draft
+detection:
+    s:
+        a: 'open
+@@ plan
+sigma
+draft
+source none
+opaque unreadable sigma "detection:\n    s:\n        a: 'open"
+
+@@ case: no condition is a draft
+title: x
+detection:
+    s:
+        a: 1
+@@ plan
+sigma
+draft
+source none
+opaque unreadable sigma "title: x\ndetection:\n    s:\n        a: 1"
+
+@@ case: a condition that ends with an operator is a draft
+detection:
+    s:
+        a: 1
+    condition: s and
+@@ plan
+sigma
+draft
+source none
+opaque unreadable sigma "detection:\n    s:\n        a: 1\n    condition: s and"
+
+@@ case: a condition that is wrong in the middle
+title: x
+detection:
+    s:
+        a: 1
+    condition: s s
+@@ plan
+sigma
+block metadata sigma title "title: x"
+source none
+opaque unreadable sigma condition "detection:\n    s:\n        a: 1\n    condition: s s"
+
+@@ case: text that is no rule at all
+alert tcp any any -> any any
+@@ plan
+sigma
+draft
+source none
+opaque unreadable sigma "alert tcp any any -> any any"
+
+@@ case: too many dash spellings are a character class
+detection:
+    s:
+        a|contains|windash: 'a-b-c-d-e'
+    condition: s
+@@ plan
+sigma
+source none
+filter (regex~ $a "a[-/–—―]b[-/–—―]c[-/–—―]d[-/–—―]e")
+
+@@ case: an unordered temporal correlation written before its rules
+title: C
+correlation:
+    type: temporal
+    rules: [r1, r2]
+    timespan: 1m
+---
+name: r1
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: r2
+detection:
+    s:
+        b: 2
+    condition: s
+@@ plan
+sigma
+block metadata sigma title "title: C"
+block metadata sigma name "name: r1"
+block metadata sigma name "name: r2"
+source none
+sequence unordered within span(1m) [(eq $a 1)] [(eq $b 2)]
+@@ case: correlated rules over different data sources are one sequence
+name: r1
+logsource:
+    product: windows
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: r2
+logsource:
+    product: linux
+detection:
+    s:
+        b: 2
+    condition: s
+---
+correlation:
+    type: temporal
+    rules: [r1, r2]
+    timespan: 1m
+@@ plan
+sigma
+block metadata sigma name "name: r1"
+block metadata sigma name "name: r2"
+block source sigma "logsource:\n    product: linux"
+source named [] origin source sigma "logsource:\n    product: windows"
+sequence unordered within span(1m) [(eq $a 1)] [(eq $b 2)]
+
+
+@@ case: a rule written in flow style
+{title: x, detection: {s: {a: [1, 2]}, condition: s}}
+@@ plan
+sigma
+block metadata sigma title "title: x"
+source none
+filter (in $a [1 2])
+
+@@ case: a value count correlation counts the distinct values
+name: base
+detection:
+    s:
+        a: 1
+    condition: s
+---
+correlation:
+    type: value_count
+    rules: base
+    timespan: 1h
+    condition:
+        field: User
+        gt: 3
+        lt: 100
+@@ plan
+sigma
+block metadata sigma name "name: base"
+source none
+filter (eq $a 1)
+aggregate by [@time=bin($@time span(1h))] [count=dcount($User)]
+filter (and (gt $count 3) (lt $count 100))
+
+@@ case: the title the writer adds says nothing
+title: Converted query
+logsource: {}
+detection:
+    selection:
+        a: 1
+    condition: selection
+@@ plan
+sigma
+source none
+filter (eq $a 1)
+
+@@ case: the any modifier is the default
+detection:
+    selection:
+        DestinationPort|any:
+            - 80
+            - 443
+    condition: selection
+@@ plan
+sigma
+source none
+filter (in $DestinationPort [80 443])
+
+@@ case: a further document that cannot be read on its own stays a document
+detection:
+    s:
+        a: 1
+    condition: s
+---
+title: notes
+text: hello
+@@ plan
+sigma
+block not-mapped sigma document "title: notes\ntext: hello"
+source none
+filter (eq $a 1)
+
+@@ case: the fields of a correlated rule are kept beside the correlation
+name: base
+detection:
+    s:
+        a: 1
+    condition: s
+fields:
+    - a
+---
+title: many
+correlation:
+    type: event_count
+    rules: [base]
+    group-by: [ip]
+    timespan: 5m
+    condition:
+        gte: 5
+@@ plan
+sigma
+block metadata sigma name "name: base"
+block metadata sigma fields "fields:\n    - a"
+block metadata sigma title "title: many"
+source none
+filter (eq $a 1)
+aggregate by [ip, @time=bin($@time span(5m))] [count=count()]
+filter (ge $count 5)
+
+@@ case: field aliases give each step its own join field
+name: rule_1
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: rule_2
+detection:
+    s:
+        b: 2
+    condition: s
+---
+title: T
+correlation:
+    type: temporal
+    rules: [rule_1, rule_2]
+    aliases:
+        join_1:
+            rule_1: destination.ip
+            rule_2: source.ip
+    group-by: [user, join_1]
+    timespan: 10s
+@@ plan
+sigma
+block metadata sigma title "title: T"
+source none
+sequence unordered by [user] within span(10s) [(eq $a 1) by [destination.ip]] [(eq $b 2) by [source.ip]]
+
+@@ case: an alias that misses a rule keeps the correlation as text
+name: rule_1
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: rule_2
+detection:
+    s:
+        b: 2
+    condition: s
+---
+correlation:
+    type: temporal
+    rules: [rule_1, rule_2]
+    aliases:
+        join_1:
+            rule_1: ip
+    group-by: [join_1]
+    timespan: 10s
+@@ plan
+sigma
+block metadata sigma name "name: rule_1"
+block not-mapped sigma document "name: rule_2\ndetection:\n    s:\n        b: 2\n    condition: s"
+source none
+filter (eq $a 1)
+opaque not-mapped sigma correlation "correlation:\n    type: temporal\n    rules: [rule_1, rule_2]\n    aliases:\n        join_1:\n            rule_1: ip\n    group-by: [join_1]\n    timespan: 10s"
+@@ case: a global rule collection is any of its rules
+action: global
+title: A
+detection:
+    condition: 1 of s*
+---
+logsource:
+    service: sysmon
+detection:
+    s1:
+        EventID: 1
+---
+logsource:
+    service: security
+detection:
+    s2:
+        EventID: 4688
+@@ plan
+sigma
+block metadata sigma title "title: A"
+block source sigma "logsource:\n    service: security"
+source named [] origin source sigma "logsource:\n    service: sysmon"
+filter (or (eq $EventID 1) (eq $EventID 4688))
+
+@@ case: the searches of the global document belong to every rule
+action: global
+detection:
+    s:
+        a: 1
+    condition: s and x
+---
+detection:
+    x:
+        b: 2
+---
+detection:
+    x:
+        c: 3
+@@ plan
+sigma
+source none
+filter (or (and (eq $a 1) (eq $b 2)) (and (eq $a 1) (eq $c 3)))
+
+@@ case: an empty search is named as what it is
+detection:
+    selection:
+        # nothing is written here
+    condition: selection
+@@ plan
+sigma
+block comment sigma " nothing is written here"
+source none
+filter (opaque unreadable sigma empty-selection "selection:")
+
+@@ case: a regular expression file of Hayabusa is outside the rule
+detection:
+    s:
+        Image:
+            regexes: ./regex/lolbas.txt
+    condition: s
+@@ plan
+sigma
+source none
+filter (opaque external sigma regex-file "Image:\n            regexes: ./regex/lolbas.txt")
+
+@@ case: the placeholder log sources of a correlation say nothing
+name: rule_1
+logsource: {}
+detection:
+    s:
+        a: 1
+    condition: s
+---
+name: rule_2
+logsource: {}
+detection:
+    s:
+        b: 2
+    condition: s
+---
+correlation:
+    type: temporal_ordered
+    rules: [rule_1, rule_2]
+    timespan: 1m
+@@ plan
+sigma
+source none
+sequence within span(1m) [(eq $a 1)] [(eq $b 2)]
+
+@@ case: a regular expression that only counts characters is a length test
+detection:
+    s:
+        a|re|s: '^.{500}.+$'
+        b|re|s: '^.{0,4}$'
+        c|re|s: '^.{32}$'
+        d|re|s: '^.{24,}$'
+        e|re|s: '^(?:.{0,49})$'
+    condition: s
+@@ plan
+sigma
+source none
+filter (and (gt len($a) 500) (le len($b) 4) (eq len($c) 32) (ge len($d) 24) (lt len($e) 50))
+
+@@ case: without the s flag the dot stops at a line break, so it is no length
+detection:
+    s:
+        a|re: '^.{501,}$'
+    condition: s
+@@ plan
+sigma
+source none
+filter (regex $a "^.{501,}$")

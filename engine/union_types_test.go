@@ -34,14 +34,14 @@ func TestUnionMixedLiteralColumnsRequireExplicitSchemaMapping(t *testing.T) {
 		{"spl", "kql", `search index=left | eval original=1,a=original | union [search index=right | eval original="x",a=original]`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
+			r := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
 			if r.Status != "unsupported" || r.Output != "" || !r.Reportable || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "unsupported-semantics" || !strings.Contains(r.Diagnostics[0].Message, "UNION") || !strings.Contains(r.Diagnostics[0].Message, "type") || !strings.Contains(r.Diagnostics[0].Message, "schema") {
 				t.Fatalf("forced UNION column splitting was silently emitted: %+v", r)
 			}
 			if complete, d := CheckCompleteness(fixture.source, fixture.query); !complete {
 				t.Fatalf("valid mixed-type source became incomplete: %+v", d)
 			}
-			if native := Convert(Request{Source: fixture.source, Target: fixture.source, Query: fixture.query}); native.Status != "success" || native.Output != fixture.query || native.Reportable {
+			if native := convertProven(Request{Source: fixture.source, Target: fixture.source, Query: fixture.query}); native.Status != "success" || native.Output != fixture.query || native.Reportable {
 				t.Fatalf("native UNION preservation changed: %+v", native)
 			}
 		})
@@ -65,7 +65,7 @@ func TestUnionLiteralTypeMismatchChangesAuthoredSchemaAndRows(t *testing.T) {
 			t.Fatal("the independent row fixture failed to expose merged vs typed column identities")
 		}
 		assertPlanRows(t, got, fixture.wantFlat)
-		r := Convert(Request{Source: "kql", Target: "spl", Query: fixture.query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: fixture.query})
 		if r.Output != "" || r.Status != "unsupported" {
 			t.Fatalf("the emitted target cannot have the authored KQL columns %+v: %+v", fixture.wantKQL, r)
 		}
@@ -85,7 +85,7 @@ func TestUnionNumericTransformationRetainsAuthoredTypeWitness(t *testing.T) {
 	if reflect.DeepEqual(gotFlat, wantKQL) {
 		t.Fatal("the independently authored typed columns were lost in the row fixture")
 	}
-	if r := Convert(Request{Source: "kql", Target: "spl", Query: query}); r.Status != "unsupported" || r.Output != "" || !strings.Contains(r.Diagnostics[0].Message, "UNION") {
+	if r := convertProven(Request{Source: "kql", Target: "spl", Query: query}); r.Status != "unsupported" || r.Output != "" || !strings.Contains(r.Diagnostics[0].Message, "UNION") {
 		t.Fatalf("numeric transformation erased the witnessed type and changed %+v: %+v", wantKQL, r)
 	}
 }
@@ -102,13 +102,13 @@ func TestUnionCompatibleLiteralTypesRetainBranchesBagsAndMappings(t *testing.T) 
 		{"kql", "spl", `Left | extend a=1 | project-away a | union (Right | extend a="x" | sort by record_id asc | take 1)`, `search index=YOUR_INDEX_1 | eval a=1 | fields - a | append [ search index=YOUR_INDEX_2 | eval a="x" | sort 0 -record_id | reverse | head 1 ]`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
+			r := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
 			if r.Status != "warning" || r.Output != fixture.want || r.Reportable {
 				t.Fatalf("compatible or unknown types acquired a fabricated mismatch: %+v; want %q", r, fixture.want)
 			}
 		})
 	}
 	q := `union (Same | extend a=1),(Same | extend a=1)`
-	r := Convert(Request{Source: "kql", Target: "spl", Query: q})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: q})
 	assertPlanRows(t, runPlanOracle(t, parseWithTimeout("spl", r.Output), map[string][]planRow{"YOUR_INDEX": {{}}}), []planRow{{"a": float64(1)}, {"a": float64(1)}})
 }

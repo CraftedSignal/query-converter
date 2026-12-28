@@ -3,7 +3,9 @@ package converter
 import (
 	"context"
 	"io"
+	"regexp"
 	"strings"
+	"time"
 
 	eql "github.com/craftedsignal/eql-parser"
 	fql "github.com/craftedsignal/fql-parser"
@@ -58,4 +60,58 @@ func parseSource(ctx context.Context, language, query string) parsedSource {
 		return sourceFromSigma(sigma.AnalyzeQueryContext(ctx, query))
 	}
 	return result(true, []string{"unknown language"}, nil, "")
+}
+
+var documentBreak = regexp.MustCompile(`(?m)^---[ \t]*$`)
+
+// syntaxErrors runs the pinned parser of a language over a text and returns
+// the errors it reports. Unlike parseSource it does not ask whether the query
+// fits the first tier: a query whose conditions the parser cannot publish as
+// one expression is still valid text. resource is set when the parser ran out
+// of its budget or its time.
+func syntaxErrors(language, text string) (errs []string, resource bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(limits.ParseTimeoutMs)*time.Millisecond)
+	defer cancel()
+	switch language {
+	case "eql":
+		errs = eql.AnalyzeQueryContext(ctx, text).Errors
+	case "fql":
+		errs = fql.AnalyzeQuery(text).Errors
+	case "kql":
+		errs = kql.AnalyzeQueryContext(ctx, text).Errors
+	case "spl":
+		errs = spl.AnalyzeQueryContext(ctx, text).Errors
+	case "leql":
+		errs = leql.AnalyzeQueryContext(ctx, text).Errors
+	case "sigma":
+		// A file may hold several documents: detection rules, which the
+		// parser reads, and correlation rules, which its rule API leaves
+		// out. For those only the YAML and the envelope are checked.
+		for _, doc := range documentBreak.Split(text, -1) {
+			if strings.TrimSpace(doc) == "" {
+				continue
+			}
+			var node yaml.Node
+			if err := yaml.Unmarshal([]byte(doc), &node); err != nil || len(node.Content) != 1 || node.Content[0].Kind != yaml.MappingNode {
+				errs = append(errs, "invalid YAML document")
+				continue
+			}
+			correlation := false
+			root := node.Content[0]
+			for i := 0; i+1 < len(root.Content); i += 2 {
+				if root.Content[i].Value == "correlation" {
+					correlation = true
+					if root.Content[i+1].Kind != yaml.MappingNode {
+						errs = append(errs, "correlation is not a mapping")
+					}
+				}
+			}
+			if !correlation {
+				errs = append(errs, sigma.AnalyzeQueryContext(ctx, doc).Errors...)
+			}
+		}
+	default:
+		return []string{"unknown language"}, false
+	}
+	return errs, ctx.Err() != nil || result(false, errs, nil, "").resource
 }

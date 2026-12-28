@@ -21,7 +21,7 @@ func TestSortNullPoliciesMatchAuthoredOutputs(t *testing.T) {
 		{"spl", "kql", `search index=a | table x y | eval __qc_sort_null_1=if(isnull(x),1,0) | sort 0 -__qc_sort_null_1,+x,-y | fields - __qc_sort_null_1`, `Source | project x, y | sort by x asc, y desc`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Status != "warning" || r.Output != f.want {
 				t.Fatalf("sort null policy: %+v; want %q", r, f.want)
 			}
@@ -33,7 +33,7 @@ func TestSortNullHelpersRequireKnownInputSchema(t *testing.T) {
 	// An unmentioned input field can collide with any invented helper name.
 	// Uniform null order can use reverse without modifying event fields;
 	// mixed policies need a known schema before allocating rank helpers.
-	r := Convert(Request{Source: "kql", Target: "spl", Query: `T | sort by x asc,y desc`})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: `T | sort by x asc,y desc`})
 	if r.Output != "" || r.Status != "unsupported" {
 		t.Fatalf("unknown input fields could be overwritten by helpers: %+v", r)
 	}
@@ -45,7 +45,7 @@ func TestSortNullHelpersRequireKnownInputSchema(t *testing.T) {
 		`search index=a | table x y | eval rank=if(isnull(z),1,0) | sort 0 -rank,+z,-y | fields - rank`,
 		`search index=a | table x y | sort 0 +z,-y`,
 	} {
-		if r := Convert(Request{Source: "spl", Target: "kql", Query: query}); r.Output != "" {
+		if r := convertProven(Request{Source: "spl", Target: "kql", Query: query}); r.Output != "" {
 			t.Fatalf("unsafe or partial null-rank envelope was erased: %q: %+v", query, r)
 		}
 	}
@@ -53,7 +53,7 @@ func TestSortNullHelpersRequireKnownInputSchema(t *testing.T) {
 	// physical helper envelope as its logical schema would miss this column
 	// and erase an authored overwrite/drop during sort normalization.
 	query := strings.ReplaceAll(groupedCountSPL, "host", "__qc_sort_null_1") + ` | eval __qc_sort_null_1=if(isnull(n),1,0) | sort 0 -__qc_sort_null_1,+n | fields - __qc_sort_null_1`
-	if r := Convert(Request{Source: "spl", Target: "kql", Query: query}); r.Output != "" {
+	if r := convertProven(Request{Source: "spl", Target: "kql", Query: query}); r.Output != "" {
 		t.Fatalf("restored aggregate key was overwritten and then hidden: %+v", r)
 	}
 }

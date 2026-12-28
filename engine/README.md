@@ -1,275 +1,307 @@
 # Conversion engine
 
-This module uses the real CraftedSignal parsers pinned by `go.mod` and `go.sum`.
-Parser versions come from compiled Go dependency metadata, so module updates also
-update native and WASM report provenance. Missing metadata is `unknown`; an
-unversioned local replacement is `(devel)` without its filesystem path. Parser
-source is neither modified nor vendored.
+The engine translates a detection query between Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic Falcon FQL and InsightIDR LEQL. Every query gets a result. What the target language cannot say is kept as text, with a reason.
 
-Cross-language conversion supports typed scalar equality and inequality, ordered
-comparisons, decimal/exponent numbers, field references, AND/OR, independent NOT,
-and supported membership lists. Membership becomes an explicit OR of equality
-predicates. Strings retain their value and case policy; supported substring,
-prefix, suffix and glob patterns use explicit target matching syntax. Arbitrary
-regex dialects are refused; the converter recognizes its own small anchored
-literal/glob regex grammar. Quoted numbers and Booleans remain strings. Native
-Booleans are supported except in LEQL comparisons.
+- Module: `github.com/craftedsignal/query-converter/engine`, root package `converter`.
+- Go version: 1.27.5 (`go.mod`).
+- The six CraftedSignal parsers are pinned dependencies in `go.mod` and `go.sum`. Their source is neither modified nor vendored here.
+- License: the repository's `LICENSE` file is the GNU Affero General Public License, version 3.
 
-Every cross-language result carries a schema warning. Comparisons require matching
-scalar types and logical field mappings. The KQL/SPL/Sigma filter policies below
-preserve known scalar null behavior; other backend profiles still require
-present/non-null verification. Case rules, numeric range/precision, field naming
-and endpoint capabilities need deployment-specific verification. Exact numeric equality checks use normalized coefficient/exponent keys without
-expanding powers of ten. SPL receives bounded exact plain-decimal spelling;
-its opaque digit-word tokens are never guessed to be scientific numbers.
-Preserving numeric text and reparsing it is not proof
-of backend arithmetic precision. These tests do not execute SIEMs.
+The packages are public on purpose (nothing lives under `internal/`), so that another Go program can import them.
 
-| Dialect | Cross-language envelope and stages |
+## Pipeline
+
+```
+source text → reader → plan → writer → carriers → self-check → read-back comparison → grade
+```
+
+1. **Reader** (`lang/<language>`, `Read`) turns the source into a plan (`plan.Query`) in which every part of the text is owned by a node. A part that is not understood becomes a `plan.Opaque` node with its exact text and a reason. The EQL and FQL readers use the pinned parsers' syntax trees, the Sigma reader reads the YAML document, and the KQL, SPL and LEQL readers are the converter's own.
+2. **Writer** (`lang/<language>`, `Write`) turns the plan into the target language. It never fails: what it cannot say comes back in `plan.Result.Carried`.
+3. **Carriers** (`carry`) put the carried parts into the text: `//` lines in KQL and EQL, a triple-backtick comment in SPL, `x-untranslated` entries in Sigma. LEQL and FQL have no comment syntax, so `carry.Beside` returns the parts as a separate text. A partial result starts with a `PARTIAL TRANSLATION` header in the languages that have comments.
+4. **Self-check.** Every part kept as text must be carried or written back; the target's own reader must read the output completely; every carried part that belongs in the text must be there; writing what was read back must give the same text. `Convert` also asks the pinned parser of the target language to accept the output. A failed check gives no translated text: the whole query is carried (reason `not-mapped`, what `self-check`) and `SelfCheck` names the check.
+5. **Read-back comparison** (`translate/agree.go`). The plan read back from the output must be the same query as the source plan without its carried parts. The comment on `compare` lists what counts as the same without a note; every other allowed difference needs the note that declares it. A result that differs gets the note `not-confirmed`.
+6. **Grade.**
+
+| Grade | Asserts |
 | --- | --- |
-| Elastic EQL | Event filter; a named category maps explicitly to logical field `event.category`. The target profile is modern Elasticsearch EQL: no field-to-field comparison, sort or filter pipe. Legacy source pipes can be represented in other targets; parser acceptance does not certify modern service support. Sequences/correlation and opaque/computed value expressions remain unimplemented. |
-| Kusto KQL | Plain sources, branch UNION, ordered WHERE, TAKE/LIMIT, SORT/ORDER BY, PROJECT/project-away, typed EXTEND and project-rename, count and numeric aggregates. Literal scalar bindings and complete linear tabular `let` invocation graphs preserve lexical identity and evaluation order. Supported explicit inner/leftouter joins retain row multiplicity and duplicate key columns. Unowned branch bindings, unmodeled options and native functions are refused. |
-| Splunk SPL | Finite initial index scopes support grouped AND/OR/NOT, equality/inequality, membership and source-local predicates. Source selection scans each canonical physical index once; explicit UNION retains duplicate rows. SEARCH/WHERE retain their matching context and stage order. Typed EVAL, RENAME, numeric STATS, HEAD, SORT, TABLE and supported UNION/APPEND/JOIN branches translate to KQL. Opaque scalar/search expressions and unmodeled command/options are refused. |
-| Falcon FQL, classic | Numeric/Boolean comparisons and documented singleton bracketed exact strings. Scalar text matching, tokenization, wildcards, multivalue brackets, free-text searches and pipes depend on endpoint semantics and are refused across languages. |
-| InsightIDR LEQL | Strict WHERE filters and explicit SELECT keys/aliases. WHERE reads input keys before selection; pure field copies and closed projections can be lowered after proving their dependencies. LIMIT remains native-only because this adapter has no explicit source sort. FROM, loose matching, calculations and other result clauses are unimplemented. |
-| Sigma | One detection document with typed comparisons, field references, case-aware string patterns and explicit null tests. Timeframes, correlation, processing modifiers and collection/global-filter envelopes are refused. |
+| `exact` | Nothing that affects the result is carried, and there is no note. A result that read back as another query is never `exact`. |
+| `notes` | Nothing that affects the result is carried; each assumption is named by a note. |
+| `partial` | At least one part is carried for a reason that loses meaning. |
+| `unread` | The source could not be read at all and is carried whole. |
 
-LEQL dotted input keys can address nested values, including quoted SELECT keys.
-They need an explicit field mapping before being translated as flat target
-columns. Quoting alone does not prove that mapping.
+The grade is a statement about query text. Nothing here executes a SIEM. Some results cannot be compared (no output text, or a filter of which only some conditions are written); `Agreement` is then empty.
 
-KQL rejects repeated `let` declarations in the same scope. The pinned parser can
-accept this syntax, so the cross-language and report-completeness gates also
-check native lexer statement boundaries and reject duplicate root declarations.
-This does not treat nested local bindings as root duplicates or select a
-fictional "latest" value for an invalid source query.
-Closed projections and explicitly removed columns also constrain later KQL
-reads. A provably absent input is a source error; an unknown external schema is
-not treated as proof that a field is missing.
+### Note codes
 
-Only consecutive filter stages are combined in ordered pipelines. LEQL SELECT
-can absorb pure copies/projections only after proving each filter's original
-input-key dependency; filters never move across a limit or sort.
-Cross-language row limits that can select between rows require an explicit prior sort:
-implicit ordering differs between systems. Mapped sort keys must define the same
-total order, including unique tiebreakers where needed; accepted limits carry a
-specific warning about this deployment assumption. LEQL limits have no explicit
-sort in this adapter and therefore remain native-only. SPL's terminal `d`/`desc` reverses each authored sort direction. Its default/nonzero SORT truncation becomes a separate
-explicit row limit. KQL's default sort direction is descending. Native/default
-and explicit FIRST/LAST null placement is retained per key. SPL places missing
-keys last; a uniform nulls-first order uses opposite sort directions followed by
-`reverse`, preserving every event field. Mixed nullable-key policies use temporary
-numeric ranks only after a projection/aggregation proves the entire input schema,
-so helper columns cannot overwrite unmentioned event fields. A prior proof that
-a key is non-null makes its null placement immaterial. Cross-language
-sort/projection adds a warning to verify matching scalar types, target coercion,
-collation, nonfinite numeric values and output fields.
-Targets without the corresponding pipeline feature are refused.
-Zero-row limits preserve an empty rowset without an ordering assumption; later
-aggregates still run on that empty input. They add no row-selection warning.
-An ordered stage walk also proves nonselecting positive cuts: a prior zero limit
-stays empty through row-preserving stages, and a global aggregate has at most one
-row. A cut retaining every possible input row adds no ordering requirement or
-selection warning. UNION and joins discard this simple bound until a combined
-cardinality proof is available; an earlier selecting cut still needs its sort.
-SPL TABLE projection additionally requires the deployment's `truncate_report=0`
-profile (the documented default); configured report truncation is an external
-execution policy, not represented by the query text.
+From `plan/result.go`. The page and the server do not enumerate them, so a new code needs no change there.
 
-Explicit EQL/Sigma null tests and KQL/SPL `isnull`/`isnotnull` can translate to
-supported null-test syntax. KQL scalar equality/inequality, SPL WHERE, SPL SEARCH
-and Sigma event matches retain separate null truth policies. The compiler tracks
-true and false conditions through AND/OR/NOT, and emits explicit null guards
-where the target differs. For example KQL `x != 1` becomes SPL
-`(isnull(x) OR x != 1)`, while SPL WHERE `NOT(x=1)` becomes KQL
-`(not(isnull(x)) and not(x == 1))`. A bounded Boolean decision proof verifies the
-reparsed target's acceptance function including nulls. EQL/FQL/LEQL backend null
-profiles are not fully established by these checks. Scalar null-literal
-comparisons remain unimplemented; equality to null is not interchangeable with
-`isnull`. Presence remains distinct from non-nullness.
+| Code | Meaning |
+| --- | --- |
+| `missing-values` | Rows in which a field is missing may be kept or dropped differently. |
+| `term-match` | A whole-term test was written as a substring test, or the reverse. |
+| `case-sensitivity` | The target cannot match the source's letter-case rule here. |
+| `regex-dialect` | The target dialect may read the regular expression differently. |
+| `row-order` | Which rows a step keeps depends on an order that the query does not fix or that the result does not keep. |
+| `result-limit` | The target caps this step. |
+| `approximate-distinct` | The distinct count is an estimate in one language and exact in the other. |
+| `assignment-order` | Values assigned in one step may see each other differently. |
+| `time-format` | A time format or time zone rule differs. |
+| `assumed-definition` | A well-known macro or function was read by its published definition. |
+| `function-nuance` | A function differs in a named detail. |
+| `missing-condition` | Only some conditions of a filter are translated; the whole step is carried beside them. |
+| `not-query-text` | Text around the query that is not in the query language was kept as a comment. |
+| `not-checked` | The result is larger than the syntax checker's limit. |
+| `time-range` | A test on the event time is kept beside the query: set it as the search's time range. |
+| `repaired-input` | The reader corrected a character that cannot be meant, such as typographic quotes. |
+| `event-text` | A value is read from the event text (`_raw`): replace it with the column that holds that text. |
+| `column-name` | The target cannot name an aggregation result as the source does. |
+| `flat-lists` | The target has no list inside a list; an inner list is joined in. |
+| `result-shape` | Columns or order set at the end of the source are not set; the step is carried as display. |
+| `stored-json` | A JSON member is written as the stored event field of that name. |
+| `group-count` | The result lists group keys together with their row counts. |
+| `group-limit` | The target lists no more than a fixed number of groups. |
+| `list-order` | The same rows are listed in another order. |
+| `not-confirmed` | The result did not compare as the same query when read back. |
+| `sequence-matching` | An event sequence is matched the target's own way, with its own result rows. |
 
-SPL WHERE numeric `IN` and `in(...)` predicates retain signed numeric members
-inside grouped Boolean expressions, including negation, field comparisons and
-null tests. Each predicate must belong to its complete original filter stage;
-multiple WHERE stages and UNION branches keep their separate input scopes.
-Mixed-type members and unmodeled membership arguments remain capability gaps.
+`Convert` adds `invalid-source` when the completeness check finds that the source's own names contradict each other.
 
-SPL intrinsic `index` reads use the original canonical physical source name,
-materialized per source before its dependent stages. Sequential overwrites,
-removed fields, branch multiplicity and leading-zero identities remain distinct.
-An index name does not prove intrinsic `sourcetype` or an implicit search context.
-KQL string columns cannot represent a missing string separately from `""`.
-For supported adjacent UNION filters, the compiler distributes the filter after
-each complete input pipeline and specializes proved missing/non-null values using
-SPL's true/false/unknown rules. Affected string cells can remain observable when
-those filters prove every input missing that field empty and the surviving values
-nonnull strings. Otherwise a closed projection must remove them before another
-observable read. SPL grouping's null-key rejection can supply the same input
-filter proof while the aggregate remains after the combined inputs.
-Unobserved overwritten or dropped values
-need no substitution. Exposed nullable strings require an explicit schema profile;
-`isempty` is never substituted for source `isnull`.
-Known literal/computed scalar types survive branch witnesses. A missing or unknown
-branch cannot authorize an incompatible KQL predicate or string-to-numeric
-aggregate coercion. Native valid SPL remains valid even when that target policy
-has not been represented.
+### Carried reasons
 
-SPL SEARCH treats only `*` as a wildcard; `?` is literal. SEARCH membership items
-retain that wildcard/case policy individually. CIDR operands denote network
-membership and are refused until an explicit target mapping is available. SEARCH
-wildcard/backslash forms and backslash-bearing SPL LIKE patterns are refused;
-ordinary LIKE `%`/`_` patterns are supported. These SEARCH rules do not apply to
-SPL WHERE literal comparisons. EQL pattern lists retain each string pattern and
-apply NOT to the complete OR group. Dynamic field-valued substring patterns are
-refused rather than treated as literal field names.
+| Reason | Meaning | Makes the result partial |
+| --- | --- | --- |
+| `no-equivalent` | The target language cannot say this. | yes |
+| `not-mapped` | No rule is written for this yet. Work to do. | yes |
+| `unreadable` | The reader could not parse this part. Work to do. | yes |
+| `external` | It needs a definition that is not in the query. | yes |
+| `metadata` | Rule metadata. | no |
+| `comment` | A comment of the source. | no |
+| `source` | The data-source selector; the target gets a placeholder. | no |
+| `display` | A step that only changes presentation. | no |
+| `no-effect` | A step that changes nothing by its usual definition. | no |
+| `time-range` | A time test for a target that takes the time range beside the query. | no |
 
-SEARCH coverage checks the original public lexer tokens and complete owned
-LHS/RHS atoms against the lowered Boolean scope, including reconstructed branch
-pipelines. Time bounds or other source policies omitted by native extraction
-cannot disappear from a result; they require explicit semantic lowering. Quoted
-payloads retain their text, and proved inline comments act as lexical whitespace.
+## Go API
 
-The pinned KQL public model distinguishes parser-derived same-field OR operand
-lists by empty `RHS.Source`; authored list operands retain their source spelling.
-Tests check valid derived regex lists and refusal of invalid authored scalar regex
-lists. Recheck this provenance guarantee when updating that parser dependency.
+Use `converter.Convert` for a request as the page makes it: it applies the input limits, the completeness check and the same-language rule, and runs the pinned parser of the target language on the output. Use `translate.Translate` for the bare translation.
 
-Field names use native target quoting where the pinned public typed models allow
-verification. Opaque EQL quoted-field predicates, computed operands and unsupported
-identifier forms are refused. Control characters require native string/matching
-syntax and are refused across languages. LEQL strings use a delimiter absent from
-the value; ambiguous escapes are refused. FQL exact string output uses the
-[documented singleton bracket syntax](https://developer.crowdstrike.com/api-reference/falcon-query-language/).
-Supported FQL properties/operators still vary by API collection.
+The examples below are functions of one program that imports:
 
-SPL output is a standalone query beginning `search index=YOUR_INDEX`; replace the
-explicit placeholder with the matching index. KQL output uses table `Source` and
-Sigma output has an empty `logsource`. Warnings name the source scope and explain
-the actual target mapping. Source names are never invented as target indexes.
-Later SPL index SEARCH stages are refused rather than moved ahead of a limit.
+```go
+import (
+	"fmt"
 
-Physical sources use their dialect's dataset identity. KQL bracket-quoted table
-names preserve literal dots, spaces, dashes, Unicode and numeric spelling,
-including physical roots inside supported LET invocations. Complete native
-source tokens and decoded names must agree; database/cluster qualification and
-computed source functions still require a richer source model. Source-name rules
-follow [Kusto entity names](https://learn.microsoft.com/en-us/kusto/query/schema-entities/entity-names).
-SPL `index=001` retains the physical name `001`; `alpha` and `ALPHA` reuse one
-mapping. Repeated aliases in an index OR select a dataset once, while explicit
-UNION occurrences retain their duplicate rows.
+	converter "github.com/craftedsignal/query-converter/engine"
+	"github.com/craftedsignal/query-converter/engine/carry"
+	"github.com/craftedsignal/query-converter/engine/plan"
+	"github.com/craftedsignal/query-converter/engine/translate"
+)
+```
 
-Multi-source conversion is available between KQL and SPL. Leading/infix unions
-and branch-local streaming filters and computations retain independent pipeline
-ownership. Repeated sources retain bag semantics and reuse one physical mapping.
-SPL initial SEARCH is specialized once per named physical index, preserving its
-OR-before-AND precedence and each source's residual event predicate. Intersections
-and bounded NOT/inequality need no positive-only restriction. Overlapping OR arms
-never duplicate a source event. A contradictory source scope becomes an owned
-empty input before the common pipeline, so a later global count still returns
-zero. An outside-all-named-indices proof must be strictly false: unbounded negative
-scopes and index patterns require a source-universe mapping. Common sort/limit
-stages remain after the source union, and original atoms are validated before
-any source branch can be eliminated.
-Native SPL UNION avoids APPEND's caps for distributable streaming branches.
-Nonstreaming APPEND/JOIN inputs require a proven result bound within the native
-50,000-row cap. Joins additionally require explicit supported kind, known input
-schemas and unambiguous collision handling; SPL uses `max=0` to preserve multiple
-right-side matches. KQL duplicate right key columns are copied explicitly, while
-SPL merged keys become an explicit KQL drop. Unknown caps, options, collisions or
-join policies are refused. Other target dialects cannot encode these tabular
-plans through the current adapters.
-For Sigma/EQL/FQL/LEQL targets, pure filter/UNION plans lower into a native source-discriminator predicate with an explicit existing field placeholder and a distinct value placeholder for each physical source. This is a deployment contract: every mapped event needs that non-null scalar string field, disjoint source identities, identical complete input/output field schemas and presence, and matching null/empty-string conventions. The lowering does not add fields or implement KQL heterogeneous outer-union default filling/type suffixes. Existing per-leaf native target restrictions still apply. A shared bounded acceptance proof permits repeated-source branches only when their matches are disjoint, preserving bag multiplicity. Non-filter tabular stages are never discarded. Expanded literal/field bytes are checked against the native target budget before building repeated output.
-
-KQL outer UNION creates separate type-suffixed columns when branches supply
-different types under one name, whereas SPL combines those values. Proven
-incompatible scalar output types, including KQL long versus real, require an
-explicit type/schema mapping before cross-language output can be emitted.
-
-Computed expressions use a typed AST rather than pasted source syntax. Numeric
-operators and supported scalar functions retain stage binding order; KQL
-simultaneous assignments are ordered safely before sequential SPL EVAL. Cyclic
-assignments retain their shared input snapshot through a complete classic SPL
-`json_array` / `json_extract` region, restoring the original holder field
-last without introducing a temporary event column. This lowering requires proved
-non-null scalar strings or exact integers within ±(2^53−1), including numeric
-intermediates, and a deployment supporting both JSON functions. Previously emitted object/exact-key regions remain recognized. Complete owned
-regions recover simultaneous KQL assignments across supported linear, union and
-join plans; unrelated JSON expressions retain their explicit capability boundary.
-String
-overloads, classic SPL Boolean result restrictions and function signatures are
-validated separately from parser acceptance. Numeric sum/average carry explicit
-empty/all-null policies. Runtime numeric ranges, floating-point precision and
-SPL rounding behavior still require a matching execution profile.
-SPL may write one destination repeatedly in the same EVAL; every sequential write
-is retained as a separate KQL EXTEND. Duplicate simultaneous KQL destinations
-remain invalid.
-KQL WHERE predicates use their native stage identities, including literal Boolean
-predicates. An unmodeled scalar predicate remains an explicit capability failure;
-it cannot disappear after a limit or aggregate, even in a dead Boolean arm.
-
-Tabular `let` lowering follows complete parser-owned invocation bodies, lexical
-declaration/environment IDs and input/output scope edges. Each reached occurrence
-is lowered independently; a binding is never implicitly materialized or memoized.
-Unused declarations do not add datasets. Unowned branch invocations, unresolved
-scalar calculations and explicit materialization remain further implementation
-work. Structured property/index access is retained separately from flat quoted
-column names and requires an explicit structured schema mapping across languages.
-
-A parser's incomplete or best-effort projection is never translated. Emitted
-output must fit the target's native budget, reparse completely, and recover the
-same typed predicates and ordered stages, including its selector envelope.
-Same-language requests instead preserve the exact source once the source parser
-and conservative completeness gate confirm it, including native constructs that
-cross-language conversion cannot represent.
-
-## Native and WASM APIs
-
-Import `github.com/craftedsignal/query-converter/engine` as package `converter`.
+### `converter.Convert`
 
 ```go
 response := converter.Convert(converter.Request{
-    ID: 1, Source: "kql", Target: "spl",
-    Query: `SecurityEvent | where EventID >= 4625 | sort by record_id asc | take 7`,
+	ID: 1, Source: "spl", Target: "kql",
+	Query: "index=windows EventCode=4625 | transaction host maxspan=5m",
 })
-// response.Output == "search index=YOUR_INDEX | where EventID >= 4625 | sort 0 -record_id | reverse | head 7"
-
-complete, diagnostics := converter.CheckCompleteness("kql", query)
-inputLimit := converter.SourceByteLimit("kql") // 131072 bytes
+fmt.Println(response.Status, response.Fidelity, response.Tier, response.Reportable)
+fmt.Println(response.Output)
+for _, part := range response.Carried {
+	fmt.Printf("%s lossy=%t %q\n", part.Reason, part.Lossy, part.Text)
+}
+for _, d := range response.Diagnostics {
+	fmt.Println(d.Severity, d.Code)
+}
 ```
 
-`CheckCompleteness(source, query) (bool, []Diagnostic)` is the collector's shared
-gate. It requires a known language, bounded nonempty UTF-8 input, conservative
-finished-source checks and an authoritative parser result without errors or an
-incomplete marker. Source-complete unsupported constructs, such as a valid KQL
-SUMMARIZE, remain reportable. Unknown completeness and skipped Sigma file
-envelopes remain local. Completeness does not establish backend validity or
-conversion support.
+```
+partial partial 2 true
+// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=windows
+Source
+| where EventCode == 4625
+// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
+// > transaction host maxspan=5m
+source lossy=false "index=windows"
+no-equivalent lossy=true "transaction host maxspan=5m"
+warning partial-translation
+warning data-source-mapping
+```
 
-`ConvertJSON(string) string` accepts `id`, `source`, `target`, `query` and returns
-`id`, `status`, `output`, `diagnostics`, `reportable`, `versions`. Invalid requests,
-unknown fields, trailing JSON and invalid Unicode are rejected. The WASM entrypoint
-exports `globalThis.convertQuery` and sets `globalThis.queryConverterReady = true`.
-It performs no network, filesystem, persistence or logging I/O.
+`Response` fields:
 
-Only complete, bounded `unsupported` results or target-validation errors can be
-reportable. Empty, successful/warning, unknown/incomplete and resource failures
-are ineligible. A parser failure is conservatively incomplete.
+| Field | Content |
+| --- | --- |
+| `ID` | The request's `ID`. |
+| `Status` | `empty`, `success`, `warning`, `partial` (also for `unread`), `incomplete` (the source is still being typed) or `error`. |
+| `Output` | The translated text. |
+| `Diagnostics` | `Severity`, `Code`, `Message`, and `Line` and `Column` where known. Notes are repeated here as warnings. |
+| `Reportable` | Whether the report collector may receive this source. |
+| `Versions` | Parser versions from the compiled Go dependency metadata. Missing metadata is `unknown`; an unversioned local replacement is `(devel)`. |
+| `Fidelity` | `exact`, `notes`, `partial` or `unread`. |
+| `Notes` | `Code`, `Message`, and `Start` and `End` as byte offsets into the source. |
+| `Carried` | `Language`, `Text`, `Reason`, `What`, `Lossy`, `Why`, `Start`, `End` (source byte offsets) and `Place` (byte range in `Output`, nil when the part is not in it). |
+| `Beside` | For LEQL and FQL targets: the carried parts as one text. |
+| `Tier` | 2 for the total translation, 1 where the proven subset answered. |
 
-## Bounds and verification
+A request with the same source and target language returns the source unchanged with grade `exact`, or `notes` when the source is invalid. A source that the pinned parser calls invalid is otherwise still translated: it carries the parser's complaint as a note and a warning (`invalid-source`), is never `exact` and is never reportable.
 
-`limits.json` is shared with the frontend and embedded by Go. KQL, SPL, FQL and
-LEQL input/output budgets are 128 KiB UTF-8; EQL and Sigma have 1 MiB. The global
-`MaxSourceBytes` is 1 MiB. Raw JSON may occupy 6 MiB + 64 KiB to accommodate escaped
-source text. Upstream token, depth, work and output budgets stay enabled; there
-are no extra converter depth/leaf limits. Large literals can exhaust native work
-budgets before reaching their byte cap.
+### `converter.ConvertWith`
 
-Each source/target parse gets its own five-second context. FQL exposes synchronous
-input/depth limits instead of a context API. The hosting worker enforces a separate
-15-second conversion deadline and 60-second initialization deadline. Cooperative
-parser cancellation alone is not hard preemption.
+`ConvertWith` returns the response and the `translate.Outcome` behind it (nil when the response is not made from one).
 
-From the app root:
+| `Engines` value | Which engine answers |
+| --- | --- |
+| `converter.Total` | The total translation, with the completeness check beside it. This is `Convert`. |
+| `converter.ProvenFirst` | The proven subset first, the total translation for what it refuses. |
+| `converter.TotalOnly` | The total translation without the completeness check; a partial result is never reportable. |
+
+```go
+request := converter.Request{ID: 2, Source: "kql", Target: "spl",
+	Query: "SecurityEvent | where EventID == 4625"}
+for _, choice := range []converter.Engines{converter.Total, converter.ProvenFirst, converter.TotalOnly} {
+	response, outcome := converter.ConvertWith(request, choice)
+	fmt.Println(response.Tier, response.Status, response.Fidelity, outcome != nil)
+}
+```
+
+```
+2 success exact true
+1 warning exact false
+2 success exact true
+```
+
+The **proven subset** is a narrower engine that refuses what it cannot prove, and it never returns a partial translation. It is kept to measure one engine against the other. Its refusals and rules do not describe what `Convert` does.
+
+### `converter.CheckCompleteness`
+
+The report collector's gate. It requires a known language, bounded nonempty UTF-8 input, conservative finished-source checks and a source-parser result without errors, an incomplete marker or a known contradiction. It does not say that the query can be translated.
+
+```go
+for _, query := range []string{"SecurityEvent | where EventID == 4625", "SecurityEvent | where"} {
+	complete, diagnostics := converter.CheckCompleteness("kql", query)
+	fmt.Println(complete, len(diagnostics))
+	for _, d := range diagnostics {
+		fmt.Println(d.Code, d.Message)
+	}
+}
+fmt.Println(converter.SourceByteLimit("kql"))
+```
+
+```
+true 0
+false 1
+incomplete-source Source appears unfinished; close quotes/groups and complete the final expression.
+131072
+```
+
+### `translate.Translate`
+
+`translate.Translate(source, target, query, accepts)` returns a `translate.Outcome`. `accepts` is a `translate.Check`, an independent syntax check of the target language; nil skips it. A check returns `translate.ErrUnchecked` (wrapped) when it cannot judge a text, which adds the note `not-checked`. A text that holds several queries gives one translated query each.
+
+| `Outcome` field | Content |
+| --- | --- |
+| `Draft` | The source is still being typed. Nothing else is set. |
+| `Text` | The translation, with carriers where the language has comments. |
+| `Fidelity` | `translate.Exact`, `translate.Notes`, `translate.Partial` or `translate.Unread`. |
+| `Notes` | `[]plan.Note`: `Code`, `Message`, `Span`. |
+| `Carried` | `[]plan.Carried`: `Lang`, `Text`, `Reason`, `What`, `Span`. |
+| `Steps`, `Native` | Steps of the source that affect results, and how many are written natively. |
+| `SelfCheck` | `""`, or the name of the failed check. `translate.Explain` turns it into a sentence. |
+| `Places` | `Places[i]` is the span in `Text` of the carrier of `Carried[i]`, empty when it is not in the text. |
+| `Agreement`, `Difference` | `translate.Same`, `translate.Differs` or `""` (not compared); the first line that differs. |
+
+```go
+out := translate.Translate(plan.SPL, plan.KQL, "index=windows EventCode=4625 | stats count by host", nil)
+fmt.Println(out.Fidelity, out.Agreement, out.Steps, out.Native)
+fmt.Println(out.Text)
+fmt.Printf("notes=%d carried=%d places=%v selfcheck=%q difference=%q\n",
+	len(out.Notes), len(out.Carried), out.Places, out.SelfCheck, out.Difference)
+```
+
+```
+exact same 2 2
+// DATA SOURCE (spl): replace the placeholder with your data source.
+// > index=windows
+Source
+| where EventCode == 4625
+| where isnotempty(host)
+| summarize count = count() by host
+notes=0 carried=1 places=[{0 87}] selfcheck="" difference=""
+```
+
+### `translate.Read`, `translate.Write`, `translate.Agree`, `carry.Beside`, `carry.Explain`
+
+- `translate.Read(lang, text)` returns the `*plan.Query`. A language without a reader, or a reader that fails, gives one opaque step.
+- `translate.Write(lang, query)` returns a `plan.Result` (`Text`, `Carried`, `Notes`). `Text` has no partial-translation header, and no self-check or comparison runs.
+- `translate.Agree(source, query, target, text, declared...)` compares a text written elsewhere with a query, under the note codes in `declared`. It returns `""` when either side is unfinished, holds several queries or has a part its reader does not read.
+- `carry.Beside(target, carried)` returns the carried parts as one text for LEQL and FQL, and `""` for the other targets.
+- `carry.Explain(target, reason)` returns the sentence for a reason, or `""`.
+- `translate.Languages()` returns the languages that have a reader and a writer.
+
+```go
+query := translate.Read(plan.KQL, "SecurityEvent | where EventID == 4625 | summarize count() by Computer")
+result := translate.Write(plan.FQL, query)
+fmt.Println(result.Text)
+fmt.Println(carry.Beside(plan.FQL, result.Carried))
+fmt.Println(carry.Explain(plan.FQL, plan.NoEquivalent))
+
+agreement, difference := translate.Agree(plan.SPL, "index=main a=1", plan.KQL, "Source\n| where a == 2")
+fmt.Println(agreement)
+fmt.Println(difference)
+fmt.Println(translate.Languages())
+```
+
+```
+EventID:4625
+DATA SOURCE (kql): replace the placeholder with your data source.
+> SecurityEvent
+NOT TRANSLATED (kql, no-equivalent, aggregate): FQL has no equivalent for this step.
+> summarize count() by Computer
+FQL has no equivalent for this step.
+differs
+source: filter (eq $a 1)
+result: filter (eq $a 2)
+[eql fql kql leql sigma spl]
+```
+
+## Adding or changing a translation
+
+Each language has one package, `lang/<language>`, with `Read(text) *plan.Query` and `Write(*plan.Query) plan.Result`. The table in `translate/languages.go` lists them. [lang/README.md](lang/README.md) holds the rules for readers and writers; `plan/plan.go` is the model and `emit` has shared writer helpers.
+
+- Write the expected result before the code, from the vendor's documentation and independently of what the code prints. Do not change an expectation to match the output. Parse or round-trip success alone is not semantic proof.
+- A reader keeps what it does not fully understand as an `Opaque` node. A writer carries what its language cannot say. Neither drops or guesses.
+- A writer that writes something that differs from the source must add the note for that difference. The comparison allows a difference only when its note is present.
+- The self-check and the read-back comparison are gates: a change must not add self-check failures or read-back differences.
+- Measure with the coverage tool.
+
+### Coverage
+
+`cmd/coverage` converts every query of the corpora into the other languages. It reports, per pair, the grades, statuses, native steps, carried parts by reason and kind, note codes, read-back differences, self-check failures, and the share of KQL↔SPL conversions with a lossy part against its 2% bar.
+
+```sh
+GOWORK=off go run ./cmd/coverage -corpus kql=queries.jsonl -differences differences.txt
+```
+
+Without `-corpus` it reads the `*.jsonl` files (`lang` and `query` per line) in `-corpora`, by default `../docs/superpowers/evidence/corpora`, which git ignores. `-corpus LANG=FILE` accepts a JSON array or one object per line with the text under `query` or `rule`, gzip when the name ends in `.gz`. Other flags: `-source`, `-target`, `-sample`, `-one-target`, `-engine convert|both|total`, `-read-proven`, `-out`, `-results`, `-workers`. `make coverage` in the repository root writes `coverage.json`.
+
+Exit code 1 means a conversion panicked, timed out, failed in the engine or did not pass its self-check. Exit code 2 means it could not measure. A read-back difference or a `not-mapped` part does not change the exit code; read the report.
+
+## WASM bridge
+
+`ConvertJSON(string) string` takes a JSON object with `id`, `source`, `target` and `query` and returns the `Response` as JSON. Unknown fields, trailing JSON, invalid Unicode and oversized input give `status` `error` with the code `invalid-request`. It performs no network, filesystem, persistence or logging I/O. `cmd/wasm` exports it as `globalThis.convertQuery` and sets `globalThis.queryConverterReady = true`.
+
+## Limits
+
+`limits.json` is shared with the frontend and embedded by Go. KQL, SPL, FQL and LEQL source budgets are 128 KiB of UTF-8; EQL and Sigma have 1 MiB (`MaxSourceBytes`). The raw JSON request may occupy 6 MiB + 64 KiB to hold escaped source text. `diagnosticMessageBytes` (1024) is the byte limit of a report diagnostic message: the server enforces it and the page cuts a longer note message on a character boundary and marks the cut. The pinned parsers keep their token, depth and work budgets.
+
+Each call into a pinned parser for the completeness check, the output syntax check or the proven subset gets a five-second context. The FQL parser has input and depth limits instead of a context. The total translation's readers and writers take no context. The hosting worker enforces a 15-second conversion deadline and a 60-second initialization deadline.
+
+## Verification
+
+From the repository root:
 
 ```sh
 cd engine
@@ -281,22 +313,6 @@ cd ..
 node engine/wasm-smoke.cjs
 ```
 
-`GOWORK=off` keeps this public module independent of the surrounding workspace.
-The build script emits ignored `public/engine.wasm` and `public/wasm_exec.js`, with
-the runtime copied from the compiling Go toolchain and the locked Binaryen
-optimizer installed by `npm ci`. Tests include independent
-concrete outputs, all 36 language pairs over an authored finite equality truth
-function, 672 rich operator truth assignments, ordered pipeline expectations,
-null/presence distinctions, literal/quoting cases, refusal boundaries, native
-resource gates and the actual WASM bridge. The frontend owns compression,
-content hashing and lazy delivery.
+`GOWORK=off` keeps this module independent of the surrounding workspace. The build script writes the ignored files `public/engine.wasm` and `public/wasm_exec.js`, with the runtime copied from the compiling Go toolchain and the locked Binaryen optimizer installed by `npm ci`.
 
-`scripts/run-semantic-corpus.py` freezes an immutable source snapshot, compiles
-one native test executable, and supports sharded/resumable generated cases with
-source, executable and oracle digests. The default complete corpus has
-1,376,256 cases in 21 finite families, while normal `go test` runs 1,512 cases.
-Use `--wasm public/engine.wasm` for bounded checks against the actual artifact.
-Reports count translations, unchanged native requests, expected refusals and
-failures separately. They do not execute SIEM backends or certify complete
-vendor-language coverage. The branch/assignment/aggregate/join regressions also
-evaluate independently authored small-table outcomes.
+`scripts/run-semantic-corpus.py` exercises the proven subset: it freezes a source snapshot, compiles one native test executable and runs sharded, resumable generated cases with source, executable and oracle digests. The complete corpus has 1,376,256 cases in 21 families; `go test` runs 1,512 of them.

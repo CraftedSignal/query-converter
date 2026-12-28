@@ -7,7 +7,7 @@ func TestKQLVerbatimTrailingBackslashIsNotAnUnclosedQuote(t *testing.T) {
 	if complete, d := CheckCompleteness("kql", query); !complete {
 		t.Fatalf("valid verbatim literal falsely incomplete: %+v", d)
 	}
-	r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 	if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | eval s="C:\\folder" | table s` {
 		t.Fatalf("verbatim value lost: %+v", r)
 	}

@@ -20,7 +20,7 @@ func TestLEQLSelectPreservesFiltersAndReturnedColumns(t *testing.T) {
 		{"leql", "kql", `select(y as x,x as y,__qc_select_source_1) where(z=1)`, `Source | where z == 1 | extend __qc_select_source_2=["y"] | extend __qc_select_source_3=["x"] | extend x=["__qc_select_source_2"] | extend y=["__qc_select_source_3"] | project x, y, __qc_select_source_1`},
 	} {
 		t.Run(f.query+"->"+f.target, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Status != "warning" || r.Output != f.want {
 				t.Fatalf("LEQL returned columns/filter changed: %+v; want %q", r, f.want)
 			}
@@ -31,7 +31,7 @@ func TestLEQLSelectPreservesFiltersAndReturnedColumns(t *testing.T) {
 func TestLEQLNamedRegexCaptureCannotLoseItsGeneratedKey(t *testing.T) {
 	query := `select(id) where(message=/id=(?P<id>\d+)/)`
 	for _, target := range []string{"kql", "spl", "eql", "fql", "sigma"} {
-		if r := Convert(Request{Source: "leql", Target: target, Query: query}); r.Output != "" {
+		if r := convertProven(Request{Source: "leql", Target: target, Query: query}); r.Output != "" {
 			t.Fatalf("capture-generated id became an ordinary existing input key: %s: %+v", target, r)
 		}
 	}
@@ -47,13 +47,13 @@ func TestLEQLNestedKeyIdentityRequiresExplicitMapping(t *testing.T) {
 		{"kql", "leql", `T | where x==1 | project ["process.name"]`},
 		{"spl", "leql", `search index=a | where 'process.name'=1`},
 	} {
-		r := Convert(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
+		r := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
 		if r.Output != "" || r.Status != "unsupported" {
 			t.Fatalf("nested and flat keys became interchangeable: %q: %+v", fixture.query, r)
 		}
 	}
 	query := `select("process.name" as name) where(x=1)`
-	if r := Convert(Request{Source: "leql", Target: "leql", Query: query}); r.Status != "success" || r.Output != query {
+	if r := convertProven(Request{Source: "leql", Target: "leql", Query: query}); r.Status != "success" || r.Output != query {
 		t.Fatalf("native key identity changed: %+v", r)
 	}
 }
@@ -66,7 +66,7 @@ func TestLEQLSelectCannotReadRemovedColumnsOrHideExecutionStages(t *testing.T) {
 		`search index=a | where x=1 | sort 0 x | head 7 | table x`,
 		`search index=a | where x=1 | eval y=x`,
 	} {
-		if r := Convert(Request{Source: "spl", Target: "leql", Query: query}); r.Output != "" {
+		if r := convertProven(Request{Source: "spl", Target: "leql", Query: query}); r.Output != "" {
 			t.Fatalf("a result stage or removed-column dependency disappeared: %q: %+v", query, r)
 		}
 	}

@@ -54,11 +54,11 @@ func TestSPLOwnedWhereMembershipOriginalSixteen(t *testing.T) {
 			if ids := membershipSourceIDs(t, tc.source, rows); !reflect.DeepEqual(ids, tc.ids) {
 				t.Fatalf("source IDs %v want %v", ids, tc.ids)
 			}
-			native := Convert(Request{Source: "spl", Target: "spl", Query: tc.source})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source})
 			if native.Status != "success" || native.Output != tc.source {
 				t.Fatalf("native bytes changed: %+v", native)
 			}
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("owned WHERE refused/changed: %+v; want %q", r, tc.want)
 			}
@@ -280,7 +280,7 @@ func TestSPLOwnedWhereMembershipQuotedIdentity(t *testing.T) {
 			if q.ExpressionIncomplete || q.Dataflow == nil || !q.Dataflow.Complete {
 				t.Fatalf("complete owned original lost: %+v", q)
 			}
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("literal field/number identity changed: %+v; want %q", r, tc.want)
 			}
@@ -296,11 +296,11 @@ func TestSPLOwnedWhereMembershipDigitWordsStayExplicitBoundary(t *testing.T) {
 		if q.ExpressionIncomplete || q.Dataflow == nil || !q.Dataflow.Complete {
 			t.Fatalf("valid original lost native ownership: %+v", q)
 		}
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" || r.Status != "unsupported" {
 			t.Fatalf("unmodeled numeric token guessed: %+v", r)
 		}
-		native := Convert(Request{Source: "spl", Target: "spl", Query: source})
+		native := convertProven(Request{Source: "spl", Target: "spl", Query: source})
 		if native.Output != source || native.Status != "success" {
 			t.Fatalf("native original changed: %+v", native)
 		}

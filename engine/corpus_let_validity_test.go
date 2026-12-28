@@ -56,7 +56,7 @@ func TestCorpusVendorInvalidDuplicateLETIsSeparateSourceFailure(t *testing.T) {
 			t.Errorf("vendor-invalid duplicate declarations passed source completeness: %q: complete=%v diagnostics=%+v", query, complete, diagnostics)
 		}
 		for _, target := range []string{"spl", "eql", "fql", "leql", "sigma"} {
-			r := Convert(Request{Source: "kql", Target: target, Query: query})
+			r := convertProven(Request{Source: "kql", Target: target, Query: query})
 			if r.Status != "error" || r.Output != "" || r.Reportable || len(r.Diagnostics) == 0 || r.Diagnostics[0].Code != "invalid-source" {
 				t.Errorf("vendor-invalid source became a translation/capability/profile case: %q -> %s: %+v", query, target, r)
 			}

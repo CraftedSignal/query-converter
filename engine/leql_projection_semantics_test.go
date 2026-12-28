@@ -17,7 +17,8 @@ type selectOracleRow map[string]int
 
 // Expected rows are authored from the source operations, not reconstructed
 // converter IR. Native LEQL evaluates WHERE against the original input and then
-// selects all output keys from that same input snapshot.
+// selects all output keys from that same input snapshot. The check runs
+// against what Convert answers.
 func TestLEQLNativeProjectionMatchesAuthoredCopyAndFilterRows(t *testing.T) {
 	for _, f := range []struct {
 		name, source, query string
@@ -137,6 +138,8 @@ func selectOracleLEQLFilter(t *testing.T, e *leql.SemanticExpression, row select
 	}
 }
 
+// The swap runs against what Convert answers: the target text is read by the
+// target's own parser and run on the rows.
 func TestLEQLCyclicSelectionAliasesUseOriginalSnapshot(t *testing.T) {
 	for _, target := range []string{"kql", "spl"} {
 		for _, collision := range []bool{false, true} {
@@ -187,7 +190,8 @@ func selectOracleNativeCopyPipeline(t *testing.T, language, text string, input s
 			bindings = append(bindings, binding{b.StageID, b.Field, b.Expression, b.Ordinal})
 		}
 		for _, c := range q.Conditions {
-			if c.Context == "eval" && c.Field == "z" && c.Operator == "=" && c.Value == "1" && !c.Negated {
+			// The test stands in a where step or among the terms of the search.
+			if (c.Context == "eval" || c.Context == "search") && c.Field == "z" && c.Operator == "=" && c.Value == "1" && !c.Negated {
 				conditionStages[c.StageID] = true
 			}
 		}
@@ -222,6 +226,10 @@ func selectOracleNativeCopyPipeline(t *testing.T, language, text string, input s
 		slices.SortFunc(owned, func(a, b binding) int { return a.ordinal - b.ordinal })
 		switch s.command {
 		case "search":
+			// The index term selects the supplied rows; a z=1 term tests them.
+			if conditionStages[s.id] && row["z"] != 1 {
+				return nil, false
+			}
 		case "where":
 			if !conditionStages[s.id] {
 				t.Fatalf("unmodeled native WHERE in %q", text)

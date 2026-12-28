@@ -75,7 +75,7 @@ func TestSPLAbsentRenameEvidence(t *testing.T) {
 			// One public Convert specimen per case. Full original native metadata
 			// is retained in the test receipt before any output assertion.
 			native := spl.AnalyzeQuery(tc.source)
-			response := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			response := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			sourceRows, sourceErr := absentRenameSyntaxRows("spl", tc.source, input)
 			var targetRows []planRow
 			var targetErr error

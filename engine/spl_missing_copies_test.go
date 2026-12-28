@@ -23,14 +23,14 @@ func TestSPLAbsentCopiesEraseDestinationsInAuthoredOrder(t *testing.T) {
 		{`index=alpha | fields - a | union [search index=beta | fields - a] | eval b=a`, `Source_1 | project-away a | union (Source_2 | project-away a) | project-away b`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want || r.Reportable {
 				t.Fatalf("absent copy was not ordered deletion: %+v; want %q", r, tc.want)
 			}
 			if complete, d := CheckCompleteness("spl", tc.source); !complete {
 				t.Fatalf("valid SPL became incomplete: %+v", d)
 			}
-			native := Convert(Request{Source: "spl", Target: "spl", Query: tc.source})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source})
 			if native.Status != "success" || native.Output != tc.source {
 				t.Fatalf("native source bytes changed: %+v", native)
 			}
@@ -42,7 +42,7 @@ func TestSPLAbsentCopiesEraseDestinationsInAuthoredOrder(t *testing.T) {
 // A failed SPL lookup must erase a destination, including an old destination.
 func TestSPLAbsentCopiesMatchMissingNullEmptyZeroRows(t *testing.T) {
 	for _, source := range []string{`index=alpha | fields - a | eval b=a,c=b`, `index=alpha | fields - a | eval b=a,a=5,c=b,d=a`, `index=alpha | fields - a | eval b=5,b=a`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output == "" {
 			t.Fatalf("missing target: %+v", r)
 		}
@@ -66,12 +66,12 @@ func TestSPLAbsentCopiesMatchMissingNullEmptyZeroRows(t *testing.T) {
 
 func TestSPLAbsentCopiesDoNotGuessUnknownOrComputedValues(t *testing.T) {
 	source := `index=alpha | fields - a | eval b=unknown`
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Status != "warning" || r.Output != `Source | project-away a | extend b=unknown` {
 		t.Fatalf("unknown schema became absent: %+v", r)
 	}
 	for _, source := range []string{`index=alpha | fields - a | eval b=a+1`, `index=alpha | fields - a | eval b=null()`, `index=alpha | fields - a | eval b=opaque(a)`, `index=alpha | fields - a | eval b=a | unsupported_command x`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" {
 			t.Fatalf("unmodeled source became output: %+v", r)
 		}
@@ -82,7 +82,7 @@ func TestSPLAbsentCopiesDoNotGuessUnknownOrComputedValues(t *testing.T) {
 		}
 	}
 	source = `Events | project-away a | extend b=a`
-	r = Convert(Request{Source: "kql", Target: "spl", Query: source})
+	r = convertProven(Request{Source: "kql", Target: "spl", Query: source})
 	if r.Output != "" || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "invalid-source" {
 		t.Fatalf("KQL missing read was folded: %+v", r)
 	}
@@ -188,7 +188,7 @@ func TestSPLAbsentCopyProofUsesExistingSemanticWorkBudget(t *testing.T) {
 	original := limits.SemanticProofNodes
 	limits.SemanticProofNodes = 2
 	defer func() { limits.SemanticProofNodes = original }()
-	r := Convert(Request{Source: "spl", Target: "kql", Query: `index=alpha | fields - a | eval b=a`})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: `index=alpha | fields - a | eval b=a`})
 	if r.Output != "" || r.Reportable || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "resource-limit" {
 		t.Fatalf("proof budget must be nonreportable no-output: %+v", r)
 	}

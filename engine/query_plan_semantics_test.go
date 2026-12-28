@@ -36,7 +36,7 @@ func TestQueryPlansMatchIndependentSmallTables(t *testing.T) {
 		{"spl", "kql", `search index=Empty | stats count AS n sum(x) AS total`, []planRow{{"n": float64(0), "total": nil}}},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			response := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			response := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if response.Status != "warning" {
 				t.Fatalf("no verified conversion: %+v", response)
 			}

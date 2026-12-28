@@ -24,7 +24,7 @@ func TestAssignmentSnapshotBranchCommonAndJoinRows(t *testing.T) {
 		{"right join region", `Alpha | extend a=1,b=2 | project key,a,b | join kind=inner (Beta | extend c=3,d=4 | extend c=d,d=c | sort by id asc | take 1 | project key,c,d) on key | extend a=b,b=a | project a,b,c,d`, []planRow{{"a": float64(2), "b": float64(1), "c": float64(4), "d": float64(3)}, {"a": float64(2), "b": float64(1), "c": float64(4), "d": float64(3)}, {"a": float64(2), "b": float64(1), "c": float64(4), "d": float64(3)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: tc.query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: tc.query})
 			if r.Status != "warning" {
 				t.Fatalf("owned branch snapshot refused: %+v", r)
 			}
@@ -38,7 +38,7 @@ func TestAssignmentSnapshotBranchCommonAndJoinRows(t *testing.T) {
 			})
 			assertPlanRows(t, snapshotSyntaxBag(t, "kql", tc.query, data), tc.want)
 			assertPlanRows(t, snapshotSyntaxBag(t, "spl", r.Output, targetData), tc.want)
-			back := Convert(Request{Source: "spl", Target: "kql", Query: r.Output})
+			back := convertProven(Request{Source: "spl", Target: "kql", Query: r.Output})
 			if back.Status != "warning" {
 				t.Fatalf("original region isolation lost: %+v", back)
 			}
@@ -64,7 +64,7 @@ func TestAssignmentSnapshotBranchCommonAndJoinRows(t *testing.T) {
 
 func TestAssignmentSnapshotUnboundedProjectedUnionKeepsCapabilityBoundary(t *testing.T) {
 	query := `union (Alpha | extend a=1,b=2 | extend a=b,b=a | project id,a,b),(Beta | extend a=3,b=4 | extend a=b,b=a | project id,a,b)`
-	r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 	if r.Status != "unsupported" || r.Output != "" || len(r.Diagnostics) != 1 || !strings.Contains(r.Diagnostics[0].Message, "nonstreaming SPL union") {
 		t.Fatalf("unbounded branch cap policy changed %+v", r)
 	}

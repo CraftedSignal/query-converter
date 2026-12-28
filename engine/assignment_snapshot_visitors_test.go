@@ -9,7 +9,7 @@ import (
 func TestAssignmentSnapshotIntrinsicMetadataRetainsInputValue(t *testing.T) {
 	query := `index=ALPHA | eval x="payload" | eval index=json_object("0",x,"1",index) | eval x=json_extract_exact(index,"1") | eval index=json_extract_exact(index,"0") | table index x`
 	want := `Source | extend index="alpha" | extend x="payload" | extend index=x, x=index | project index, x`
-	r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 	if r.Status != "warning" || r.Output != want {
 		t.Fatalf("batch intrinsic old value lost: %+v", r)
 	}
@@ -93,7 +93,7 @@ func TestAssignmentSnapshotModeSensitiveWalkers(t *testing.T) {
 
 func TestAssignmentSnapshotDistinctPhysicalIndexValuesRemainStrings(t *testing.T) {
 	query := `(index=alpha OR index=beta) | eval x="payload" | eval index=json_object("0",x,"1",index) | eval x=json_extract_exact(index,"1") | eval index=json_extract_exact(index,"0") | table index x`
-	r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 	if r.Status != "warning" {
 		t.Fatalf("source-set intrinsic strings refused %+v", r)
 	}
@@ -108,11 +108,11 @@ func TestAssignmentSnapshotUnknownJSONProfilesRetainNativeSource(t *testing.T) {
 		`index=alpha | eval a=json_object("0",b,"1",a) | eval b=json_extract_exact(a,"1") | eval a=json_extract_exact(a,"0")`,
 	} {
 		t.Run(query, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 			if r.Output != "" || r.Status != "unsupported" {
 				t.Fatalf("unknown/null/MV tuple profile emitted: %+v", r)
 			}
-			same := Convert(Request{Source: "spl", Target: "spl", Query: query})
+			same := convertProven(Request{Source: "spl", Target: "spl", Query: query})
 			if same.Output != query || same.Status != "success" {
 				t.Fatalf("valid native JSON changed: %+v", same)
 			}

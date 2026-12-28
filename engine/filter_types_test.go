@@ -27,7 +27,7 @@ func TestSPLKnownFilterTypesRequireTargetCoercionProof(t *testing.T) {
 		`search index=a | eval v=1 | union [search index=b | table code] | where match(v,"1") | table code`,
 	} {
 		t.Run(q, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: q})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: q})
 			if r.Status != "unsupported" || r.Output != "" {
 				t.Fatalf("unproved target scalar types emitted: %+v", r)
 			}
@@ -43,7 +43,7 @@ func TestSPLKnownFilterTypesRequireTargetCoercionProof(t *testing.T) {
 			if !found {
 				t.Fatalf("missing typed coercion-profile reason: %+v", r)
 			}
-			same := Convert(Request{Source: "spl", Target: "spl", Query: q})
+			same := convertProven(Request{Source: "spl", Target: "spl", Query: q})
 			if same.Output != q {
 				t.Fatalf("native source bytes lost: %+v", same)
 			}
@@ -56,7 +56,7 @@ func TestSPLUnionRenameNativeCompletenessGate(t *testing.T) {
 	// now proves this complete source despite the native flat-lineage diagnostic.
 	// Its target policy remains unsupported; source completeness is not target proof.
 	q := `search index=a | eval v="001" | union [search index=b | table code] | rename v AS w | where w=1 | table code`
-	r := Convert(Request{Source: "spl", Target: "kql", Query: q})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: q})
 	if r.Status != "unsupported" || r.Output != "" || !r.Reportable {
 		t.Fatalf("complete source/unsupported target classification changed: %+v", r)
 	}
@@ -77,7 +77,7 @@ func TestSPLKnownFilterTypeControls(t *testing.T) {
 		{`search index=a | eval v="001" | union [search index=b | table code] | eval v=raw | where v=1 | table code`, `Source_1 | extend v="001" | union (Source_2 | project code) | extend v=raw | where v == 1 | project code`},
 	} {
 		t.Run(tc.q, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.q})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.q})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("type control changed: %+v; want %q", r, tc.want)
 			}
@@ -91,7 +91,7 @@ func TestSPLCompatibleStringUnionKeepsMatchingDuplicateRows(t *testing.T) {
 	left := []planRow{{"code": float64(1)}, {"code": float64(1)}}
 	right := []planRow{{"code": float64(2)}, {"code": float64(3)}}
 	assertPlanRows(t, splStringNativeRows(t, "spl", source, map[string][]planRow{"a": left, "b": right}), want)
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Status != "warning" || r.Output == "" {
 		t.Fatalf("compatible string comparison lost translation: %+v", r)
 	}
@@ -106,7 +106,7 @@ func TestSPLKnownAggregateInputsRequireTargetCoercionProof(t *testing.T) {
 			`index=alpha | eval v="001" | union [search index=beta | table code] | stats ` + function + `(v) AS n`,
 		} {
 			t.Run(source, func(t *testing.T) {
-				r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+				r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 				if r.Status != "unsupported" || r.Output != "" {
 					t.Fatalf("unproved target aggregate operand emitted: %+v", r)
 				}
@@ -122,7 +122,7 @@ func TestSPLKnownAggregateInputsRequireTargetCoercionProof(t *testing.T) {
 				if !found {
 					t.Fatalf("missing aggregate coercion profile: %+v", r)
 				}
-				if same := Convert(Request{Source: "spl", Target: "spl", Query: source}); same.Output != source {
+				if same := convertProven(Request{Source: "spl", Target: "spl", Query: source}); same.Output != source {
 					t.Fatalf("native source bytes lost: %+v", same)
 				}
 			})
@@ -141,7 +141,7 @@ func TestSPLKnownAggregateNumericAndUnknownControls(t *testing.T) {
 		{`index=alpha | eval v="001",v=external | stats min(v) AS n`, `Source | extend v="001" | extend v=external | summarize n=min(v)`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("aggregate type control changed: %+v; want %q", r, tc.want)
 			}

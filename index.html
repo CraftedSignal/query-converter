@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="__CONTENT_SECURITY_POLICY__">
-    <meta name="description" content="Convert supported SIEM query filters locally in your browser. A free, open-source tool by CraftedSignal.">
+    <meta name="description" content="Translate any Sigma, KQL, SPL, EQL, LEQL or FQL query into any other locally in your browser. A free, open-source tool by CraftedSignal.">
     <meta name="color-scheme" content="dark">
     <title>Query converter · CraftedSignal</title>
     <link rel="icon" type="image/svg+xml" href="/src/favicon.svg">
@@ -28,10 +28,18 @@
         <section class="editor-panel output-panel" aria-labelledby="target-heading">
           <div class="panel-toolbar"><div class="language-field"><label id="target-heading" for="target-language">To</label><select id="target-language" aria-label="Target language"></select></div><button id="copy" class="copy-button" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>Copy</span></button></div>
           <div id="output" class="query-editor"></div>
-          <div class="editor-bottom"><span id="output-help">Waiting for a query</span><span class="status-pill" id="status" data-status="empty">Ready</span></div>
+          <div class="editor-bottom"><span id="output-help">Waiting for a query</span><span class="verdict"><span class="grade" id="grade" hidden></span><span class="status-pill" id="status" data-status="empty">Ready</span></span></div>
         </section>
       </div>
+      <section id="beside" class="beside" aria-labelledby="beside-title" hidden>
+        <div class="beside-heading"><h2 id="beside-title"></h2><button id="copy-beside" class="copy-button" type="button">Copy parts</button></div>
+        <pre tabindex="0" aria-labelledby="beside-title"></pre>
+      </section>
       <div class="feedback-row"><div id="diagnostics" class="diagnostics" aria-live="polite" aria-atomic="true"></div><div id="report-controls" class="report-controls" hidden><button id="report" class="text-button report-button" type="button" aria-describedby="report-unavailable" hidden>Report issue</button><p id="report-unavailable" hidden>Reporting isn’t enabled for this deployment.</p></div></div>
+      <section id="carried" class="carried" aria-label="Parts kept as text" hidden>
+        <div id="carried-lossy"><h2>Not translated, kept as text</h2><ul></ul></div>
+        <details id="carried-other"><summary></summary><ul></ul></details>
+      </section>
       <section id="report-panel" class="report-panel" aria-labelledby="report-title" hidden>
         <div class="report-heading"><h2 id="report-title">Share this query with the parser team</h2><button id="close-report" class="text-button" type="button">Cancel</button></div>
         <p>Only this query, its diagnostics, and parser versions will be sent. Review it for internal names or sensitive values. Reports are private and retained for 30 days.</p>

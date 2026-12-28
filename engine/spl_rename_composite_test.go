@@ -18,7 +18,7 @@ func TestSPLRenameCompositeAbsenceNeedsEveryOriginalInput(t *testing.T) {
 		`search index=alpha | fields - x | union [search index=beta | fields - x] | opaque x | rename x AS z | table id`,
 	} {
 		t.Run(source, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 			if r.Output != "" {
 				t.Fatalf("unproved original input/deletion became executable: %+v", r)
 			}

@@ -13,7 +13,7 @@ const snapshotArrayFixture = `index=alpha | eval a=1,b=2 | eval a=json_array(b,a
 
 func TestAssignmentArrayCanonicalRowsAndRecovery(t *testing.T) {
 	const source = `Events | extend a=1,b=2 | extend a=b,b=a`
-	r := Convert(Request{Source: "kql", Target: "spl", Query: source})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: source})
 	want := `search index=YOUR_INDEX | eval a=1 | eval b=2 | eval a=json_array(b, a) | eval b=json_extract(a, "{1}") | eval a=json_extract(a, "{0}")`
 	if r.Status != "warning" || r.Output != want {
 		t.Fatalf("array exact output: %+v; want %s", r, want)
@@ -22,7 +22,7 @@ func TestAssignmentArrayCanonicalRowsAndRecovery(t *testing.T) {
 	expected := []planRow{{"id": "same", "open": planRow{"nullable": nil}, "a": float64(2), "b": float64(1)}, {"id": "same", "open": planRow{"nullable": nil}, "a": float64(2), "b": float64(1)}}
 	assertPlanRows(t, snapshotSyntaxRows(t, "kql", source, rows), expected)
 	assertPlanRows(t, snapshotSyntaxRows(t, "spl", r.Output, rows), expected)
-	back := Convert(Request{Source: "spl", Target: "kql", Query: r.Output})
+	back := convertProven(Request{Source: "spl", Target: "kql", Query: r.Output})
 	if back.Status != "warning" {
 		t.Fatalf("array recovery: %+v", back)
 	}
@@ -52,7 +52,7 @@ func TestAssignmentArrayRejectsPartialMembersAndPaths(t *testing.T) {
 		strings.Replace(snapshotArrayFixture, `"{1}"`, `"{1}.x"`, 1),
 		strings.Replace(snapshotArrayFixture, `"{1}"`, `"{1}","{0}"`, 1),
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: bad})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: bad})
 		if r.Output != "" || r.Status != "unsupported" {
 			t.Fatalf("partial array emitted: %s %+v", bad, r)
 		}

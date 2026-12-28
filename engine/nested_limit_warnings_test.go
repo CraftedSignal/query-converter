@@ -11,7 +11,7 @@ func TestNestedLimitedPlanRetainsTotalOrderWarning(t *testing.T) {
 		{"spl", "kql", `search index=l | table key a | join type=left max=0 key [search index=r | sort 0 +record_id | head 3 | table key b]`},
 		{"kql", "spl", `L | where x==1 | union (R | sort by record_id asc nulls last | take 3 | project x)`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Output == "" {
 			t.Fatalf("authored bounded plan did not translate: %+v", r)
 		}

@@ -37,7 +37,7 @@ func TestSPLBooleanSourcePartitionsTranslateOwnedRows(t *testing.T) {
 			[]planRow{{"code": float64(1)}}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.query})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("finite source partition lost: %+v; want %q", r, tc.want)
 			}
@@ -46,7 +46,7 @@ func TestSPLBooleanSourcePartitionsTranslateOwnedRows(t *testing.T) {
 				"Unrelated": data["other"],
 			}
 			assertPlanRows(t, runPlanOracle(t, parseWithTimeout("kql", r.Output), mapped), tc.rows)
-			native := Convert(Request{Source: "spl", Target: "spl", Query: tc.query})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: tc.query})
 			if native.Status != "success" || native.Output != tc.query {
 				t.Fatalf("native source bytes changed: %+v", native)
 			}
@@ -62,7 +62,7 @@ func TestSPLBooleanSourcePartitionCannotInventUnmentionedSources(t *testing.T) {
 		`index IN(alpha,*) code=1 | table code`,
 		`(index=alpha code=1) OR (index=beta code=2) earliest=-1h | table code`,
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if r.Output != "" || r.Status == "success" || r.Status == "warning" {
 			t.Fatalf("unproved scope translated: %s: %+v", query, r)
 		}
@@ -81,11 +81,11 @@ func TestSPLBranchScopeProfileKeepsNativeCompleteness(t *testing.T) {
 			if !complete {
 				t.Fatalf("valid native source scope was relabeled as an unfinished draft: %+v", diagnostics)
 			}
-			native := Convert(Request{Source: "spl", Target: "spl", Query: query})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: query})
 			if native.Status != "success" || native.Output != query {
 				t.Fatalf("complete native source bytes changed: %+v", native)
 			}
-			target := Convert(Request{Source: "spl", Target: "kql", Query: query})
+			target := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 			if target.Status != "unsupported" || target.Output != "" || len(target.Diagnostics) != 1 || !strings.HasPrefix(target.Diagnostics[0].Message, "SPL source partition: ") {
 				t.Fatalf("unproved finite scope needs its own capability diagnostic: %+v", target)
 			}

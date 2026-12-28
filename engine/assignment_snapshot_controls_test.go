@@ -36,13 +36,13 @@ func TestAssignmentSnapshotExactRowsAndProfiles(t *testing.T) {
 			for k, v := range tc.values {
 				expected[k] = v
 			}
-			r := Convert(Request{Source: "kql", Target: "spl", Query: tc.query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: tc.query})
 			if r.Status != "warning" {
 				t.Fatalf("proved snapshot refused: %+v", r)
 			}
 			assertPlanRows(t, snapshotSyntaxRows(t, "kql", tc.query, []planRow{initial, initial}), []planRow{expected, expected})
 			assertPlanRows(t, snapshotSyntaxRows(t, "spl", r.Output, []planRow{initial, initial}), []planRow{expected, expected})
-			back := Convert(Request{Source: "spl", Target: "kql", Query: r.Output})
+			back := convertProven(Request{Source: "spl", Target: "kql", Query: r.Output})
 			if back.Status != "warning" {
 				t.Fatalf("whole region not recovered: %+v", back)
 			}
@@ -59,11 +59,11 @@ func TestAssignmentSnapshotExactRowsAndProfiles(t *testing.T) {
 		`Events | take 0 | extend a=b,b=a`,
 	} {
 		t.Run(query, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 			if r.Status != "unsupported" || r.Output != "" {
 				t.Fatalf("unproved tuple emitted: %+v", r)
 			}
-			same := Convert(Request{Source: "kql", Target: "kql", Query: query})
+			same := convertProven(Request{Source: "kql", Target: "kql", Query: query})
 			if same.Output != query || same.Status != "success" {
 				t.Fatalf("valid native source changed: %+v", same)
 			}
@@ -180,11 +180,11 @@ func TestAssignmentSnapshotOriginalNativeRegionOwnership(t *testing.T) {
 			if native.ExpressionIncomplete || len(native.Errors) > 0 || native.Dataflow == nil || !native.Dataflow.Complete {
 				t.Fatalf("authored malformed-envelope source is native complete: %+v", native)
 			}
-			r := Convert(Request{Source: "spl", Target: "kql", Query: text})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: text})
 			if r.Status != "unsupported" || r.Output != "" {
 				t.Fatalf("partial/changed region emitted: %+v", r)
 			}
-			same := Convert(Request{Source: "spl", Target: "spl", Query: text})
+			same := convertProven(Request{Source: "spl", Target: "spl", Query: text})
 			if same.Status != "success" || same.Output != text {
 				t.Fatalf("valid native JSON source changed: %+v", same)
 			}

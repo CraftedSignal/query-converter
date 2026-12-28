@@ -1,0 +1,493 @@
+[
+  {
+    "ID": "identity-explicit-implicit",
+    "Source": "T | summarize n=count(), (t,x)=arg_max(t,x) by G=G+1,H=G+1",
+    "Target": "T | summarize n=count(), arg_max(t,x) by G=G+1,H=G+1",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "ExpectedRowsEqual": true,
+    "BoundaryKind": "semantic",
+    "SourceShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": [
+        "t",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    },
+    "TargetShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": null,
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    }
+  },
+  {
+    "ID": "positional-alias-swap",
+    "Source": "T | summarize n=count(), (t,x)=arg_max(t,x) by G=G+1,H=G+1",
+    "Target": "T | summarize n=count(), (x,t)=arg_max(t,x) by G=G+1,H=G+1",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "ExpectedRowsEqual": false,
+    "TargetColumns": [
+      "G",
+      "H",
+      "n",
+      "x",
+      "t"
+    ],
+    "TargetRows": [
+      {
+        "G": 2,
+        "H": 2,
+        "n": 2,
+        "x": 2,
+        "t": 8
+      },
+      {
+        "G": 3,
+        "H": 3,
+        "n": 1,
+        "x": 3,
+        "t": 9
+      }
+    ],
+    "BoundaryKind": "semantic",
+    "SourceShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": [
+        "t",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    },
+    "TargetShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "x",
+      "TupleNames": [
+        "x",
+        "t"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    }
+  },
+  {
+    "ID": "computed-return-not-identity",
+    "Source": "T | summarize n=count(), (t,x)=arg_max(t,x) by G=G+1,H=G+1",
+    "Target": "T | summarize n=count(), (t,x)=arg_max(t,x+1) by G=G+1,H=G+1",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "ExpectedRowsEqual": false,
+    "TargetColumns": [
+      "G",
+      "H",
+      "n",
+      "t",
+      "x"
+    ],
+    "TargetRows": [
+      {
+        "G": 2,
+        "H": 2,
+        "n": 2,
+        "t": 2,
+        "x": 9
+      },
+      {
+        "G": 3,
+        "H": 3,
+        "n": 1,
+        "t": 3,
+        "x": 10
+      }
+    ],
+    "BoundaryKind": "semantic",
+    "SourceShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": [
+        "t",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    },
+    "TargetShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": [
+        "t",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "arithmetic",
+        "Field": "x",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "1"
+      }
+    }
+  },
+  {
+    "ID": "different-original-group-operand",
+    "Source": "T | summarize n=count(), (t,x)=arg_max(t,x) by G=G+1,H=G+1",
+    "Target": "T | summarize n=count(), (t,x)=arg_max(t,x) by G=G+1,H=G+2",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "ExpectedRowsEqual": false,
+    "TargetColumns": [
+      "G",
+      "H",
+      "n",
+      "t",
+      "x"
+    ],
+    "TargetRows": [
+      {
+        "G": 2,
+        "H": 3,
+        "n": 2,
+        "t": 2,
+        "x": 8
+      },
+      {
+        "G": 3,
+        "H": 4,
+        "n": 1,
+        "t": 3,
+        "x": 9
+      }
+    ],
+    "BoundaryKind": "semantic",
+    "SourceShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": [
+        "t",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    },
+    "TargetShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "2"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "t",
+      "TupleNames": [
+        "t",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "t"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    }
+  },
+  {
+    "ID": "group-output-alias-collision-admission",
+    "Source": "T | summarize n=count(), (G,x)=arg_max(G,x) by G=G+1,H=G+1",
+    "Target": "T | summarize n=count(), arg_max(G,x) by G=G+1,H=G+1",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "BoundaryKind": "strict-admission",
+    "SemanticCounterexampleClaimed": false,
+    "SourceShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "G",
+      "TupleNames": [
+        "G",
+        "x"
+      ],
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "G"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    },
+    "TargetShape": {
+      "KeyNames": [
+        "G",
+        "H"
+      ],
+      "Keys": [
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        },
+        {
+          "Kind": "arithmetic",
+          "Field": "G",
+          "Op": "+",
+          "RightKind": "int",
+          "RightValue": "1"
+        }
+      ],
+      "CompanionName": "n",
+      "CompanionFn": "count",
+      "TupleName": "G",
+      "TupleNames": null,
+      "TupleFn": "argmax",
+      "Selector": {
+        "Kind": "field",
+        "Field": "G"
+      },
+      "Returned": {
+        "Kind": "field",
+        "Field": "x"
+      }
+    }
+  }
+]

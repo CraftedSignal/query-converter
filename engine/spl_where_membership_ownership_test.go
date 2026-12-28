@@ -120,7 +120,7 @@ func TestSPLOwnedWhereMembershipKeepsEveryOpaqueLeaf(t *testing.T) {
 		`index=alpha | where in(x,-1,"2") | table id`,
 		`index=alpha | where in(x,-1,null()) | table id`,
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" {
 			t.Fatalf("opaque source became executable: %+v", r)
 		}

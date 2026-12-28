@@ -111,28 +111,28 @@ func TestSPLRenameSourcePoliciesAndNativeBoundariesRemainSeparate(t *testing.T) 
 		{`search index=alpha | fields - x | rename x AS index | table id`, `Source | project-away x | project-away index | project id`},
 		{`search index=alpha | fields - x | rename x AS index | eval seen=index | table id`, `Source | project-away x | project-away index | project-away seen | project id`},
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 		if r.Output != tc.want || r.Status != "warning" {
 			t.Fatalf("deleted metadata was revived: %+v", r)
 		}
 		if complete, d := CheckCompleteness("spl", tc.source); !complete {
 			t.Fatalf("valid SPL became incomplete: %+v", d)
 		}
-		same := Convert(Request{Source: "spl", Target: "spl", Query: tc.source})
+		same := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source})
 		if same.Output != tc.source || same.Status != "success" {
 			t.Fatal("native bytes changed")
 		}
-		sigma := Convert(Request{Source: "spl", Target: "sigma", Query: tc.source})
+		sigma := convertProven(Request{Source: "spl", Target: "sigma", Query: tc.source})
 		if sigma.Output != "" {
 			t.Fatal("native deletion stage dropped from Sigma")
 		}
 	}
-	kql := Convert(Request{Source: "kql", Target: "spl", Query: `Events | project-away x | project-rename z=x`})
+	kql := convertProven(Request{Source: "kql", Target: "spl", Query: `Events | project-away x | project-rename z=x`})
 	if kql.Output != "" {
 		t.Fatal("SPL absent rename policy applied to invalid KQL")
 	}
 	for _, source := range []string{`search index=alpha | fields - x | rename x AS | table id`, `search index=alpha | fields - x | rename x AS z | opaque z | table id`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" {
 			t.Fatal("source error/opaque stage was bypassed")
 		}
@@ -145,7 +145,7 @@ func TestSPLRenameCommonSuffixAbsenceDoesNotGuessRestoredOrOpenInputs(t *testing
 		`search index=alpha | fields - a_string | union [search index=beta] | rename a_string AS z | table id`,
 		`search index=alpha | fields - a_string | union [search index=beta | fields - A_string] | rename a_string AS z | table id`,
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" {
 			t.Fatalf("restored/open/case-distinct field was declared absent: %+v", r)
 		}

@@ -60,7 +60,7 @@ func TestKQLLetPreservesScopedFiltersAndUnusedEvaluation(t *testing.T) {
 		{`let a=T | extend n=1; a | extend y=n+1 | project y`, `search index=YOUR_INDEX | eval n=1 | eval y=(n + 1) | table y`},
 		{`let a=T | summarize n=count(); a | where n>1`, `search index=YOUR_INDEX | stats count AS n | where n > 1`},
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: f.query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: f.query})
 		if r.Output != f.want || r.Status != "warning" {
 			t.Fatalf("owned LET semantics: %+v; want %q", r, f.want)
 		}
@@ -69,7 +69,7 @@ func TestKQLLetPreservesScopedFiltersAndUnusedEvaluation(t *testing.T) {
 
 func TestKQLLetDoesNotEraseStructuredAccess(t *testing.T) {
 	query := `let a=T | where p.n==1; a | project x`
-	r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 	if r.Output != "" || r.Status != "unsupported" || len(r.Diagnostics) == 0 || !strings.Contains(r.Diagnostics[0].Message, "schema mapping") {
 		t.Fatalf("binding erased path metadata: %+v", r)
 	}
@@ -91,7 +91,7 @@ func TestKQLUnresolvedScalarBindingDoesNotBecomeColumn(t *testing.T) {
 		`let n=1+2; T | where x==n`,
 		`let a=T | where x==1; union a,(U | where x==2) | project x`,
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output != "" {
 			t.Fatalf("unowned binding computation became a field/source: %+v", r)
 		}

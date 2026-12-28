@@ -290,7 +290,7 @@ func corpusConverter(t *testing.T) (func(Request) (Response, error), string, str
 	t.Helper()
 	wasm := os.Getenv("QUERY_CORPUS_WASM")
 	if wasm == "" {
-		return func(r Request) (Response, error) { return Convert(r), nil }, "native", ""
+		return func(r Request) (Response, error) { return convertProven(r), nil }, "native", ""
 	}
 	runtimePath := os.Getenv("QUERY_CORPUS_RUNTIME")
 	if runtimePath == "" {
