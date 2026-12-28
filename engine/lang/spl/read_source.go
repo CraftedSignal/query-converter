@@ -3,7 +3,6 @@ package spl
 import (
 	"encoding/csv"
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -111,11 +110,6 @@ func (c *command) inputlookup() {
 	}
 }
 
-var (
-	fromDataset = regexp.MustCompile(`(?i)^from\s+(datamodel|inputlookup|lookup|savedsearch)\s*[:= ]\s*((?:"[^"]*"|[A-Za-z0-9_\-]+)(?:\.(?:"[^"]*"|[A-Za-z0-9_\-]+))*)(?:\s+where\s+(.+))?$`)
-	quoteMarks  = strings.NewReplacer(`"`, "")
-)
-
 // inputcsv reads inputcsv: "loads search results from the specified .csv file"
 // (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/inputcsv).
 func (c *command) inputcsv() {
@@ -128,37 +122,124 @@ func (c *command) inputcsv() {
 }
 
 func (c *command) from() {
-	text := c.r.masked[c.span.Start:c.span.End]
-	m := fromDataset.FindStringSubmatch(text)
-	switch {
-	case m == nil:
+	kind, inline, at, ok := fromKind(c.r.masked, c.toks)
+	if !ok {
 		c.opaqueSource(plan.NotMapped, c.name)
-	case strings.EqualFold(m[1], "savedsearch"):
+		return
+	}
+	name, end, ok := fromName(c.toks, at, inline)
+	if !ok {
+		c.opaqueSource(plan.NotMapped, c.name)
+		return
+	}
+	if end != len(c.toks) {
+		c.opaqueSource(plan.NotMapped, c.name)
+		return
+	}
+	if kind == "savedsearch" {
 		c.opaqueSource(plan.External, c.name)
-	default:
-		fromText := text
-		if m[3] != "" {
-			at := strings.Index(strings.ToLower(text), " where ")
-			if at >= 0 {
-				fromText = text[:at]
-			}
-		}
-		c.p.Source = c.namedSource(quoteMarks.Replace(m[2]), fromText)
-		if m[3] != "" {
-			at := strings.Index(strings.ToLower(text), " where ")
-			toks := lexSearch(c.r.masked, c.span.Start+at+7, c.span.End)
-			n, err := c.r.parseSearch(toks)
-			if err != nil {
-				c.keep(plan.Unreadable, "from")
-				return
-			}
-			cond := n.condition()
-			if cond == nil {
-				cond = &plan.Lit{Span: c.span, Kind: plan.Bool, Text: "true"}
-			}
-			c.add(&plan.Filter{Span: c.span, Cond: plan.Simplify(cond)})
+		return
+	}
+	c.p.Source = c.namedSource(name, c.text())
+}
+
+// fromKind reads a source kind and its separator from the command's native
+// search tokens. inline is the dataset suffix of a compact kind:dataset token.
+func fromKind(text string, toks []token) (kind, inline string, at int, ok bool) {
+	if len(toks) == 0 || toks[0].kind != tWord {
+		return "", "", 0, false
+	}
+	first := toks[0].text
+	if colon := strings.IndexByte(first, ':'); colon >= 0 {
+		kind, inline = strings.ToLower(first[:colon]), first[colon+1:]
+		at = 1
+	} else {
+		kind, at = strings.ToLower(first), 1
+		if at < len(toks) && toks[at].kind == tWord && strings.HasPrefix(toks[at].text, ":") {
+			inline, at = toks[at].text[1:], at+1
+		} else if at < len(toks) && hasSpace(text[toks[0].end:toks[at].start]) {
+			// A whitespace gap is the documented separator.
+		} else {
+			return "", "", 0, false
 		}
 	}
+	switch kind {
+	case "datamodel", "lookup", "savedsearch":
+		return kind, inline, at, true
+	default:
+		return "", "", 0, false
+	}
+}
+
+// fromName reads a dataset name. Quoted components use the native token's
+// decoder; bare components are checked as bounded identifier pieces.
+func fromName(toks []token, at int, inline string) (string, int, bool) {
+	var names []string
+	if inline != "" {
+		name, ok := bareFromName(inline)
+		return name, at, ok
+	}
+	if at >= len(toks) {
+		return "", at, false
+	}
+	for {
+		t := toks[at]
+		var name string
+		switch t.kind {
+		case tString:
+			name = t.name()
+			if name == "" {
+				return "", at, false
+			}
+		case tWord:
+			var ok bool
+			name, ok = bareFromName(t.text)
+			if !ok {
+				return "", at, false
+			}
+		default:
+			return "", at, false
+		}
+		names = append(names, name)
+		at++
+		if at >= len(toks) || toks[at].kind != tWord || toks[at].text != "." {
+			break
+		}
+		dot := toks[at]
+		if dot.start != toks[at-1].end || at+1 >= len(toks) || toks[at+1].start != dot.end {
+			return "", at, false
+		}
+		at++
+	}
+	return strings.Join(names, "."), at, true
+}
+
+func bareFromName(text string) (string, bool) {
+	if text == "" {
+		return "", false
+	}
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c == '.' {
+			if i == 0 || i+1 == len(text) || text[i-1] == '.' {
+				return "", false
+			}
+			continue
+		}
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return "", false
+		}
+	}
+	return text, text[len(text)-1] != '.'
+}
+
+func hasSpace(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if isSpace(text[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // data reads makeresults with the rows written as its data. Other arguments

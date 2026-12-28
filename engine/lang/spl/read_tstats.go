@@ -9,6 +9,9 @@ import (
 // tstatsOptions change how tstats runs, not which events it counts.
 var tstatsOptions = []string{"summariesonly", "allow_old_summaries", "local", "chunk_size", "include_reduced_buckets", "use_summariesonly", "prestats", "append", nativeTstatsFillnull}
 
+// quoteMarks is used by the tstats datamodel source form.
+var quoteMarks = strings.NewReplacer(`"`, "")
+
 // tstats reads a data source, a WHERE filter and an aggregation from one
 // command. All of them share its span.
 func (c *command) tstats() {
