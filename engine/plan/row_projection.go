@@ -7,7 +7,7 @@ import "strings"
 // incomplete alias list needs the source's default-name binder; a wildcard
 // needs its schema. Neither can be inferred here.
 func RowProjection(a Agg, keys []Key) (*Project, bool) {
-	projection, ok := rowProjectionShape(a, keys)
+	projection, ok := RowProjectionShape(a, keys)
 	if !ok {
 		return nil, false
 	}
@@ -30,9 +30,10 @@ func RowProjection(a Agg, keys []Key) (*Project, bool) {
 	return projection, true
 }
 
-// rowProjectionShape proves the complete tuple's output shape and aliases.
+// RowProjectionShape proves the complete tuple's output shape and aliases.
 // Real keys still own output names; their assignment order is a lowering concern.
-func rowProjectionShape(a Agg, keys []Key) (*Project, bool) {
+// It does not prove that assigning keys in place preserves their original inputs.
+func RowProjectionShape(a Agg, keys []Key) (*Project, bool) {
 	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) < 2 || len(a.Names) != len(a.Args) || a.Name != a.Names[0] {
 		return nil, false
 	}

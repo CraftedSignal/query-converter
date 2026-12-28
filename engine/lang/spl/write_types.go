@@ -441,8 +441,12 @@ func (k kinds) aggregated(x *plan.Aggregate) kinds {
 			out.cols[key.Name] = k.cols[key.Name]
 		}
 	}
+	rowProjection := plan.RowProjection
+	if x.Scope == plan.PerGroup {
+		rowProjection = plan.RowProjectionShape
+	}
 	for _, agg := range x.Aggs {
-		if projection, ok := plan.RowProjection(agg, x.Keys); ok {
+		if projection, ok := rowProjection(agg, x.Keys); ok {
 			for _, col := range projection.Cols[len(x.Keys):] {
 				out.cols[col.Name] = k.of(col.From)
 			}

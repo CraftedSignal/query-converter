@@ -1017,7 +1017,7 @@ func (c *canon) stage(st Stage) []Stage {
 		if x.Scope == PerGroup {
 			for i := range x.Aggs {
 				a := &x.Aggs[i]
-				if _, valid := rowProjectionShape(*a, x.Keys); !valid {
+				if _, valid := RowProjectionShape(*a, x.Keys); !valid {
 					continue
 				}
 				same := true
