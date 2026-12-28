@@ -7,11 +7,10 @@ import "strings"
 // incomplete alias list needs the source's default-name binder; a wildcard
 // needs its schema. Neither can be inferred here.
 func RowProjection(a Agg, keys []Key) (*Project, bool) {
-	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) < 2 || len(a.Names) != len(a.Args) || a.Name != a.Names[0] {
+	projection, ok := rowProjectionShape(a, keys)
+	if !ok {
 		return nil, false
 	}
-	seen := map[string]bool{}
-	out := &Project{Span: a.Span, Mode: Keep}
 	for i, key := range keys {
 		// Grouping expressions read the input together. The row-selection
 		// spelling assigns keys before selecting; it cannot overwrite an
@@ -27,6 +26,19 @@ func RowProjection(a Agg, keys []Key) (*Project, bool) {
 				}
 			}
 		}
+	}
+	return projection, true
+}
+
+// rowProjectionShape proves the complete tuple's output shape and aliases.
+// Real keys still own output names; their assignment order is a lowering concern.
+func rowProjectionShape(a Agg, keys []Key) (*Project, bool) {
+	if a.Fn != AggArgMax && a.Fn != AggArgMin || len(a.Args) < 2 || len(a.Names) != len(a.Args) || a.Name != a.Names[0] {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	out := &Project{Span: a.Span, Mode: Keep}
+	for _, key := range keys {
 		seen[key.Name] = true
 		out.Cols = append(out.Cols, Col{Span: key.Span, Name: key.Name})
 	}
