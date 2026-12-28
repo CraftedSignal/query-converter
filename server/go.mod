@@ -14,7 +14,7 @@ require (
 	github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b // indirect
 	github.com/craftedsignal/kql-parser v0.18.0 // indirect
 	github.com/craftedsignal/leql-parser v0.8.4-0.20261213065547-10fbb8bd2fd2 // indirect
-	github.com/craftedsignal/sigma-parser v0.9.2-0.20261213074006-d34e2d836cc5 // indirect
+	github.com/craftedsignal/sigma-parser v0.11.0 // indirect
 	github.com/craftedsignal/spl-parser v0.23.1-0.20261228213830-296e3d02f1b0 // indirect
 	golang.org/x/exp v0.0.0-20260709172345-9ea1abe57597 // indirect
 	golang.org/x/sys v0.51.0 // indirect
