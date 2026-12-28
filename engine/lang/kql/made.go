@@ -7,9 +7,8 @@ import (
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
-// A dot after a column the query made reads a member of it; after any other
-// column it is part of the name. Which columns a step makes is what
-// plan.Defines says, the rule the comparison of plans uses too.
+// madeColumns records the names produced before a binding. Member access is
+// represented separately by Index and does not change the stored column name.
 
 // madeColumns are the columns made up to an "as" step.
 type madeColumns struct {
@@ -27,7 +26,7 @@ func (r *reader) define(stages []plan.Stage) {
 		names, all := plan.Defines(st)
 		if _, join := st.(*plan.Join); join {
 			// The columns a join adds are those of its right side, which
-			// stepColumns records; a dotted name after it is still a path.
+			// stepColumns records.
 			all = false
 		}
 		r.madeAll = r.madeAll || all

@@ -1360,11 +1360,11 @@
   },
   {
     "ID": "2f5b80890c3b",
-    "Query": "// Get the Sign-in logs we want to query\nlet base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n);\n// Get all the WHfB signins by looking at the authentication method and incomming token\nlet whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n);\n// Save the time frame for each WHfB PRT token\n// We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used\nlet prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n);\n// Save all the Session IDs for the logins that came from a WHfB authentication method\nlet whfb_sessions = toscalar(\n    whfb\n    | summarize make_set(SessionId)\n);\nbase\n| mv-expand todynamic(AuthenticationDetails)\n| extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n// Get all signins related to a WHfB Session\n| where SessionId in (whfb_sessions)\n// Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device\n| join kind=inner prt_timeframes on DeviceID\n| extend CurrentSessionID = SessionId, OtherSessionID = SessionId1, OtherSessionTimeMin = TimeMin, OtherSessionTimeMax = TimeMax, DeviceName = tostring(DeviceDetail.displayName)\n// Get logins where the current SessionID is not the same as another one\n| where CurrentSessionID != OtherSessionID\n// Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)\n| summarize arg_min(AuthenticationDateTime, *) by DeviceID, CurrentSessionID\n| where AuthenticationDateTime between (OtherSessionTimeMin .. OtherSessionTimeMax)\n// Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)\n| where AppDisplayName != \"Windows Sign In\"\n| project AuthenticationDateTime, UserPrincipalName, DeviceID, DeviceName, CurrentSessionID, OtherSessionID, OtherSessionTimeMin, OtherSessionTimeMax, AppDisplayName, ResourceDisplayName",
+    "Query": "// Get the Sign-in logs we want to query\nlet base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n);\n// Get all the WHfB signins by looking at the authentication method and incomming token\nlet whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n);\n// Save the time frame for each WHfB PRT token\n// We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used\nlet prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n);\n// Save all the Session IDs for the logins that came from a WHfB authentication method\nlet whfb_sessions = toscalar(\n    whfb\n    | summarize make_set(SessionId)\n);\nbase\n| mv-expand todynamic(AuthenticationDetails)\n| extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n// Get all signins related to a WHfB Session\n| where SessionId in (whfb_sessions)\n// Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device\n| join kind=inner prt_timeframes on DeviceID\n| extend CurrentSessionID = SessionId, OtherSessionID = SessionId1, OtherSessionTimeMin = TimeMin, OtherSessionTimeMax = TimeMax, DeviceName = tostring(DeviceDetail.displayName)\n// Get logins where the current SessionID is not the same as another one\n| where CurrentSessionID != OtherSessionID\n// Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)\n| summarize arg_min(AuthenticationDateTime, *) by DeviceID, CurrentSessionID\n| where AuthenticationDateTime between (OtherSessionTimeMin .. OtherSessionTimeMax)\n// Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)\n| where AppDisplayName != \"Windows Sign In\"\n| project AuthenticationDateTime, UserPrincipalName, DeviceID, DeviceName, CurrentSessionID, OtherSessionID, OtherSessionTimeMin, OtherSessionTimeMax, AppDisplayName, ResourceDisplayName",
     "Response": {
       "id": 0,
       "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring('DeviceDetail.deviceId'), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring('DeviceDetail.deviceId'), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring('DeviceDetail.displayName')\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime >= OtherSessionTimeMin AND AuthenticationDateTime <= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n\u003e join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime \u003e= OtherSessionTimeMin AND AuthenticationDateTime \u003c= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
       "diagnostics": [
         {
           "severity": "warning",
@@ -1372,6 +1372,13 @@
           "message": "SPL keeps JSON as text; json_extract reads its members.",
           "line": 31,
           "column": 13
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 32,
+          "column": 30
         },
         {
           "severity": "warning",
@@ -1406,6 +1413,13 @@
           "code": "function-nuance",
           "message": "SPL keeps JSON as text; json_extract reads its members.",
           "line": 13,
+          "column": 34
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 13,
           "column": 94
         },
         {
@@ -1428,6 +1442,13 @@
           "message": "A subsearch returns at most 10,000 results.",
           "line": 34,
           "column": 9
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 37,
+          "column": 153
         },
         {
           "severity": "warning",
@@ -1460,6 +1481,12 @@
         {
           "code": "function-nuance",
           "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 1386,
+          "end": 1407
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
           "start": 1446,
           "end": 1494
         },
@@ -1484,6 +1511,12 @@
         {
           "code": "function-nuance",
           "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 473,
+          "end": 494
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
           "start": 533,
           "end": 581
         },
@@ -1504,6 +1537,12 @@
           "message": "A subsearch returns at most 10,000 results.",
           "start": 1549,
           "end": 1577
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 1894,
+          "end": 1918
         }
       ],
       "carried": [
@@ -1516,7 +1555,7 @@
         },
         {
           "language": "kql",
-          "text": "let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)",
+          "text": "let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)",
           "reason": "comment",
           "what": "let",
           "start": 41,
@@ -1542,8 +1581,8 @@
           "start": 69,
           "end": 79,
           "place": {
-            "start": 2158,
-            "end": 2242
+            "start": 2173,
+            "end": 2257
           }
         },
         {
@@ -1635,8 +1674,8 @@
           "start": 1699,
           "end": 1741,
           "place": {
-            "start": 3100,
-            "end": 3235
+            "start": 3130,
+            "end": 3265
           }
         },
         {
@@ -1665,7 +1704,7 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring('DeviceDetail.deviceId'), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring('DeviceDetail.deviceId'), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring('DeviceDetail.displayName')\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime >= OtherSessionTimeMin AND AuthenticationDateTime <= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n\u003e join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime \u003e= OtherSessionTimeMin AND AuthenticationDateTime \u003c= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
       "Fidelity": "partial",
       "Notes": [
         {
@@ -1674,6 +1713,14 @@
           "Span": {
             "Start": 1324,
             "End": 1356
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 1386,
+            "End": 1407
           }
         },
         {
@@ -1712,6 +1759,14 @@
           "Code": "function-nuance",
           "Message": "SPL keeps JSON as text; json_extract reads its members.",
           "Span": {
+            "Start": 473,
+            "End": 494
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
             "Start": 533,
             "End": 581
           }
@@ -1739,6 +1794,14 @@
             "Start": 1549,
             "End": 1577
           }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 1894,
+            "End": 1918
+          }
         }
       ],
       "Carried": [
@@ -1754,7 +1817,7 @@
         },
         {
           "Lang": "kql",
-          "Text": "let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)",
+          "Text": "let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)",
           "Reason": "comment",
           "What": "let",
           "Span": {
@@ -1950,8 +2013,8 @@
           "End": 335
         },
         {
-          "Start": 2158,
-          "End": 2242
+          "Start": 2173,
+          "End": 2257
         },
         {
           "Start": 0,
@@ -1998,8 +2061,8 @@
           "End": 0
         },
         {
-          "Start": 3100,
-          "End": 3235
+          "Start": 3130,
+          "End": 3265
         },
         {
           "Start": 0,
@@ -6182,7 +6245,7 @@
     "Response": {
       "id": 0,
       "status": "warning",
-      "output": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n> DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring('AdditionalFields.Account') | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
+      "output": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n\u003e DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n\u003e DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n\u003e DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring(json_extract(AdditionalFields, \"Account\")) | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
       "diagnostics": [
         {
           "severity": "warning",
@@ -6190,6 +6253,13 @@
           "message": "union isfuzzy=true only tolerates missing tables; the plan reads all the tables named.",
           "line": 9,
           "column": 2
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 36,
+          "column": 36
         },
         {
           "severity": "warning",
@@ -6213,6 +6283,12 @@
           "message": "union isfuzzy=true only tolerates missing tables; the plan reads all the tables named.",
           "start": 717,
           "end": 2120
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 1606,
+          "end": 1630
         }
       ],
       "carried": [
@@ -6337,7 +6413,7 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n> DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring('AdditionalFields.Account') | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
+      "Text": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n\u003e DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n\u003e DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n\u003e DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring(json_extract(AdditionalFields, \"Account\")) | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
       "Fidelity": "notes",
       "Notes": [
         {
@@ -6346,6 +6422,14 @@
           "Span": {
             "Start": 717,
             "End": 2120
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 1606,
+            "End": 1630
           }
         }
       ],
@@ -6558,12 +6642,47 @@
   },
   {
     "ID": "b6603acb47d8",
-    "Query": "SigninLogs\n| where TimeGenerated > ago(7d)\nand UserPrincipalName contains \"\" //Enter UserPrincipalName\n| extend MFAresult = tostring(Status.additionalDetails)\n| extend OperatingSystem = tostring(DeviceDetail.operatingSystem)\n| extend DeviceId = tostring(DeviceDetail.deviceId)\n| extend DeviceName = tostring(DeviceDetail.displayName)\n| extend TrustType = tostring(DeviceDetail.trustType)\n| extend ParsedAuthDetails = parse_json(AuthenticationDetails)\n| project TimeGenerated, \n          IPAddress, \n          UserPrincipalName, \n          MFAresult, \n          AppDisplayName, \n          ResourceDisplayName,\n          ClientAppUsed,\n          ResultType, \n          ResultDescription, \n          ConditionalAccessStatus, \n          UserAgent, \n          AuthenticationRequirement, \n          AuthenticationMethodsUsed,\n          AuthStep0 = tostring(ParsedAuthDetails[0].authenticationStepResultDetail),\n          AuthStep1 = tostring(ParsedAuthDetails[1].authenticationStepResultDetail)",
+    "Query": "SigninLogs\n| where TimeGenerated \u003e ago(7d)\nand UserPrincipalName contains \"\" //Enter UserPrincipalName\n| extend MFAresult = tostring(Status.additionalDetails)\n| extend OperatingSystem = tostring(DeviceDetail.operatingSystem)\n| extend DeviceId = tostring(DeviceDetail.deviceId)\n| extend DeviceName = tostring(DeviceDetail.displayName)\n| extend TrustType = tostring(DeviceDetail.trustType)\n| extend ParsedAuthDetails = parse_json(AuthenticationDetails)\n| project TimeGenerated, \n          IPAddress, \n          UserPrincipalName, \n          MFAresult, \n          AppDisplayName, \n          ResourceDisplayName,\n          ClientAppUsed,\n          ResultType, \n          ResultDescription, \n          ConditionalAccessStatus, \n          UserAgent, \n          AuthenticationRequirement, \n          AuthenticationMethodsUsed,\n          AuthStep0 = tostring(ParsedAuthDetails[0].authenticationStepResultDetail),\n          AuthStep1 = tostring(ParsedAuthDetails[1].authenticationStepResultDetail)",
     "Response": {
       "id": 0,
       "status": "warning",
-      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring('Status.additionalDetails')\n| eval OperatingSystem=tostring('DeviceDetail.operatingSystem')\n| eval DeviceId=tostring('DeviceDetail.deviceId')\n| eval DeviceName=tostring('DeviceDetail.displayName')\n| eval TrustType=tostring('DeviceDetail.trustType')\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring(json_extract(Status, \"additionalDetails\"))\n| eval OperatingSystem=tostring(json_extract(DeviceDetail, \"operatingSystem\"))\n| eval DeviceId=tostring(json_extract(DeviceDetail, \"deviceId\"))\n| eval DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n| eval TrustType=tostring(json_extract(DeviceDetail, \"trustType\"))\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
       "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 4,
+          "column": 31
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 5,
+          "column": 37
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 6,
+          "column": 30
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 7,
+          "column": 32
+        },
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 8,
+          "column": 31
+        },
         {
           "severity": "warning",
           "code": "function-nuance",
@@ -6602,6 +6721,36 @@
       },
       "fidelity": "notes",
       "notes": [
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 133,
+          "end": 157
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 195,
+          "end": 223
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 254,
+          "end": 275
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 308,
+          "end": 332
+        },
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 364,
+          "end": 386
+        },
         {
           "code": "function-nuance",
           "message": "SPL keeps JSON as text; json_extract reads its members.",
@@ -6646,9 +6795,49 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring('Status.additionalDetails')\n| eval OperatingSystem=tostring('DeviceDetail.operatingSystem')\n| eval DeviceId=tostring('DeviceDetail.deviceId')\n| eval DeviceName=tostring('DeviceDetail.displayName')\n| eval TrustType=tostring('DeviceDetail.trustType')\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring(json_extract(Status, \"additionalDetails\"))\n| eval OperatingSystem=tostring(json_extract(DeviceDetail, \"operatingSystem\"))\n| eval DeviceId=tostring(json_extract(DeviceDetail, \"deviceId\"))\n| eval DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n| eval TrustType=tostring(json_extract(DeviceDetail, \"trustType\"))\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
       "Fidelity": "notes",
       "Notes": [
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 133,
+            "End": 157
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 195,
+            "End": 223
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 254,
+            "End": 275
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 308,
+            "End": 332
+          }
+        },
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 364,
+            "End": 386
+          }
+        },
         {
           "Code": "function-nuance",
           "Message": "SPL keeps JSON as text; json_extract reads its members.",

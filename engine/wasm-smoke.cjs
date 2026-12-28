@@ -180,13 +180,13 @@ require('../public/wasm_exec.js');
   // A field named where in a table list is a field name, not a dangling word.
   const evalWhere = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'spl', target: 'kql', query: 'search index=a | eval where=1 | table where' })));
   assertExact(evalWhere, '// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=a\nSource\n| extend [\'where\'] = 1\n| project [\'where\']', ['index=a']);
-  for (const [query, expected] of [
-    ['T | where p.true == 1', '```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX p.true=1'],
-    ['Events | where code==1 or TimeGenerated>ago(30d)', '```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| where code = 1 OR _time > relative_time(now(), "-30d")'],
-  ]) {
-    const result = convert('kql', 'spl', query);
-    assertExact(result, expected, [query.startsWith('T') ? 'T' : 'Events']);
-  }
+  const memberPredicate = convert('kql', 'spl', 'T | where p.true == 1');
+  assertNotes(memberPredicate, '```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where json_extract(p, "true") = 1', ['T'], ['function-nuance']);
+  assert.equal(memberPredicate.notes[0].message, 'SPL keeps JSON as text; json_extract reads its members.');
+  const flatPredicate = convert('kql', 'spl', 'T | where ["p.true"] == 1');
+  assertExact(flatPredicate, '```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX p.true=1', ['T']);
+  const timePredicate = convert('kql', 'spl', 'Events | where code==1 or TimeGenerated>ago(30d)');
+  assertExact(timePredicate, '```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| where code = 1 OR _time > relative_time(now(), "-30d")', ['Events']);
   for (const [source, target, query, expected, carried, beside] of [
     ['leql', 'kql', 'select("process.name" as name) where(x=1)', 'Source\n| where x == 1\n| project name = [\'process.name\']', [], ''],
     ['leql', 'kql', 'where(process.name=1)', 'Source\n| where [\'process.name\'] == 1', [], ''],

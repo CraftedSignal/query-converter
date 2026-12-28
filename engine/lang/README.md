@@ -109,8 +109,10 @@ keeps that step as text.
 matches the comment there exactly, including argument order (reorder the arguments to the
 canonical order) and index base (convert a literal index; otherwise keep the native call). Tests
 are not calls: `startswith`, `like`, `match`, `cidrmatch`, `isnull`, `in` read into `Match`,
-`Cmp`, `In`, `IsNull`, `IsEmpty`. Field names are kept exactly as written, without the source's
-quoting; a dotted path is one name; an index with a non-literal key is `Index`.
+`Cmp`, `In`, `IsNull`, `IsEmpty`. A `Field` is one exact column name, without the source's quoting;
+dots inside that name are literal. A member or position access is `Index` with its base and one
+key. KQL dot access and bracket access both read as `Index`, including when the base is a `Field`;
+a quoted dotted column name remains one `Field`. An index with a non-literal key is also `Index`.
 
 **R8a. Placeholders.** A reader reads the placeholders the writers put where the source names
 no data (W7) as "nothing stated": KQL `Source` and `Source_<n>`, SPL `index=YOUR_INDEX` and

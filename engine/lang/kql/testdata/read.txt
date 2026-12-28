@@ -221,7 +221,85 @@ T | where ['odd name'] == 1 and d["k"] == "v" and x[0].b == 2 and m[tostring(k)]
 @@ plan
 kql
 source named [T] origin source kql "T"
-filter (and (eq $`odd name` 1) (eq $d.k "v") (eq (index (index $x 0) "b") 2) (eq (index $m tostring($k)) 3) (eq $p.q.r 4))
+filter (and (eq $`odd name` 1) (eq (index $d "k") "v") (eq (index (index $x 0) "b") 2) (eq (index $m tostring($k)) 3) (eq (index (index $p "q") "r") 4))
+
+@@ case: bracketed dotted field name is distinct from a nested member
+T | where ["p.n"] == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq $p.n 2)
+
+@@ case: two bracketed accessors keep a member separate from its base
+T | where ["p"]["n"] == 1
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index $p "n") 1)
+
+@@ case: a dotted member name stays one segment
+T | where ["p"]["n.x"] == 3
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index $p "n.x") 3)
+
+@@ case: a dotted base name stays one field before member access
+T | where ["p.n"]["x"] == 7
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index $p.n "x") 7)
+
+@@ case: a Unicode member name stays one segment
+T | where ["p"]["雪"] == 11
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index $p "雪") 11)
+
+@@ case: an escaped quote in a member name stays in one segment
+T | where ["p"]["a\"b"] == 13
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index $p "a\"b") 13)
+
+@@ case: a three-member chain stays ordered
+T | where ["p"]["a"]["b"]["c"] == 15
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index (index (index $p "a") "b") "c") 15)
+
+@@ case: a numeric index stays distinct from a member named by text
+T | where ["p"]["items"][1] == 22
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index (index $p "items") 1) 22)
+
+@@ case: dot access is an ordered member chain
+T | where p.q.r == 5
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (eq (index (index $p "q") "r") 5)
+
+@@ case: quoted join namespace names are ordinary member bases
+T | where ["$left"].x == 1 and ["$right"].x == 2
+@@ plan
+kql
+source named [T] origin source kql "T"
+filter (and (eq (index $`$left` "x") 1) (eq (index $`$right` "x") 2))
+
+@@ case: a made dotted column stops output-label derivation without folding accessors
+T | extend ["a.b"] = 1 | project a.b.c
+@@ plan
+kql
+source named [T] origin source kql "T"
+extend a.b=1
+project keep [Column1=(index (index $a "b") "c")]
 
 @@ case: member access on a call result
 T | extend a = parse_json(x).user.name, b = split(p, "/")[0]
@@ -277,14 +355,14 @@ T | extend tostring(a.b), strlen(c)
 @@ plan
 kql
 source named [T] origin source kql "T"
-extend a_b=tostring($a.b), Column1=len($c)
+extend a_b=tostring((index $a "b")), Column1=len($c)
 
 @@ case: project with rename and compute
 T | project a, b = c, d = tolower(e), ['f g'], h.i
 @@ plan
 kql
 source named [T] origin source kql "T"
-project keep [a, b=$c, d=lower($e), `f g`, h_i=$h.i]
+project keep [a, b=$c, d=lower($e), `f g`, h_i=(index $h "i")]
 
 @@ case: project-away keep rename reorder
 T
@@ -312,7 +390,7 @@ T | summarize n=count(), c=dcountif(a, b contains "x"), s=sumif(v, v > 0) by bin
 @@ plan
 kql
 source named [T] origin source kql "T"
-aggregate keep-missing by [@time=bin($@time span(1h)), u=lower($User), p_q=$p.q] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
+aggregate keep-missing by [@time=bin($@time span(1h)), u=lower($User), p_q=(index $p "q")] [n=count(), c=dcount($a) if (contains~ $b "x"), s=sum($v) if (gt $v 0)]
 
 @@ case: arg_max percentile any
 T | summarize arg_max(t, *), m=arg_min(t, a, b), percentile(x, 95), percentiles(y, 50, 90), take_any(z), any(w), stdev(x), variance(x), count_distinct(k)
@@ -1170,7 +1248,7 @@ T | extend g = parse_json(d) | where g.user == "x" and d.ip == "y"
 kql
 source named [T] origin source kql "T"
 extend g=parse_json($d)
-filter (and (eq (index $g "user") "x") (eq $d.ip "y"))
+filter (and (eq (index $g "user") "x") (eq (index $d "ip") "y"))
 
 @@ case: take_any of every column by key is a dedup
 T | summarize take_any(*) by k, j
@@ -1541,7 +1619,7 @@ T | extend u = InitiatedBy | project v = u.name, Actor.name
 kql
 source named [T] origin source kql "T"
 extend u=$InitiatedBy
-project keep [v=(index $u "name"), Actor_name=$Actor.name]
+project keep [v=(index $u "name"), Actor_name=(index $Actor "name")]
 
 @@ case: scan with one step for each event, per key, is a sequence; the time test against the first step is its span (learn.microsoft.com/kusto/query/scan-operator)
 T | where isnotempty(k) | partition hint.strategy=native by k (sort by TimeGenerated asc | scan with_match_id=seq_id declare (seq_step: long) with (step s1: a == 1 => seq_step = 1; step s2: b == 2 and TimeGenerated - s1.TimeGenerated <= 5m => seq_step = 2;)) | summarize seq_step = max(seq_step), seq_events = make_list(pack_all()) by k, seq_id | where seq_step == 2

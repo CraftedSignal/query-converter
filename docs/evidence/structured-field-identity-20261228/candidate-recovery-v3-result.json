@@ -1,0 +1,28 @@
+{
+  "classification": "observed-child-status-recovery-after-shell-recorder-failure",
+  "prior_harness_failure": "The first zsh wrapper exited 1 assigning its read-only status variable after the runner emitted complete JSON. Child status was unobserved, not a passing process claim. That evidence is retained separately.",
+  "command": [
+    "/opt/homebrew/bin/go",
+    "run",
+    "-mod=readonly",
+    "/Users/niels/Source/craftedsignal/.Codex/coverage-to-100-20261228/converter-structured-field/public-oracle/main.go",
+    "/Users/niels/Source/craftedsignal/.Codex/coverage-to-100-20261228/converter-structured-field/public-oracle/expectations-v2.json"
+  ],
+  "cwd": "/Users/niels/Source/craftedsignal/.worktrees/query-converter-structured-field-20261228/engine",
+  "environment": {
+    "GOWORK": "off"
+  },
+  "child_exit_code": 0,
+  "elapsed_seconds": 1.027,
+  "failure_count": 0,
+  "truth_cases": 7,
+  "minimal_pair_cases": 2,
+  "source_before_matches_freeze": true,
+  "source_after_matches_freeze": true,
+  "freeze_sha256": "b06f5d3c5bcd9f25efc7fed03b87084ac241b5e496e8b0a8fc5fb1ce6f78da01",
+  "oracle_sha256": "ea93bab1b61301eb7b1c4d7df92bd04e00a4455f4fd912edccf6dc416265c1da",
+  "fixture_sha256": "a980fa2ab1cc656e7748653ae1cb9c09bccfadfa2eed013ced2c39b012e5b4e9",
+  "stdout_sha256": "8cb0f41bce5b5768fefcf56556eae8fd0b05413c8ef1ce0a36428c201dfeaf6a",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "capture_script_sha256": "4a4860050ab5bf6425973d765d6284c40a423f701fb992c2b3d5989f9b86baea"
+}

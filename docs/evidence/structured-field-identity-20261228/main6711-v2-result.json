@@ -1,0 +1,35 @@
+{
+  "classification": "exact-immutable-main6711-snapshot",
+  "snapshot_manifest_sha256": "dee65ce8d6aadb8e514c52ce71ade269fe79eed79d0a4860a3b1cb868bd840da",
+  "source_head": "6711d741d13fdf563041f16fc1c2493f1a6fd53e",
+  "working_directory": "/Users/niels/Source/craftedsignal/.Codex/coverage-to-100-20261228/converter-structured-field/baseline-main6711/engine",
+  "runner_sha256": "ea93bab1b61301eb7b1c4d7df92bd04e00a4455f4fd912edccf6dc416265c1da",
+  "fixture_v2_sha256": "a980fa2ab1cc656e7748653ae1cb9c09bccfadfa2eed013ced2c39b012e5b4e9",
+  "parser_pin_source": "../freeze-v1.json",
+  "go_version": "go1.27.5 darwin/arm64",
+  "runner_exit_status": 1,
+  "failure_count": 14,
+  "findings": {
+    "all_independent_json_selected_values_and_equality_controls_pass": true,
+    "minimal_pair_source_and_spl_readback_conflation": "Both T | where [\"p\"][\"n\"] == 1 and T | where [\"p.n\"] == 1 read as selector base p.n with no segments and write identical SPL text.",
+    "truth_cases_with_source_identity_mismatches": [
+      "nested_member_vs_dotted_base",
+      "dotted_base_name_then_member",
+      "unicode_member",
+      "escaped_quote_member",
+      "three_member_chain",
+      "array_index_vs_numeric_member"
+    ],
+    "escaped_quote_target_readback": "The translator returned partial fidelity and no selector in SPL read-back for this case.",
+    "literal_dotted_member_case": "The source and SPL read-back preserve the literal n.x member segment."
+  },
+  "raw_artifacts": {
+    "stdout": "main6711-v2-stdout.json",
+    "stdout_sha256": "34d8e26a1eb01ccd014f18164f4b3b617a03254962ef1f12821321d3f87a7aba",
+    "stderr": "main6711-v2-stderr.txt",
+    "stderr_sha256": "bf05a2ed1e6ff1ca52a9863bab4a8833d5068953dd57362001f6462ff43f7cfc",
+    "exit_status_file": "main6711-v2-exit-status.txt",
+    "exit_status_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  "prior_mutable_observation_preserved": true
+}

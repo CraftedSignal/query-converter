@@ -130,15 +130,15 @@ func TestLookbackKeptValueNote(t *testing.T) {
 	}
 }
 
-// A column made before "as" is a made one wherever that name is a source.
+// Dotted member access keeps its segment across local and bound pipelines.
 func TestMadeUnderAName(t *testing.T) {
 	for query, want := range map[string]string{
 		`T | extend d = parse_json(x) | as A | join (A | where d.k == 1) on h`:                        `(index $d "k")`,
 		`T | extend d = parse_json(x) | as hint.materialized=true A | join (A | where d.k == 1) on h`: `(index $d "k")`,
 		`T | extend d = parse_json(x) | as A | union (A | where d.k == 1)`:                            `(index $d "k")`,
 		`T | extend d = parse_json(x) | as A | where h == 1 | join (A | where d.k == 1) on h`:         `(index $d "k")`,
-		`T | as A | extend d = parse_json(x) | join (A | where d.k == 1) on h`:                        `$d.k`,
-		`T | extend d = parse_json(x) | as A | join (B | where d.k == 1) on h`:                        `$d.k`,
+		`T | as A | extend d = parse_json(x) | join (A | where d.k == 1) on h`:                        `(index $d "k")`,
+		`T | extend d = parse_json(x) | as A | join (B | where d.k == 1) on h`:                        `(index $d "k")`,
 	} {
 		var filters []string
 		var walk func(p *plan.Pipeline)

@@ -44,8 +44,8 @@ type reader struct {
 	repaired bool
 	// rest is where a further query starts, -1 when there is none.
 	rest int
-	// made holds the columns the query made so far: "column.member" reads a
-	// member of such a column, and a column of that name of any other.
+	// made holds the columns the query made so far, for binding and output-name
+	// decisions that depend on the columns available at a step.
 	made map[string]bool
 	// madeAll: a step may have made any column (plan.Defines).
 	madeAll bool

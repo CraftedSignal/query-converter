@@ -6,8 +6,8 @@ type Expr interface {
 	expr()
 }
 
-// Field reads a field of the row. Name is exactly as written, without the
-// source's quoting; a dotted path ("process.name", "Properties.user") is one name.
+// Field reads one exact field of the row. Name is exactly as written, without
+// the source's quoting; dots inside a name are literal characters.
 type Field struct {
 	Span
 	Name string
@@ -205,9 +205,9 @@ type Call struct {
 	Args   []Expr
 }
 
-// Index reads a member of a structured value: X[Key] or X.Key on a value that
-// is not a plain field path (parse_json(x).a, split(p, "/")[0]). Key is a Lit
-// of kind String or Int.
+// Index reads one member or position from a structured value. KQL X[Key] and
+// X.Key accessors use Index even when X is a Field; dots inside a string key
+// stay part of that one key. Key is commonly a Lit of kind String or Int.
 type Index struct {
 	Span
 	X   Expr
