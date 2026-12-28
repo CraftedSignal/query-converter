@@ -9,6 +9,7 @@ import (
 
 	"github.com/craftedsignal/query-converter/engine/carry"
 	"github.com/craftedsignal/query-converter/engine/plan"
+	native "github.com/craftedsignal/sigma-parser"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,7 +35,15 @@ func Read(text string) *plan.Query {
 	r.punctuation()
 	sort.SliceStable(r.q.Blocks, func(i, j int) bool { return r.q.Blocks[i].Start < r.q.Blocks[j].Start })
 	// Sigma has no field name of its own for the time of the event.
-	return plan.Finish(r.q)
+	q := plan.Finish(r.q)
+	if q == nil || q.Draft {
+		return q
+	}
+	result := native.ExtractConditions(q.Text)
+	if result != nil && result.DetectionKeyTypesRejected {
+		return plan.RejectWholeSourceSyntax(q, "detection-key-type")
+	}
+	return q
 }
 
 // reader is the state of one reading.

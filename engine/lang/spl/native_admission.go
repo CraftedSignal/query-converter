@@ -14,24 +14,7 @@ func admitNativeStatisticalOptionFailures(q *plan.Query) *plan.Query {
 		return q
 	}
 
-	span := plan.Span{Start: 0, End: len(q.Text)}
-	failed := &plan.Query{
-		Lang: q.Lang,
-		Text: q.Text,
-		Root: &plan.Pipeline{
-			Span:   span,
-			Source: &plan.Source{Kind: plan.SourceNone},
-			Stages: []plan.Stage{&plan.Opaque{
-				Span:          span,
-				Lang:          q.Lang,
-				Text:          q.Text,
-				Reason:        plan.Unreadable,
-				What:          "statistical-option-value",
-				SyntaxFailure: true,
-			}},
-		},
-	}
-	return plan.Finish(failed, timeField)
+	return plan.RejectWholeSourceSyntax(q, "statistical-option-value", timeField)
 }
 
 func hasStaticBooleanOptionFailure(result *native.ParseResult) bool {
