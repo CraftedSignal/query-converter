@@ -1,0 +1,511 @@
+[
+  {
+    "ID": "boundary-list-key",
+    "Query": "T | extend G=pack_array(1,2) | summarize n=count(), arg_max(t,x) by G",
+    "Response": {
+      "id": 0,
+      "status": "warning",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval G=mvappend(1, 2)\n| fillnull value=\"\" G\n| eventstats count AS n BY G\n| sort 0 -t\n| dedup G\n| table G t x n",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "not-confirmed",
+          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "line": 1,
+          "column": 1
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+        "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+        "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+        "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+      },
+      "fidelity": "notes",
+      "notes": [
+        {
+          "code": "not-confirmed",
+          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "start": 0,
+          "end": 0
+        }
+      ],
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval G=mvappend(1, 2)\n| fillnull value=\"\" G\n| eventstats count AS n BY G\n| sort 0 -t\n| dedup G\n| table G t x n",
+      "Fidelity": "notes",
+      "Notes": [
+        {
+          "Code": "not-confirmed",
+          "Message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "Span": {
+            "Start": 0,
+            "End": 0
+          }
+        }
+      ],
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 1,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "differs",
+      "Difference": "source: aggregate keep-missing by [G=array(1 2)] [n=count(), t=argmax($t $x)]\nresult: extend G=array(1 2)"
+    }
+  },
+  {
+    "ID": "boundary-truth-list-key",
+    "Query": "T | extend G=pack_array(true,false) | summarize n=count(), arg_max(t,x) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (bool-list). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, no-equivalent, bool-list): SPL has no equivalent for this step.\n> extend G=pack_array(true,false) | summarize n=count(), arg_max(t,x) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+        "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+        "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+        "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 126,
+            "end": 201
+          }
+        },
+        {
+          "language": "kql",
+          "text": "extend G=pack_array(true,false) | summarize n=count(), arg_max(t,x) by G",
+          "reason": "no-equivalent",
+          "what": "bool-list",
+          "lossy": true,
+          "why": "SPL has no equivalent for this step.",
+          "start": 4,
+          "end": 76,
+          "place": {
+            "start": 226,
+            "end": 391
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (bool-list). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, no-equivalent, bool-list): SPL has no equivalent for this step.\n> extend G=pack_array(true,false) | summarize n=count(), arg_max(t,x) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "extend G=pack_array(true,false) | summarize n=count(), arg_max(t,x) by G",
+          "Reason": "no-equivalent",
+          "What": "bool-list",
+          "Span": {
+            "Start": 4,
+            "End": 76
+          }
+        }
+      ],
+      "Steps": 1,
+      "Native": 0,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 126,
+          "End": 201
+        },
+        {
+          "Start": 226,
+          "End": 391
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "boundary-maybe-list-key",
+    "Query": "T | extend G=iff(flag,pack_array(true),pack_array(1)) | summarize n=count(), arg_max(t,x) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (bool-list). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, no-equivalent, bool-list): SPL has no equivalent for this step.\n> extend G=iff(flag,pack_array(true),pack_array(1)) | summarize n=count(), arg_max(t,x) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+        "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+        "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+        "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 126,
+            "end": 201
+          }
+        },
+        {
+          "language": "kql",
+          "text": "extend G=iff(flag,pack_array(true),pack_array(1)) | summarize n=count(), arg_max(t,x) by G",
+          "reason": "no-equivalent",
+          "what": "bool-list",
+          "lossy": true,
+          "why": "SPL has no equivalent for this step.",
+          "start": 4,
+          "end": 94,
+          "place": {
+            "start": 226,
+            "end": 409
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (bool-list). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, no-equivalent, bool-list): SPL has no equivalent for this step.\n> extend G=iff(flag,pack_array(true),pack_array(1)) | summarize n=count(), arg_max(t,x) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "extend G=iff(flag,pack_array(true),pack_array(1)) | summarize n=count(), arg_max(t,x) by G",
+          "Reason": "no-equivalent",
+          "What": "bool-list",
+          "Span": {
+            "Start": 4,
+            "End": 94
+          }
+        }
+      ],
+      "Steps": 1,
+      "Native": 0,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 126,
+          "End": 201
+        },
+        {
+          "Start": 226,
+          "End": 409
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "boundary-json-key",
+    "Query": "T | extend G=parse_json(blob) | summarize n=count(), arg_max(t,x) by G",
+    "Response": {
+      "id": 0,
+      "status": "warning",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval G=blob\n| fillnull value=\"\" G\n| eventstats count AS n BY G\n| sort 0 -t\n| dedup G\n| table G t x n",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "line": 1,
+          "column": 14
+        },
+        {
+          "severity": "warning",
+          "code": "not-confirmed",
+          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "line": 1,
+          "column": 1
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+        "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+        "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+        "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+      },
+      "fidelity": "notes",
+      "notes": [
+        {
+          "code": "function-nuance",
+          "message": "SPL keeps JSON as text; json_extract reads its members.",
+          "start": 13,
+          "end": 29
+        },
+        {
+          "code": "not-confirmed",
+          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "start": 0,
+          "end": 0
+        }
+      ],
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval G=blob\n| fillnull value=\"\" G\n| eventstats count AS n BY G\n| sort 0 -t\n| dedup G\n| table G t x n",
+      "Fidelity": "notes",
+      "Notes": [
+        {
+          "Code": "function-nuance",
+          "Message": "SPL keeps JSON as text; json_extract reads its members.",
+          "Span": {
+            "Start": 13,
+            "End": 29
+          }
+        },
+        {
+          "Code": "not-confirmed",
+          "Message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "Span": {
+            "Start": 0,
+            "End": 0
+          }
+        }
+      ],
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 1,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "differs",
+      "Difference": "source: aggregate keep-missing by [G=$blob] [n=count(), t=argmax($t $x)]\nresult: extend G=$blob"
+    }
+  },
+  {
+    "ID": "boundary-volatile-key",
+    "Query": "T | summarize n=count(), arg_max(t,x) by G=rand()",
+    "Response": {
+      "id": 0,
+      "status": "warning",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval G=random() / 2147483648\n| fillnull value=\"\" G\n| eventstats count AS n BY G\n| sort 0 -t\n| dedup G\n| table G t x n",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "not-confirmed",
+          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "line": 1,
+          "column": 1
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.28-0.20261213062410-7337b67c01b0",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.12.4-0.20261213101016-a3eb57d79cd1",
+        "leql": "v0.8.4-0.20261213065547-10fbb8bd2fd2",
+        "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
+        "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
+      },
+      "fidelity": "notes",
+      "notes": [
+        {
+          "code": "not-confirmed",
+          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "start": 0,
+          "end": 0
+        }
+      ],
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval G=random() / 2147483648\n| fillnull value=\"\" G\n| eventstats count AS n BY G\n| sort 0 -t\n| dedup G\n| table G t x n",
+      "Fidelity": "notes",
+      "Notes": [
+        {
+          "Code": "not-confirmed",
+          "Message": "Read back, this result did not compare as the same query as the source. Review it before use.",
+          "Span": {
+            "Start": 0,
+            "End": 0
+          }
+        }
+      ],
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 1,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "differs",
+      "Difference": "source: aggregate keep-missing by [G=rand()] [n=count(), t=argmax($t $x)]\nresult: extend G=rand()"
+    }
+  }
+]

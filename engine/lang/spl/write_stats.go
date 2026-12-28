@@ -372,7 +372,7 @@ func picking(a *plan.Aggregate) (int, bool) {
 // is largest or smallest. What else it computes over the group is added to
 // every row first.
 func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
-	if text, no, handled := p.mixedGlobal(a, at); handled {
+	if text, no, handled := p.mixedRows(a, at); handled {
 		return text, no
 	}
 	return p.selectedRow(a, at, false)
@@ -604,8 +604,8 @@ func closedRow(a plan.Agg) (plan.Agg, *plan.Project, bool) {
 	return a, projection, ok
 }
 
-func (p *printer) mixedGlobal(a *plan.Aggregate, at int) (string, *emit.Cannot, bool) {
-	if (p.lang != plan.KQL && p.lang != plan.SPL) || a.Scope != plan.PerGroup || len(a.Keys) != 0 || len(a.Aggs) < 2 || a.Aggs[at].Cond != nil {
+func (p *printer) mixedRows(a *plan.Aggregate, at int) (string, *emit.Cannot, bool) {
+	if (p.lang != plan.KQL && p.lang != plan.SPL) || a.Scope != plan.PerGroup || len(a.Aggs) < 2 || a.Aggs[at].Cond != nil {
 		return "", nil, false
 	}
 	// KQL's wrapped aggregate expressions have synthesized tails with this
@@ -627,6 +627,16 @@ func (p *printer) mixedGlobal(a *plan.Aggregate, at int) (string, *emit.Cannot, 
 	for _, col := range projection.Cols {
 		seen[col.Name] = true
 	}
+	for _, key := range a.Keys {
+		value := key.Value
+		if value == nil {
+			value = &plan.Field{Span: key.Span, Name: key.Name}
+		}
+		if key.Name == "" || strings.Contains(key.Name, "*") || seen[key.Name] || !p.kinds.rowKey(value) {
+			return "", nil, false
+		}
+		seen[key.Name] = true
+	}
 	for i, agg := range a.Aggs {
 		if i == at {
 			continue
@@ -639,6 +649,27 @@ func (p *printer) mixedGlobal(a *plan.Aggregate, at int) (string, *emit.Cannot, 
 	companions := *a
 	companions.Aggs = nil
 	publication := &plan.Project{Span: a.Span, Mode: plan.Keep}
+	var keys []plan.Key
+	var constructors []plan.Assign
+	for i, key := range a.Keys {
+		value := key.Value
+		if value == nil {
+			value = &plan.Field{Span: key.Span, Name: key.Name}
+		}
+		name := p.unused("group_key_" + strconv.Itoa(i+1))
+		missing := p.unused("group_missing_" + strconv.Itoa(i+1))
+		zero := &plan.Lit{Kind: plan.Int, Text: "0"}
+		one := &plan.Lit{Kind: plan.Int, Text: "1"}
+		constructors = append(constructors,
+			plan.Assign{Span: key.Span, Name: name, Value: call(plan.FnCoalesce, "coalesce", key.Span, value, zero)},
+			plan.Assign{Span: key.Span, Name: missing, Value: call(plan.FnIf, "if", key.Span, &plan.IsNull{Span: key.Span, X: value}, one, zero)})
+		keys = append(keys, plan.Key{Name: name}, plan.Key{Name: missing})
+		decode := call(plan.FnIf, "if", key.Span,
+			&plan.Cmp{Span: key.Span, Op: plan.Eq, L: &plan.Field{Name: missing}, R: one},
+			&plan.Lit{Kind: plan.Null}, &plan.Field{Name: name})
+		publication.Cols = append(publication.Cols, plan.Col{Span: key.Span, Name: key.Name, From: decode})
+	}
+	companions.Keys = keys
 	var zeros []string
 	var sums []plan.Assign
 	for i, agg := range a.Aggs {
@@ -666,7 +697,23 @@ func (p *printer) mixedGlobal(a *plan.Aggregate, at int) (string, *emit.Cannot, 
 	if no != nil {
 		return "", no, true
 	}
-	lines := append([]string{"eventstats " + aggs}, after...)
+	var lines []string
+	if len(constructors) > 0 {
+		step, no := p.extend(&plan.Extend{Span: a.Span, Sets: constructors})
+		if no != nil {
+			return "", no, true
+		}
+		lines = append(lines, step)
+	}
+	event := "eventstats " + aggs
+	if len(keys) > 0 {
+		var names []string
+		for _, key := range keys {
+			names = append(names, column(key.Name))
+		}
+		event += " BY " + strings.Join(names, " ")
+	}
+	lines = append(append(lines, event), after...)
 	if len(sums) > 0 {
 		step, no := p.extend(&plan.Extend{Span: a.Span, Sets: sums})
 		if no != nil {
@@ -676,6 +723,8 @@ func (p *printer) mixedGlobal(a *plan.Aggregate, at int) (string, *emit.Cannot, 
 	}
 	single := *a
 	single.Aggs = []plan.Agg{row}
+	single.Keys = keys
+	single.KeepMissing = false // Both private partition components have a value.
 	selected, no := p.selectedRow(&single, 0, true, zeros...)
 	if no != nil {
 		return "", no, true

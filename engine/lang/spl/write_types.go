@@ -165,6 +165,19 @@ func (k kinds) of(e plan.Expr) kind {
 	return unknownKind
 }
 
+// rowKey admits a stable scalar grouping expression using the original prefix
+// facts. Checking the expression before coalesce preserves known container kinds.
+func (k kinds) rowKey(e plan.Expr) bool {
+	if !plan.RowExpression(e) {
+		return false
+	}
+	switch k.of(e) {
+	case listKind, truthListKind, maybeListKind, jsonKind:
+		return false
+	}
+	return true
+}
+
 // common is the kind of a value that is one of the values. A null has the kind
 // of the others.
 func (k kinds) common(values []plan.Expr) kind {

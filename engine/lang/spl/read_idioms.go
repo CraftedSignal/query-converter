@@ -401,6 +401,7 @@ func idioms(q *plan.Query) {
 		p.Stages = helpers(lookups(listLimits(unmatched(p.Stages))))
 		p.Stages = readSortTypes(p.Source, p.Stages)
 		p.Stages = globalExtremals(q.Text, p.Source, p.Stages)
+		p.Stages = groupedExtremals(p.Source, p.Stages)
 		p.Stages = pickedRows(lastRows(filledTests(asAggregated(placedSorts(p.Stages)))))
 	}
 	// Mapping copies the sub-queries, which a writer then no longer finds in

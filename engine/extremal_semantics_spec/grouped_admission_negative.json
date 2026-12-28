@@ -1,0 +1,32 @@
+[
+  {
+    "ID": "boundary-list-key",
+    "Shape": "listKind",
+    "Target": "search index=YOUR_INDEX\n| eval G=mvappend(1, 2)\n| eval group_key_1=coalesce(G, 0), group_missing_1=if(isnull(G), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table G n t x"
+  },
+  {
+    "ID": "boundary-truth-list-key",
+    "Shape": "truthListKind",
+    "Target": "search index=YOUR_INDEX\n| eval G=mvappend(true(), false())\n| eval group_key_1=coalesce(G, 0), group_missing_1=if(isnull(G), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table G n t x"
+  },
+  {
+    "ID": "boundary-maybe-list-key",
+    "Shape": "maybeListKind",
+    "Target": "search index=YOUR_INDEX\n| eval G=if(flag, mvappend(true()), mvappend(1))\n| eval group_key_1=coalesce(G, 0), group_missing_1=if(isnull(G), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table G n t x"
+  },
+  {
+    "ID": "boundary-json-key",
+    "Shape": "jsonKind",
+    "Target": "search index=YOUR_INDEX\n| eval G=json_extract_exact(blob, \"key\")\n| eval group_key_1=coalesce(G, 0), group_missing_1=if(isnull(G), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table G n t x"
+  },
+  {
+    "ID": "boundary-volatile-key",
+    "Shape": "FnRand",
+    "Target": "search index=YOUR_INDEX\n| eval group_key_1=coalesce((random() / 2147483648), 0), group_missing_1=if(isnull((random() / 2147483648)), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table G n t x"
+  },
+  {
+    "ID": "boundary-unknown-call-key",
+    "Shape": "unknown-call",
+    "Target": "search index=YOUR_INDEX\n| eval group_key_1=coalesce(mystery(g), 0), group_missing_1=if(isnull(mystery(g)), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table G n t x"
+  }
+]

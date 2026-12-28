@@ -35,20 +35,26 @@ func RowProjection(a Agg, keys []Key) (*Project, bool) {
 		if name == "" || strings.Contains(name, "*") || seen[name] {
 			return nil, false
 		}
-		plain := true
-		Walk(arg, func(e Expr) {
-			switch x := e.(type) {
-			case *Star, *OpaqueExpr:
-				plain = false
-			case *Call:
-				plain = plain && x.Fn != "" && x.Fn != FnRand
-			}
-		})
-		if !plain {
+		if !RowExpression(arg) {
 			return nil, false
 		}
 		seen[name] = true
 		out.Cols = append(out.Cols, Col{Span: arg.Pos(), Name: name, From: arg})
 	}
 	return out, true
+}
+
+// RowExpression reports a deterministic expression of the original input row.
+// A wildcard, opaque expression or unknown/volatile call needs another owner.
+func RowExpression(arg Expr) bool {
+	plain := true
+	Walk(arg, func(e Expr) {
+		switch x := e.(type) {
+		case *Star, *OpaqueExpr:
+			plain = false
+		case *Call:
+			plain = plain && x.Fn != "" && x.Fn != FnRand
+		}
+	})
+	return plain
 }

@@ -588,16 +588,9 @@
     "Query": "T | summarize n=count(), arg_max(t,x) by g",
     "Response": {
       "id": 0,
-      "status": "warning",
-      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| fillnull value=\"\" g\n| eventstats count AS n BY g\n| sort 0 -t\n| dedup g\n| table g t x n",
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
       "diagnostics": [
-        {
-          "severity": "warning",
-          "code": "not-confirmed",
-          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
-          "line": 1,
-          "column": 1
-        },
         {
           "severity": "warning",
           "code": "data-source-mapping",
@@ -613,15 +606,7 @@
         "sigma": "v0.9.2-0.20261213074006-d34e2d836cc5",
         "spl": "v0.20.4-0.20261227183226-7aff30b44a7e"
       },
-      "fidelity": "notes",
-      "notes": [
-        {
-          "code": "not-confirmed",
-          "message": "Read back, this result did not compare as the same query as the source. Review it before use.",
-          "start": 0,
-          "end": 0
-        }
-      ],
+      "fidelity": "exact",
       "carried": [
         {
           "language": "kql",
@@ -640,18 +625,9 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| fillnull value=\"\" g\n| eventstats count AS n BY g\n| sort 0 -t\n| dedup g\n| table g t x n",
-      "Fidelity": "notes",
-      "Notes": [
-        {
-          "Code": "not-confirmed",
-          "Message": "Read back, this result did not compare as the same query as the source. Review it before use.",
-          "Span": {
-            "Start": 0,
-            "End": 0
-          }
-        }
-      ],
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+      "Fidelity": "exact",
+      "Notes": null,
       "Carried": [
         {
           "Lang": "kql",
@@ -673,8 +649,8 @@
           "End": 75
         }
       ],
-      "Agreement": "differs",
-      "Difference": "source: aggregate keep-missing by [g] [n=count(), t=argmax($t $x)]\nresult: aggregate per-row keep-missing by [g] [n=count()]"
+      "Agreement": "same",
+      "Difference": ""
     }
   },
   {
