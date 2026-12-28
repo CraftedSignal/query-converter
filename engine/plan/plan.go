@@ -795,6 +795,9 @@ type Opaque struct {
 	// What names the construct for the scoreboard: a command or operator name
 	// ("transaction", "mv-apply"), "fn:<name>", "macro:<name>".
 	What string
+	// SyntaxFailure is set by a native reader when this exact source part is
+	// known to violate its grammar. Opaque coverage gaps keep it false.
+	SyntaxFailure bool
 	// Carrier is set when the reader decoded this node from a carrier comment
 	// that an earlier translation wrote.
 	Carrier bool

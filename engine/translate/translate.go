@@ -30,6 +30,11 @@ const (
 	Unread  = "unread"  // the source could not be read at all
 )
 
+const (
+	readerFailureWhat  = "reader-failure"
+	readerCoverageWhat = "reader-coverage"
+)
+
 // Check is an independent syntax check of a text in a language, such as the
 // language's reference parser. It returns nil when the text is valid, an
 // error that wraps ErrUnchecked when it could not judge the text (it is larger
@@ -66,6 +71,10 @@ type Outcome struct {
 	// the check that failed; Text is then empty and the whole query is
 	// carried, so that no unchecked output reaches the user.
 	SelfCheck string
+	// SourceFailure says the native reader could not read a part of the source.
+	// Such an outcome has no executable text, even when other parts of the plan
+	// were readable.
+	SourceFailure *SourceFailure `json:",omitempty"`
 	// Places says where the parts of Carried stand in Text: Places[i] is the
 	// span of the carrier of Carried[i]. It is empty for a part that is not
 	// in the text: the text of LEQL and FQL holds no carried parts, and a
@@ -77,6 +86,60 @@ type Outcome struct {
 	// filter of which only some conditions are written). Difference shows the
 	// first line in which they differ.
 	Agreement, Difference string
+}
+
+// SourceFailure is the first source span the native reader could not read.
+// Reason and What retain the reader's typed plan fact without making a claim
+// about how an external backend would execute the source.
+type SourceFailure struct {
+	Span   plan.Span
+	Reason plan.Reason
+	What   string
+}
+
+// EngineFailure reports a native reader failure or source-coverage invariant
+// failure. These facts describe converter infrastructure, not user syntax.
+func (failure *SourceFailure) EngineFailure() bool {
+	return failure != nil && (failure.What == readerFailureWhat || failure.What == readerCoverageWhat)
+}
+
+// Admit returns the first unreadable source fact in the native plan, including
+// facts inside nested pipelines and later statements. Other opaque reasons,
+// such as NotMapped and Display, remain valid source plans.
+func Admit(q *plan.Query) *SourceFailure {
+	return admitFrom(q, 0)
+}
+
+func admitFrom(q *plan.Query, from int) *SourceFailure {
+	if q == nil || q.Root == nil {
+		return nil
+	}
+	var first *SourceFailure
+	for _, opaque := range plan.Opaques(q) {
+		if opaque.Carrier || opaque.Lang != q.Lang || opaque.Reason != plan.Unreadable ||
+			!opaque.SyntaxFailure && opaque.What != readerFailureWhat && opaque.What != readerCoverageWhat {
+			continue
+		}
+		if first == nil || opaque.Span.Start < first.Span.Start {
+			first = &SourceFailure{Span: opaque.Span, Reason: opaque.Reason, What: opaque.What}
+		}
+	}
+	latest(q, from)
+	for _, part := range further(q, from) {
+		start := max(above(q, part.Span.Start), from)
+		before, offset := bindings(q, start)
+		next := Read(q.Lang, before+q.Text[start:part.Span.End])
+		failure := admitFrom(next, len(before))
+		if failure == nil {
+			continue
+		}
+		failure.Span.Start += offset
+		failure.Span.End += offset
+		if first == nil || failure.Span.Start < first.Span.Start {
+			first = failure
+		}
+	}
+	return first
 }
 
 // Languages returns the names of the languages that have a reader and a
@@ -111,19 +174,19 @@ func Read(lang, text string) (q *plan.Query) {
 	}
 	defer func() {
 		if recover() != nil {
-			q = unread(lang, text, plan.Unreadable, "reader-failure")
+			q = unread(lang, text, plan.Unreadable, readerFailureWhat)
 		}
 	}()
 	q = l.Read(text)
 	if q == nil || q.Root == nil {
-		return unread(lang, text, plan.Unreadable, "reader-failure")
+		return unread(lang, text, plan.Unreadable, readerFailureWhat)
 	}
 	if q.Root.Source == nil {
 		q.Root.Source = &plan.Source{Kind: plan.SourceNone}
 	}
 	if !q.Draft && plan.Coverage(q) != nil {
 		// The reader lost track of a part of the text: trust none of it.
-		return unread(lang, text, plan.Unreadable, "reader-coverage")
+		return unread(lang, text, plan.Unreadable, readerCoverageWhat)
 	}
 	return q
 }
@@ -170,13 +233,31 @@ func Translate(source, target, query string, accepts Check) Outcome {
 	return translateFrom(source, target, query, 0, accepts)
 }
 
-// translateFrom is Translate for a text whose queries start after from: what
-// is before that place is blank but for the bindings of the queries before.
+// TranslatePlan translates a plan already returned by Read. It applies the
+// same source-admission rule as Translate before any target writer runs.
+func TranslatePlan(q *plan.Query, target string, accepts Check) Outcome {
+	return translatePlanFrom(q, target, 0, accepts)
+}
+
 func translateFrom(source, target, query string, from int, accepts Check) Outcome {
-	q := Read(source, query)
+	return translatePlanFrom(Read(source, query), target, from, accepts)
+}
+
+func translatePlanFrom(q *plan.Query, target string, from int, accepts Check) Outcome {
+	if q == nil || q.Root == nil {
+		return Outcome{Fidelity: Unread}
+	}
 	if q.Draft {
 		return Outcome{Draft: true}
 	}
+	if failure := admitFrom(q, from); failure != nil {
+		return Outcome{Fidelity: Unread, SourceFailure: failure}
+	}
+	return translateFromPlan(q, target, from, accepts)
+}
+
+func translateFromPlan(q *plan.Query, target string, from int, accepts Check) Outcome {
+	query, source := q.Text, q.Lang
 	latest(q, from)
 	rest := further(q, from)
 	if len(rest) == 0 {
@@ -196,6 +277,9 @@ func translateFrom(source, target, query string, from int, accepts Check) Outcom
 			return Outcome{Draft: true}
 		}
 		out = join(out, next, offset)
+		if out.SourceFailure != nil {
+			return out
+		}
 	}
 	return out
 }
@@ -298,6 +382,15 @@ const statementEnd = ';'
 // join appends the outcome of a further query that starts at offset in the
 // source text.
 func join(first, next Outcome, offset int) Outcome {
+	if first.SourceFailure != nil {
+		return first
+	}
+	if next.SourceFailure != nil {
+		failure := *next.SourceFailure
+		failure.Span.Start += offset
+		failure.Span.End += offset
+		return Outcome{Fidelity: Unread, SourceFailure: &failure}
+	}
 	shift := func(span plan.Span) plan.Span {
 		if span.Empty() {
 			return span

@@ -99,6 +99,16 @@ func ConvertWith(request Request, engines Engines) (Response, *translate.Outcome
 	}
 	switch engines {
 	case ProvenFirst:
+		// The legacy first tier can answer without calling Translate. Read the
+		// native plan once before that shortcut so source admission also applies
+		// to tier-one successes, and reuse it if the total translation answers.
+		q := translate.Read(request.Source, request.Query)
+		if !q.Draft {
+			if failure := translate.Admit(q); failure != nil {
+				out := translate.Outcome{Fidelity: translate.Unread, SourceFailure: failure}
+				return sourceFailureResponse(request, failure), &out
+			}
+		}
 		first = convertProven(request)
 		switch first.Status {
 		case "success", "warning":
@@ -106,7 +116,7 @@ func ConvertWith(request Request, engines Engines) (Response, *translate.Outcome
 		}
 		// Reporting keeps its gate: only a source the first tier accepted
 		// as complete can be reported.
-		return convertTotal(request, judgement{reportable: first.Reportable})
+		return convertTotalPlan(request, judgement{reportable: first.Reportable}, q)
 	case TotalOnly:
 		return convertTotal(request, judgement{})
 	}
@@ -157,19 +167,42 @@ func position(text string, offset int) (line, column int) {
 // beside it found. made is the translation behind the answer, nil when the
 // engine failed.
 func convertTotal(request Request, source judgement) (response Response, made *translate.Outcome) {
-	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions(), Tier: 2}
 	defer func() {
 		if recover() != nil {
-			response = Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
-				Diagnostics: diagnostic("engine-failure", "Conversion could not finish safely. Nothing was translated.")}
+			response = engineFailureResponse(request)
 			made = nil
 		}
 	}()
 	out := translate.Translate(request.Source, request.Target, request.Query, accepts)
+	return convertTotalOutcome(request, source, out)
+}
+
+func convertTotalPlan(request Request, source judgement, q *plan.Query) (response Response, made *translate.Outcome) {
+	defer func() {
+		if recover() != nil {
+			response = engineFailureResponse(request)
+			made = nil
+		}
+	}()
+	out := translate.TranslatePlan(q, request.Target, accepts)
+	return convertTotalOutcome(request, source, out)
+}
+
+func convertTotalOutcome(request Request, source judgement, out translate.Outcome) (response Response, made *translate.Outcome) {
+	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions(), Tier: 2}
+	defer func() {
+		if recover() != nil {
+			response = engineFailureResponse(request)
+			made = nil
+		}
+	}()
 	if out.Draft {
 		response.Status = "incomplete"
 		response.Diagnostics = diagnostic("incomplete-source", "The source looks unfinished. Close open quotes and brackets and complete the last step.")
 		return response, &out
+	}
+	if out.SourceFailure != nil {
+		return sourceFailureResponse(request, out.SourceFailure), &out
 	}
 	if request.Source == request.Target {
 		response.Status, response.Output, response.Fidelity = "success", request.Query, translate.Exact
@@ -227,6 +260,22 @@ func convertTotal(request Request, source judgement) (response Response, made *t
 		}
 	}
 	return response, &out
+}
+
+func sourceFailureResponse(request Request, failure *translate.SourceFailure) Response {
+	if failure.EngineFailure() {
+		return engineFailureResponse(request)
+	}
+	line, column := position(request.Query, failure.Span.Start)
+	return Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
+		Diagnostics: []Diagnostic{{Severity: "error", Code: "unreadable-source",
+			Message: "The selected source reader could not read this part of the query. Complete or correct the source before converting it.",
+			Line:    line, Column: column}}}
+}
+
+func engineFailureResponse(request Request) Response {
+	return Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
+		Diagnostics: diagnostic("engine-failure", "Conversion could not finish safely. Nothing was translated.")}
 }
 
 // placeholderAdvice is the standing instruction for a target's data-source

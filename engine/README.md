@@ -1,6 +1,6 @@
 # Conversion engine
 
-The engine translates a detection query between Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic Falcon FQL and InsightIDR LEQL. Every query gets a result. What the target language cannot say is kept as text, with a reason.
+The engine translates readable detection queries between Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic Falcon FQL and InsightIDR LEQL. What the target language cannot say is kept as text, with a reason. A native explicit syntax-failure marker or internal reader failure blocks conversion before target text is produced; ordinary reader-coverage gaps can be carried.
 
 - Module: `github.com/craftedsignal/query-converter/engine`, root package `converter`.
 - Go version: 1.27.5 (`go.mod`).
@@ -27,7 +27,7 @@ source text → reader → plan → writer → carriers → self-check → read-
 | `exact` | Nothing that affects the result is carried, and there is no note. A result that read back as another query is never `exact`. |
 | `notes` | Nothing that affects the result is carried; each assumption is named by a note. |
 | `partial` | At least one part is carried for a reason that loses meaning. |
-| `unread` | The source could not be read at all and is carried whole. |
+| `unread` | A native explicit syntax-failure marker or internal reader failure blocks conversion before target writing. Ordinary reader-coverage gaps can be carried. |
 
 The grade is a statement about query text. Nothing here executes a SIEM. Some results cannot be compared (no output text, or a filter of which only some conditions are written); `Agreement` is then empty.
 
@@ -72,7 +72,7 @@ From `plan/result.go`. The page and the server do not enumerate them, so a new c
 | --- | --- | --- |
 | `no-equivalent` | The target language cannot say this. | yes |
 | `not-mapped` | No rule is written for this yet. Work to do. | yes |
-| `unreadable` | The reader could not parse this part. Work to do. | yes |
+| `unreadable` | A reader-coverage gap that can be carried; explicit syntax failures and internal reader failures block conversion. | yes |
 | `external` | It needs a definition that is not in the query. | yes |
 | `metadata` | Rule metadata. | no |
 | `comment` | A comment of the source. | no |
@@ -135,7 +135,7 @@ warning data-source-mapping
 | Field | Content |
 | --- | --- |
 | `ID` | The request's `ID`. |
-| `Status` | `empty`, `success`, `warning`, `partial` (also for `unread`), `incomplete` (the source is still being typed) or `error`. |
+| `Status` | `empty`, `success`, `warning`, `partial`, `incomplete` (the source is still being typed) or `error` (including unreadable source). |
 | `Output` | The translated text. |
 | `Diagnostics` | `Severity`, `Code`, `Message`, and `Line` and `Column` where known. Notes are repeated here as warnings. |
 | `Reportable` | Whether the report collector may receive this source. |
@@ -146,7 +146,7 @@ warning data-source-mapping
 | `Beside` | For LEQL and FQL targets: the carried parts as one text. |
 | `Tier` | 2 for the total translation, 1 where the proven subset answered. |
 
-A request with the same source and target language returns the source unchanged with grade `exact`, or `notes` when the source is invalid. A source that the pinned parser calls invalid is otherwise still translated: it carries the parser's complaint as a note and a warning (`invalid-source`), is never `exact` and is never reportable.
+A request with the same source and target language returns a readable source unchanged with grade `exact`, or `notes` when a readable source has a semantic contradiction. A native explicit syntax-failure marker or internal reader failure returns an error and no output; ordinary reader-coverage gaps can remain carried. A readable source that the completeness parser calls invalid is otherwise still translated: it carries the parser's complaint as a note and a warning (`invalid-source`), is never `exact` and is never reportable.
 
 ### `converter.ConvertWith`
 

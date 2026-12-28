@@ -13,7 +13,7 @@ Each result has a grade:
 | `exact` | The same query. | Exact |
 | `notes` | The same query under assumptions that the notes name. | a note count |
 | `partial` | Some part is kept as text. The rest still runs, when the target has words for any of it. | parts kept as text |
-| `unread` | The source could not be read. All of it is kept as text. | Not read |
+| `unread` | A native explicit syntax-failure marker or internal reader failure blocks conversion. No target query is generated. | Not read |
 
 The grade comes from the converter's own checks of the query text. It does not run a SIEM. Verify field names, types and the data source in your environment.
 
@@ -28,7 +28,7 @@ A **carried part** is a piece of the source kept as text. Where the text goes de
 
 Not every carried part makes a result partial. A data-source selector, a comment, rule metadata, a time range that the target takes beside the query, and a step that only shapes how results are shown are kept as text without lowering the grade to `partial`.
 
-The data source is never guessed. SPL output uses `index=YOUR_INDEX`, KQL output uses the table `Source` and Sigma output has an empty `logsource`. Field names pass through unchanged. If source and target language are the same, the source is returned unchanged.
+The data source is never guessed. SPL output uses `index=YOUR_INDEX`, KQL output uses the table `Source` and Sigma output has an empty `logsource`. Field names pass through unchanged. If source and target language are the same, a readable source is returned unchanged.
 
 Notes are tied to the source: each note names a real difference and points to the part of the source it concerns. The page lists the carried parts with their reason and why, marks them in the output (lossy parts more strongly), and lets you show a part in the source or the output. For LEQL and FQL the parts are shown beside the output.
 
@@ -59,7 +59,7 @@ In a KQL or SPL result the steps after a carried step are still written. Check t
 
 Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic CrowdStrike Falcon FQL and Rapid7 InsightIDR LEQL, each as source and as target.
 
-The six languages cannot say the same things. KQL and SPL take most constructs from each other, and a step one of them has no words for, such as SPL `transaction` in KQL, is carried. Sigma, EQL, FQL and LEQL are filter or correlation languages with less room. Joins, lookups, computed columns, regular-expression extraction and multivalue expansion have no form in them. Aggregation has no form in EQL or classic FQL; Sigma writes some count thresholds, and LEQL writes one grouping with a calculation. LEQL and FQL cannot say event sequences. Classic FQL has no CIDR test and no regular expressions. A Sigma rule has no row limit. Sigma, EQL, LEQL and FQL return events as they are, so a final sort or column selection is kept as text for display. Sigma, EQL and LEQL take the searched time range beside the query, not in it. A macro, saved function or other definition that is not in the query cannot be translated into another language. Carried parts can also come from a construct that has no translation rule yet (reason `not-mapped`) or that the reader cannot read (`unreadable`).
+The six languages cannot say the same things. KQL and SPL take most constructs from each other, and a step one of them has no words for, such as SPL `transaction` in KQL, is carried. Sigma, EQL, FQL and LEQL are filter or correlation languages with less room. Joins, lookups, computed columns, regular-expression extraction and multivalue expansion have no form in them. Aggregation has no form in EQL or classic FQL; Sigma writes some count thresholds, and LEQL writes one grouping with a calculation. LEQL and FQL cannot say event sequences. Classic FQL has no CIDR test and no regular expressions. A Sigma rule has no row limit. Sigma, EQL, LEQL and FQL return events as they are, so a final sort or column selection is kept as text for display. Sigma, EQL and LEQL take the searched time range beside the query, not in it. A macro, saved function or other definition that is not in the query cannot be translated into another language. A construct with no translation rule yet can be carried as `not-mapped`; an explicit native syntax-failure marker or an internal reader failure blocks conversion before target output is generated. Ordinary reader-coverage gaps marked `unreadable` can still be carried.
 
 Measured on the real corpus (11,375 queries, 56,875 conversions, 2026-12-27): 91.5% of conversions produce output; 75.3% are exact or notes; self-check failures 0; no result graded exact whose read-back differs. kql→spl has a lossy part in 4.2% of queries and spl→kql in 18.6%; the 2% pair target is not met.
 
@@ -77,7 +77,7 @@ Reporting is disabled unless `.env` contains the public configuration in `.env.e
 
 ## Privacy and reporting
 
-Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. A result that the engine marks reportable, which needs a partial result and a source that passes the completeness check, exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit or language change invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty, incomplete, stale, successful and resource-limited results are not reports. A source that its parser calls invalid is still translated, but cannot be reported.
+Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. A result that the engine marks reportable, which needs a partial result and a source that passes the completeness check, exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit or language change invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty, incomplete, stale, successful and resource-limited results are not reports. A readable source with a semantic contradiction is still translated, but cannot be reported; an explicit native syntax-failure marker or an internal reader failure blocks target output, while ordinary reader-coverage gaps can remain carried.
 
 A report sends status `unsupported` for a partial result. Diagnostic messages are cut on a character boundary to the shared limit in `engine/limits.json` (`diagnosticMessageBytes`, 1024 bytes) and the cut is marked; the server enforces the same limit.
 

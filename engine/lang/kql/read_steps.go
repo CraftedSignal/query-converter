@@ -52,6 +52,7 @@ func (p *parser) step() []plan.Stage {
 	}
 	p.r.q.Notes = p.r.q.Notes[:mark]
 	what := name
+	syntaxFailure := reason == plan.Unreadable && !commands[name] && p.r.failed == ""
 	switch {
 	case p.r.failed != "":
 		what = p.r.failed
@@ -60,7 +61,7 @@ func (p *parser) step() []plan.Stage {
 	case name == whatDisplay:
 		reason = plan.Display
 	}
-	return []plan.Stage{&plan.Opaque{Span: span, Lang: plan.KQL, Text: p.text(start, p.end), Reason: reason, What: what}}
+	return []plan.Stage{&plan.Opaque{Span: span, Lang: plan.KQL, Text: p.text(start, p.end), Reason: reason, What: what, SyntaxFailure: syntaxFailure}}
 }
 
 // fileProfile is the Microsoft Defender XDR function that adds the profile of
