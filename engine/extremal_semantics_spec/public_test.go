@@ -35,7 +35,11 @@ type readbackCapture struct {
 // on the default row. Zero-field-event survival is a documented row-algebra
 // inference; neither these public checks nor syntax acceptance executes a SIEM.
 func TestExtremalSemanticPublicContract(t *testing.T) {
-	cases := readPublicCases(t)
+	checkPublicContract(t, readPublicCases(t), "EXTREMAL_SEMANTICS_CAPTURE_PATH")
+}
+
+func checkPublicContract(t *testing.T, cases []publicCase, captureVariable string) {
+	t.Helper()
 	var captures []publicCase
 	for _, want := range cases {
 		t.Run(want.ID, func(t *testing.T) {
@@ -62,7 +66,7 @@ func TestExtremalSemanticPublicContract(t *testing.T) {
 			}
 		})
 	}
-	writeCapture(t, "EXTREMAL_SEMANTICS_CAPTURE_PATH", captures)
+	writeCapture(t, captureVariable, captures)
 }
 
 func TestExtremalSemanticReadbackContract(t *testing.T) {

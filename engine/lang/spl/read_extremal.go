@@ -18,11 +18,21 @@ func globalExtremals(text string, source *plan.Source, stages []plan.Stage) []pl
 			continue
 		}
 		branch := u.Branches[0]
-		if !reflect.DeepEqual(branch.Source, source) || len(branch.Stages) != at+3 || !reflect.DeepEqual(branch.Stages[:at], stages[:at]) {
+		if !reflect.DeepEqual(branch.Source, source) || len(branch.Stages) < at+3 || len(branch.Stages) > at+4 || !reflect.DeepEqual(branch.Stages[:at], stages[:at]) {
 			continue
 		}
-		helper, ok := emptyCount(branch.Stages[at:])
+		helper, seeds, ok := emptyRow(branch.Stages[at:])
 		if !ok || namesHelper(source, stages[:at], helper) {
+			continue
+		}
+		if start, aggregate, consumed, ok := readMixedGlobal(source, stages[:at], stages[at+1:], seeds); ok {
+			end := at + 1 + consumed
+			aggregate.Span = plan.Span{Start: stages[start].Pos().Start, End: stages[end-1].Pos().End}
+			stages = append(append(append([]plan.Stage(nil), stages[:start]...), aggregate), stages[end:]...)
+			at = start
+			continue
+		}
+		if len(seeds) != 0 {
 			continue
 		}
 		start, aggregate, outputs, ok := selectedGlobal(stages[:at])
@@ -41,6 +51,187 @@ func globalExtremals(text string, source *plan.Source, stages []plan.Stage) []pl
 		at = start
 	}
 	return stages
+}
+
+// emptyRow adds only explicit integer-zero scalar seeds to the existing
+// count-zero guard. The complete mixed recognizer proves their exact owners.
+func emptyRow(stages []plan.Stage) (string, map[string]bool, bool) {
+	seeds := map[string]bool{}
+	plain := stages
+	if len(stages) == 4 {
+		set, ok := stages[2].(*plan.Extend)
+		if !ok || len(set.Sets) == 0 {
+			return "", nil, false
+		}
+		for _, a := range set.Sets {
+			if a.Name == "" || seeds[a.Name] || !mixedZero(a.Value) {
+				return "", nil, false
+			}
+			seeds[a.Name] = true
+		}
+		plain = []plan.Stage{stages[0], stages[1], stages[3]}
+	}
+	helper, ok := emptyCount(plain)
+	return helper, seeds, ok && !seeds[helper]
+}
+
+func mixedZero(e plan.Expr) bool {
+	zero, ok := e.(*plan.Lit)
+	return ok && zero.Kind == plan.Int && zero.Text == "0"
+}
+
+// readMixedGlobal proves the complete companion/selection/default/publication
+// spelling. Neither an isolated eventstats nor a bare head implies a summary.
+func readMixedGlobal(source *plan.Source, before, after []plan.Stage, seeds map[string]bool) (int, *plan.Aggregate, int, bool) {
+	selection, picked, outputs, ok := selectedGlobal(before)
+	if !ok || outputs == nil || len(after) < 3 || !sameOutputTable(after[0], outputs) {
+		return 0, nil, 0, false
+	}
+	at := selection - 1
+	for at >= 0 {
+		if _, ok := before[at].(*plan.Extend); !ok {
+			break
+		}
+		at--
+	}
+	if at < 0 {
+		return 0, nil, 0, false
+	}
+	event, ok := before[at].(*plan.Aggregate)
+	if !ok || event.Scope != plan.PerRow || len(event.Keys) != 0 || len(event.Aggs) == 0 || event.Window != "" || event.SkipCurrent || event.AcrossKeys {
+		return 0, nil, 0, false
+	}
+	fresh := func(name string) bool {
+		return name != "" && !strings.Contains(name, "*") && !namesHelper(source, before[:at], name) && !reads(event, name)
+	}
+	companions := map[string]plan.Agg{}
+	for _, a := range event.Aggs {
+		if _, ok := mixedScalar(a); !ok || !fresh(a.Name) || companions[a.Name].Name != "" {
+			return 0, nil, 0, false
+		}
+		companions[a.Name] = a
+	}
+	normalized := map[string]bool{}
+	normalizing := false
+	for _, stage := range before[at+1 : selection] {
+		x := stage.(*plan.Extend)
+		if len(x.Sets) == 0 {
+			return 0, nil, 0, false
+		}
+		for _, set := range x.Sets {
+			if name, field := fieldName(set.Value); field && !normalizing && companions[name].Name != "" && companions[set.Name].Name == "" && fresh(set.Name) {
+				copy := companions[name]
+				copy.Name = set.Name
+				companions[set.Name] = copy
+				continue
+			}
+			c, call := set.Value.(*plan.Call)
+			if !call || c.Fn != plan.FnCoalesce || len(c.Args) != 2 || !sameField(c.Args[0], set.Name) || !mixedZero(c.Args[1]) || companions[set.Name].Fn != plan.AggSum || normalized[set.Name] {
+				return 0, nil, 0, false
+			}
+			normalizing = true
+			normalized[set.Name] = true
+		}
+	}
+	zeroCount := 0
+	for name, a := range companions {
+		zero, _ := mixedScalar(a)
+		if zero != seeds[name] || (a.Fn == plan.AggSum) != normalized[name] {
+			return 0, nil, 0, false
+		}
+		if zero {
+			zeroCount++
+		}
+	}
+	if zeroCount != len(seeds) {
+		return 0, nil, 0, false
+	}
+	// The augmented tuple returns each private result by identity, after all
+	// real selected-row members. None of those real expressions may read it.
+	augmented := picked.Aggs[0]
+	row := augmented
+	row.Args, row.Names = nil, nil
+	survived := map[string]bool{}
+	private := false
+	for i, arg := range augmented.Args {
+		name := augmented.Names[i]
+		if companions[name].Name != "" {
+			if !sameField(arg, name) || survived[name] {
+				return 0, nil, 0, false
+			}
+			private = true
+			survived[name] = true
+			continue
+		}
+		if private {
+			return 0, nil, 0, false
+		}
+		for _, read := range plan.Reads(arg) {
+			for helper := range companions {
+				if plan.Under(read, helper) {
+					return 0, nil, 0, false
+				}
+			}
+		}
+		row.Args = append(row.Args, arg)
+		row.Names = append(row.Names, name)
+	}
+	if len(survived) != len(companions) || len(row.Names) < 2 {
+		return 0, nil, 0, false
+	}
+	row.Name = row.Names[0]
+	if _, ok := plan.RowProjection(row, nil); !ok {
+		return 0, nil, 0, false
+	}
+	// Publication may copy private scalar results, but may not evaluate a
+	// selected expression on the synthesized empty-input row.
+	end := 1
+	for end < len(after) {
+		if _, ok := after[end].(*plan.Extend); !ok {
+			break
+		}
+		end++
+	}
+	if end >= len(after) {
+		return 0, nil, 0, false
+	}
+	publication, ok := plan.ComposeProjection(after[1 : end+1])
+	if !ok {
+		return 0, nil, 0, false
+	}
+	var aggs []plan.Agg
+	used := map[string]bool{}
+	member := 0
+	for _, col := range publication.Cols {
+		value := col.From
+		if value == nil {
+			value = &plan.Field{Name: col.Name}
+		}
+		name, field := fieldName(value)
+		if !field || companions[col.Name].Name != "" {
+			return 0, nil, 0, false
+		}
+		if a := companions[name]; a.Name != "" {
+			if used[name] || member > 0 && member < len(row.Names) {
+				return 0, nil, 0, false
+			}
+			used[name] = true
+			a.Name = col.Name
+			aggs = append(aggs, a)
+		} else {
+			if name != col.Name || member >= len(row.Names) || col.Name != row.Names[member] {
+				return 0, nil, 0, false
+			}
+			if member == 0 {
+				aggs = append(aggs, row)
+			}
+			member++
+		}
+	}
+	if member != len(row.Names) || len(used) != len(companions) {
+		return 0, nil, 0, false
+	}
+	return at, &plan.Aggregate{Aggs: aggs}, end + 1, true
 }
 
 func emptyCount(stages []plan.Stage) (string, bool) {

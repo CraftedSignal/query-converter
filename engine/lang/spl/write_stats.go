@@ -372,6 +372,13 @@ func picking(a *plan.Aggregate) (int, bool) {
 // is largest or smallest. What else it computes over the group is added to
 // every row first.
 func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
+	if text, no, handled := p.mixedGlobal(a, at); handled {
+		return text, no
+	}
+	return p.selectedRow(a, at, false)
+}
+
+func (p *printer) selectedRow(a *plan.Aggregate, at int, forceSort bool, zeros ...string) (string, *emit.Cannot) {
 	agg := a.Aggs[at]
 	no := emit.No(plan.NotMapped, "fn:"+strings.ToLower(agg.Native))
 	if a.Scope != plan.PerGroup || len(agg.Args) < 2 || agg.Cond != nil {
@@ -474,8 +481,8 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		copied.Keys = append(slices.DeleteFunc(slices.Clone(a.Keys), func(k plan.Key) bool { return k.Name == plan.TimeName }), plan.Key{Name: span})
 		picked = &copied
 	}
-	needSort := !ok
-	if ok {
+	needSort := forceSort || !ok
+	if ok && !forceSort {
 		o := p.orderHere()
 		if !o.inOrder(picked, at) {
 			latest := agg.Fn == plan.AggArgMax
@@ -515,7 +522,7 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 			for _, col := range projection.Cols {
 				names = append(names, column(col.Name))
 			}
-			lines = p.defaultRow(lines, names)
+			lines = p.defaultRow(lines, names, zeros...)
 		}
 		return strings.Join(lines, p.br()), nil
 	}
@@ -529,20 +536,155 @@ func (p *printer) pickRow(a *plan.Aggregate, at int) (string, *emit.Cannot) {
 		lines = append(lines, "table "+strings.Join(columns, " "))
 	}
 	if len(keys) == 0 && len(a.Aggs) == 1 {
-		lines = p.defaultRow(lines, columns)
+		lines = p.defaultRow(lines, columns, zeros...)
 	}
 	return strings.Join(lines, p.br()), nil
 }
 
 // defaultRow adds one empty result only when no selected row exists. Output
 // expressions have already run; even a constant stays null on this default.
-func (p *printer) defaultRow(lines, columns []string) []string {
+func (p *printer) defaultRow(lines, columns []string, zeros ...string) []string {
 	name := p.unused("empty_rows")
-	lines = append(lines, "appendpipe [stats count AS "+column(name)+" | where "+reference(name)+" = 0 | fields - "+column(name)+"]")
+	branch := "appendpipe [stats count AS " + column(name) + " | where " + reference(name) + " = 0"
+	if len(zeros) > 0 {
+		seeds := make([]string, len(zeros))
+		for i, zero := range zeros {
+			seeds[i] = reference(zero) + "=0"
+		}
+		branch += " | eval " + strings.Join(seeds, ", ")
+	}
+	lines = append(lines, branch+" | fields - "+column(name)+"]")
 	if columns != nil {
 		lines = append(lines, "table "+strings.Join(columns, " "))
 	}
 	return lines
+}
+
+// mixedScalar owns the bounded empty-input policy shared with the complete
+// reader. Sum also needs this zero when nonempty input contributes no values.
+func mixedScalar(a plan.Agg) (zero, supported bool) {
+	if a.Name == "" || strings.Contains(a.Name, "*") || len(a.Names) != 0 || a.Max != "" {
+		return false, false
+	}
+	switch a.Fn {
+	case plan.AggCount:
+		return true, len(a.Args) <= 1
+	case plan.AggSum:
+		return true, len(a.Args) == 1
+	case plan.AggMin, plan.AggMax:
+		return false, len(a.Args) == 1
+	}
+	return false, false
+}
+
+// closedRow gives implicit field returns the same complete projection as an
+// authored tuple. A wildcard needs a schema and cannot use private columns.
+func closedRow(a plan.Agg) (plan.Agg, *plan.Project, bool) {
+	a.Args = append([]plan.Expr(nil), a.Args...)
+	a.Names = append([]string(nil), a.Names...)
+	if len(a.Names) == 0 {
+		if len(a.Args) < 2 {
+			return a, nil, false
+		}
+		name, field := fieldName(a.Args[0])
+		_, time := a.Args[0].(*plan.EventTime)
+		if !field || a.Name != name && !time {
+			return a, nil, false
+		}
+		a.Names = []string{a.Name}
+		for _, arg := range a.Args[1:] {
+			name, ok := fieldName(arg)
+			if !ok {
+				return a, nil, false
+			}
+			a.Names = append(a.Names, name)
+		}
+	}
+	projection, ok := plan.RowProjection(a, nil)
+	return a, projection, ok
+}
+
+func (p *printer) mixedGlobal(a *plan.Aggregate, at int) (string, *emit.Cannot, bool) {
+	if (p.lang != plan.KQL && p.lang != plan.SPL) || a.Scope != plan.PerGroup || len(a.Keys) != 0 || len(a.Aggs) < 2 || a.Aggs[at].Cond != nil {
+		return "", nil, false
+	}
+	// KQL's wrapped aggregate expressions have synthesized tails with this
+	// command's span. An independently authored following command has its own.
+	if p.lang == plan.KQL && p.at+1 < len(p.came) {
+		next := p.came[p.at+1]
+		if next.Pos() == a.Span {
+			switch next.(type) {
+			case *plan.Extend, *plan.Project:
+				return "", nil, false
+			}
+		}
+	}
+	row, projection, ok := closedRow(a.Aggs[at])
+	if !ok {
+		return "", nil, false
+	}
+	seen := map[string]bool{}
+	for _, col := range projection.Cols {
+		seen[col.Name] = true
+	}
+	for i, agg := range a.Aggs {
+		if i == at {
+			continue
+		}
+		if _, ok := mixedScalar(agg); !ok || seen[agg.Name] {
+			return "", nil, false
+		}
+		seen[agg.Name] = true
+	}
+	companions := *a
+	companions.Aggs = nil
+	publication := &plan.Project{Span: a.Span, Mode: plan.Keep}
+	var zeros []string
+	var sums []plan.Assign
+	for i, agg := range a.Aggs {
+		if i == at {
+			for _, col := range projection.Cols {
+				publication.Cols = append(publication.Cols, plan.Col{Span: col.Span, Name: col.Name})
+			}
+			continue
+		}
+		name := p.unused("aggregate_" + strconv.Itoa(len(companions.Aggs)+1))
+		publication.Cols = append(publication.Cols, plan.Col{Span: agg.Span, Name: agg.Name, From: &plan.Field{Span: agg.Span, Name: name}})
+		agg.Name = name
+		companions.Aggs = append(companions.Aggs, agg)
+		row.Args = append(row.Args, &plan.Field{Span: agg.Span, Name: name})
+		row.Names = append(row.Names, name)
+		if zero, _ := mixedScalar(agg); zero {
+			zeros = append(zeros, name)
+		}
+		if agg.Fn == plan.AggSum {
+			value := call(plan.FnCoalesce, "coalesce", agg.Span, &plan.Field{Span: agg.Span, Name: name}, &plan.Lit{Kind: plan.Int, Text: "0"})
+			sums = append(sums, plan.Assign{Span: agg.Span, Name: name, Value: value})
+		}
+	}
+	aggs, after, no := p.aggregates(&companions)
+	if no != nil {
+		return "", no, true
+	}
+	lines := append([]string{"eventstats " + aggs}, after...)
+	if len(sums) > 0 {
+		step, no := p.extend(&plan.Extend{Span: a.Span, Sets: sums})
+		if no != nil {
+			return "", no, true
+		}
+		lines = append(lines, step)
+	}
+	single := *a
+	single.Aggs = []plan.Agg{row}
+	selected, no := p.selectedRow(&single, 0, true, zeros...)
+	if no != nil {
+		return "", no, true
+	}
+	public, no := p.project(publication)
+	if no != nil {
+		return "", no, true
+	}
+	return strings.Join(append(lines, selected, public), p.br()), nil, true
 }
 
 // reads reports whether an aggregation reads the field before its grouping.
