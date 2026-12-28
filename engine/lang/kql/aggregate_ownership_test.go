@@ -91,11 +91,11 @@ func TestAggregateHelperComposedNames(t *testing.T) {
 	for _, c := range []struct{ query, reading string }{
 		{
 			`Events | summarize rate_a = sum(x)/count(), take_any(_rate['a_1'])`,
-			"aggregate by [] [_rate_a_1_2=sum($x), _rate_a_2=count(), _rate_a_1=any($_rate.a_1)]\nextend rate_a=(/ $_rate_a_1_2 $_rate_a_2)\nproject drop [_rate_a_1_2, _rate_a_2]\n",
+			"aggregate by [] [_rate_a_1_2=sum($x), _rate_a_2=count(), _rate_a_1=any((index $_rate \"a_1\"))]\nextend rate_a=(/ $_rate_a_1_2 $_rate_a_2)\nproject drop [_rate_a_1_2, _rate_a_2]\n",
 		},
 		{
 			`Events | summarize rate_a_b = sum(x)/count(), take_any(_rate['a'].b_1)`,
-			"aggregate by [] [_rate_a_b_1_2=sum($x), _rate_a_b_2=count(), _rate_a_b_1=any($_rate.a.b_1)]\nextend rate_a_b=(/ $_rate_a_b_1_2 $_rate_a_b_2)\nproject drop [_rate_a_b_1_2, _rate_a_b_2]\n",
+			"aggregate by [] [_rate_a_b_1_2=sum($x), _rate_a_b_2=count(), _rate_a_b_1=any((index (index $_rate \"a\") \"b_1\"))]\nextend rate_a_b=(/ $_rate_a_b_1_2 $_rate_a_b_2)\nproject drop [_rate_a_b_1_2, _rate_a_b_2]\n",
 		},
 		{
 			`Events | summarize a = sum(x)/count(), a_1 = sum(y)/count(), _a_1 = count()`,
@@ -107,11 +107,11 @@ func TestAggregateHelperComposedNames(t *testing.T) {
 		},
 		{
 			`Events | summarize rate = sum(x)/count() by _rate.1`,
-			"aggregate keep-missing by [_rate_1=$_rate.1] [_rate_1_2=sum($x), _rate_2=count()]\nextend rate=(/ $_rate_1_2 $_rate_2)\nproject drop [_rate_1_2, _rate_2]\n",
+			"aggregate keep-missing by [_rate_1=(index $_rate \"1\")] [_rate_1_2=sum($x), _rate_2=count()]\nextend rate=(/ $_rate_1_2 $_rate_2)\nproject drop [_rate_1_2, _rate_2]\n",
 		},
 		{
 			`Events | summarize rate = sum(x)/count(), take_any(_rate.1)`,
-			"aggregate by [] [_rate_1_2=sum($x), _rate_2=count(), _rate_1=any($_rate.1)]\nextend rate=(/ $_rate_1_2 $_rate_2)\nproject drop [_rate_1_2, _rate_2]\n",
+			"aggregate by [] [_rate_1_2=sum($x), _rate_2=count(), _rate_1=any((index $_rate \"1\"))]\nextend rate=(/ $_rate_1_2 $_rate_2)\nproject drop [_rate_1_2, _rate_2]\n",
 		},
 		{
 			`Events | summarize (sum(x)/count()), _Column1_1 = count()`,

@@ -1,0 +1,30 @@
+{
+  "classification": "runner-output-captured-child-exit-unobserved",
+  "candidate_freeze_v3_sha256": "b06f5d3c5bcd9f25efc7fed03b87084ac241b5e496e8b0a8fc5fb1ce6f78da01",
+  "runner_sha256": "ea93bab1b61301eb7b1c4d7df92bd04e00a4455f4fd912edccf6dc416265c1da",
+  "fixture_v2_sha256": "a980fa2ab1cc656e7748653ae1cb9c09bccfadfa2eed013ced2c39b012e5b4e9",
+  "cwd": "/Users/niels/Source/craftedsignal/.worktrees/query-converter-structured-field-20261228/engine",
+  "argv": [
+    "go",
+    "run",
+    "/Users/niels/Source/craftedsignal/.Codex/coverage-to-100-20261228/converter-structured-field/public-oracle/main.go",
+    "/Users/niels/Source/craftedsignal/.Codex/coverage-to-100-20261228/converter-structured-field/public-oracle/expectations-v2.json"
+  ],
+  "environment": {"GOWORK": "off"},
+  "stdout": "candidate-freeze-v3-stdout.json",
+  "stdout_sha256": "8cb0f41bce5b5768fefcf56556eae8fd0b05413c8ef1ce0a36428c201dfeaf6a",
+  "stderr": "candidate-freeze-v3-stderr.txt",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "runner_json_failure_count": 0,
+  "child_exit_code": "unobserved",
+  "outer_shell_exit_code": 1,
+  "outer_shell_error": "zsh:1: read-only variable: status",
+  "reason": "The command ran go run to completion and captured its complete JSON stdout and empty stderr, then the wrapper tried to assign the zsh read-only variable status. This prevented observing and recording the go run child exit code. The zero-failure JSON remains raw output data and is not labeled a process pass.",
+  "engine_hash_checks": {
+    "before_manifest_sha256": "b06f5d3c5bcd9f25efc7fed03b87084ac241b5e496e8b0a8fc5fb1ce6f78da01",
+    "before_files_matched": 377,
+    "after_files_matched": 377,
+    "after_manifest_sha256": "b06f5d3c5bcd9f25efc7fed03b87084ac241b5e496e8b0a8fc5fb1ce6f78da01"
+  },
+  "recovery_run": "Root owns one recovery replay with corrected status capture. This receipt is retained unchanged."
+}

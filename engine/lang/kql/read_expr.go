@@ -702,7 +702,10 @@ func (p *parser) postfix() node {
 				continue
 			}
 			name := p.name()
-			if f, ok := out.v.(*plan.Field); ok && !p.r.isMade(f.Name) && !strings.Contains(name, ".") {
+			// Join-key qualifiers are syntax namespaces, not dynamic members.
+			qualified := start < len(p.toks) && p.toks[start].kind == tIdent &&
+				(p.toks[start].text == leftNamespace || p.toks[start].text == rightNamespace)
+			if f, ok := out.v.(*plan.Field); ok && qualified && f.Name == p.toks[start].text {
 				out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + name})
 				continue
 			}
@@ -716,13 +719,6 @@ func (p *parser) postfix() node {
 			key = inner.expr().value()
 			if !inner.done() {
 				inner.fail()
-			}
-			// d["k"] is the path d.k when the key can be part of one.
-			if f, ok := out.v.(*plan.Field); ok && !p.r.isMade(f.Name) {
-				if lit, ok := key.(*plan.Lit); ok && lit.Kind == plan.String && lit.Text != "" && !strings.ContainsAny(lit.Text, ". ") {
-					out = value(&plan.Field{Span: p.since(start), Name: f.Name + "." + lit.Text})
-					continue
-				}
 			}
 		default:
 			return out

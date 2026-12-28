@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "contract": "A selector is an ordered base-column name plus ordered typed segments. Dots within a name are literal.",
+  "parse_only_minimal_pair": [
+    {
+      "query": "T | where [\"p\"][\"n\"] == 1",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "n"}]}
+    },
+    {
+      "query": "T | where [\"p.n\"] == 1",
+      "selector": {"base": "p.n", "segments": []}
+    }
+  ],
+  "cases": [
+    {
+      "id": "nested_member_vs_dotted_base",
+      "record": {"p": {"n": 1}, "p.n": 2},
+      "query": "T | where toint([\"p\"][\"n\"]) == 1",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "n"}]},
+      "selected_value": 1,
+      "collision_selector": {"base": "p.n", "segments": []},
+      "collision_value": 2,
+      "equality_controls": [{"value": 1, "expected": true}, {"value": 2, "expected": false}]
+    },
+    {
+      "id": "literal_dotted_member_vs_nested_chain",
+      "record": {"p": {"n.x": 3, "n": {"x": 4}}},
+      "query": "T | where toint([\"p\"][\"n.x\"]) == 3",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "n.x"}]},
+      "selected_value": 3,
+      "collision_selector": {"base": "p", "segments": [{"kind": "member", "value": "n"}, {"kind": "member", "value": "x"}]},
+      "collision_value": 4,
+      "equality_controls": [{"value": 3, "expected": true}, {"value": 4, "expected": false}]
+    },
+    {
+      "id": "dotted_base_name_then_member",
+      "record": {"p.n": {"x": 7}, "p": {"n": {"x": 8}}},
+      "query": "T | where toint([\"p.n\"][\"x\"]) == 7",
+      "selector": {"base": "p.n", "segments": [{"kind": "member", "value": "x"}]},
+      "selected_value": 7,
+      "collision_selector": {"base": "p", "segments": [{"kind": "member", "value": "n"}, {"kind": "member", "value": "x"}]},
+      "collision_value": 8,
+      "equality_controls": [{"value": 7, "expected": true}, {"value": 8, "expected": false}]
+    },
+    {
+      "id": "unicode_member",
+      "record": {"p": {"雪": 11, "雪\"x": 12}},
+      "query": "T | where toint([\"p\"][\"雪\"]) == 11",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "雪"}]},
+      "selected_value": 11,
+      "collision_selector": {"base": "p", "segments": [{"kind": "member", "value": "雪\"x"}]},
+      "collision_value": 12,
+      "equality_controls": [{"value": 11, "expected": true}, {"value": 12, "expected": false}]
+    },
+    {
+      "id": "escaped_quote_member",
+      "record": {"p": {"a\"b": 13, "a": {"b": 14}}},
+      "query": "T | where toint([\"p\"][\"a\\\"b\"]) == 13",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "a\"b"}]},
+      "selected_value": 13,
+      "collision_selector": {"base": "p", "segments": [{"kind": "member", "value": "a"}, {"kind": "member", "value": "b"}]},
+      "collision_value": 14,
+      "equality_controls": [{"value": 13, "expected": true}, {"value": 14, "expected": false}]
+    },
+    {
+      "id": "three_member_chain",
+      "record": {"p": {"a": {"b": {"c": 15}, "b.c": 16}}},
+      "query": "T | where toint([\"p\"][\"a\"][\"b\"][\"c\"]) == 15",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "a"}, {"kind": "member", "value": "b"}, {"kind": "member", "value": "c"}]},
+      "selected_value": 15,
+      "collision_selector": {"base": "p", "segments": [{"kind": "member", "value": "a"}, {"kind": "member", "value": "b.c"}]},
+      "collision_value": 16,
+      "equality_controls": [{"value": 15, "expected": true}, {"value": 16, "expected": false}]
+    },
+    {
+      "id": "array_index_vs_numeric_member",
+      "record": {"p": {"items": [21, 22], "1": 23}},
+      "query": "T | where toint([\"p\"][\"items\"][1]) == 22",
+      "selector": {"base": "p", "segments": [{"kind": "member", "value": "items"}, {"kind": "index", "value": 1}]},
+      "selected_value": 22,
+      "collision_selector": {"base": "p", "segments": [{"kind": "member", "value": "1"}]},
+      "collision_value": 23,
+      "equality_controls": [{"value": 22, "expected": true}, {"value": 23, "expected": false}]
+    }
+  ],
+  "excluded_domains": ["missing", "null", "coercion", "duplicate keys", "Boolean/string equality", "malformed JSON", "depth limits", "object-size limits", "resource limits"]
+}

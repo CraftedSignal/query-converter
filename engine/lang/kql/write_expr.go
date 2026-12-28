@@ -131,22 +131,16 @@ func newSpeller(w *emit.Writer) *speller {
 	return &speller{w: w, own: w.Query().Lang == plan.KQL}
 }
 
-// field writes a reference to a field. A KQL query keeps its dotted paths; in
-// a plan of another language a dot belongs to the column name.
+// field writes a reference to one exact column name. A dot in the name is
+// data; member access is written by index.
 func (c *speller) field(name string) string {
 	if name == plan.TimeName {
 		return c.timeName(plan.Span{})
 	}
-	if identifier(name) || c.own && dottedPath(name) && !c.bracketed(name) {
+	if identifier(name) {
 		return name
 	}
 	return bracket(name)
-}
-
-// bracketed reports whether the query writes the name in brackets.
-func (c *speller) bracketed(name string) bool {
-	text := c.w.Query().Text
-	return strings.Contains(text, bracket(name)) || strings.Contains(text, "["+quote(name)+"]")
 }
 
 func (c *speller) cannot(reason plan.Reason, what string) frag {
@@ -854,9 +848,6 @@ func (c *speller) inQuery(x *plan.InQuery, negated bool) frag {
 func (c *speller) index(x *plan.Index) frag {
 	base := c.expr(x.X).at(lvlAtom)
 	if lit, ok := x.Key.(*plan.Lit); ok && lit.Kind == plan.String {
-		if f, isField := x.X.(*plan.Field); isField && identifier(lit.Text) {
-			return atom(c.field(f.Name + "." + lit.Text))
-		}
 		if identifier(lit.Text) {
 			return atom(base + "." + lit.Text)
 		}

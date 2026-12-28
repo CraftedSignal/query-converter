@@ -378,22 +378,57 @@ func (p *parser) quoted(i int) bool { return i < len(p.toks) && p.toks[i].text =
 // reads, also through a conversion or a bin.
 func (p *parser) resultName(value plan.Expr, at int) string {
 	switch x := value.(type) {
-	case *plan.Field:
-		if p.quoted(at) {
-			return x.Name
+	case *plan.Field, *plan.Index:
+		name, ok := p.resultFieldName(value)
+		if !ok {
+			return ""
 		}
-		return strings.ReplaceAll(x.Name, ".", "_")
+		if p.quoted(at) {
+			return name
+		}
+		return strings.ReplaceAll(name, ".", "_")
 	case *plan.Call:
 		switch x.Fn {
 		case plan.FnBin, plan.FnToString, plan.FnToInt, plan.FnToNumber, plan.FnToTime:
 			if len(x.Args) > 0 {
-				if f, ok := x.Args[0].(*plan.Field); ok {
-					return strings.ReplaceAll(f.Name, ".", "_")
+				if name, ok := p.resultFieldName(x.Args[0]); ok {
+					return strings.ReplaceAll(name, ".", "_")
 				}
 			}
 		}
 	}
 	return ""
+}
+
+// resultFieldName returns the label KQL derives from a field and the string
+// member suffixes that were previously folded into that field's name. It
+// derives a result label only; the expression remains an Index.
+func (p *parser) resultFieldName(value plan.Expr) (string, bool) {
+	var keys []string
+	for {
+		index, ok := value.(*plan.Index)
+		if !ok {
+			break
+		}
+		key, ok := index.Key.(*plan.Lit)
+		if !ok || key.Kind != plan.String || key.Text == "" || strings.ContainsAny(key.Text, ". ") {
+			return "", false
+		}
+		keys = append(keys, key.Text)
+		value = index.X
+	}
+	field, ok := value.(*plan.Field)
+	if !ok {
+		return "", false
+	}
+	name := field.Name
+	for i := len(keys) - 1; i >= 0; i-- {
+		if p.r.isMade(name) {
+			return "", false
+		}
+		name += "." + keys[i]
+	}
+	return name, true
 }
 
 func (p *parser) extend(span plan.Span) []plan.Stage {
@@ -725,8 +760,10 @@ func (p *parser) rightSide() *plan.Pipeline {
 }
 
 const (
-	leftPrefix  = "$left."
-	rightPrefix = "$right."
+	leftNamespace  = "$left"
+	rightNamespace = "$right"
+	leftPrefix     = leftNamespace + "."
+	rightPrefix    = rightNamespace + "."
 )
 
 // joinKeys reads "on a, $left.b == $right.c".

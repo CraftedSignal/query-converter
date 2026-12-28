@@ -1,0 +1,627 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "nested_member_vs_dotted_base",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "n"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract(p, \"n\"))\u003c0, ceiling(tonumber(json_extract(p, \"n\"))), floor(tonumber(json_extract(p, \"n\")))) = 1",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            }
+          ]
+        },
+        "selected": 1,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p.n",
+          "segments": []
+        },
+        "selected": 2,
+        "matches_expected": true
+      },
+      "failures": null
+    },
+    {
+      "id": "literal_dotted_member_vs_nested_chain",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "n.x"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n.x"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract_exact(p, \"n.x\"))\u003c0, ceiling(tonumber(json_extract_exact(p, \"n.x\"))), floor(tonumber(json_extract_exact(p, \"n.x\")))) = 3",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n.x"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n.x"
+            }
+          ]
+        },
+        "selected": 3,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            },
+            {
+              "kind": "member",
+              "value": "x"
+            }
+          ]
+        },
+        "selected": 4,
+        "matches_expected": true
+      },
+      "failures": null
+    },
+    {
+      "id": "dotted_base_name_then_member",
+      "expected_selector": {
+        "base": "p.n",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "x"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p.n",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "x"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract('p.n', \"x\"))\u003c0, ceiling(tonumber(json_extract('p.n', \"x\"))), floor(tonumber(json_extract('p.n', \"x\")))) = 7",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p.n",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "x"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p.n",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "x"
+            }
+          ]
+        },
+        "selected": 7,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            },
+            {
+              "kind": "member",
+              "value": "x"
+            }
+          ]
+        },
+        "selected": 8,
+        "matches_expected": true
+      },
+      "failures": null
+    },
+    {
+      "id": "unicode_member",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "雪"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "雪"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract(p, \"雪\"))\u003c0, ceiling(tonumber(json_extract(p, \"雪\"))), floor(tonumber(json_extract(p, \"雪\")))) = 11",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "雪"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "雪"
+            }
+          ]
+        },
+        "selected": 11,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "雪\"x"
+            }
+          ]
+        },
+        "selected": 12,
+        "matches_expected": true
+      },
+      "failures": null
+    },
+    {
+      "id": "escaped_quote_member",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "a\"b"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a\"b"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract(p, \"a\\\"b\"))\u003c0, ceiling(tonumber(json_extract(p, \"a\\\"b\"))), floor(tonumber(json_extract(p, \"a\\\"b\")))) = 13",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a\"b"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a\"b"
+            }
+          ]
+        },
+        "selected": 13,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a"
+            },
+            {
+              "kind": "member",
+              "value": "b"
+            }
+          ]
+        },
+        "selected": 14,
+        "matches_expected": true
+      },
+      "failures": null
+    },
+    {
+      "id": "three_member_chain",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "a"
+          },
+          {
+            "kind": "member",
+            "value": "b"
+          },
+          {
+            "kind": "member",
+            "value": "c"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a"
+            },
+            {
+              "kind": "member",
+              "value": "b"
+            },
+            {
+              "kind": "member",
+              "value": "c"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract(p, \"a.b.c\"))\u003c0, ceiling(tonumber(json_extract(p, \"a.b.c\"))), floor(tonumber(json_extract(p, \"a.b.c\")))) = 15",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a"
+            },
+            {
+              "kind": "member",
+              "value": "b"
+            },
+            {
+              "kind": "member",
+              "value": "c"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a"
+            },
+            {
+              "kind": "member",
+              "value": "b"
+            },
+            {
+              "kind": "member",
+              "value": "c"
+            }
+          ]
+        },
+        "selected": 15,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "a"
+            },
+            {
+              "kind": "member",
+              "value": "b.c"
+            }
+          ]
+        },
+        "selected": 16,
+        "matches_expected": true
+      },
+      "failures": null
+    },
+    {
+      "id": "array_index_vs_numeric_member",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "items"
+          },
+          {
+            "kind": "index",
+            "value": 1
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "items"
+            },
+            {
+              "kind": "index",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where if(tonumber(json_extract(p, \"items{1}\"))\u003c0, ceiling(tonumber(json_extract(p, \"items{1}\"))), floor(tonumber(json_extract(p, \"items{1}\")))) = 22",
+      "fidelity": "notes",
+      "notes": [
+        "function-nuance: SPL keeps JSON as text; json_extract reads its members."
+      ],
+      "carried": [
+        "source/: T"
+      ],
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "items"
+            },
+            {
+              "kind": "index",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "independent_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "items"
+            },
+            {
+              "kind": "index",
+              "value": 1
+            }
+          ]
+        },
+        "selected": 22,
+        "matches_expected": true
+      },
+      "collision_selection": {
+        "selector": {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "1"
+            }
+          ]
+        },
+        "selected": 23,
+        "matches_expected": true
+      },
+      "failures": null
+    }
+  ],
+  "minimal_pair": [
+    {
+      "query": "T | where [\"p\"][\"n\"] == 1",
+      "expected_selector": {
+        "base": "p",
+        "segments": [
+          {
+            "kind": "member",
+            "value": "n"
+          }
+        ]
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            }
+          ]
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX\n| where json_extract(p, \"n\") = 1",
+      "fidelity": "notes",
+      "spl_readback_selectors": [
+        {
+          "base": "p",
+          "segments": [
+            {
+              "kind": "member",
+              "value": "n"
+            }
+          ]
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "failures": null
+    },
+    {
+      "query": "T | where [\"p.n\"] == 1",
+      "expected_selector": {
+        "base": "p.n",
+        "segments": []
+      },
+      "source_plan_selectors": [
+        {
+          "base": "p.n",
+          "segments": null
+        }
+      ],
+      "source_identity_matches": true,
+      "spl_text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e T```\nsearch index=YOUR_INDEX p.n=1",
+      "fidelity": "exact",
+      "spl_readback_selectors": [
+        {
+          "base": "p.n",
+          "segments": null
+        }
+      ],
+      "spl_readback_identity_matches": true,
+      "failures": null
+    }
+  ],
+  "failure_count": 0
+}
