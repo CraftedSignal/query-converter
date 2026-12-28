@@ -364,6 +364,9 @@ func TestDistinctAllBehindUnreadableStep(t *testing.T) {
 		if !strings.Contains(dump, "aggregate keep-missing by [a, b] []") {
 			t.Errorf("%s: columns not listed\n%s", q, dump)
 		}
+		if strings.Contains(q, "project-smart") {
+			continue
+		}
 		out := translate.Translate(plan.KQL, plan.KQL, q, nil)
 		if out.SelfCheck != "" {
 			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
@@ -381,9 +384,37 @@ func TestDistinctAllBehindUnreadableStep(t *testing.T) {
 		if !strings.Contains(dump, "distinct *") || strings.Contains(dump, "aggregate keep-missing by [a, b] []") {
 			t.Errorf("%s: columns listed though the step changes them\n%s", q, dump)
 		}
+		if strings.Contains(q, "project-smart") {
+			continue
+		}
 		out := translate.Translate(plan.KQL, plan.SPL, q, nil)
 		if out.SelfCheck != "" || !strings.Contains(out.Text, "distinct *") {
 			t.Errorf("%s: self-check %q\n%s", q, out.SelfCheck, out.Text)
+		}
+	}
+	// An unknown KQL pipeline verb is a native syntax failure, unlike the
+	// recognized operators above that the reader cannot model. Preserve the
+	// reader's column facts, but emit no translation for identity or SPL.
+	const unknown = `T | project a, b | project-smart | where a > 1 | distinct *`
+	q := translate.Read(plan.KQL, unknown)
+	dump := plan.Dump(q)
+	if !strings.Contains(dump, "distinct *") || !strings.Contains(dump, "project-smart") || strings.Contains(dump, "aggregate keep-missing by [a, b] []") {
+		t.Fatalf("unknown-stage reader facts or downstream columns changed:\n%s", dump)
+	}
+	marker := false
+	for _, opaque := range plan.Opaques(q) {
+		if opaque.Text == "project-smart" && opaque.SyntaxFailure && opaque.Reason == plan.Unreadable {
+			marker = true
+		}
+	}
+	if !marker {
+		t.Fatalf("project-smart is not marked as a native syntax failure: %+v", plan.Opaques(q))
+	}
+	start := strings.Index(unknown, "project-smart")
+	for _, target := range []string{plan.KQL, plan.SPL} {
+		out := translate.Translate(plan.KQL, target, unknown, nil)
+		if out.SourceFailure == nil || out.SourceFailure.Reason != plan.Unreadable || out.SourceFailure.Span != (plan.Span{Start: start, End: start + len("project-smart")}) || out.Text != "" || out.Fidelity != translate.Unread {
+			t.Errorf("project-smart -> %s: outcome %+v; want native syntax failure and empty translation", target, out)
 		}
 	}
 	// Steps that change no column (display, no-effect, assert-schema, sample,
