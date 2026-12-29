@@ -1,0 +1,736 @@
+{
+  "format": "source-authored-kql-native-local-oracle-v2",
+  "scope": "Source-bound scalar-local substitution and Boolean filtering controls. Not vendor execution, exhaustive coverage, or a general target-language guarantee.",
+  "cases": [
+    {
+      "id": "minimized_threshold",
+      "query": "let IsPositive=(n:long){let threshold=0;n>threshold}; Events|where IsPositive(Score)",
+      "expanded_filter_ast": {
+        "op": ">",
+        "left": {
+          "field": "Score"
+        },
+        "right": {
+          "int": 0
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "negative",
+          "Score": -1
+        },
+        {
+          "id": "zero",
+          "Score": 0
+        },
+        {
+          "id": "positive",
+          "Score": 1
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "negative": false,
+        "zero": false,
+        "positive": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "positive"
+      ],
+      "reject_if_corrupted": "Changing returned threshold from 0 to 1 changes Score=1 from true to false; that listed row must reject the corruption."
+    },
+    {
+      "id": "ordered_chained_locals",
+      "query": "let Check=(n:long){let low=1;let high=low+2;n>=high}; Events|where Check(Score)",
+      "expanded_filter_ast": {
+        "op": ">=",
+        "left": {
+          "field": "Score"
+        },
+        "right": {
+          "op": "+",
+          "left": {
+            "int": 1
+          },
+          "right": {
+            "int": 2
+          }
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "two",
+          "Score": 2
+        },
+        {
+          "id": "three",
+          "Score": 3
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "two": false,
+        "three": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "three"
+      ],
+      "reject_if_corrupted": "Using low instead of high makes Score=2 pass; substituting the high local with a wrong binding must fail."
+    },
+    {
+      "id": "local_global_collision",
+      "query": "let threshold=10; let Check=(n:long){let threshold=0;n>threshold}; Events|where Check(Score)|where Score>threshold",
+      "expanded_filter_ast": [
+        {
+          "op": ">",
+          "left": {
+            "field": "Score"
+          },
+          "right": {
+            "int": 0
+          }
+        },
+        {
+          "op": ">",
+          "left": {
+            "field": "Score"
+          },
+          "right": {
+            "int": 10
+          }
+        }
+      ],
+      "finite_rows": [
+        {
+          "id": "five",
+          "Score": 5
+        },
+        {
+          "id": "eleven",
+          "Score": 11
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "kept_rows": [
+        "eleven"
+      ],
+      "reject_if_corrupted": "Changing the later outer threshold 10 to local 0 admits five.",
+      "stage_values": {
+        "five": [
+          true,
+          false
+        ],
+        "eleven": [
+          true,
+          true
+        ],
+        "explicit-null": [
+          null,
+          null
+        ],
+        "omitted-cell": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "id": "nested_capture_shadowing_formal",
+      "query": "let x=40; let Use=(n:long){let Add=(x:long){n+x}; Add(3)}; Events|where Use(Score)>5",
+      "expanded_filter_ast": {
+        "op": ">",
+        "left": {
+          "op": "+",
+          "left": {
+            "field": "Score"
+          },
+          "right": {
+            "int": 3
+          }
+        },
+        "right": {
+          "int": 5
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "one",
+          "Score": 1
+        },
+        {
+          "id": "three",
+          "Score": 3
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "one": false,
+        "three": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "three"
+      ],
+      "reject_if_corrupted": "If nested formal x captures global x=40 instead of actual 3, Score=1 passes; helper also must capture n."
+    },
+    {
+      "id": "ordered_helper_dependencies",
+      "query": "let Check=(n:long){let AddOne=(x:long){x+1}; let firstLocal=AddOne(n); let secondLocal=firstLocal*2; secondLocal==8}; Events|where Check(Score)",
+      "expanded_filter_ast": {
+        "op": "==",
+        "left": {
+          "op": "*",
+          "left": {
+            "op": "+",
+            "left": {
+              "field": "Score"
+            },
+            "right": {
+              "int": 1
+            }
+          },
+          "right": {
+            "int": 2
+          }
+        },
+        "right": {
+          "int": 8
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "two",
+          "Score": 2
+        },
+        {
+          "id": "three",
+          "Score": 3
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "two": false,
+        "three": true,
+        "explicit-null": false,
+        "omitted-cell": false
+      },
+      "kept_rows": [
+        "three"
+      ],
+      "reject_if_corrupted": "Changing the returned equality RHS from 8 to 6 admits Score=2 because (2+1)*2 equals 6."
+    },
+    {
+      "id": "literal_default",
+      "query": "let AtLeast=(n:long, floor:long=4){n>=floor}; Events|where AtLeast(Score)",
+      "expanded_filter_ast": {
+        "op": ">=",
+        "left": {
+          "field": "Score"
+        },
+        "right": {
+          "int": 4
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "three",
+          "Score": 3
+        },
+        {
+          "id": "four",
+          "Score": 4
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "three": false,
+        "four": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "four"
+      ],
+      "reject_if_corrupted": "Changing default 4 to 3 admits Score=3."
+    },
+    {
+      "id": "negated_numeric_null",
+      "query": "let NotPositive=(n:long){let positive=n>0; not(positive)}; Events|where NotPositive(Score)",
+      "expanded_filter_ast": {
+        "op": "not",
+        "value": {
+          "op": ">",
+          "left": {
+            "field": "Score"
+          },
+          "right": {
+            "int": 0
+          }
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "negative",
+          "Score": -1
+        },
+        {
+          "id": "zero",
+          "Score": 0
+        },
+        {
+          "id": "positive",
+          "Score": 1
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "negative": true,
+        "zero": true,
+        "positive": false,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "negative",
+        "zero"
+      ],
+      "reject_if_corrupted": "Collapsing null comparison to false before negation admits missing.",
+      "inner_values": {
+        "negative": false,
+        "zero": false,
+        "positive": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      }
+    },
+    {
+      "id": "negated_boolean_null",
+      "query": "let NotFlag=(b:bool){let flag=b; not(flag)}; Events|where NotFlag(Flag)",
+      "expanded_filter_ast": {
+        "op": "not",
+        "value": {
+          "field": "Flag"
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "true",
+          "Flag": true
+        },
+        {
+          "id": "false",
+          "Flag": false
+        },
+        {
+          "id": "explicit-null",
+          "Flag": null,
+          "cell_origin": "explicit typed bool null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed bool column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "true": false,
+        "false": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "false"
+      ],
+      "reject_if_corrupted": "Coercing null Flag to false before ! admits missing."
+    },
+    {
+      "id": "unicode_crlf_repeated_names_generated_like_field",
+      "query": "// café\r\nlet F=(n:long){let threshold=0;n>threshold};\r\nlet G=(n:long){let threshold=5;n>threshold};\r\nEvents|where F(__local_0) and G(Score)",
+      "expanded_filter_ast": {
+        "op": "and",
+        "left": {
+          "op": ">",
+          "left": {
+            "field": "__local_0"
+          },
+          "right": {
+            "int": 0
+          }
+        },
+        "right": {
+          "op": ">",
+          "left": {
+            "field": "Score"
+          },
+          "right": {
+            "int": 5
+          }
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "field-negative-score-high",
+          "__local_0": -1,
+          "Score": 9
+        },
+        {
+          "id": "field-positive-score-five",
+          "__local_0": 1,
+          "Score": 5
+        },
+        {
+          "id": "both-pass",
+          "__local_0": 1,
+          "Score": 6
+        },
+        {
+          "id": "explicit-null-field",
+          "__local_0": null,
+          "Score": 9,
+          "cell_origin": "explicit typed long null in __local_0"
+        },
+        {
+          "id": "omitted-field-cell",
+          "Score": 9,
+          "cell_origin": "omitted __local_0 cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "field-negative-score-high": false,
+        "field-positive-score-five": false,
+        "both-pass": true,
+        "explicit-null-field": null,
+        "omitted-field-cell": null
+      },
+      "kept_rows": [
+        "both-pass"
+      ],
+      "reject_if_corrupted": "Reusing F local declaration/reference spans for G or colliding an internal formal with authored __local_0 changes source identity/binding; the exact byte spans, AST and rows reject either corruption.",
+      "authored_byte_spans": [
+        {
+          "label": "F declaration",
+          "text": "let F=(n:long){let threshold=0;n>threshold}",
+          "start_byte": 10,
+          "end_byte": 53
+        },
+        {
+          "label": "F local declaration",
+          "text": "let threshold=0",
+          "start_byte": 25,
+          "end_byte": 40
+        },
+        {
+          "label": "F local name token",
+          "text": "threshold",
+          "start_byte": 29,
+          "end_byte": 38
+        },
+        {
+          "label": "F local reference token",
+          "text": "threshold",
+          "start_byte": 43,
+          "end_byte": 52
+        },
+        {
+          "label": "G declaration",
+          "text": "let G=(n:long){let threshold=5;n>threshold}",
+          "start_byte": 56,
+          "end_byte": 99
+        },
+        {
+          "label": "G local declaration",
+          "text": "let threshold=5",
+          "start_byte": 71,
+          "end_byte": 86
+        },
+        {
+          "label": "G local name token",
+          "text": "threshold",
+          "start_byte": 75,
+          "end_byte": 84
+        },
+        {
+          "label": "G local reference token",
+          "text": "threshold",
+          "start_byte": 89,
+          "end_byte": 98
+        },
+        {
+          "label": "F invocation",
+          "text": "F(__local_0)",
+          "start_byte": 115,
+          "end_byte": 127
+        },
+        {
+          "label": "authored generated-like field",
+          "text": "__local_0",
+          "start_byte": 117,
+          "end_byte": 126
+        }
+      ]
+    },
+    {
+      "id": "already_complete_simple_function",
+      "query": "let IsPositive=(n:long){n>0}; Events|where IsPositive(Score)",
+      "expanded_filter_ast": {
+        "op": ">",
+        "left": {
+          "field": "Score"
+        },
+        "right": {
+          "int": 0
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "zero",
+          "Score": 0
+        },
+        {
+          "id": "one",
+          "Score": 1
+        },
+        {
+          "id": "explicit-null",
+          "Score": null,
+          "cell_origin": "explicit typed long null"
+        },
+        {
+          "id": "omitted-cell",
+          "cell_origin": "omitted cell in typed long column; interpreted as null"
+        }
+      ],
+      "predicate_values": {
+        "zero": false,
+        "one": true,
+        "explicit-null": null,
+        "omitted-cell": null
+      },
+      "kept_rows": [
+        "one"
+      ],
+      "reject_if_corrupted": "Changing argument or operator fails AST and row checks."
+    },
+    {
+      "id": "string_array_conditional_helper",
+      "query": "let Describe=(s:string,n:long){let parts=split(s, \",\"); let size=array_length(parts); let index=n-2; iif(size>index, tostring(parts[index]), \"\")}; Events|where Describe(Tag, 3)==\"b\"",
+      "expanded_filter_ast": {
+        "op": "==",
+        "left": {
+          "call": "iif",
+          "args": [
+            {
+              "op": ">",
+              "left": {
+                "call": "array_length",
+                "args": [
+                  {
+                    "call": "split",
+                    "args": [
+                      {
+                        "field": "Tag"
+                      },
+                      {
+                        "string": ","
+                      }
+                    ]
+                  }
+                ]
+              },
+              "right": {
+                "op": "-",
+                "left": {
+                  "int": 3
+                },
+                "right": {
+                  "int": 2
+                }
+              }
+            },
+            {
+              "call": "tostring",
+              "args": [
+                {
+                  "index": {
+                    "array": {
+                      "call": "split",
+                      "args": [
+                        {
+                          "field": "Tag"
+                        },
+                        {
+                          "string": ","
+                        }
+                      ]
+                    },
+                    "index": {
+                      "op": "-",
+                      "left": {
+                        "int": 3
+                      },
+                      "right": {
+                        "int": 2
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "string": ""
+            }
+          ]
+        },
+        "right": {
+          "string": "b"
+        }
+      },
+      "finite_rows": [
+        {
+          "id": "three-parts",
+          "Tag": "a,b,c"
+        },
+        {
+          "id": "two-parts",
+          "Tag": "a,b"
+        },
+        {
+          "id": "one-part",
+          "Tag": "a"
+        },
+        {
+          "id": "different-second",
+          "Tag": "a,x,c"
+        }
+      ],
+      "predicate_values": {
+        "three-parts": true,
+        "two-parts": true,
+        "one-part": false,
+        "different-second": false
+      },
+      "kept_rows": [
+        "three-parts",
+        "two-parts"
+      ],
+      "reject_if_corrupted": "Changing index binding from n-2 to n-1 makes the two-parts row fall through to empty string and drop; changing the iif fallback from empty string to b admits one-part. AST and finite rows reject either corruption.",
+      "typed_column_assumptions": {
+        "Tag": "string; Kusto string columns do not have null values."
+      }
+    }
+  ],
+  "failure_controls": [
+    {
+      "id": "malformed_body",
+      "query": "let Check=(n:long){let x=;n>x}; Events|where Check(Score)",
+      "expected": "Public error; output and beside empty; no target locations; do not assign an error or reportability code."
+    },
+    {
+      "id": "malformed_tail",
+      "query": "let Check=(n:long){let x=0;n>x}; Events|where Check(Score) and",
+      "expected": "Public error; output and beside empty; no target locations; do not assign an error or reportability code."
+    },
+    {
+      "id": "unsupported_tabular_parameter_body_with_local",
+      "query": "let HasMany=(T:(x:long)){let threshold=1; T|where x>threshold}; HasMany((range x from 1 to 3 step 1))",
+      "expected": "Public error for this explicitly excluded tabular-parameter/body path; output and beside empty; no target locations; do not assign an error or reportability code."
+    },
+    {
+      "id": "missing_actual",
+      "query": "let Check=(n:long){n>0}; Events|where Check()",
+      "expected": "Public error; output and beside empty; no target locations; do not assign an error or reportability code."
+    },
+    {
+      "id": "surplus_actual",
+      "query": "let Check=(n:long){n>0}; Events|where Check(Score, 1)",
+      "expected": "Public error; output and beside empty; no target locations; do not assign an error or reportability code."
+    },
+    {
+      "id": "nonliteral_default",
+      "query": "let Check=(n:long, floor:long=1+2){n>floor}; Events|where Check(Score)",
+      "expected": "Public error; output and beside empty; no target locations; do not assign an error or reportability code."
+    }
+  ],
+  "assertion_policy": {
+    "positive": "Compare returned plan/filter structure against each explicit AST, independently evaluate listed rows, and compare exact kept IDs. Typed numeric/bool explicit nulls and omitted cells are separate fixture controls; omitted typed cells are interpreted as null. The string fixture assumes non-null strings.",
+    "failure": "Assert only public failure, blank output/beside, and no target locations. Do not invent reportability/backend-error values.",
+    "bounds": "No claim about native vendor execution, backend support, or exhaustive KQL expression coverage."
+  },
+  "typed_column_assumptions": {
+    "Score": "long",
+    "Flag": "bool",
+    "__local_0": "long",
+    "Tag": "string",
+    "omitted-cell": "For typed numeric/bool columns, omission in a row fixture denotes a missing cell, modeled as null. Explicit typed null is separately represented with a null value."
+  },
+  "oracle_only_deltas_from_v1": [
+    "Used function-local bindings and documented not(...) syntax in negated predicate cases.",
+    "Renamed first/second to firstLocal/secondLocal in ordered helper dependencies.",
+    "Corrected equality to a non-null constant: null == 8 is false per Microsoft Kusto null docs.",
+    "Corrected corruption witnesses for threshold 0→1 and helper RHS 8→6.",
+    "Added distinct explicit typed-null and omitted-cell rows for typed numeric/bool fixtures.",
+    "Added exact F and G local declaration and reference token spans in the Unicode/CRLF case; labels distinguish declaration from reference.",
+    "Replaced the existing no-local toscalar control with a valid tabular-parameter/body function containing a local binding, explicitly outside the scalar-local scope.",
+    "Added an independently expanded split/array_length/index/iif/tostring helper case over finite non-null strings."
+  ]
+}

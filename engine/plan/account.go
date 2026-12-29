@@ -96,6 +96,13 @@ func Coverage(q *Query) error {
 func Opaques(q *Query) []*Opaque {
 	var out []*Opaque
 	out = append(out, q.Blocks...)
+	var consumed map[*Let]struct{}
+	for _, let := range q.Lets {
+		if let.Expanded {
+			consumed = InlineLets(q).consumed
+			break
+		}
+	}
 	lets := LetNames(q)
 	var pipeline func(p *Pipeline)
 	expr := func(e Expr) {
@@ -147,6 +154,9 @@ func Opaques(q *Query) []*Opaque {
 		}
 	}
 	for _, let := range q.Lets {
+		if _, ok := consumed[let]; ok {
+			continue
+		}
 		switch {
 		case let.Opaque != nil:
 			out = append(out, let.Opaque)

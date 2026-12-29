@@ -1,0 +1,38 @@
+{
+  "conversion_main_revision": "31db0961f5016754719417255815b50328e3e7e0",
+  "date": "2026-12-29",
+  "inputs": {
+    "coverage-report.py": {
+      "bytes": 19348,
+      "sha256": "c8db8b128e0aabeb720d1f78445b4eeee7cbdc01ba8795fe50b37f6a7b4943c3",
+      "source_workspace_path": ".Codex/coverage-to-100-20261228/coverage-report.py"
+    },
+    "inputs/coverage.json": {
+      "projected_sha256": "80160952bdf2278938e61430eedbde9a6a0556910bdf25efac4ba69ad328c92a",
+      "projection_manifest": "projection-manifest.json",
+      "source_sha256": "2d87d5927defd7f91c164e063fb0923b64ed84ea8422b7fca59d8fadbe7e7291",
+      "source_workspace_path": ".Codex/coverage-to-100-20261228/strict-complete-translations-20261229/full-coverage-v1/coverage.json"
+    },
+    "inputs/parser-capabilities.json": {
+      "projected_sha256": "b4eecc8a94cf6e8a3d310baffe7e86c94ffdaa79bdd76c330ed5934cb4b5b101",
+      "projection_manifest": "projection-manifest.json",
+      "source_sha256": "0114eaf8d8b9cb3cf42fd8269b1bab6a69b8e92f1de221523dfcecf55ab6ba16",
+      "source_workspace_path": ".Codex/parser-capabilities.json"
+    }
+  },
+  "projection_manifest_sha256": "fd4df93b5013ecedd2c84fbc28b1fd7fa7a0894501f4632c1b05cc2614a5c4cf",
+  "publication_controls_sha256": "9ef9b6bd0688ea1cfb6d1a28cebf01725599b1b6080404f7b1708c5baa3f0516",
+  "publication_reporter": {
+    "change": "Removed historical ledger-count gates; added structural language identity and stable-id/count preservation validation. Corrected publication wording to refer to the recorded revision provenance. Corrected projected-ledger retention wording after independent review.",
+    "published_copy_sha256": "ae0f5760e2f8d430366df0064fd41b53a01013b23f0562da95c7c10ed53db2c4",
+    "source_sha256": "c8db8b128e0aabeb720d1f78445b4eeee7cbdc01ba8795fe50b37f6a7b4943c3",
+    "source_workspace_path": ".Codex/coverage-to-100-20261228/coverage-report.py"
+  },
+  "published_outputs": {
+    "coverage-matrix.md": "277c076f19c191e623d68e0c084f4724f357dc246a996dc9304e9c752dd5adb0",
+    "coverage-summary.json": "c9a346371c3e0fc1399b4b8b5083c2b9bdf56c56713a94fe173a6b263646043e",
+    "gap-backlog.md": "a55cb83343dc21e367e64e08c2ac3dad5856e5b9cd564e74d1502558d8a8f5e4",
+    "gap-register.json": "bf2117587a0fef87ccb85b9ca2b6dea8525779097f227b9c7136923e5dac57e7"
+  },
+  "purpose": "Publish current bounded corpus baseline and independent parser ledger snapshot; no native-function candidate gain"
+}

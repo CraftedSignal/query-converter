@@ -15,6 +15,11 @@ type Inlined struct {
 	// Unused are the bindings the query does not refer to, directly or through
 	// another binding. They change no result.
 	Unused []*Let
+
+	// consumed records original declarations whose expanded bodies have no
+	// remaining reachable use and whose ownership can be discharged by the
+	// writer's accounting check.
+	consumed map[*Let]struct{}
 }
 
 // InlineLets replaces the uses of let bindings by their values, for a writer
@@ -144,14 +149,27 @@ func InlineLets(q *Query) Inlined {
 		if !reached.any[let.Name] {
 			continue
 		}
+		if let.Opaque != nil {
+			reached.unknown = true
+		}
 		reached.value(let.Value)
 		reached.pipeline(let.Table)
 	}
 	result := Inlined{Query: &out}
-	for _, let := range all {
+	for i, let := range all {
 		switch {
 		case kept(let):
 			out.Lets = append(out.Lets, let)
+		case let.Expanded:
+			// The reader already replaced a reachable use in the emitted query.
+			// Keep the declaration's source ownership on q, but do not report it
+			// as an unused definition to the writer.
+			if !reached.unknown && !reached.any[let.Name] {
+				if result.consumed == nil {
+					result.consumed = map[*Let]struct{}{}
+				}
+				result.consumed[q.Lets[i]] = struct{}{}
+			}
 		case !inlinable[let] || !in.replaced[let] || !reached.any[let.Name]:
 			result.Unused = append(result.Unused, let)
 		}
@@ -198,7 +216,10 @@ func tabularParam(params []Param) bool {
 // source of a pipeline, an item of an in, the list of has_any and has_all,
 // an argument of a function the plan does not know or of a source) or where
 // no column can (a call).
-type uses struct{ any, table map[string]bool }
+type uses struct {
+	any, table map[string]bool
+	unknown    bool
+}
 
 func (u *uses) mark(name string, table bool) {
 	if u.any == nil {
@@ -213,7 +234,7 @@ func (u *uses) mark(name string, table bool) {
 // tables marks the fields among items as names a table can stand for.
 func (u *uses) tables(items []Expr) {
 	for _, item := range items {
-		if f, ok := item.(*Field); ok {
+		if f, ok := item.(*Field); ok && !f.NoLet {
 			u.mark(f.Name, true)
 		}
 	}
@@ -222,7 +243,9 @@ func (u *uses) tables(items []Expr) {
 func (u *uses) expr(n Expr) {
 	switch x := n.(type) {
 	case *Field:
-		u.mark(x.Name, false)
+		if !x.NoLet {
+			u.mark(x.Name, false)
+		}
 	case *Call:
 		switch {
 		case x.Fn == "":
@@ -238,12 +261,17 @@ func (u *uses) expr(n Expr) {
 		u.pipeline(x.Sub)
 	case *Scalar:
 		u.pipeline(x.Sub)
+	case *OpaqueExpr:
+		u.unknown = true
 	}
 }
 
 func (u *uses) value(e Expr) { Walk(e, u.expr) }
 
 func (u *uses) stage(st Stage) {
+	if _, ok := st.(*Opaque); ok {
+		u.unknown = true
+	}
 	for _, e := range StageExprs(st) {
 		u.value(e)
 	}
@@ -266,6 +294,9 @@ func (u *uses) pipeline(p *Pipeline) {
 		return
 	}
 	if s := p.Source; s != nil {
+		if s.Kind == SourceOpaque {
+			u.unknown = true
+		}
 		if s.Kind == SourceLet && len(s.Names) > 0 {
 			u.mark(s.Names[0], true)
 		}
@@ -425,23 +456,70 @@ func madeColumns(st Stage) []string {
 	return names
 }
 
-// bind returns the body of a function binding with its parameters replaced
-// by the call's arguments (defaults for the ones not given). ok is false when
-// an argument is missing and has no default.
-func bind(params []Param, args []Expr) (func(Expr) Expr, bool) {
-	values := map[string]Expr{}
-	for i, p := range params {
-		switch {
-		case i < len(args):
-			values[p.Name] = args[i]
-		case p.Default != nil:
-			values[p.Name] = p.Default
-		default:
+// BindArguments binds positional arguments to parameters, using defaults for
+// parameters whose arguments were omitted. It returns false when an argument
+// is missing and has no default, or when there are more arguments than
+// parameters. The returned expressions are borrowed from args and params;
+// callers must copy them before mutation.
+func BindArguments(params []Param, args []Expr) (map[string]Expr, bool) {
+	slots, ok := SelectArgumentSlots(params, len(args))
+	if !ok {
+		return nil, false
+	}
+	values := make(map[string]Expr, len(params))
+	for _, slot := range slots {
+		var value Expr
+		if slot.UseDefault {
+			value = params[slot.ParamIndex].Default
+		} else {
+			value = args[slot.ArgIndex]
+		}
+		values[params[slot.ParamIndex].Name] = value
+	}
+	return values, true
+}
+
+// ArgumentSlot selects one positional argument or parameter default for a
+// parameter. ArgIndex is -1 when UseDefault is true. It carries indices only
+// so callers can bind richer values without flattening or cloning them.
+type ArgumentSlot struct {
+	ParamIndex, ArgIndex int
+	UseDefault           bool
+}
+
+// SelectArgumentSlots validates positional arity and returns the selected
+// actual/default for each parameter. It does not read or clone argument data.
+func SelectArgumentSlots(params []Param, argCount int) ([]ArgumentSlot, bool) {
+	if argCount < 0 || argCount > len(params) {
+		return nil, false
+	}
+	slots := make([]ArgumentSlot, len(params))
+	for i, param := range params {
+		if i < argCount {
+			slots[i] = ArgumentSlot{ParamIndex: i, ArgIndex: i}
+			continue
+		}
+		if param.Default == nil {
 			return nil, false
 		}
+		slots[i] = ArgumentSlot{ParamIndex: i, ArgIndex: -1, UseDefault: true}
+	}
+	return slots, true
+}
+
+// bind returns the body of a function binding with its parameters replaced
+// by the call's arguments (defaults for the ones not given). ok is false when
+// an argument is missing and has no default, or when there are surplus args.
+func bind(params []Param, args []Expr) (func(Expr) Expr, bool) {
+	values, ok := BindArguments(params, args)
+	if !ok {
+		return nil, false
 	}
 	return func(e Expr) Expr {
 		if f, ok := e.(*Field); ok {
+			if f.NoLet {
+				return e
+			}
 			if v, ok := values[f.Name]; ok {
 				return Map(v, func(x Expr) Expr { return x })
 			}
@@ -520,6 +598,9 @@ func (in *inliner) splice(p *Pipeline) *Pipeline {
 func (in *inliner) expr(e Expr) Expr {
 	switch x := e.(type) {
 	case *Field:
+		if x.NoLet {
+			return x
+		}
 		if let, ok := in.lets[x.Name]; ok && let.Params == nil && let.Value != nil {
 			in.note(let)
 			return Map(let.Value, func(n Expr) Expr { return n })
@@ -567,9 +648,11 @@ func (in *inliner) expr(e Expr) Expr {
 			// A scalar binding was already replaced (children come first);
 			// what is left here can only be a tabular binding, or a column
 			// where the query makes one of that name.
-			if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil && !in.made[item.Name] {
-				in.note(let)
-				return &InQuery{Span: x.Span, X: x.X, CI: x.CI, Sub: MapPipeline(let.Table, func(n Expr) Expr { return n })}
+			if !item.NoLet {
+				if let, ok := in.lets[item.Name]; ok && let.Params == nil && let.Table != nil && !in.made[item.Name] {
+					in.note(let)
+					return &InQuery{Span: x.Span, X: x.X, CI: x.CI, Sub: MapPipeline(let.Table, func(n Expr) Expr { return n })}
+				}
 			}
 		case *Scalar:
 			if sub := rowsOfList(item.Sub); sub != nil {

@@ -12,7 +12,7 @@ require (
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/craftedsignal/eql-parser v0.3.29-0.20261229002025-e8646c1684c5 // indirect
 	github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b // indirect
-	github.com/craftedsignal/kql-parser v0.18.2-0.20261229062724-284abbe236af // indirect
+	github.com/craftedsignal/kql-parser v0.19.2-0.20261229162852-b055d26de73f // indirect
 	github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2 // indirect
 	github.com/craftedsignal/sigma-parser v0.11.0 // indirect
 	github.com/craftedsignal/spl-parser v0.24.1-0.20261229055415-6668c63de03a // indirect

@@ -32,6 +32,31 @@ var rowSources = words("datatable externaldata range print find search materiali
 // let reads "let name = …".
 func (r *reader) let(p *parser) {
 	let := r.readLet(p)
+	if fn := r.nativeBySpan[let.Span]; fn != nil {
+		if r.nativeArities == nil {
+			r.nativeArities = map[string]*nativeFunction{}
+		}
+		if r.nativeFuncs == nil {
+			r.nativeFuncs = map[string]*nativeFunction{}
+		}
+		fn.declaration = let
+		let.Params = make([]plan.Param, len(fn.params))
+		copy(let.Params, fn.params)
+		fn.captured = r.nativeFrame
+		r.nativeArities[let.Name] = fn
+		if fn.requiresNative {
+			r.nativeFuncs[let.Name] = fn
+		} else {
+			delete(r.nativeFuncs, let.Name)
+		}
+		r.nativeFrame = r.nativeFrame.extend(&nativeBinding{id: fn.id, kind: nativeFunctionBinding, name: let.Name, function: fn, captured: fn.captured})
+	} else {
+		delete(r.nativeArities, let.Name)
+		delete(r.nativeFuncs, let.Name)
+		if let.Value != nil {
+			r.nativeFrame = r.nativeFrame.extend(&nativeBinding{id: freshNativeDeclID(), kind: nativeValueBinding, name: let.Name, typeName: nativeLiteralType(let.Value), value: valueOf(let.Value), captured: r.nativeFrame})
+		}
+	}
 	r.q.Lets = append(r.q.Lets, let)
 }
 
@@ -63,6 +88,10 @@ func (r *reader) readLet(p *parser) *plan.Let {
 		p.pos = p.end
 	} else {
 		let.Span = p.span(start, p.pos)
+	}
+	if fn := r.nativeBySpan[let.Span]; fn != nil {
+		let.Name = fn.name
+		let.Span = fn.span
 	}
 	r.lets[let.Name] = let
 	return let
@@ -688,16 +717,36 @@ func (p *parser) invocation() *plan.Source {
 	name := p.next().text
 	args := p.group()
 	span := p.since(start)
+	builtin := isDefaultKustoFunction(name)
+	var argItems []*parser
+	if fn := p.r.nativeArities[name]; fn != nil && !builtin {
+		argItems = args.items()
+		if fn.unsupported || fn.invalidDefault {
+			p.r.nativeFault, p.r.nativeFaultSpan = errNativeStrictRefusal, span
+			return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.Unreadable, "native-function")}
+		}
+		if nativeLocalArityMismatch(fn, len(argItems)) {
+			p.r.nativeFault, p.r.nativeFaultSpan = errNativeLocalArity, span
+			return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.Unreadable, "native-function")}
+		}
+	}
 	// A watchlist of Microsoft Sentinel is a table of the workspace.
 	if name == watchlist {
 		return &plan.Source{Span: span, Kind: plan.SourceNamed, Names: []string{name}, Origin: p.origin(span, plan.DataSource, "")}
 	}
-	if p.r.lets[name] == nil {
+	if p.r.lets[name] == nil || builtin {
 		return &plan.Source{Span: span, Kind: plan.SourceOpaque, Origin: p.origin(span, plan.External, fnPrefix+strings.ToLower(name))}
 	}
+	if argItems == nil {
+		argItems = args.items()
+	}
 	out := &plan.Source{Span: span, Kind: plan.SourceLet, Names: []string{name}, Origin: p.origin(span, plan.DataSource, "")}
-	for _, n := range args.list() {
-		out.Args = append(out.Args, n.value())
+	for _, item := range argItems {
+		arg := item.expr()
+		if !item.done() {
+			item.fail()
+		}
+		out.Args = append(out.Args, arg.value())
 	}
 	return out
 }

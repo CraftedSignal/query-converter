@@ -8,6 +8,12 @@ github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b h1:UqGz
 github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b/go.mod h1:dJHMAqCMFay+D8wrtNRqikNO8A15GL1G7c7nTulCP8A=
 github.com/craftedsignal/kql-parser v0.18.2-0.20261229062724-284abbe236af h1:ko3J85Yh2bdqG+ga2JDrjMznIr2R9n9r9Hj8GHYLbMw=
 github.com/craftedsignal/kql-parser v0.18.2-0.20261229062724-284abbe236af/go.mod h1:gsfGY0uiwubSZph5zgpal16O+gx/suxEqZTh2+A7ass=
+github.com/craftedsignal/kql-parser v0.19.0 h1:FxY7zwIphbQYPUAQ0zAfotJ5/kODiSGDK+HiM9nLi/o=
+github.com/craftedsignal/kql-parser v0.19.0/go.mod h1:gsfGY0uiwubSZph5zgpal16O+gx/suxEqZTh2+A7ass=
+github.com/craftedsignal/kql-parser v0.19.1-0.20261229144322-313a8203e6f6 h1:FpOjm4vmLHGFsZErtcheB53tYf0i8KYGvyAeMNpXeNM=
+github.com/craftedsignal/kql-parser v0.19.1-0.20261229144322-313a8203e6f6/go.mod h1:gsfGY0uiwubSZph5zgpal16O+gx/suxEqZTh2+A7ass=
+github.com/craftedsignal/kql-parser v0.19.2-0.20261229162852-b055d26de73f h1:qbQLSdeBBKouOUdfa1OB2LWV14LiFZicGpSLwkd32/g=
+github.com/craftedsignal/kql-parser v0.19.2-0.20261229162852-b055d26de73f/go.mod h1:gsfGY0uiwubSZph5zgpal16O+gx/suxEqZTh2+A7ass=
 github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2 h1:W8VcjxMvH5Ga1YYAeTfC9NqU2ji08rpkpKY/vSy+lWA=
 github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2/go.mod h1:SQNw1GW3HeG7e5FWuzmb0EwVE/wBxxQs39SOjwy/0U4=
 github.com/craftedsignal/sigma-parser v0.11.0 h1:G1nV6nfSB0eomFIibM+WJssP4fyTrrPyHEbO44X0MIE=

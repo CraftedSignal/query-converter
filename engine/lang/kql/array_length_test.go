@@ -186,7 +186,6 @@ func TestArrayLengthPreservesRuntimeAndFunctionRoles(t *testing.T) {
 	for _, query := range []string{
 		`Events | extend n = arraylength()`,
 		`Events | extend n = arraylength(values, other)`,
-		`let arraylength = (v: dynamic) { 17 }; Events | extend n = arraylength(dynamic([]))`,
 	} {
 		q := kql.Read(query)
 		extend, ok := q.Root.Stages[0].(*plan.Extend)
@@ -196,6 +195,22 @@ func TestArrayLengthPreservesRuntimeAndFunctionRoles(t *testing.T) {
 		call, ok := extend.Sets[0].Value.(*plan.Call)
 		if !ok || call.Fn != "" || call.Native != "arraylength" {
 			t.Errorf("%s: invalid arity or local declaration became a built-in: %#v", query, extend.Sets[0].Value)
+		}
+	}
+	// The default builtin keeps function-position precedence over a local
+	// declaration. Its independently specified empty-array cardinality is 0.
+	{
+		q := kql.Read(`let arraylength = (v: dynamic) { 17 }; Events | extend n = arraylength(dynamic([]))`)
+		if len(q.Root.Stages) != 1 {
+			t.Fatalf("builtin arraylength lost its assignment: %s", plan.Dump(q))
+		}
+		extend, ok := q.Root.Stages[0].(*plan.Extend)
+		if !ok || len(extend.Sets) != 1 {
+			t.Fatalf("builtin arraylength lost its assignment: %s", plan.Dump(q))
+		}
+		lit, ok := extend.Sets[0].Value.(*plan.Lit)
+		if !ok || lit.Kind != plan.Int || lit.Text != "0" {
+			t.Fatalf("builtin arraylength of [] = %#v; want integer 0", extend.Sets[0].Value)
 		}
 	}
 	q := kql.Read(`Events | extend n = Arraylength(dynamic([]))`)

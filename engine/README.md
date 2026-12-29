@@ -15,7 +15,7 @@ The packages are public on purpose (nothing lives under `internal/`), so that an
 source text → reader → plan → writer → carriers → self-check → read-back comparison → grade → complete output or error
 ```
 
-1. **Reader** (`lang/<language>`, `Read`) turns the source into a plan (`plan.Query`) in which every part of the text is owned by a node. A part that is not understood becomes a `plan.Opaque` node with its exact text and a reason. The EQL and FQL readers use the pinned parsers' syntax trees, the Sigma reader reads the YAML document, and the KQL, SPL and LEQL readers are the converter's own.
+1. **Reader** (`lang/<language>`, `Read`) turns the source into a plan (`plan.Query`) in which every part of the text is owned by a node. A part that is not understood becomes a `plan.Opaque` node with its exact text and a reason. The EQL and FQL readers use the pinned parsers' syntax trees, the Sigma reader reads the YAML document, and the KQL, SPL and LEQL readers are the converter's own. KQL local scalar function bodies use owned snapshots of the pinned native syntax tree.
 2. **Writer** (`lang/<language>`, `Write`) turns the plan into the target language. It never fails: what it cannot say comes back in `plan.Result.Carried`.
 3. **Carriers** (`carry`) put retained parts into the internal attempted text: `//` lines in KQL and EQL, a triple-backtick comment in SPL, `x-untranslated` entries in Sigma. LEQL and FQL have no comment syntax, so `carry.Beside` returns separate text. Internal partial outcomes can have a `PARTIAL TRANSLATION` header; public responses never expose that attempted query.
 4. **Self-check.** Every part kept as text must be carried or written back; the target's own reader must read the output completely; every carried part that belongs in the text must be there; writing what was read back must give the same text. `Convert` also asks the pinned parser of the target language to accept the output. A failed check gives no translated text: the whole query is carried (reason `not-mapped`, what `self-check`) and `SelfCheck` names the check.
@@ -66,6 +66,14 @@ From `plan/result.go`. The page and the server do not enumerate them, so a new c
 
 `Convert` adds `invalid-source` when the completeness check finds that the source's own names contradict each other.
 
+### KQL local scalar functions
+
+The native function path supports ordered local scalar declarations, nested calls, lexical captures and literal defaults within its represented expression set. Binding uses exact identifier case and the pinned Kusto built-in inventory. A built-in takes precedence over a same-spelling local function; translating an unsupported built-in remains a coverage gap.
+
+A proven argument-count violation in a supported local scalar declaration, or the verified one-argument `abs` signature, produces `invalid-source` before target writing and before same-language identity output. Unsupported signatures, default expressions and unrelated parser errors do not establish general vendor invalidity.
+
+Native lowering and finalization share a cumulative per-read resource gate: 4,096 expression nodes, 16,384 logical slots and 262,144 work units, plus the reader's existing source-byte, depth and context limits. For a query that expands a native function, finalization also counts ordinary prefix copies in the same gate. Exhaustion produces a resource error with no target output. These limits and source checks do not prove execution equivalence in a SIEM.
+
 ### Carried reasons
 
 | Reason | Meaning | Makes the result partial |
@@ -73,6 +81,8 @@ From `plan/result.go`. The page and the server do not enumerate them, so a new c
 | `no-equivalent` | The target language cannot say this. | yes |
 | `not-mapped` | No rule is written for this yet. Work to do. | yes |
 | `unreadable` | A reader-coverage gap that can be carried; explicit syntax failures and internal reader failures block conversion. | yes |
+| `resource-limit` | The reader reached a resource or time limit. | Blocks conversion |
+| `invalid-source` | A positive native semantic fact establishes invalid source. | Blocks conversion |
 | `external` | It needs a definition that is not in the query. | yes |
 | `metadata` | Rule metadata. | no |
 | `comment` | A comment of the source. | no |

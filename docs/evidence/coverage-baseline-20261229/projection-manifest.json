@@ -1,0 +1,5258 @@
+{
+  "coverage_projection_rules": {
+    "field_policy": "Only the listed scalar fields are retained in blocker, note, error, carried, and difference records; pair/total numeric trees retain numeric and boolean values plus pair identity.",
+    "omit": [
+      "source corpus path",
+      "source text, query/example/counterexample samples",
+      "other fields not used as summary data"
+    ],
+    "retain": [
+      "run metadata and source-query counts",
+      "all pair and total numeric fields plus pair identities",
+      "all blocker directions and bounded reason/what labels plus query/sole counters",
+      "note/error codes and counts",
+      "carried reason/what labels and counts",
+      "difference kind/grade labels and counts",
+      "panic/timeout/engine-failure totals"
+    ]
+  },
+  "ledger_projection_rules": {
+    "omit": [
+      "capability evidence/contracts/gap descriptions",
+      "query/source/counterexample payloads and free-form scope/reference text",
+      "workspace paths and unneeded evidence bodies"
+    ],
+    "retain": [
+      "language identity and hash-shaped main revision/tree references",
+      "capability id and declared_status only",
+      "completed_gaps and closed_candidates IDs in original order",
+      "candidate status when present",
+      "hash-shaped publication/reference identifiers and integer PR references"
+    ],
+    "safe_reference_filter": "Reference strings are retained only when they are 7 to 64 hexadecimal characters; PR references are retained only as integers."
+  },
+  "projected_inputs": {
+    "inputs/coverage.json": "80160952bdf2278938e61430eedbde9a6a0556910bdf25efac4ba69ad328c92a",
+    "inputs/parser-capabilities.json": "b4eecc8a94cf6e8a3d310baffe7e86c94ffdaa79bdd76c330ed5934cb4b5b101"
+  },
+  "purpose": "Reporter-specific projections of original frozen inputs. Source query, query example, counterexample, and free-form source payloads are omitted.",
+  "recursive_exclusion_inventory": [
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/eql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/eql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/fql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/fql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/kql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/kql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/leql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/leql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/sigma[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/sigma[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/spl[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 40,
+      "omitted_value_types": {
+        "str": 40
+      },
+      "pointer_pattern": "/coverage/carried/spl[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/eql \u2192 spl[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/eql \u2192 spl[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/kql \u2192 eql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/kql \u2192 eql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "str": 3
+      },
+      "pointer_pattern": "/coverage/differences/kql \u2192 leql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "str": 3
+      },
+      "pointer_pattern": "/coverage/differences/kql \u2192 leql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 23,
+      "omitted_value_types": {
+        "str": 23
+      },
+      "pointer_pattern": "/coverage/differences/kql \u2192 spl[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 23
+      }
+    },
+    {
+      "occurrences": 23,
+      "omitted_value_types": {
+        "str": 23
+      },
+      "pointer_pattern": "/coverage/differences/kql \u2192 spl[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 23
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/sigma \u2192 eql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/sigma \u2192 eql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "str": 2
+      },
+      "pointer_pattern": "/coverage/differences/sigma \u2192 spl[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "str": 2
+      },
+      "pointer_pattern": "/coverage/differences/sigma \u2192 spl[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 5,
+      "omitted_value_types": {
+        "str": 5
+      },
+      "pointer_pattern": "/coverage/differences/spl \u2192 kql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 5
+      }
+    },
+    {
+      "occurrences": 5,
+      "omitted_value_types": {
+        "str": 5
+      },
+      "pointer_pattern": "/coverage/differences/spl \u2192 kql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 5
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/spl \u2192 leql[]/example",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/differences/spl \u2192 leql[]/source",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 15,
+      "omitted_value_types": {
+        "dict": 15
+      },
+      "pointer_pattern": "/coverage/pairs[]/display",
+      "recursive_descendant_field_counts": {
+        "dict": 15
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/coverage/run/corpora",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/coverage/run/skippedLines",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "list": 1
+      },
+      "pointer_pattern": "/coverage/selfCheckNames",
+      "recursive_descendant_field_counts": {
+        "list": 1
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "dict": 3
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/artifact_hashes",
+      "recursive_descendant_field_counts": {
+        "dict": 3,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/command.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/command.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/go-goroot.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/go-goroot.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/go-version.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/go-version.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/initial-gomod.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/initial-gomod.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/initial-list.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/initial-list.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/observation.json": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/post-gomod.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/post-gomod.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/post-list.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/post-list.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/pre-gomod.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/pre-gomod.stdout": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/pre-list.stderr": 1,
+        "field:.Codex/parser-verification/go-probes/probe-m9so5350/pre-list.stdout": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/audit-intake.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/audit.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/audit.md": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/authenticity.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/brief-manifest.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/expected.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/freeze.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/independent-review.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/independent-review.md": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-build-old.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-build-old.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-components.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-components.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-legacy.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-legacy.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-log-search.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/idr-log-search.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/ops-building.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/ops-building.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/ops-regex.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/ops-regex.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/ops-search-modes.html": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/ops-search-modes.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/primary/sources.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/retained-controls.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/task-brief.txt": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/verification.json": 1,
+        "field:.Codex/parser-verification/leql-bare-kvp-20261218/wrapped-probe.go": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/focused-brief-metadata.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/ledger-baseline.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/audit.md": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/capture-analysis.py": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/components.html": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/components.text.txt": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/disposition.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/freeze.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/historical-case241.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/independent-expectations.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/original-case.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/primary-code-element.html": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/primary-code-query.txt": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/source-captures.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/telemetry.html": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/telemetry.text.txt": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/preparation/vendor-rules.txt": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/repository-contract-baseline.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/review/consulted-files.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/review/freeze.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/review/review.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/review/review.md": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/review/verification.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/review/verify-source-review.py": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/root-final-proof.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/source-intake.json": 1,
+        "field:.Codex/parser-verification/leql-downloads-source-20261221/task-brief.txt": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/ledger-baseline.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/README.md": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/STOPWRITES": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/adjudication.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/artifact-manifest.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/authority-provenance.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/expectations-frozen.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/grammar-anchors.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/pin-sources.py": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/repository-state-after.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/repository-state-before.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/source-pins/search-your-logs.html": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/source-pins/search-your-logs.txt": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/source-pins/sources.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/source-pins/tips-and-tricks-for-building-queries.html": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/source-pins/tips-and-tricks-for-building-queries.txt": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/preparation/verification.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/repository-contract-baseline.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/review-task-brief.txt": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/review/STOPWRITES": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/review/consulted-input-manifest.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/review/review-report.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/root-final-proof.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/source-intake.json": 1,
+        "field:.Codex/parser-verification/leql-sort-dsc-source-conflict-20261221/task-brief.txt": 1,
+        "str": 99
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "str": 3
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/baseline_main",
+      "recursive_descendant_field_counts": {
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "list": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/bounded_limitations",
+      "recursive_descendant_field_counts": {
+        "list": 1,
+        "str": 4
+      }
+    },
+    {
+      "occurrences": 33,
+      "omitted_value_types": {
+        "str": 33
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/classification",
+      "recursive_descendant_field_counts": {
+        "str": 33
+      }
+    },
+    {
+      "occurrences": 44,
+      "omitted_value_types": {
+        "str": 44
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/evidence",
+      "recursive_descendant_field_counts": {
+        "str": 44
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/file_api_observations",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "int": 2
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/finite_cases",
+      "recursive_descendant_field_counts": {
+        "int": 2
+      }
+    },
+    {
+      "occurrences": 8,
+      "omitted_value_types": {
+        "int": 8
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/fuzz_executions",
+      "recursive_descendant_field_counts": {
+        "int": 8
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "str": 3
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/independent_review",
+      "recursive_descendant_field_counts": {
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "str": 3
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/independent_review_sha256",
+      "recursive_descendant_field_counts": {
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 26,
+      "omitted_value_types": {
+        "str": 26
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/integration_report",
+      "recursive_descendant_field_counts": {
+        "str": 26
+      }
+    },
+    {
+      "occurrences": 73,
+      "omitted_value_types": {
+        "str": 73
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/language",
+      "recursive_descendant_field_counts": {
+        "str": 73
+      }
+    },
+    {
+      "occurrences": 25,
+      "omitted_value_types": {
+        "str": 25
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/limits",
+      "recursive_descendant_field_counts": {
+        "str": 25
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/next_decisive_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "str": 2
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/outcome",
+      "recursive_descendant_field_counts": {
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 7,
+      "omitted_value_types": {
+        "list": 7
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/primary_sources",
+      "recursive_descendant_field_counts": {
+        "list": 7,
+        "str": 11
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/probe_provenance",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/queries",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 96,
+      "omitted_value_types": {
+        "str": 96
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/reason",
+      "recursive_descendant_field_counts": {
+        "str": 96
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "list": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/related_lanes",
+      "recursive_descendant_field_counts": {
+        "list": 1,
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "str": 2
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/remaining_limits",
+      "recursive_descendant_field_counts": {
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 4,
+      "omitted_value_types": {
+        "str": 4
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/report",
+      "recursive_descendant_field_counts": {
+        "str": 4
+      }
+    },
+    {
+      "occurrences": 18,
+      "omitted_value_types": {
+        "list": 16,
+        "str": 2
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/result",
+      "recursive_descendant_field_counts": {
+        "list": 16,
+        "str": 39
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/result_scope",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 45,
+      "omitted_value_types": {
+        "str": 45
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/root_proof",
+      "recursive_descendant_field_counts": {
+        "str": 45
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "list": 1
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/source_symbols",
+      "recursive_descendant_field_counts": {
+        "list": 1,
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 3,
+      "omitted_value_types": {
+        "str": 3
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/source_tree",
+      "recursive_descendant_field_counts": {
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 5,
+      "omitted_value_types": {
+        "dict": 1,
+        "str": 4
+      },
+      "pointer_pattern": "/ledger/closed_candidates[]/verification",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:command": 1,
+        "field:exit_code": 1,
+        "field:reported_seconds": 1,
+        "field:scope": 1,
+        "float": 1,
+        "int": 1,
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 25,
+      "omitted_value_types": {
+        "str": 25
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/classification",
+      "recursive_descendant_field_counts": {
+        "str": 25
+      }
+    },
+    {
+      "occurrences": 33,
+      "omitted_value_types": {
+        "str": 33
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/evidence",
+      "recursive_descendant_field_counts": {
+        "str": 33
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/file_api_observations",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "int": 2
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/finite_cases",
+      "recursive_descendant_field_counts": {
+        "int": 2
+      }
+    },
+    {
+      "occurrences": 8,
+      "omitted_value_types": {
+        "int": 8
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/fuzz_executions",
+      "recursive_descendant_field_counts": {
+        "int": 8
+      }
+    },
+    {
+      "occurrences": 26,
+      "omitted_value_types": {
+        "str": 26
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/integration_report",
+      "recursive_descendant_field_counts": {
+        "str": 26
+      }
+    },
+    {
+      "occurrences": 88,
+      "omitted_value_types": {
+        "str": 88
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/language",
+      "recursive_descendant_field_counts": {
+        "str": 88
+      }
+    },
+    {
+      "occurrences": 24,
+      "omitted_value_types": {
+        "str": 24
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/limits",
+      "recursive_descendant_field_counts": {
+        "str": 24
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/pr",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/prs",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:eql": 1,
+        "field:fql": 1,
+        "field:kql": 1,
+        "field:leql": 1,
+        "field:sigma": 1,
+        "field:spl": 1,
+        "int": 6
+      }
+    },
+    {
+      "occurrences": 88,
+      "omitted_value_types": {
+        "str": 88
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/reason",
+      "recursive_descendant_field_counts": {
+        "str": 88
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "list": 1
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/related_lanes",
+      "recursive_descendant_field_counts": {
+        "list": 1,
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "str": 2
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/remaining_limits",
+      "recursive_descendant_field_counts": {
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/report",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 18,
+      "omitted_value_types": {
+        "list": 16,
+        "str": 2
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/result",
+      "recursive_descendant_field_counts": {
+        "list": 16,
+        "str": 39
+      }
+    },
+    {
+      "occurrences": 66,
+      "omitted_value_types": {
+        "str": 66
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/root_proof",
+      "recursive_descendant_field_counts": {
+        "str": 66
+      }
+    },
+    {
+      "occurrences": 18,
+      "omitted_value_types": {
+        "str": 18
+      },
+      "pointer_pattern": "/ledger/completed_gaps[]/scope",
+      "recursive_descendant_field_counts": {
+        "str": 18
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/created",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/evidence_policy",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/follow_up",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/alias_recovery_observability_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_checks": 1,
+        "field:approved_head": 1,
+        "field:final_CodeQL": 1,
+        "field:hosted_go": 1,
+        "field:local_go": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:private_cases": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 2,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/all_key_cardinality_producer",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 1,
+        "field:all_130_frozen_files_verified": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:hosted_verification": 1,
+        "field:independent_review": 1,
+        "field:local_verification": 1,
+        "field:main": 1,
+        "field:module": 1,
+        "field:module_origin_hash": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "str": 10
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/arithmetic_native_scope_clarification",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/bare_join_input_scope_pr",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/bare_join_input_scope_report",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/bare_kvp_candidate_audit_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:baseline_main": 1,
+        "field:id": 1,
+        "field:independent_review": 1,
+        "field:independent_review_sha256": 1,
+        "field:new_probe_evidence": 1,
+        "field:observed_head": 1,
+        "field:report": 1,
+        "field:report_sha256": 1,
+        "field:retained_observations": 1,
+        "field:retained_original_revision": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "field:verdict": 1,
+        "str": 13
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/bare_operand_ownership_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "str": 5
+      }
+    },
+    {
+      "occurrences": 6,
+      "omitted_value_types": {
+        "str": 6
+      },
+      "pointer_pattern": "/ledger/languages[]/candidate_next_gap",
+      "recursive_descendant_field_counts": {
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 38,
+      "omitted_value_types": {
+        "str": 38
+      },
+      "pointer_pattern": "/ledger/languages[]/capabilities[]/contract",
+      "recursive_descendant_field_counts": {
+        "str": 38
+      }
+    },
+    {
+      "occurrences": 38,
+      "omitted_value_types": {
+        "str": 38
+      },
+      "pointer_pattern": "/ledger/languages[]/capabilities[]/doc_ref",
+      "recursive_descendant_field_counts": {
+        "str": 38
+      }
+    },
+    {
+      "occurrences": 38,
+      "omitted_value_types": {
+        "list": 38
+      },
+      "pointer_pattern": "/ledger/languages[]/capabilities[]/evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 494,
+        "field:path": 494,
+        "field:symbol": 494,
+        "field:what_it_asserts": 494,
+        "list": 38,
+        "str": 1482
+      }
+    },
+    {
+      "occurrences": 38,
+      "omitted_value_types": {
+        "list": 38
+      },
+      "pointer_pattern": "/ledger/languages[]/capabilities[]/evidence_strength",
+      "recursive_descendant_field_counts": {
+        "list": 38,
+        "str": 68
+      }
+    },
+    {
+      "occurrences": 38,
+      "omitted_value_types": {
+        "str": 38
+      },
+      "pointer_pattern": "/ledger/languages[]/capabilities[]/remaining_gap",
+      "recursive_descendant_field_counts": {
+        "str": 38
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/cidr_consumer_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 6,
+        "dict": 7,
+        "field:__init__.py": 1,
+        "field:actual_native_revision": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:atoms.py": 1,
+        "field:authoritative_relationship": 1,
+        "field:backend_execution": 1,
+        "field:boolean.py": 1,
+        "field:candidate_runs": 1,
+        "field:capture.py": 1,
+        "field:checked_lowering_entries_across_both_apis": 1,
+        "field:cidr_accounting_sha256": 1,
+        "field:cidr_authorization_sha256": 1,
+        "field:cidr_complete_sha256": 1,
+        "field:cidr_delta_sha256": 1,
+        "field:cidr_freeze_sha256": 1,
+        "field:cidr_owners_checked": 1,
+        "field:cidr_proof_sha256": 1,
+        "field:cidr_review_sha256": 1,
+        "field:cidr_source_pins": 1,
+        "field:comparison_code_sha256": 1,
+        "field:configured_hosted_gates": 1,
+        "field:contract.py": 1,
+        "field:distinct_certificates": 1,
+        "field:distinct_lowerings": 1,
+        "field:failed": 1,
+        "field:final_python_methods_passed": 1,
+        "field:finite_authority_production_admitted": 1,
+        "field:first_repaired_pinned_go_root_passed": 1,
+        "field:first_scope_complete": 1,
+        "field:flat.py": 1,
+        "field:flat_policy_changed": 1,
+        "field:go_or_module_files_unchanged_from_actual_capture": 1,
+        "field:hosted_jobs_passed": 1,
+        "field:hosted_steps_passed": 1,
+        "field:id": 2,
+        "field:independent_actual_review": 1,
+        "field:json_input.py": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:master_api_cells": 1,
+        "field:mismatches": 1,
+        "field:native_acquisitions": 1,
+        "field:new_api_cells": 1,
+        "field:new_source_certificates": 1,
+        "field:optional_claude": 1,
+        "field:pr": 1,
+        "field:prior_authorization_sha256": 1,
+        "field:prior_regex_certificates_exact": 1,
+        "field:projector.py": 1,
+        "field:raw_conditions_checked": 1,
+        "field:raw_semantic_detection_owners": 1,
+        "field:report": 1,
+        "field:report.py": 1,
+        "field:retained_comparison": 1,
+        "field:review": 1,
+        "field:review_sha256": 1,
+        "field:root_final_proof": 1,
+        "field:root_final_proof_sha256": 1,
+        "field:selected_overall_proved": 1,
+        "field:selected_overall_unproven": 1,
+        "field:selected_typed_roots_proved": 1,
+        "field:selected_unproven_cidr": 1,
+        "field:selected_unproven_regex": 1,
+        "field:source_authorization_checkout": 1,
+        "field:source_checkout_path": 1,
+        "field:source_content_head": 1,
+        "field:source_content_tree": 1,
+        "field:source_input.py": 1,
+        "field:source_profile": 1,
+        "field:source_profile_identity": 1,
+        "field:tree": 1,
+        "field:unaffected_api_rows_byte_exact": 1,
+        "field:unselected_unproven": 1,
+        "field:validation": 1,
+        "field:version": 1,
+        "field:whole_population_query_conformance": 1,
+        "int": 27,
+        "list": 1,
+        "str": 45
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/closed_projection_recovery_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 5,
+      "omitted_value_types": {
+        "dict": 5
+      },
+      "pointer_pattern": "/ledger/languages[]/codeql_build_workload_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 5,
+        "field:actual_modules_built": 5,
+        "field:all_intended_checks": 5,
+        "field:approved_head": 5,
+        "field:final_CodeQL": 5,
+        "field:main": 5,
+        "field:makefile_sha256": 5,
+        "field:pr": 5,
+        "field:private_command_controls": 5,
+        "field:report": 5,
+        "field:scope": 5,
+        "field:tree": 5,
+        "field:unchanged_extracted_go_files": 5,
+        "field:unchanged_extracted_paths": 5,
+        "int": 25,
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/correlation_syntax_provenance_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:actual_public_RED_observations": 1,
+        "field:actual_pysigma_tests_PASS": 1,
+        "field:artifact_hashes_root_verified": 1,
+        "field:critical_local_tests_PASS": 1,
+        "field:head": 1,
+        "field:intended_hosted_checks_success": 1,
+        "field:main": 1,
+        "field:oracle_SKIP_FAIL_events": 1,
+        "field:pr": 1,
+        "field:public_APIs": 1,
+        "field:pysigma_pin": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 8,
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/datatable_schema_comment_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/dedup_count_static_audit_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:author_manifest_sha256": 1,
+        "field:author_members_verified": 1,
+        "field:boundary": 1,
+        "field:independent_review_sha256": 1,
+        "field:limits": 1,
+        "field:review_manifest_sha256": 1,
+        "field:review_members_verified": 1,
+        "field:schema": 1,
+        "field:verdict": 1,
+        "int": 2,
+        "list": 1,
+        "str": 11
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/detection_resolution_reuse_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:diagnostic_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:incomplete_cases": 1,
+        "field:internal_failures": 1,
+        "field:main_sha": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:report_sha256": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "int": 8,
+        "str": 7
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/detection_syntax_provenance_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:limits": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:review": 1,
+        "field:roles": 1,
+        "field:root_proof": 1,
+        "int": 1,
+        "list": 1,
+        "str": 7
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/distinct_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/documentation_constructor_inventory_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/dynamic_index_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 1,
+        "field:CodeQL": 1,
+        "field:actual_ci_steps": 1,
+        "field:adjudicated_paths": 1,
+        "field:all_configured_gates": 1,
+        "field:api_cells": 1,
+        "field:approved_head": 1,
+        "field:changed_cells": 1,
+        "field:configured_ci_jobs": 1,
+        "field:consumption": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expression_incomplete_cases": 1,
+        "field:historical_provenance": 1,
+        "field:internal_failures": 1,
+        "field:main": 1,
+        "field:native_authentication": 1,
+        "field:native_inventory": 1,
+        "field:native_raw_results": 1,
+        "field:native_revision": 1,
+        "field:native_tree": 1,
+        "field:optional_claude_review": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:review": 1,
+        "field:scope": 1,
+        "field:source_occurrences": 1,
+        "field:strict_support_complete": 1,
+        "field:tree": 1,
+        "field:unchanged_cells": 1,
+        "field:whole_query_semantics": 1,
+        "int": 12,
+        "str": 17
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/eval_sequential_audit_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 1,
+        "field:author_manifest_sha256": 1,
+        "field:backend_execution": 1,
+        "field:bounded_conclusion": 1,
+        "field:chronology": 1,
+        "field:current_main_execution": 1,
+        "field:general_eval_correctness": 1,
+        "field:independent_review_sha256": 1,
+        "field:independent_saved_public_views_checked": 1,
+        "field:ledger_promotion": 1,
+        "field:parser_changes": 1,
+        "field:probe_reruns": 1,
+        "field:reopen_only": 1,
+        "field:report": 1,
+        "field:review_manifest_sha256": 1,
+        "field:review_sha256": 1,
+        "field:schema": 1,
+        "field:semantic_strength_promotion": 1,
+        "field:source_identity_supplement_sha256": 1,
+        "field:source_probe_revision": 1,
+        "field:source_probe_tree": 1,
+        "field:strict_pre_repository_behavior_freeze": 1,
+        "field:verdict": 1,
+        "int": 2,
+        "str": 18
+      }
+    },
+    {
+      "occurrences": 6,
+      "omitted_value_types": {
+        "dict": 6
+      },
+      "pointer_pattern": "/ledger/languages[]/evidence_files",
+      "recursive_descendant_field_counts": {
+        "dict": 6,
+        "field:.github/fql-guide-corpus.json": 1,
+        "field:.github/parser-contract.json": 6,
+        "field:.github/race-report.py": 1,
+        "field:.github/real-query-corpus.json": 5,
+        "field:.github/scripts/check-pysigma-result.py": 1,
+        "field:.github/scripts/sigma_query_conformance/__init__.py": 1,
+        "field:.github/scripts/sigma_query_conformance/atoms.py": 1,
+        "field:.github/scripts/sigma_query_conformance/boolean.py": 1,
+        "field:.github/scripts/sigma_query_conformance/capture.py": 1,
+        "field:.github/scripts/sigma_query_conformance/contract.py": 1,
+        "field:.github/scripts/sigma_query_conformance/flat.py": 1,
+        "field:.github/scripts/sigma_query_conformance/json_input.py": 1,
+        "field:.github/scripts/sigma_query_conformance/projector.py": 1,
+        "field:.github/scripts/sigma_query_conformance/report.py": 1,
+        "field:.github/scripts/sigma_query_conformance/source_input.py": 1,
+        "field:.github/scripts/tests/FIELDREF_PRODUCTION.md": 1,
+        "field:.github/scripts/tests/fixtures/fieldref-finite/README.md": 1,
+        "field:.github/scripts/tests/fixtures/fieldref-finite/fixture-records.jsonl": 1,
+        "field:.github/scripts/tests/fixtures/fieldref-finite/fixtures.json": 1,
+        "field:.github/scripts/tests/fixtures/fieldref-finite/native.jsonl": 1,
+        "field:.github/scripts/tests/fixtures/fieldref-finite/source-records.jsonl": 1,
+        "field:.github/scripts/tests/test_sigma_query_atoms.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_boolean.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_capture.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_cidr.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_cidr_checkout.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_cidr_production.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_cli.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_fieldref.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_fieldref_production.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_flat.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_json_input.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_projector.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_regex.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_regex_facets.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_report.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_role_context.py": 1,
+        "field:.github/scripts/tests/test_sigma_query_source_input.py": 1,
+        "field:.github/workflows/ci.yml": 2,
+        "field:.github/workflows/fuzz.yml": 6,
+        "field:.github/workflows/release.yml": 1,
+        "field:.github/workflows/sigmahq-conformance.yml": 1,
+        "field:.github/workflows/test.yml": 3,
+        "field:AGENTS.md": 2,
+        "field:KQLParser.g4": 1,
+        "field:KQLParser.interp": 1,
+        "field:LEQLLexer.g4": 1,
+        "field:LEQLParser.g4": 1,
+        "field:LEQLParser.interp": 1,
+        "field:PARSING_LIMITS.md": 3,
+        "field:README.md": 6,
+        "field:SPLParser.g4": 1,
+        "field:aggregate_results.go": 1,
+        "field:aggregation_argument.go": 1,
+        "field:aggregation_argument_test.go": 1,
+        "field:aggregation_test.go": 1,
+        "field:all_key_cardinality_fact_test.go": 1,
+        "field:all_key_cardinality_test.go": 1,
+        "field:all_string_operators_test.go": 1,
+        "field:appendcols_expression_test.go": 1,
+        "field:bare_operand_ownership_test.go": 1,
+        "field:binary_operand_test.go": 1,
+        "field:binding_analysis.go": 1,
+        "field:binding_source_contract_test.go": 1,
+        "field:boolean_oracle_test.go": 1,
+        "field:boolean_semantics_test.go": 1,
+        "field:boolean_truth_table_test.go": 1,
+        "field:calculation_metadata_test.go": 1,
+        "field:classic_api_syntax_test.go": 1,
+        "field:clause_metadata_test.go": 1,
+        "field:cmd/generated-corpus/boolean_oracle_test.go": 1,
+        "field:cmd/generated-corpus/eql_null_membership_native_test.go": 1,
+        "field:cmd/generated-corpus/go.mod": 1,
+        "field:cmd/generated-corpus/go.sum": 1,
+        "field:cmd/generated-corpus/sigma_wildcard_native_test.go": 1,
+        "field:compatibility_guide_test.go": 1,
+        "field:compatibility_legacy_expectations_test.go": 1,
+        "field:compatibility_report_test.go": 5,
+        "field:completeness.go": 1,
+        "field:concurrency_test.go": 1,
+        "field:condition_list_types_test.go": 1,
+        "field:condition_structural_differential_test.go": 1,
+        "field:constructor_api_contract_test.go": 1,
+        "field:constructor_lineage_test.go": 1,
+        "field:constructor_source.go": 1,
+        "field:constructor_tokens.go": 1,
+        "field:context_limits_test.go": 1,
+        "field:correlation.go": 1,
+        "field:correlation_filter_expression_test.go": 1,
+        "field:correlation_name_identity_test.go": 1,
+        "field:correlation_test.go": 1,
+        "field:correlation_text_provenance_test.go": 1,
+        "field:dataflow.go": 2,
+        "field:dataflow_row_count_test.go": 2,
+        "field:dataflow_selectors.go": 1,
+        "field:dataflow_source.go": 1,
+        "field:dataflow_validation_api.go": 1,
+        "field:dataflow_validation_api_test.go": 1,
+        "field:datasource_patterns.go": 1,
+        "field:datatable_rows.go": 1,
+        "field:datatable_schema_comment_test.go": 1,
+        "field:detection.go": 1,
+        "field:detection_expression_test.go": 1,
+        "field:detection_key_type_fact_test.go": 1,
+        "field:detection_key_type_test.go": 1,
+        "field:detection_reuse_test.go": 1,
+        "field:distinct_lineage_test.go": 1,
+        "field:docs/FUZZING.md": 6,
+        "field:docs/QUERY_CONFORMANCE.md": 1,
+        "field:docs/superpowers/plans/2026-12-23-kql-make-series-strcat-group-lineage.md": 1,
+        "field:docs/superpowers/plans/2026-12-23-kql-make-series-string-group-transform.md": 1,
+        "field:docs/superpowers/plans/2026-12-24-kql-make-series-hex-step.md": 1,
+        "field:docs/superpowers/plans/2026-12-24-kql-mixed-print-lineage.md": 1,
+        "field:docs/superpowers/specs/2026-12-12-binding-source-contract.md": 1,
+        "field:docs/superpowers/specs/2026-12-12-constructor-lineage.md": 1,
+        "field:docs/superpowers/specs/2026-12-12-invocation-dataflow.md": 1,
+        "field:docs/superpowers/specs/2026-12-12-modifier-result-types.md": 1,
+        "field:docs/superpowers/specs/2026-12-23-kql-make-series-replace-string-group-lineage.md": 1,
+        "field:docs/superpowers/specs/2026-12-23-kql-make-series-strcat-group-lineage.md": 1,
+        "field:docs/superpowers/specs/2026-12-24-kql-make-series-hex-step.md": 1,
+        "field:docs/superpowers/specs/2026-12-24-kql-mixed-print-lineage.md": 1,
+        "field:documentation_constructor_inventory_test.go": 1,
+        "field:documentation_preamble_test.go": 1,
+        "field:edge_coverage_test.go": 1,
+        "field:empty_field_test.go": 1,
+        "field:expand_transform_order_test.go": 1,
+        "field:expansion_operand_test.go": 1,
+        "field:explicit_outputs.go": 1,
+        "field:expression.go": 2,
+        "field:expression_completeness_test.go": 2,
+        "field:expression_incomplete_test.go": 2,
+        "field:expression_multivalue_test.go": 1,
+        "field:extend_scalar_source_test.go": 1,
+        "field:externaldata_api_test.go": 1,
+        "field:externaldata_source_test.go": 1,
+        "field:extractor.go": 5,
+        "field:extractor_test.go": 2,
+        "field:fallback_completeness_test.go": 1,
+        "field:find_input.go": 1,
+        "field:find_input_expression_completeness_test.go": 1,
+        "field:flat_projection_grouping_test.go": 1,
+        "field:function_trailing_comma_test.go": 1,
+        "field:fuzz_failure_test.go": 2,
+        "field:fuzz_recovery_test.go": 4,
+        "field:fuzz_test.go": 6,
+        "field:generated_boolean_oracle_test.go": 1,
+        "field:generic_stage_dataflow_test.go": 1,
+        "field:global_filter_truth_oracle_test.go": 1,
+        "field:global_filter_v2_test.go": 1,
+        "field:having_metadata_test.go": 1,
+        "field:index_syntax.go": 1,
+        "field:inputlookup_dataflow_test.go": 1,
+        "field:invocation_api_contract_test.go": 1,
+        "field:invocation_integration_test.go": 1,
+        "field:invocation_semantic.go": 1,
+        "field:invocation_session.go": 1,
+        "field:invocation_types.go": 1,
+        "field:invocation_validation.go": 1,
+        "field:invocation_validation_test.go": 1,
+        "field:join_alias_recovery_test.go": 1,
+        "field:join_child_summarize_source_test.go": 1,
+        "field:join_provenance.go": 1,
+        "field:keycdn_source_test.go": 1,
+        "field:kql_lexer.go": 1,
+        "field:kql_parser.go": 1,
+        "field:kqlparser_base_listener.go": 1,
+        "field:kqlparser_base_visitor.go": 1,
+        "field:kqlparser_listener.go": 1,
+        "field:kqlparser_visitor.go": 1,
+        "field:large_corpus_test.go": 1,
+        "field:legacy_call_regression_test.go": 1,
+        "field:legacy_function_body_source_test.go": 1,
+        "field:legacy_originals_test.go": 1,
+        "field:leql_lexer.go": 1,
+        "field:leql_parser.go": 1,
+        "field:let_constants.go": 1,
+        "field:let_declarations_test.go": 1,
+        "field:let_expression_scope_test.go": 1,
+        "field:let_opaque_dependency_test.go": 1,
+        "field:limits.go": 1,
+        "field:limits_test.go": 3,
+        "field:local_constructor_function_body_test.go": 1,
+        "field:local_constructor_split_token_test.go": 1,
+        "field:make_series_arithmetic.go": 1,
+        "field:make_series_arithmetic_group_lineage_test.go": 1,
+        "field:make_series_arithmetic_lineage_test.go": 1,
+        "field:make_series_avg_lineage_test.go": 1,
+        "field:make_series_bin_group_lineage_test.go": 1,
+        "field:make_series_conditional_lineage_test.go": 1,
+        "field:make_series_count_lineage_test.go": 1,
+        "field:make_series_countif_lineage_test.go": 1,
+        "field:make_series_extrema_lineage_test.go": 1,
+        "field:make_series_group.go": 1,
+        "field:make_series_identifier_step_lineage_test.go": 1,
+        "field:make_series_integer_step_lineage_test.go": 1,
+        "field:make_series_lineage.go": 1,
+        "field:make_series_lineage_test.go": 1,
+        "field:make_series_main_bounds_lineage_test.go": 1,
+        "field:make_series_multiple_group_lineage_test.go": 1,
+        "field:make_series_numeric_bounds_lineage_test.go": 1,
+        "field:make_series_numeric_default_lineage_test.go": 1,
+        "field:make_series_numeric_lineage_test.go": 1,
+        "field:make_series_ownership_test.go": 1,
+        "field:make_series_range_lineage_test.go": 1,
+        "field:make_series_real_bounds_lineage_test.go": 1,
+        "field:make_series_real_step_lineage_test.go": 1,
+        "field:make_series_scalar_call_group_lineage_test.go": 1,
+        "field:make_series_statistical_conditional_lineage_test.go": 1,
+        "field:makeresults_dataflow_test.go": 1,
+        "field:makeresults_finite_test.go": 1,
+        "field:malformed_not_test.go": 1,
+        "field:materialize_predicate_scope_test.go": 1,
+        "field:membership_source.go": 1,
+        "field:modifier_result_type_api_test.go": 1,
+        "field:modifier_result_type_differential_test.go": 1,
+        "field:modifier_result_types_test.go": 1,
+        "field:modifiers_test.go": 1,
+        "field:mstats_span_options_test.go": 1,
+        "field:multisearch_ownership_test.go": 1,
+        "field:mv_expand_lineage.go": 1,
+        "field:mv_expand_lineage_test.go": 1,
+        "field:mv_expand_quoted_test.go": 1,
+        "field:native_microsecond_literal_contract_test.go": 1,
+        "field:native_relative_duration_contract_test.go": 1,
+        "field:native_relative_field_binding_contract_test.go": 1,
+        "field:native_relative_time_contract_test.go": 1,
+        "field:native_syntax_diagnostics_contract_test.go": 1,
+        "field:nested_dot_index_test.go": 1,
+        "field:normalization_metadata.go": 1,
+        "field:null_membership_optimizer_test.go": 1,
+        "field:operands_test.go": 1,
+        "field:outputcsv.go": 1,
+        "field:outputcsv_role_test.go": 1,
+        "field:parse_where_expression_completeness_test.go": 1,
+        "field:parser.go": 1,
+        "field:partition_scopes.go": 1,
+        "field:pipe_args_test.go": 1,
+        "field:postprocess.go": 1,
+        "field:predicate_binding.go": 1,
+        "field:predicate_binding_api_test.go": 1,
+        "field:predicate_binding_test.go": 1,
+        "field:predicate_recovery_completeness_test.go": 1,
+        "field:predicate_wildcard_aggregate_test.go": 1,
+        "field:project_reorder.go": 1,
+        "field:projection_selectors_api_test.go": 1,
+        "field:projection_selectors_test.go": 1,
+        "field:property_postfix_api_test.go": 1,
+        "field:property_postfix_source_test.go": 1,
+        "field:query_parameter_invocation_test.go": 1,
+        "field:quoted_column_selectors_test.go": 1,
+        "field:quoted_declaration_context_test.go": 1,
+        "field:reachable_let_token_budget_regression_test.go": 1,
+        "field:reduce_operator_test.go": 1,
+        "field:reference_identifiers.go": 1,
+        "field:relative_duration.go": 1,
+        "field:relative_time_predicate.go": 1,
+        "field:rename_distinct_alias_test.go": 1,
+        "field:rename_hyphen_wildcard_test.go": 1,
+        "field:rename_middle_wildcard_test.go": 1,
+        "field:rename_validation.go": 1,
+        "field:rename_wildcard.go": 1,
+        "field:rename_wildcard_operand.go": 1,
+        "field:rename_wildcard_test.go": 1,
+        "field:resource_limits_test.go": 3,
+        "field:robustness_recovery_test.go": 2,
+        "field:root_source.go": 1,
+        "field:root_source_clone_budget_test.go": 1,
+        "field:root_source_identity_test.go": 1,
+        "field:root_source_validation_api.go": 1,
+        "field:root_source_validation_api_test.go": 1,
+        "field:sample_distinct_scalar_test.go": 1,
+        "field:scalar_predicate.go": 1,
+        "field:scalar_scope_conformance_test.go": 1,
+        "field:search_binding_r1_owner_test.go": 1,
+        "field:search_binding_r1_roles_test.go": 1,
+        "field:search_binding_roles.go": 1,
+        "field:search_inline_union_api_test.go": 1,
+        "field:search_inline_union_source_test.go": 1,
+        "field:search_precedence_test.go": 1,
+        "field:search_predicate.go": 1,
+        "field:search_source.go": 1,
+        "field:search_source_exact_test.go": 1,
+        "field:search_subsearch_expression_test.go": 1,
+        "field:search_tabular_binding_api_test.go": 1,
+        "field:search_tabular_binding_test.go": 1,
+        "field:semantic.go": 4,
+        "field:semantic_boolean_conformance_test.go": 1,
+        "field:semantic_limits_test.go": 1,
+        "field:semantic_recovery_test.go": 1,
+        "field:semantic_roundtrip_fuzz_test.go": 1,
+        "field:semantic_truth_table_test.go": 1,
+        "field:shadowed_let_scope_test.go": 1,
+        "field:sigma_roundtrip_test.go": 1,
+        "field:sigma_rule.go": 1,
+        "field:sort.go": 1,
+        "field:sort_specification_test.go": 1,
+        "field:sort_test.go": 1,
+        "field:source_text_recovery_test.go": 1,
+        "field:statistical_option_diagnostics.go": 1,
+        "field:statistical_option_diagnostics_contract_test.go": 1,
+        "field:statistical_option_rejection_fact_test.go": 1,
+        "field:statistical_option_value_syntax_contract_test.go": 1,
+        "field:stats_alias_reuse_test.go": 1,
+        "field:stats_options.go": 1,
+        "field:streamstats_options.go": 1,
+        "field:stress_test.go": 1,
+        "field:structured_smoke_test.go": 2,
+        "field:structured_stress_test.go": 1,
+        "field:summarize_names.go": 1,
+        "field:syntax_diagnostics.go": 1,
+        "field:syntax_recovery_expression_test.go": 1,
+        "field:syntax_walk.go": 1,
+        "field:syntax_walk_test.go": 1,
+        "field:tabular_udf_test.go": 1,
+        "field:testdata/corpus.json": 1,
+        "field:testdata/differential/modifier_result_types.json": 1,
+        "field:testdata/differential/pysigma_reference.py": 1,
+        "field:testdata/eql-null-membership-optimizer.json": 1,
+        "field:testdata/fql-guide-control.json": 1,
+        "field:testdata/fql-guide-expectations-review.json": 1,
+        "field:testdata/fql-guide-expectations.jsonl": 1,
+        "field:testdata/fql-legacy-expectations.jsonl": 1,
+        "field:testdata/fql-legacy-source-review.json": 1,
+        "field:testdata/fuzz/FuzzKQLParser/edd0d81f259b0c0f": 1,
+        "field:testdata/invalid_keycdn_scrape.json": 1,
+        "field:testdata/keycdn_source_provenance.json": 1,
+        "field:testdata/kusto_constructor_contract.json": 1,
+        "field:testdata/kusto_distinct_contract.json": 1,
+        "field:testdata/kusto_invocation_contract.json": 1,
+        "field:testdata/kusto_projection_selectors_contract.json": 1,
+        "field:testdata/makeresults-static-expectations.json": 1,
+        "field:testdata/mv_expand_lineage_source_expectations.json": 1,
+        "field:testdata/native_microsecond_literal_expectations.json": 1,
+        "field:testdata/native_relative_duration_expectations.json": 1,
+        "field:testdata/native_relative_field_binding_expectations.json": 1,
+        "field:testdata/native_relative_time_expectations.json": 1,
+        "field:testdata/native_syntax_diagnostics_expectations.json": 1,
+        "field:testdata/outputcsv-role-expectations.json": 1,
+        "field:testdata/provider-guide.md": 1,
+        "field:testdata/query_conformance/policy.json": 1,
+        "field:testdata/query_conformance/source-profile-v3-historical.json": 1,
+        "field:testdata/query_conformance/source-profile-v3.json": 1,
+        "field:testdata/query_conformance/source-profile-v4.json": 1,
+        "field:testdata/query_conformance/source-profile-v5.json": 1,
+        "field:testdata/query_conformance/source-profile-v6.json": 1,
+        "field:testdata/reduce_operator_public.kql": 1,
+        "field:testdata/root_source_clone_budget_expectation.json": 1,
+        "field:testdata/root_source_identity_expectations.json": 1,
+        "field:testdata/root_source_validation_expectations.json": 1,
+        "field:testdata/scraped_queries.json": 1,
+        "field:testdata/search_tabular_binding_contract.json": 1,
+        "field:testdata/statistical_option_diagnostics_expectations.json": 1,
+        "field:testdata/statistical_option_value_syntax_expectations.json": 1,
+        "field:testdata/upstream/rapid7/key_cdn.json": 1,
+        "field:timeframe_type_test.go": 1,
+        "field:token_limit_test.go": 1,
+        "field:tools/kusto-reference-oracle/README.md": 1,
+        "field:tools/kusto-reference-oracle/check-constructor-contract.cjs": 1,
+        "field:tools/kusto-reference-oracle/check-distinct-contract.cjs": 1,
+        "field:tools/kusto-reference-oracle/check-invocation-contract.cjs": 1,
+        "field:tools/kusto-reference-oracle/package.json": 1,
+        "field:trailing_call_comma_fact_spec_test.go": 1,
+        "field:typed_provenance.go": 1,
+        "field:types.go": 1,
+        "field:union_expression_completeness_test.go": 1,
+        "field:unknown_command_completeness_test.go": 1,
+        "field:variable_ordering_test.go": 1,
+        "field:variable_scope_test.go": 1,
+        "field:wave4c_multi_output_aggregate_test.go": 1,
+        "field:wildcard_multiplication_api_test.go": 1,
+        "field:wildcard_multiplication_normalization_test.go": 1,
+        "field:wildcard_source_normalization.go": 1,
+        "field:yaml_order.go": 1,
+        "str": 435
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/explicit_regex_consumer_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 8,
+        "dict": 15,
+        "field:GOARCH": 1,
+        "field:GOMOD": 1,
+        "field:GOMODCACHE": 1,
+        "field:GOOS": 1,
+        "field:GOROOT": 1,
+        "field:GOTOOLCHAIN": 1,
+        "field:GOVERSION": 1,
+        "field:GOWORK": 1,
+        "field:__init__.py": 1,
+        "field:accounting_sha256": 1,
+        "field:acquisition_policy_sha256": 1,
+        "field:additive_source_pins": 1,
+        "field:adjudication": 1,
+        "field:all81_public_role_certificates_exact": 1,
+        "field:amendment_sha256": 1,
+        "field:approved_author_freeze_sha256": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:atoms.py": 1,
+        "field:authoritative_relationship": 1,
+        "field:backend_execution": 1,
+        "field:base_expected_sha256": 1,
+        "field:base_population_sha256": 1,
+        "field:boolean.py": 1,
+        "field:candidate_comparison_attempts": 1,
+        "field:capture.py": 1,
+        "field:capture_code_sha256": 1,
+        "field:capture_sha256": 1,
+        "field:common_dir": 1,
+        "field:comparison_code_sha256": 1,
+        "field:comparison_identity": 1,
+        "field:comparison_policy_sha256": 1,
+        "field:complete_sha256": 2,
+        "field:configured_hosted_gates": 1,
+        "field:contract.py": 1,
+        "field:delta_sha256": 1,
+        "field:expected_sha256": 1,
+        "field:failed": 2,
+        "field:first_scope_complete": 1,
+        "field:fixed_population": 1,
+        "field:flat.py": 1,
+        "field:flat_policy_changed": 1,
+        "field:go_binary": 1,
+        "field:go_binary_sha256": 1,
+        "field:goenv": 1,
+        "field:head": 1,
+        "field:historical_evidence_preserved": 1,
+        "field:id": 3,
+        "field:json_input.py": 1,
+        "field:legacy_source": 1,
+        "field:legacy_v2_v3_semantic_behavior_preserved": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:master_api_cells": 1,
+        "field:master_identity_sha256": 1,
+        "field:master_sources": 1,
+        "field:native_acquisition": 1,
+        "field:native_raw_owner_cells_retained": 1,
+        "field:native_sha256": 1,
+        "field:new_api_cells": 1,
+        "field:new_source_or_native_runs": 1,
+        "field:new_sources": 1,
+        "field:old_v3_facts_metrics_verdicts_exact": 1,
+        "field:policy_sha256": 1,
+        "field:population_sha256": 1,
+        "field:pr": 1,
+        "field:profile": 2,
+        "field:projector.py": 1,
+        "field:proved": 2,
+        "field:public_role_certificates_sha256": 1,
+        "field:reference_head": 1,
+        "field:remaining_api_cells": 1,
+        "field:remaining_gap": 1,
+        "field:remaining_sources": 1,
+        "field:report": 1,
+        "field:report.py": 1,
+        "field:retained_prior_candidate_attempts": 1,
+        "field:review": 1,
+        "field:review_sha256": 1,
+        "field:root_final_proof": 1,
+        "field:root_final_proof_sha256": 1,
+        "field:run1_changed_prior_consumer_failed_cells": 1,
+        "field:run1_unaffected_full_rows_exact": 1,
+        "field:selected_api_cells": 1,
+        "field:selected_sources": 1,
+        "field:selected_verdicts": 1,
+        "field:source_authority": 1,
+        "field:source_input.py": 1,
+        "field:source_pins": 1,
+        "field:source_profile": 1,
+        "field:source_proof_sha256": 2,
+        "field:source_publication": 1,
+        "field:tree": 2,
+        "field:typed_root_predicate_proved": 1,
+        "field:unproven": 2,
+        "field:unselected_verdicts": 1,
+        "field:unsupported_flat_selected_cells": 1,
+        "field:version": 2,
+        "field:whole_population_query_conformance": 1,
+        "field:whole_public_json_strict": 1,
+        "field:whole_real_query_target_met": 1,
+        "int": 23,
+        "list": 2,
+        "str": 70
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/extend_scalar_source_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 25,
+        "field:API_cells": 1,
+        "field:CodeQL": 1,
+        "field:PR": 1,
+        "field:actual_steps": 1,
+        "field:additional_controls": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:authentication": 1,
+        "field:bounded_result": 1,
+        "field:capability_id": 1,
+        "field:command": 1,
+        "field:configured_CI": 1,
+        "field:conservative_neighbors": 1,
+        "field:consumption_unverified": 1,
+        "field:contract_source": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:disposition": 1,
+        "field:exit_code": 1,
+        "field:first_compiling_root_suite": 1,
+        "field:focused_result": 1,
+        "field:focused_top_level_controls": 1,
+        "field:implementation_owner": 1,
+        "field:incomplete_cases": 1,
+        "field:independent_matrix_cases": 1,
+        "field:independent_review": 1,
+        "field:internal_failures": 1,
+        "field:isolation": 1,
+        "field:jobs": 1,
+        "field:lane_id": 1,
+        "field:limits": 2,
+        "field:main_sha": 1,
+        "field:manifest": 1,
+        "field:merge": 1,
+        "field:metrics": 1,
+        "field:native_assessment": 1,
+        "field:native_capture": 1,
+        "field:optional_Claude": 1,
+        "field:package_elapsed_seconds": 1,
+        "field:path": 17,
+        "field:payload_changed_cells": 1,
+        "field:payload_representation_equal_cells": 1,
+        "field:positive_roles": 1,
+        "field:preimplementation_RED": 1,
+        "field:prewritten_expected_source": 1,
+        "field:prior_root_suite": 1,
+        "field:proof": 1,
+        "field:public_API_variants": 1,
+        "field:raw": 1,
+        "field:reconstructed_rows": 1,
+        "field:report": 1,
+        "field:review_manifest": 2,
+        "field:review_observations": 1,
+        "field:review_report": 1,
+        "field:reviewed_head": 1,
+        "field:reviewed_tree": 1,
+        "field:revision": 1,
+        "field:revision_paths": 1,
+        "field:root_proof": 1,
+        "field:runs_recorded": 1,
+        "field:scope": 2,
+        "field:semantics_unverified": 1,
+        "field:sha256": 14,
+        "field:source_mapping": 1,
+        "field:sources": 1,
+        "field:status": 1,
+        "field:strict": 1,
+        "field:support_complete": 1,
+        "field:supported_append_evidence": 1,
+        "field:symbol": 3,
+        "field:test_execution_evidence": 1,
+        "field:toolchain": 1,
+        "field:tree": 2,
+        "field:typed_JSON_scope": 1,
+        "field:unresolved_provenance": 1,
+        "field:what_it_asserts": 3,
+        "float": 1,
+        "int": 21,
+        "list": 5,
+        "str": 84
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/externaldata_source_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 3,
+        "field:all_changed_sources_have_authored_externaldata": 1,
+        "field:approved_head": 1,
+        "field:cleared_incomplete_cells": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:internal_failure_cells": 1,
+        "field:internal_failures": 1,
+        "field:language": 1,
+        "field:main_sha": 1,
+        "field:metrics": 1,
+        "field:native_delta": 1,
+        "field:new_error_cells": 1,
+        "field:new_incomplete_cells": 1,
+        "field:observed_api_cells": 1,
+        "field:pr": 1,
+        "field:reason": 1,
+        "field:remaining_limits": 1,
+        "field:removed_error_cells": 1,
+        "field:root_proof": 1,
+        "field:semantics_unverified": 1,
+        "field:source_bound_originals": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:tree": 1,
+        "field:whole_user_target_met": 1,
+        "int": 17,
+        "list": 2,
+        "str": 13
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/fieldref_consumer_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 5,
+        "dict": 44,
+        "field:--additive-source-complete": 1,
+        "field:--additive-source-proof": 1,
+        "field:--base-expectations": 1,
+        "field:--base-population": 1,
+        "field:--cidr-author-freeze": 1,
+        "field:--cidr-generation-authorization": 1,
+        "field:--cidr-source-accounting": 1,
+        "field:--cidr-source-complete": 1,
+        "field:--cidr-source-delta": 1,
+        "field:--cidr-source-proof": 1,
+        "field:--cidr-source-review": 1,
+        "field:--expectations": 1,
+        "field:--fieldref-author-freeze": 1,
+        "field:--fieldref-generation-authorization": 1,
+        "field:--fieldref-prior-reuse-authorization": 1,
+        "field:--fieldref-source-accounting": 1,
+        "field:--fieldref-source-complete": 1,
+        "field:--fieldref-source-delta": 1,
+        "field:--fieldref-source-proof": 1,
+        "field:--fieldref-source-review": 1,
+        "field:--population": 1,
+        "field:--prior-source-authorization": 1,
+        "field:--provenance-proof": 1,
+        "field:--source-accounting": 1,
+        "field:--source-complete": 1,
+        "field:--source-delta": 1,
+        "field:A": 1,
+        "field:B": 1,
+        "field:GOARCH": 1,
+        "field:GOMOD": 1,
+        "field:GOMODCACHE": 1,
+        "field:GOOS": 1,
+        "field:GOROOT": 1,
+        "field:GOTOOLCHAIN": 1,
+        "field:GOVERSION": 1,
+        "field:GOWORK": 1,
+        "field:R": 2,
+        "field:__init__.py": 1,
+        "field:actual_cell_roles": 1,
+        "field:actual_comparison_calls": 1,
+        "field:actual_retained": 1,
+        "field:actual_source_cases": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:atoms.py": 1,
+        "field:authoritative_relationship": 1,
+        "field:authorization": 1,
+        "field:authorization_sha256": 1,
+        "field:backend_execution": 1,
+        "field:boolean.py": 1,
+        "field:capture.py": 1,
+        "field:capture_code_sha256": 1,
+        "field:capture_sha256": 1,
+        "field:case_id": 2,
+        "field:common_dir": 1,
+        "field:comparison_code_sha256": 1,
+        "field:contract.py": 1,
+        "field:current_report_cells_sha256": 1,
+        "field:elapsed_seconds": 1,
+        "field:exit_code": 1,
+        "field:failed": 1,
+        "field:final_go_command": 1,
+        "field:final_go_exit": 1,
+        "field:final_python_command": 1,
+        "field:final_python_exit": 1,
+        "field:final_python_methods_passed": 1,
+        "field:finite": 1,
+        "field:finite_api_rows": 1,
+        "field:first_scope_complete": 1,
+        "field:flat.py": 1,
+        "field:focused_groups": 1,
+        "field:freeze_sha256": 3,
+        "field:go_binary": 1,
+        "field:go_binary_sha256": 1,
+        "field:goenv": 1,
+        "field:head": 2,
+        "field:hosted_ci_proof": 1,
+        "field:hosted_jobs_passed": 1,
+        "field:hosted_steps_passed": 1,
+        "field:id": 2,
+        "field:independent_actual_cells": 1,
+        "field:independent_controls": 1,
+        "field:independent_expected_formula": 2,
+        "field:input_sha256": 2,
+        "field:json_input.py": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:master_api_cells": 1,
+        "field:master_streams": 1,
+        "field:native_sha256": 1,
+        "field:new_API_cells": 1,
+        "field:new_certificates_identical_both_APIs": 1,
+        "field:new_native_acquisitions": 1,
+        "field:new_source_certificates": 1,
+        "field:opaque_roles": 2,
+        "field:original_Go_module_objects_exact": 1,
+        "field:original_acquisition": 1,
+        "field:original_acquisition_Go": 1,
+        "field:path": 27,
+        "field:policy_sha256": 1,
+        "field:pr": 1,
+        "field:prior_CIDR_certificates_exact": 1,
+        "field:prior_regex_certificates_exact": 1,
+        "field:prior_report_cells_sha256": 1,
+        "field:prior_retained_command_sha256": 1,
+        "field:production": 1,
+        "field:production_admitted": 1,
+        "field:projector.py": 1,
+        "field:protocol_mode": 1,
+        "field:public_role_profile": 1,
+        "field:raw_snapshot_lines": 1,
+        "field:report": 1,
+        "field:report.py": 1,
+        "field:result": 1,
+        "field:retained_comparison": 1,
+        "field:retries": 1,
+        "field:review": 3,
+        "field:review_chain": 1,
+        "field:reviewer_controls": 1,
+        "field:root_final_proof": 1,
+        "field:root_final_proof_sha256": 1,
+        "field:root_integrity_proof": 1,
+        "field:root_integrity_proof_sha256": 1,
+        "field:run_id": 1,
+        "field:selected_overall_proved": 1,
+        "field:selected_overall_unproven": 1,
+        "field:selected_typed_roots_proved": 1,
+        "field:selected_unproven_CIDR": 1,
+        "field:selected_unproven_regex": 1,
+        "field:sha256": 30,
+        "field:signed_expression_trees": 1,
+        "field:source_accepted_proof_sha256": 1,
+        "field:source_authority_input_pins": 1,
+        "field:source_input.py": 1,
+        "field:source_lowering_entries": 1,
+        "field:source_lowering_entries_verified": 1,
+        "field:source_producer_calls": 1,
+        "field:source_profile": 1,
+        "field:source_profile_identity": 1,
+        "field:source_profile_sha256": 1,
+        "field:source_publication_freeze_sha256": 1,
+        "field:source_reuse_links": 1,
+        "field:synthetic_real_cli_commands": 1,
+        "field:tree": 2,
+        "field:unaffected_full_API_rows_byte_exact": 1,
+        "field:unselected_unproven": 1,
+        "field:validation": 1,
+        "field:validation_Go": 1,
+        "field:version": 1,
+        "field:whole_population_query_conformance": 1,
+        "float": 1,
+        "int": 39,
+        "list": 6,
+        "str": 145
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/flat_dedup_erasure_witness_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 7,
+        "dict": 12,
+        "field:__init__.py": 1,
+        "field:acquisition_policy_sha256": 1,
+        "field:all_actual_facts_and_owner_metrics_unchanged": 1,
+        "field:amendment_sha256": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:atoms.py": 1,
+        "field:backend_execution": 1,
+        "field:base_expected_sha256": 1,
+        "field:base_population_sha256": 1,
+        "field:boolean.py": 1,
+        "field:capture.py": 1,
+        "field:comparison_attempts": 1,
+        "field:comparison_code_sha256": 1,
+        "field:comparison_identity": 1,
+        "field:comparison_policy_sha256": 1,
+        "field:complete_sha256": 1,
+        "field:configured_hosted_gates": 1,
+        "field:contract.py": 1,
+        "field:dimensions_or_verdict": 1,
+        "field:exact_raw_unchanged": 1,
+        "field:expected_sha256": 1,
+        "field:failed": 2,
+        "field:final_focused": 1,
+        "field:finite_controls": 1,
+        "field:first_integration_full": 1,
+        "field:first_policy_scope_complete": 1,
+        "field:fixed_population": 1,
+        "field:flat.py": 1,
+        "field:full_row_classification_counts": 1,
+        "field:historical_evidence_preserved": 1,
+        "field:id": 2,
+        "field:integrity_errors": 1,
+        "field:json_input.py": 1,
+        "field:language": 1,
+        "field:main_sha": 1,
+        "field:master_api_cells": 1,
+        "field:master_identity_sha256": 1,
+        "field:master_streams": 1,
+        "field:merge_proof_scope": 1,
+        "field:population_sha256": 1,
+        "field:pr": 1,
+        "field:profile": 1,
+        "field:projector.py": 1,
+        "field:proved": 2,
+        "field:reference_head": 1,
+        "field:remaining_api_cells": 1,
+        "field:remaining_streams": 1,
+        "field:remaining_verdicts": 1,
+        "field:replay_proof": 1,
+        "field:report.py": 1,
+        "field:retained_local_native_parser_revision": 1,
+        "field:review": 1,
+        "field:root_final_proof": 1,
+        "field:selected_api_cells": 1,
+        "field:selected_streams": 1,
+        "field:selected_verdicts": 1,
+        "field:source_authority": 1,
+        "field:source_input.py": 1,
+        "field:source_native_generation": 1,
+        "field:source_pins": 1,
+        "field:source_profile": 1,
+        "field:source_proof_sha256": 1,
+        "field:telemetry_followup": 1,
+        "field:tree": 1,
+        "field:unproven": 2,
+        "field:unselected_raw_bytes_unchanged": 1,
+        "field:verdict_changed_rows": 1,
+        "field:version": 1,
+        "field:whole_population_query_conformance": 1,
+        "field:whole_public_json_strict": 1,
+        "field:whole_six_parser_target_met": 1,
+        "field:witness_scope": 1,
+        "field:work_only": 1,
+        "int": 20,
+        "list": 2,
+        "str": 40
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/generated_boolean_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 2,
+        "field:bounds": 1,
+        "field:depth": 1,
+        "field:expanded_atoms": 1,
+        "field:limits": 1,
+        "field:nodes": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:root_proof": 1,
+        "int": 4,
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/grouped_negation_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 2,
+        "field:duration_requested_seconds": 1,
+        "field:executions": 1,
+        "field:limits": 1,
+        "field:local_fuzz": 1,
+        "field:log": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:revision": 1,
+        "field:root_proof": 1,
+        "field:source_pin": 1,
+        "field:target": 1,
+        "int": 3,
+        "str": 7
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/independent_source_v4_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 3,
+        "field:.Codex/parser-verification/sigma-explicit-regex-source-v4-20261218/population-1/accounting.jsonl": 1,
+        "field:.Codex/parser-verification/sigma-explicit-regex-source-v4-20261218/population-1/complete.json": 1,
+        "field:.Codex/parser-verification/sigma-explicit-regex-source-v4-20261218/population-1/source-v4-delta.jsonl": 1,
+        "field:accounting": 1,
+        "field:all_reused_line_hashes_exact": 1,
+        "field:author_freeze": 1,
+        "field:author_freeze_sha256": 1,
+        "field:backend_execution": 1,
+        "field:emitted-source-v4": 1,
+        "field:id": 1,
+        "field:legacy_artifacts_unchanged": 1,
+        "field:native_correctness": 1,
+        "field:native_generation_runs": 1,
+        "field:original_source_semantic_review": 1,
+        "field:production_generation_runs": 1,
+        "field:publication": 1,
+        "field:regex_occurrences": 1,
+        "field:reused-v3": 1,
+        "field:root_publication_proof": 1,
+        "field:root_publication_proof_sha256": 1,
+        "field:semantics": 1,
+        "field:source_leaves": 1,
+        "field:source_only_review": 1,
+        "field:source_only_review_sha256": 1,
+        "field:unproven-unselected": 1,
+        "int": 8,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/independent_source_v5_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 3,
+        "field:.Codex/parser-verification/sigma-cidr-source-v5-20261218/population-1/accounting.jsonl": 1,
+        "field:.Codex/parser-verification/sigma-cidr-source-v5-20261218/population-1/complete.json": 1,
+        "field:.Codex/parser-verification/sigma-cidr-source-v5-20261218/population-1/source-v5-delta.jsonl": 1,
+        "field:accounting": 1,
+        "field:backend_execution": 1,
+        "field:excluded": 1,
+        "field:id": 1,
+        "field:new_cidr_cases": 1,
+        "field:production_generation_runs": 1,
+        "field:publication": 1,
+        "field:reused_v3": 1,
+        "field:reused_v4": 1,
+        "field:role": 2,
+        "field:root_publication_proof": 1,
+        "field:root_publication_proof_sha256": 1,
+        "field:semantics": 1,
+        "field:source_native_firewall_preserved": 1,
+        "field:source_only_review": 1,
+        "field:source_only_review_sha256": 1,
+        "int": 5,
+        "str": 12
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/independent_source_v6_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 4,
+        "field:.Codex/parser-verification/sigma-fieldref-source-production-review-20261218/r3-implementation-review/review.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-root-proof-paired-policy-r3-20261218/root-prior-evidence-reuse-authorization.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/author-freeze.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/policy-evidence-freeze.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/population-1/accounting.jsonl": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/population-1/complete.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/population-1/source-v6-delta.jsonl": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/publication-freeze.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/root-generation-authorization.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/root-production-attempt.json": 1,
+        "field:.Codex/parser-verification/sigma-fieldref-source-v6-paired-policy-r3-20261218/root-publication-proof.json": 1,
+        "field:accepted_admission_authority": 1,
+        "field:accounting": 1,
+        "field:accounting.jsonl": 1,
+        "field:authority_and_artifact_hashes": 1,
+        "field:backend_execution": 1,
+        "field:complete.json": 1,
+        "field:emitted-source-v6": 1,
+        "field:id": 1,
+        "field:master_cells": 1,
+        "field:master_streams": 1,
+        "field:native_correctness": 1,
+        "field:new_fieldref_occurrences": 1,
+        "field:new_source_occurrences": 1,
+        "field:new_source_records": 1,
+        "field:producer_completion_state": 1,
+        "field:producer_root_acceptance": 1,
+        "field:protocol_lineage": 1,
+        "field:publication_freeze_sha256": 1,
+        "field:publication_outputs": 1,
+        "field:publication_root": 1,
+        "field:retained_prior_rows": 1,
+        "field:reused-source-v4": 1,
+        "field:reused-source-v5": 1,
+        "field:reused-v3": 1,
+        "field:role": 1,
+        "field:root_accepted_proof_sha256": 1,
+        "field:semantics": 1,
+        "field:source-v6-delta.jsonl": 1,
+        "field:source_native_firewall_preserved": 1,
+        "field:unproven-unselected": 1,
+        "int": 11,
+        "str": 26
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/inputlookup_nested_operand_audit",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:limits": 1,
+        "field:outcome": 1,
+        "field:report": 1,
+        "field:source_tree": 1,
+        "str": 4
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/inputlookup_predicate_ownership_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 5,
+      "omitted_value_types": {
+        "list": 5
+      },
+      "pointer_pattern": "/ledger/languages[]/inspected_test_files",
+      "recursive_descendant_field_counts": {
+        "list": 5,
+        "str": 29
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/integration_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 2,
+        "field:CI_run": 1,
+        "field:PR_CI_conclusion": 1,
+        "field:PR_CI_head": 1,
+        "field:PR_CI_run": 1,
+        "field:all_intended_checks": 1,
+        "field:correlation_name_identity": 1,
+        "field:fuzz_run": 1,
+        "field:gate_pr": 1,
+        "field:gate_results_matrix": 1,
+        "field:head": 1,
+        "field:hosted_toolchain": 1,
+        "field:main": 1,
+        "field:main_release_conclusion": 1,
+        "field:main_release_run": 1,
+        "field:main_validation_topology": 1,
+        "field:native_executions": 1,
+        "field:pr": 1,
+        "field:pysigma_pin": 1,
+        "field:report": 1,
+        "field:required_pysigma_skip_fail_events": 1,
+        "field:required_pysigma_tests": 1,
+        "field:scope": 1,
+        "field:sigmahq_checkout": 1,
+        "field:threshold_pr": 1,
+        "field:tree": 1,
+        "int": 10,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/join_child_source_insertion_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:latest_native_report": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:report_sha256": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "int": 17,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/keycdn_source_recovery_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:latest_native_report": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:report_sha256": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "int": 17,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/legacy_call_separator_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:latest_native_report": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "int": 17,
+        "str": 13
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/legacy_function_body_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/legacy_source_projection_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:current_publication_content_matches": 1,
+        "field:fixture_only_provenance_occurrences": 1,
+        "field:guide_projection_matches": 1,
+        "field:id": 1,
+        "field:language": 1,
+        "field:legacy_projection_matches": 1,
+        "field:main_sha": 1,
+        "field:pr": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:strict_legacy": 1,
+        "field:tree": 1,
+        "field:unresolved_legacy_provenance": 1,
+        "int": 6,
+        "str": 7
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/lexical_dependency_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 5,
+        "dict": 4,
+        "field:approved_head": 1,
+        "field:authored_dependency_uses": 1,
+        "field:changed_cells": 1,
+        "field:changed_occurrences": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:executed_revision": 1,
+        "field:executed_tree": 1,
+        "field:expected_api_cells": 1,
+        "field:finite_source_assertions": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:native_delta": 1,
+        "field:new_error_cells": 1,
+        "field:new_incomplete_cells": 1,
+        "field:normalization_scope": 1,
+        "field:normalized_root_predicate_mismatches": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 2,
+        "field:remaining_limits": 1,
+        "field:reviewed_main_and_executed_tree_equal": 1,
+        "field:reviewed_tree": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:scope": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:sources": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "field:whole_user_target_met": 1,
+        "int": 24,
+        "list": 1,
+        "str": 22
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/local_constructor_function_body_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/local_constructor_split_token_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_arithmetic_group_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_arithmetic_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_avg_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:pr": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "int": 1,
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_bin_group_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_conditional_aggregate_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:limits": 1,
+        "field:pr": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "int": 1,
+        "str": 4
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_count_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_countif_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:limits": 1,
+        "field:pr": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "int": 1,
+        "str": 4
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_extrema_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_identifier_step_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_integer_step_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_main_bounds_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_multiple_group_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_numeric_aggregate_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:pr": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "int": 1,
+        "str": 3
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_numeric_bounds_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_numeric_default_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_range_form_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:id": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:old_exact_query_promotions": 1,
+        "field:original_population_retained": 1,
+        "field:original_series_represented": 1,
+        "field:original_upstream_opaque": 1,
+        "field:pr": 1,
+        "field:pre_native_fixtures": 1,
+        "field:pre_product_boundary_fixtures": 1,
+        "field:report": 1,
+        "field:report_sha256": 1,
+        "field:review_sha256": 1,
+        "field:scope": 1,
+        "field:sensitivity_controls": 1,
+        "field:tree": 1,
+        "int": 10,
+        "list": 2,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_real_bounds_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_real_step_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_scalar_call_group_lineage_pr",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_scalar_call_group_lineage_report",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/make_series_statistical_conditional_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:limits": 1,
+        "field:pr": 1,
+        "field:root_proof": 1,
+        "field:scope": 1,
+        "int": 1,
+        "str": 4
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/malformed_sequence_sibling_recovery_pr",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/malformed_sequence_sibling_recovery_report",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/mapped_nullable_predicate_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_checks": 1,
+        "field:domain_rejection_controls": 1,
+        "field:expressions": 1,
+        "field:final_CodeQL": 1,
+        "field:head": 1,
+        "field:local_full_suite": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:predicate_result_checks": 1,
+        "field:primary_implementation_pin": 1,
+        "field:production_changes": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:state_pairs": 1,
+        "field:tree": 1,
+        "int": 7,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/multisearch_child_ownership_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:evidence": 1,
+        "field:expectation": 1,
+        "field:hosted_checks": 1,
+        "field:id": 1,
+        "field:local_checks": 1,
+        "field:main_sha": 1,
+        "field:pr": 1,
+        "field:remote_evidence": 1,
+        "field:review": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "list": 1,
+        "str": 15
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/mv_expand_declared_type_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:evidence": 1,
+        "field:expectation": 1,
+        "field:hosted_checks": 1,
+        "field:id": 1,
+        "field:local_checks": 1,
+        "field:main_sha": 1,
+        "field:pr": 1,
+        "field:review": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "list": 1,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/mv_expand_lineage_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:id": 1,
+        "field:legacy_body_upstream_exclusions": 1,
+        "field:limits": 1,
+        "field:main_sha": 1,
+        "field:modern_formal_collision_controls": 1,
+        "field:pr": 1,
+        "field:pre_native_source_cases": 1,
+        "field:report": 1,
+        "field:report_sha256": 1,
+        "field:review_sha256": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 4,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/mv_expand_todynamic_pr",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/mv_expand_todynamic_report",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/named_detection_expression_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:pr": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "int": 14,
+        "str": 10
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_aggregation_argument_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree": 1,
+        "field:evidence_root": 1,
+        "field:evidence_strength": 1,
+        "field:full_root_suite": 1,
+        "field:limits": 1,
+        "field:merged_main": 1,
+        "field:pr": 1,
+        "int": 1,
+        "list": 1,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 5,
+      "omitted_value_types": {
+        "dict": 5
+      },
+      "pointer_pattern": "/ledger/languages[]/native_api_reachability_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 5,
+        "field:all_intended_checks": 5,
+        "field:approved_head": 5,
+        "field:final_CodeQL": 5,
+        "field:hosted_toolchains": 5,
+        "field:local_mutation_toolchain": 5,
+        "field:main": 5,
+        "field:positive_native_executions": 5,
+        "field:pr": 5,
+        "field:report": 5,
+        "field:scope": 5,
+        "field:tree": 5,
+        "int": 10,
+        "list": 5,
+        "str": 47
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_dataflow_integrity_api_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:claim_status": 1,
+        "field:intended_ci": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:receipt": 1,
+        "field:tree": 1,
+        "field:verified_contract_hashes": 1,
+        "int": 2,
+        "str": 5
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_detection_key_type_rejection_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 1,
+        "field:all_3309_frozen_files_verified": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:hosted_verification": 1,
+        "field:independent_review": 1,
+        "field:local_verification": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:preproduction": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 1,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_integer_microsecond_literal_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:independent_review": 1,
+        "field:local_root_suite": 1,
+        "field:main": 1,
+        "field:native_contract_hashes_verified": 1,
+        "field:pr": 1,
+        "field:public_cases": 1,
+        "field:public_e2e": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 3,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_relative_duration_normalization_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:full_native_suite": 1,
+        "field:independent_review": 1,
+        "field:lint": 1,
+        "field:main": 1,
+        "field:native_contract_hashes_verified": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 2,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_relative_field_binding_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:independent_review": 1,
+        "field:local_root_suite": 1,
+        "field:main": 1,
+        "field:native_contract_hashes_verified": 1,
+        "field:pr": 1,
+        "field:public_graph_role_cases": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 3,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_relative_time_and_root_identity_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:claim_status": 1,
+        "field:full_suite_seconds": 1,
+        "field:intended_ci": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:receipt": 1,
+        "field:root_newline_follow_up": 1,
+        "field:tree": 1,
+        "float": 1,
+        "int": 1,
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_root_source_newline_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:claim_status": 1,
+        "field:intended_ci": 1,
+        "field:main": 1,
+        "field:pr": 1,
+        "field:receipt": 1,
+        "field:tree": 1,
+        "field:verified_contract_hashes": 1,
+        "int": 2,
+        "str": 5
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_root_source_validation_api_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 1,
+        "dict": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:build": 1,
+        "field:full_native_suite": 1,
+        "field:independent_review": 1,
+        "field:lint": 1,
+        "field:main": 1,
+        "field:native_contract_hashes_verified": 1,
+        "field:pr": 1,
+        "field:public_resource_replay_cases": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 3,
+        "str": 10
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "str": 2
+      },
+      "pointer_pattern": "/ledger/languages[]/native_row_count_literal_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 2
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_statistical_option_diagnostic_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 1,
+        "field:all_263_frozen_files_verified": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:final_hosted_full_root_and_race": 1,
+        "field:finite_inputs": 1,
+        "field:independent_review": 1,
+        "field:initial_full_root_suite": 1,
+        "field:legacy_inputs": 1,
+        "field:local_focused_oracle": 1,
+        "field:main": 1,
+        "field:native_contract_files_verified": 1,
+        "field:pr": 1,
+        "field:public_apis": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 5,
+        "str": 10
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_statistical_option_rejection_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree": 1,
+        "field:evidence_root": 1,
+        "field:evidence_strength": 1,
+        "field:full_root_suite": 1,
+        "field:limits": 1,
+        "field:merged_main": 1,
+        "field:pr": 1,
+        "int": 1,
+        "list": 1,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_statistical_option_value_syntax_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 1,
+        "field:all_265_frozen_files_verified": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:independent_inputs": 1,
+        "field:independent_review": 1,
+        "field:local_full_root_suite": 1,
+        "field:main": 1,
+        "field:native_contract_files_verified": 1,
+        "field:pr": 1,
+        "field:preproduction_baseline": 1,
+        "field:public_apis": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 4,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_syntax_diagnostic_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 1,
+        "field:all_129_frozen_files_verified": 1,
+        "field:all_intended_ci": 1,
+        "field:approved_head": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:independent_review": 1,
+        "field:local_root_suite": 1,
+        "field:main": 1,
+        "field:native_callback_reference_cases": 1,
+        "field:native_contract_files_verified": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:source_cases": 1,
+        "field:tree": 1,
+        "int": 4,
+        "str": 8
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/native_syntax_walk_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/nested_diagnostic_source_audit",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/null_membership_projection_audit",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:actual_observations": 1,
+        "field:actual_queries": 1,
+        "field:audited_local_source_hashes": 1,
+        "field:classification": 1,
+        "field:pinned_primary_snapshots_verified": 1,
+        "field:primary_pin": 1,
+        "field:public_APIs": 1,
+        "field:remaining_requirement": 1,
+        "field:report": 1,
+        "field:source_tree": 1,
+        "int": 4,
+        "list": 1,
+        "str": 7
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/official_guide_projection_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 5,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:failure_case_ids": 1,
+        "field:guide_report": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:legacy_strict_pass": 1,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:pr": 1,
+        "field:profile_control_cells": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "field:whole_user_target_met": 1,
+        "int": 15,
+        "list": 1,
+        "str": 11
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/optional_global_join_key_static_audit",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "dict": 2
+      },
+      "pointer_pattern": "/ledger/languages[]/ordinary_recovery_assertion_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 4,
+        "dict": 2,
+        "field:clean": 2,
+        "field:final_CodeQL": 2,
+        "field:head": 2,
+        "field:intended_check_count": 2,
+        "field:main": 2,
+        "field:pr": 2,
+        "field:report": 2,
+        "field:root_PR_metadata_verified": 2,
+        "field:tree": 2,
+        "field:verified_hashes": 2,
+        "int": 6,
+        "str": 10
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/outputcsv_role_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 4,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "field:whole_user_target_met": 1,
+        "int": 17,
+        "str": 11
+      }
+    },
+    {
+      "occurrences": 6,
+      "omitted_value_types": {
+        "dict": 6
+      },
+      "pointer_pattern": "/ledger/languages[]/portable_contract",
+      "recursive_descendant_field_counts": {
+        "bool": 7,
+        "dict": 7,
+        "field:FuzzExtractConditions": 1,
+        "field:FuzzParse": 1,
+        "field:alias_recovery_observability_pr": 1,
+        "field:alias_recovery_observability_report": 1,
+        "field:all_intended_checks": 6,
+        "field:appendcols_expression_completeness_pr": 1,
+        "field:appendcols_expression_completeness_report": 1,
+        "field:approved_tree_equals_main": 6,
+        "field:bare_join_input_scope_pr": 1,
+        "field:bare_join_input_scope_report": 1,
+        "field:cidr_consumer_pr": 1,
+        "field:cidr_consumer_profile": 1,
+        "field:cidr_consumer_report": 1,
+        "field:codeql_default_build_pr": 1,
+        "field:codeql_default_build_report": 1,
+        "field:constructor_lineage_pr": 1,
+        "field:constructor_lineage_report": 1,
+        "field:correlation_name_identity_pr": 1,
+        "field:correlation_name_identity_report": 1,
+        "field:correlation_syntax_provenance_pr": 1,
+        "field:correlation_syntax_provenance_report": 1,
+        "field:datatable_schema_comment_pr": 1,
+        "field:datatable_schema_comment_report": 1,
+        "field:detection_key_type_fact_pr": 1,
+        "field:detection_key_type_fact_report": 1,
+        "field:detection_syntax_provenance_pr": 1,
+        "field:distinct_lineage_pr": 1,
+        "field:documentation_constructor_inventory_pr": 1,
+        "field:documentation_constructor_inventory_report": 1,
+        "field:dynamic_index_pr": 1,
+        "field:dynamic_index_report": 1,
+        "field:explicit_regex_consumer_pr": 1,
+        "field:explicit_regex_consumer_profile": 1,
+        "field:explicit_regex_consumer_report": 1,
+        "field:extend_scalar_source_pr": 1,
+        "field:extend_scalar_source_report": 1,
+        "field:externaldata_source_pr": 1,
+        "field:externaldata_source_report": 1,
+        "field:fieldref_consumer_pr": 1,
+        "field:fieldref_consumer_profile": 1,
+        "field:fieldref_consumer_report": 1,
+        "field:flat_dedup_erasure_witness_pr": 1,
+        "field:flat_dedup_erasure_witness_report": 1,
+        "field:fuzz_targets": 6,
+        "field:generated_boolean_oracle_pr": 1,
+        "field:go_modules": 6,
+        "field:grouped_negation_pr": 1,
+        "field:inputlookup_predicate_ownership_pr": 1,
+        "field:invocation_dataflow_pr": 1,
+        "field:invocation_dataflow_report": 1,
+        "field:join_child_source_pr": 1,
+        "field:keycdn_source_recovery_pr": 1,
+        "field:last_evidence_refresh_pr": 6,
+        "field:latest_constructor_reference_count": 1,
+        "field:latest_fuzz_api_paths": 1,
+        "field:latest_fuzz_api_paths_report": 1,
+        "field:latest_fuzz_api_paths_revision": 1,
+        "field:latest_hosted_fuzz_execs": 1,
+        "field:latest_hosted_fuzz_executions": 1,
+        "field:latest_hosted_fuzz_report": 2,
+        "field:latest_hosted_fuzz_revision": 2,
+        "field:latest_hosted_fuzz_run": 2,
+        "field:latest_hosted_fuzz_target": 1,
+        "field:latest_invocation_reference_count": 1,
+        "field:latest_local_fuzz_execs": 6,
+        "field:latest_local_fuzz_report": 6,
+        "field:latest_local_fuzz_revision": 6,
+        "field:latest_local_fuzz_target": 6,
+        "field:latest_manual_fuzz_execs": 2,
+        "field:latest_manual_fuzz_revision": 2,
+        "field:latest_manual_fuzz_run": 2,
+        "field:latest_scope_reference_count": 1,
+        "field:latest_scope_reference_report": 1,
+        "field:legacy_call_separator_pr": 1,
+        "field:legacy_function_body_pr": 1,
+        "field:legacy_function_body_report": 1,
+        "field:legacy_source_projection_pr": 1,
+        "field:lexical_dependency_pr": 1,
+        "field:local_constructor_function_body_pr": 1,
+        "field:local_constructor_function_body_report": 1,
+        "field:local_constructor_split_token_pr": 1,
+        "field:local_constructor_split_token_report": 1,
+        "field:make_series_arithmetic_group_pr": 1,
+        "field:make_series_arithmetic_group_report": 1,
+        "field:make_series_arithmetic_lineage_pr": 1,
+        "field:make_series_arithmetic_lineage_report": 1,
+        "field:make_series_avg_lineage_pr": 1,
+        "field:make_series_avg_lineage_report": 1,
+        "field:make_series_bin_group_lineage_pr": 1,
+        "field:make_series_bin_group_lineage_report": 1,
+        "field:make_series_conditional_aggregate_lineage_pr": 1,
+        "field:make_series_conditional_aggregate_lineage_report": 1,
+        "field:make_series_count_lineage_pr": 1,
+        "field:make_series_count_lineage_report": 1,
+        "field:make_series_countif_lineage_pr": 1,
+        "field:make_series_countif_lineage_report": 1,
+        "field:make_series_extrema_lineage_pr": 1,
+        "field:make_series_extrema_lineage_report": 1,
+        "field:make_series_identifier_step_pr": 1,
+        "field:make_series_identifier_step_report": 1,
+        "field:make_series_integer_step_pr": 1,
+        "field:make_series_integer_step_report": 1,
+        "field:make_series_lineage_pr": 1,
+        "field:make_series_lineage_report": 1,
+        "field:make_series_main_bounds_lineage_pr": 1,
+        "field:make_series_main_bounds_lineage_report": 1,
+        "field:make_series_multiple_group_pr": 1,
+        "field:make_series_multiple_group_report": 1,
+        "field:make_series_numeric_aggregate_lineage_pr": 1,
+        "field:make_series_numeric_aggregate_lineage_report": 1,
+        "field:make_series_numeric_bounds_pr": 1,
+        "field:make_series_numeric_bounds_report": 1,
+        "field:make_series_numeric_default_pr": 1,
+        "field:make_series_numeric_default_report": 1,
+        "field:make_series_range_form_lineage_pr": 1,
+        "field:make_series_range_form_lineage_report": 1,
+        "field:make_series_real_bounds_pr": 1,
+        "field:make_series_real_bounds_report": 1,
+        "field:make_series_real_step_pr": 1,
+        "field:make_series_real_step_report": 1,
+        "field:make_series_scalar_call_group_lineage_followup_pr": 1,
+        "field:make_series_scalar_call_group_lineage_pr": 1,
+        "field:make_series_scalar_call_group_lineage_report": 1,
+        "field:make_series_statistical_conditional_lineage_pr": 1,
+        "field:make_series_statistical_conditional_lineage_report": 1,
+        "field:makeresults_report": 1,
+        "field:makeresults_source_ownership_pr": 1,
+        "field:manual_fuzz_run": 6,
+        "field:modifier_result_type_reference_count": 1,
+        "field:modifier_result_types_pr": 1,
+        "field:modifier_result_types_report": 1,
+        "field:module_inventory_pr": 6,
+        "field:module_inventory_report": 6,
+        "field:mv_expand_lineage_pr": 1,
+        "field:mv_expand_lineage_report": 1,
+        "field:named_detection_expression_pr": 1,
+        "field:native_all_key_cardinality_pr": 1,
+        "field:native_all_key_cardinality_report": 1,
+        "field:native_api_reachability_pr": 5,
+        "field:native_api_reachability_report": 5,
+        "field:native_integer_microsecond_admission_pr": 1,
+        "field:native_integer_microsecond_admission_report": 1,
+        "field:native_oracle_gate_pr": 1,
+        "field:native_relative_duration_normalization_pr": 1,
+        "field:native_relative_duration_normalization_report": 1,
+        "field:native_relative_field_binding_pr": 1,
+        "field:native_relative_field_binding_report": 1,
+        "field:native_root_source_validation_api_pr": 1,
+        "field:native_root_source_validation_api_report": 1,
+        "field:native_syntax_diagnostics_pr": 1,
+        "field:native_syntax_diagnostics_report": 1,
+        "field:native_syntax_walk_pr": 1,
+        "field:native_syntax_walk_report": 1,
+        "field:nested_module_gate_pr": 1,
+        "field:official_guide_projection_pr": 1,
+        "field:omitted_sort_direction_pr": 1,
+        "field:ordinary_recovery_assertions_pr": 2,
+        "field:outputcsv_role_pr": 1,
+        "field:path": 6,
+        "field:pr": 6,
+        "field:projection_selector_pr": 1,
+        "field:property_postfix_pr": 1,
+        "field:query_conformance_pr": 1,
+        "field:quoted_function_call_pr": 1,
+        "field:recovered_failure_detector_pr": 6,
+        "field:recovered_source_interval_pr": 1,
+        "field:reduce_operator_pr": 1,
+        "field:reduce_operator_report": 1,
+        "field:rename_distinct_alias_pr": 1,
+        "field:rename_distinct_alias_report": 1,
+        "field:rename_equal_count_wildcard_pr": 1,
+        "field:rename_hyphen_wildcard_pr": 1,
+        "field:rename_hyphen_wildcard_report": 1,
+        "field:rename_middle_wildcard_pr": 1,
+        "field:rename_middle_wildcard_report": 1,
+        "field:rename_wildcard_count_pr": 1,
+        "field:rename_wildcard_count_report": 1,
+        "field:row_count_literal_pr": 2,
+        "field:row_count_literal_report": 2,
+        "field:schema_version": 6,
+        "field:search_inline_union_pr": 1,
+        "field:search_tabular_input_pr": 1,
+        "field:search_tabular_input_report": 1,
+        "field:shared_binding_analysis_pr": 1,
+        "field:shared_binding_analysis_report": 1,
+        "field:shared_projection_gate_pr": 1,
+        "field:shared_projection_testkit_sha": 1,
+        "field:signed_call_prediction_pr": 1,
+        "field:signed_call_prediction_report": 1,
+        "field:sort_specification_pr": 1,
+        "field:source_profile_v3_consumer_pr": 1,
+        "field:source_profile_v3_consumer_report": 1,
+        "field:static_stats_alias_validation_pr": 1,
+        "field:statistical_option_diagnostics_pr": 1,
+        "field:statistical_option_diagnostics_report": 1,
+        "field:statistical_option_value_syntax_pr": 1,
+        "field:statistical_option_value_syntax_report": 1,
+        "field:stats_alias_validation_report": 1,
+        "field:structured_stress_pr": 2,
+        "field:toolkit_sha": 6,
+        "field:typed_detection_selector_pr": 1,
+        "field:unnamed_print_lineage_pr": 1,
+        "field:unnamed_print_lineage_report": 1,
+        "field:wildcard_source_normalization_pr": 1,
+        "int": 157,
+        "list": 13,
+        "str": 153
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/property_postfix_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:remaining_limits": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "int": 17,
+        "list": 1,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/query_conformance_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 5,
+        "dict": 3,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:failure_case_ids": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:native_metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:pr": 1,
+        "field:query_fact_profile": 1,
+        "field:reason": 1,
+        "field:remaining_unproven": 1,
+        "field:root_proof": 1,
+        "field:schema_version": 1,
+        "field:selected_failed": 1,
+        "field:selected_proved": 1,
+        "field:selected_unproven": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:target_met": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "field:whole_public_json_strict_evaluated": 1,
+        "int": 18,
+        "list": 1,
+        "str": 3120
+      }
+    },
+    {
+      "occurrences": 6,
+      "omitted_value_types": {
+        "dict": 6
+      },
+      "pointer_pattern": "/ledger/languages[]/real_query_inventory_reporting",
+      "recursive_descendant_field_counts": {
+        "bool": 8,
+        "dict": 10,
+        "field:approved_head": 4,
+        "field:diagnostic_cases": 4,
+        "field:expected_api_cells": 4,
+        "field:incomplete_cases": 4,
+        "field:internal_failures": 4,
+        "field:main_sha": 4,
+        "field:metrics": 4,
+        "field:observation": 2,
+        "field:observed_api_cells": 4,
+        "field:pr": 6,
+        "field:report": 4,
+        "field:report_sha256": 4,
+        "field:root_proof": 4,
+        "field:scope": 6,
+        "field:source_occurrences": 4,
+        "field:strict_pass": 4,
+        "field:support_complete": 4,
+        "field:testkit_revision": 2,
+        "field:tree": 4,
+        "field:unique_input_hashes": 4,
+        "int": 34,
+        "str": 34
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/reduce_operator_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 3,
+        "field:api_cells": 1,
+        "field:approved_head": 1,
+        "field:changed_cells": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:internal_failures": 1,
+        "field:language": 1,
+        "field:main_sha": 1,
+        "field:metrics": 1,
+        "field:native_delta": 1,
+        "field:observed_api_cells": 1,
+        "field:pr": 1,
+        "field:reason": 1,
+        "field:remaining_limits": 1,
+        "field:root_proof": 1,
+        "field:semantics_unverified": 1,
+        "field:source_bound_originals_preserved": 1,
+        "field:source_occurrences": 1,
+        "field:source_population": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unchanged_other_cells": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_provenance": 1,
+        "field:whole_user_target_met": 1,
+        "int": 18,
+        "list": 2,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/rename_distinct_alias_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 9,
+        "dict": 34,
+        "field:.github/parser-contract.json": 1,
+        "field:GOENV": 1,
+        "field:GOFLAGS": 1,
+        "field:GOROOT": 1,
+        "field:GOTOOLCHAIN": 1,
+        "field:GOWORK": 1,
+        "field:README.md": 1,
+        "field:RED_v1": 1,
+        "field:RED_v2": 1,
+        "field:SPLParser.g4": 1,
+        "field:actual_Go": 1,
+        "field:actual_native_revision": 1,
+        "field:actual_native_tree": 1,
+        "field:actual_offline_python": 1,
+        "field:actual_steps": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:argv": 1,
+        "field:artifact.zip": 1,
+        "field:artifact_download_tool_calls": 1,
+        "field:artifact_id": 1,
+        "field:artifact_name": 1,
+        "field:artifact_sha256": 1,
+        "field:authorization_sha256": 1,
+        "field:candidate_head": 1,
+        "field:candidate_tree": 1,
+        "field:command": 5,
+        "field:concrete_pairs": 1,
+        "field:concrete_selector_owner": 1,
+        "field:conditional_CodeQL_Setup_Go_skips": 1,
+        "field:configured_CI": 1,
+        "field:consumption_unverified": 1,
+        "field:coverage_job_id": 1,
+        "field:coverage_log_sha256": 1,
+        "field:created_utc": 1,
+        "field:cwd": 1,
+        "field:diagnostic_cases": 1,
+        "field:download_metadata_sha256": 1,
+        "field:elapsed_seconds": 1,
+        "field:environment": 1,
+        "field:evidence_kind": 1,
+        "field:execution_facts": 1,
+        "field:exit": 4,
+        "field:exit_code": 1,
+        "field:expected.json": 1,
+        "field:expected.sha256": 1,
+        "field:final_root_suite": 1,
+        "field:finished_utc": 1,
+        "field:first_compiling_root_short": 1,
+        "field:focused_after_budget_accounting": 1,
+        "field:freeze_sha256": 1,
+        "field:frozen_program_sha256": 1,
+        "field:full_API_cells": 1,
+        "field:fullrow_reconstructions": 1,
+        "field:fullrow_revision_only_paths": 1,
+        "field:generated_diff": 1,
+        "field:generator": 1,
+        "field:go_sha256": 1,
+        "field:go_version": 1,
+        "field:head": 2,
+        "field:helper": 1,
+        "field:helper-log/observation.json": 1,
+        "field:hosted_acquisition": 1,
+        "field:implementation/candidate.json": 1,
+        "field:implementation/failureways-and-expectations.json": 1,
+        "field:implementation/first-integration-short.log": 1,
+        "field:implementation/focused-final.log": 1,
+        "field:implementation/manifest.sha256": 1,
+        "field:implementation/preimplementation-correction.txt": 1,
+        "field:implementation/preimplementation-rename_distinct_alias_test.go": 1,
+        "field:implementation/preimplementation-v2-rename_distinct_alias_test.go": 1,
+        "field:implementation/red-v2.log": 1,
+        "field:implementation/red.log": 1,
+        "field:implementation/report.md": 1,
+        "field:implementation_base": 1,
+        "field:implementation_file_hashes": 1,
+        "field:incomplete_API_cells": 1,
+        "field:incomplete_source_cases": 1,
+        "field:independent_controls": 1,
+        "field:independent_review_manifest_members_root_verified": 1,
+        "field:independently_unique_concrete_sources": 1,
+        "field:intended_jobs": 1,
+        "field:internal_failures": 1,
+        "field:jar_sha256": 1,
+        "field:limitations": 1,
+        "field:limits": 1,
+        "field:local_facts_only": 1,
+        "field:local_materializations": 1,
+        "field:local_native_runs": 1,
+        "field:log": 4,
+        "field:main_sha": 1,
+        "field:manifest_members_root_verified": 1,
+        "field:meaning": 3,
+        "field:metrics": 1,
+        "field:native_api_cells": 1,
+        "field:native_owner": 1,
+        "field:native_rule": 1,
+        "field:optional_claude_jobs_skipped": 1,
+        "field:optional_skips_are_passes": 1,
+        "field:path": 16,
+        "field:payloads_representation_equal": 1,
+        "field:post_head": 1,
+        "field:post_status": 1,
+        "field:pr": 1,
+        "field:precode_malformed_correction": 1,
+        "field:preserved_count_policy_owner": 1,
+        "field:prewritten_test_sha256": 1,
+        "field:primary_source": 1,
+        "field:primary_source_lines": 1,
+        "field:program_invocations": 1,
+        "field:proof_sha256": 1,
+        "field:queries": 1,
+        "field:recovery_owner": 1,
+        "field:rename_cases": 1,
+        "field:rename_clauses": 1,
+        "field:rename_distinct_alias_test.go": 1,
+        "field:rename_validation.go": 1,
+        "field:rename_wildcard.go": 1,
+        "field:report.json": 1,
+        "field:report_revision_only_paths": 1,
+        "field:results.jsonl": 1,
+        "field:results_and_report_decoded": 1,
+        "field:retained_evidence": 1,
+        "field:retries": 2,
+        "field:review_manifest_members_verified": 1,
+        "field:review_sha256": 1,
+        "field:reviewed_head": 2,
+        "field:reviewed_tree": 1,
+        "field:root-design-authorization.json": 1,
+        "field:root-malformed-precode-test-correction-authorization.json": 1,
+        "field:root_final_proof": 1,
+        "field:root_final_proof_sha256": 1,
+        "field:root_integration": 1,
+        "field:root_package_seconds": 1,
+        "field:run_id": 1,
+        "field:runs": 1,
+        "field:runtime_review_sha256": 1,
+        "field:saved_assessment": 1,
+        "field:saved_assessment_review_sha256": 1,
+        "field:schema": 1,
+        "field:scope": 2,
+        "field:scout_limitations": 1,
+        "field:secure_zip_exact_members": 1,
+        "field:semantics_unverified": 1,
+        "field:sha256": 16,
+        "field:shared_error_owner": 1,
+        "field:shared_operand_owner": 1,
+        "field:source_cases": 1,
+        "field:source_occurrences": 1,
+        "field:source_unchanged_boundaries": 1,
+        "field:spl_parser.go": 1,
+        "field:started_utc": 1,
+        "field:strict_pass": 1,
+        "field:successful_steps": 1,
+        "field:support_complete": 1,
+        "field:test_chronology": 1,
+        "field:tree": 3,
+        "field:tree_equals_reviewed": 1,
+        "field:unresolved_provenance": 1,
+        "field:version": 1,
+        "float": 2,
+        "int": 43,
+        "list": 6,
+        "str": 144
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/rename_hyphen_wildcard_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/rename_middle_wildcard_evidence",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/rename_wildcard_count_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 6,
+        "dict": 32,
+        "field:.github/parser-contract.json": 1,
+        "field:CodeQL": 1,
+        "field:Go": 1,
+        "field:README.md": 1,
+        "field:RED": 1,
+        "field:SHA256SUMS": 1,
+        "field:SPLParser.g4": 1,
+        "field:actual_Go": 1,
+        "field:actual_native_revision": 1,
+        "field:actual_native_tree": 1,
+        "field:actual_steps": 1,
+        "field:adjacent_unquoted_stars": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:artifact.zip": 1,
+        "field:artifact_download_tool_calls": 1,
+        "field:artifact_id": 1,
+        "field:artifact_sha256": 1,
+        "field:authorization_sha256": 1,
+        "field:backend_execution": 1,
+        "field:candidate_freeze_members": 1,
+        "field:candidate_head": 1,
+        "field:candidate_tree": 1,
+        "field:cells_reconstructed": 1,
+        "field:changed_paths": 1,
+        "field:command": 4,
+        "field:completeness_distinction": 1,
+        "field:conditional_steps_skipped": 1,
+        "field:configured_CI": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:evidence_kind": 1,
+        "field:executed_steps_successful": 1,
+        "field:execution_facts": 1,
+        "field:exit": 3,
+        "field:exit_code": 1,
+        "field:expected_api_cells": 1,
+        "field:failure_case_ids": 1,
+        "field:final_root_suite": 1,
+        "field:first_compiling_root_short": 1,
+        "field:fixture_correction": 1,
+        "field:focused_repair": 1,
+        "field:freeze_sha256": 1,
+        "field:full_record_comparisons": 1,
+        "field:generator": 1,
+        "field:go-probes/probe-sck0xedm/observation.json": 1,
+        "field:head": 1,
+        "field:helper_deviation": 1,
+        "field:hosted_acquisition": 1,
+        "field:id": 1,
+        "field:implementation-candidate.patch": 1,
+        "field:implementation-first-compiling-short.log": 1,
+        "field:implementation-freeze.json": 1,
+        "field:implementation-quoted-rename-focused-green.log": 1,
+        "field:implementation-red.log": 1,
+        "field:implementation-report.md": 1,
+        "field:implementation_base": 1,
+        "field:implementation_file_hashes": 1,
+        "field:incomplete_cases": 1,
+        "field:independent-expectations.json": 1,
+        "field:independent_assessment_review_sha256": 1,
+        "field:independent_controls": 1,
+        "field:independent_review_sha256": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:jar_sha256": 1,
+        "field:jobs_passed": 1,
+        "field:language": 1,
+        "field:latest_metrics": 1,
+        "field:limitations": 1,
+        "field:local_materializations": 1,
+        "field:local_native_runs": 1,
+        "field:log": 3,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:meaning": 1,
+        "field:minimized_failure": 1,
+        "field:native_api_cells": 1,
+        "field:native_owner": 1,
+        "field:native_rule": 1,
+        "field:observed_api_cells": 1,
+        "field:only_changed_path": 1,
+        "field:only_failure": 1,
+        "field:optional_claude": 1,
+        "field:package_elapsed_seconds": 1,
+        "field:parser-go-probe-helper-snapshot.py": 1,
+        "field:parser_revision": 1,
+        "field:path": 17,
+        "field:payload_changes": 1,
+        "field:payload_comparison": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:preimplementation-failure-ways.txt": 1,
+        "field:prewritten-rename_wildcard_test.go": 1,
+        "field:prewritten_test_sha256": 1,
+        "field:primary_source": 1,
+        "field:primary_source_lines": 1,
+        "field:program_processes_including_preflights": 1,
+        "field:proof": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:queries": 1,
+        "field:recovery_owner": 1,
+        "field:regeneration-metadata.json": 1,
+        "field:rename_quoted_source_test.go": 1,
+        "field:rename_wildcard.go": 1,
+        "field:rename_wildcard_test.go": 1,
+        "field:report.json": 1,
+        "field:report_only_changed_path": 1,
+        "field:results.jsonl": 1,
+        "field:retained_evidence": 1,
+        "field:retries": 1,
+        "field:reviewed_tree": 1,
+        "field:root-design-authorization.json": 1,
+        "field:root-fixture-correction-authorization.json": 1,
+        "field:root_final_proof": 1,
+        "field:root_final_proof_sha256": 1,
+        "field:run-probe.py": 1,
+        "field:runs": 1,
+        "field:saved_assessment": 1,
+        "field:schema": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:scope": 3,
+        "field:scout-report.md": 1,
+        "field:scout_limitations": 1,
+        "field:semantics_unverified": 1,
+        "field:sha256": 19,
+        "field:shared_error_owner": 1,
+        "field:shared_operand_owner": 1,
+        "field:source_fact_snapshot_immutable": 1,
+        "field:source_occurrences": 2,
+        "field:source_range_correction_sha256": 1,
+        "field:source_unchanged_boundaries": 1,
+        "field:spl_parser.go": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:tree_equals_reviewed": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "field:url": 1,
+        "field:verdict": 1,
+        "field:version": 1,
+        "field:whole_query_correctness": 1,
+        "float": 1,
+        "int": 41,
+        "list": 5,
+        "str": 323
+      }
+    },
+    {
+      "occurrences": 6,
+      "omitted_value_types": {
+        "str": 6
+      },
+      "pointer_pattern": "/ledger/languages[]/repository",
+      "recursive_descendant_field_counts": {
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/search_inline_union_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "int": 17,
+        "str": 11
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/search_tabular_input_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 15,
+        "dict": 32,
+        "field:API_cells": 1,
+        "field:CodeQL": 1,
+        "field:actual_native_revision": 1,
+        "field:actual_steps": 1,
+        "field:all_intended_checks": 1,
+        "field:approved_tree_equals_main": 1,
+        "field:artifact": 1,
+        "field:assessment": 1,
+        "field:assessment_executed": 1,
+        "field:authentication": 1,
+        "field:backend_execution_claimed": 1,
+        "field:basis": 1,
+        "field:bounded_public_parity": 1,
+        "field:cases": 1,
+        "field:complete_changed_paths": 1,
+        "field:configured_ci": 1,
+        "field:consumption": 1,
+        "field:consumption_unverified": 1,
+        "field:correctness": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:disposition": 4,
+        "field:expectation_evidence": 1,
+        "field:first_candidate_review": 1,
+        "field:freeze": 5,
+        "field:green": 1,
+        "field:implementation_freeze": 1,
+        "field:incomplete_cases": 1,
+        "field:independent_expected_fixture": 1,
+        "field:internal_failures": 1,
+        "field:jobs": 1,
+        "field:limit": 1,
+        "field:lint_only_review": 1,
+        "field:main_sha": 1,
+        "field:main_tree": 1,
+        "field:material_findings": 3,
+        "field:merge": 1,
+        "field:metadata_anchor_review": 1,
+        "field:metrics": 1,
+        "field:metrics_authenticated": 1,
+        "field:native_capture": 1,
+        "field:native_delta_assessment": 1,
+        "field:nested_owner_red": 1,
+        "field:new_catalog_acceptance_claimed": 1,
+        "field:new_material_findings": 1,
+        "field:new_vendor_sdk_acceptance_claimed": 1,
+        "field:official_sources": 1,
+        "field:optional_Claude": 1,
+        "field:ordinary_where_control_cells_identical": 1,
+        "field:original18_results_identical_to_first_candidate": 1,
+        "field:original_fixture_unmodified": 1,
+        "field:path": 17,
+        "field:payload_changed_cells": 1,
+        "field:payload_representation_equal_cells": 1,
+        "field:pr": 1,
+        "field:prior_findings_closed": 1,
+        "field:proof": 1,
+        "field:provenance": 1,
+        "field:public_api_cells": 1,
+        "field:public_api_variants": 1,
+        "field:r1_review": 1,
+        "field:raw": 1,
+        "field:reconstructed_rows": 1,
+        "field:red": 1,
+        "field:regressions": 1,
+        "field:replay": 1,
+        "field:report": 2,
+        "field:repository_path": 1,
+        "field:retained_restrictions": 1,
+        "field:review_applicability": 1,
+        "field:review_freeze": 1,
+        "field:review_path": 4,
+        "field:reviewed_head": 6,
+        "field:reviewed_tree": 4,
+        "field:root_proof": 1,
+        "field:scope": 6,
+        "field:semantics_unverified": 1,
+        "field:sha256": 18,
+        "field:source_occurrences": 1,
+        "field:source_role_requirement": 1,
+        "field:status": 6,
+        "field:strict": 2,
+        "field:support_complete": 2,
+        "field:tree": 1,
+        "field:typed_json_retained": 1,
+        "field:unresolved_provenance": 1,
+        "field:upstream_immutable_docs_pin_established": 1,
+        "field:values": 1,
+        "int": 25,
+        "list": 1,
+        "str": 89
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/semantic_recovery_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_checks": 1,
+        "field:approved_head": 1,
+        "field:expected_or_ordinary_controls": 1,
+        "field:final_CodeQL": 1,
+        "field:main": 1,
+        "field:native_api_added": 1,
+        "field:native_executions": 1,
+        "field:native_failures": 1,
+        "field:native_target": 1,
+        "field:pr": 1,
+        "field:private_controls": 1,
+        "field:production_lines_deleted": 1,
+        "field:pysigma_required_top_level_passes": 1,
+        "field:pysigma_skip_fail_events": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "field:unexpected_controls": 1,
+        "int": 9,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/shared_projection_gate_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 5,
+        "dict": 3,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:control_api_cells": 1,
+        "field:control_occurrences": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:failure_case_ids": 1,
+        "field:format": 1,
+        "field:guide_report": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:legacy_strict_pass": 1,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:native_correctness_failed_cells": 1,
+        "field:observed_api_cells": 1,
+        "field:ordinary_query_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:path": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:profile_control_cells": 1,
+        "field:projection_compared_cells": 1,
+        "field:projection_evidence_binding_failure_cells": 1,
+        "field:projection_expectation_cells": 1,
+        "field:projection_expectations": 1,
+        "field:projection_failures": 1,
+        "field:projection_matched_cells": 1,
+        "field:projection_mismatch_cells": 1,
+        "field:projection_missing_expectation_cells": 1,
+        "field:projection_unverified_cases": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:query_api_cells": 1,
+        "field:query_occurrences": 1,
+        "field:reason": 1,
+        "field:results_sha256": 1,
+        "field:review_evidence_ref": 1,
+        "field:review_sha256": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_unknown_policy": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:sha256": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_api_cells": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_occurrences": 1,
+        "field:unresolved_provenance": 1,
+        "field:verifier_sha256": 1,
+        "field:whole_user_target_met": 1,
+        "int": 33,
+        "list": 2,
+        "str": 20
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/signed_call_prediction_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 3,
+        "field:all_seven_jobs": 1,
+        "field:approved_head": 1,
+        "field:approved_tree": 1,
+        "field:configured_ci": 1,
+        "field:declared_native_gates": 1,
+        "field:evidence_root": 1,
+        "field:extra_root_vet": 1,
+        "field:head": 2,
+        "field:later_delta": 1,
+        "field:limitations": 1,
+        "field:local_verification": 1,
+        "field:merged_main": 1,
+        "field:pr": 1,
+        "field:scope": 1,
+        "int": 1,
+        "list": 1,
+        "str": 14
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/sort_specification_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_checks": 1,
+        "field:approved_head": 1,
+        "field:final_CodeQL": 1,
+        "field:hosted_toolchain": 1,
+        "field:local_mutation_toolchain": 1,
+        "field:main": 1,
+        "field:positive_native_executions": 1,
+        "field:pr": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 2,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/source_profile_v3_consumer_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 3,
+        "dict": 17,
+        "field:__init__.py": 1,
+        "field:acquisition_policy_sha256": 1,
+        "field:amendment_sha256": 1,
+        "field:api": 2,
+        "field:approved_head": 1,
+        "field:atoms.py": 1,
+        "field:backend_execution": 1,
+        "field:base_expected_sha256": 1,
+        "field:base_population_sha256": 1,
+        "field:boolean.py": 1,
+        "field:capture.py": 1,
+        "field:capture_checkout_head": 1,
+        "field:capture_checkout_tree": 1,
+        "field:case_id": 2,
+        "field:changed_dimensions": 2,
+        "field:changed_full_rows": 1,
+        "field:comparison_code_sha256": 1,
+        "field:comparison_identity": 1,
+        "field:comparison_policy_sha256": 1,
+        "field:complete_sha256": 1,
+        "field:configured_hosted_gates": 1,
+        "field:contract.py": 1,
+        "field:default_v2_behavior_preserved": 1,
+        "field:exactly_unchanged_full_rows": 1,
+        "field:expected_sha256": 1,
+        "field:failed": 2,
+        "field:finite_python_controls": 1,
+        "field:fixed_population": 1,
+        "field:flat.py": 1,
+        "field:historical_v2_evidence_preserved": 1,
+        "field:id": 2,
+        "field:integrity_errors": 1,
+        "field:json_input.py": 1,
+        "field:language": 1,
+        "field:main_sha": 1,
+        "field:master_api_cells": 1,
+        "field:master_identity_sha256": 1,
+        "field:master_streams": 1,
+        "field:new": 5,
+        "field:new_reasons": 2,
+        "field:old": 5,
+        "field:old_reasons": 2,
+        "field:population_sha256": 1,
+        "field:pr": 1,
+        "field:prior_hosted_execution_revision": 1,
+        "field:profile": 1,
+        "field:projector.py": 1,
+        "field:proved": 2,
+        "field:reference_head": 1,
+        "field:remaining_api_cells": 1,
+        "field:remaining_streams": 1,
+        "field:remaining_verdicts": 1,
+        "field:replay_proof": 1,
+        "field:report.py": 1,
+        "field:retained_local_native_parser_revision": 1,
+        "field:review": 1,
+        "field:root_proof": 1,
+        "field:selected_api_cells": 1,
+        "field:selected_streams": 1,
+        "field:selected_verdicts": 1,
+        "field:source_authority": 1,
+        "field:source_input.py": 1,
+        "field:source_pins": 1,
+        "field:source_profile": 1,
+        "field:source_proof_sha256": 1,
+        "field:source_selection_ownership": 1,
+        "field:status_deltas": 1,
+        "field:tree": 1,
+        "field:typed_root_predicate": 2,
+        "field:unproven": 2,
+        "field:version": 1,
+        "field:whole_population_query_conformance": 1,
+        "field:whole_public_json_strict": 1,
+        "field:whole_six_parser_target_met": 1,
+        "int": 16,
+        "list": 6,
+        "str": 56
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/stats_eval_scope_audit_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:id": 1,
+        "field:independent_review": 1,
+        "field:native_observations": 1,
+        "field:offline_sensitivity_rejections": 1,
+        "field:report": 1,
+        "field:report_sha256": 1,
+        "field:status": 1,
+        "int": 2,
+        "str": 5
+      }
+    },
+    {
+      "occurrences": 2,
+      "omitted_value_types": {
+        "dict": 2
+      },
+      "pointer_pattern": "/ledger/languages[]/structured_stress_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 2,
+        "dict": 3,
+        "field:FuzzExtractConditions": 1,
+        "field:FuzzParse": 1,
+        "field:adapter_note": 1,
+        "field:artifact_digest_matches": 1,
+        "field:clean": 1,
+        "field:final_CodeQL": 1,
+        "field:head": 2,
+        "field:intended_checks": 1,
+        "field:limits": 1,
+        "field:local_log_sha256": 1,
+        "field:main": 2,
+        "field:mutations": 1,
+        "field:native_execs": 2,
+        "field:native_toolchain": 1,
+        "field:nonJSON_download_headers": 1,
+        "field:pr": 2,
+        "field:raw_checkpoint_records": 1,
+        "field:report": 2,
+        "field:root_PR_metadata_verified": 1,
+        "field:seed": 1,
+        "field:status": 1,
+        "field:structured_cases": 2,
+        "field:structured_seed": 1,
+        "field:tree": 2,
+        "field:verified_artifact_digests": 1,
+        "field:verified_job_log_hashes": 1,
+        "field:verified_log_archive_hashes": 1,
+        "int": 16,
+        "str": 15
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/temporal_condition_ranges_pr",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/temporal_condition_ranges_report",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/trailing_call_comma_feature",
+      "recursive_descendant_field_counts": {
+        "dict": 2,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/design-v1.md": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/elastic-pinned-call-rule-primary-v1.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/expected-outcomes-v2.md": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/final-verification/configured-lint-final.receipt.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/final-verification/final-gates-v1.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/final-verification/native-root-final.receipt.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/final-verification/official-contract-final.receipt.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/first-full-root-suite-v1.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/hosted-gates-final-v1.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/implementation-freeze-v2.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/module-version-verified-v1.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/publication-v2-main.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/review/independent-v1.json": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/root-adjudication-v2.md": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/source-facts-v1.md": 1,
+        "field:.Codex/coverage-to-100-20261228/native-eql-profile-separator-facts/source-facts-v2.md": 1,
+        "field:approved_head": 1,
+        "field:constraints": 1,
+        "field:fact": 1,
+        "field:hosted_verification": 1,
+        "field:hosted_verification_summary": 1,
+        "field:id": 1,
+        "field:independent_review": 1,
+        "field:language": 1,
+        "field:local_verification": 1,
+        "field:main_sha": 1,
+        "field:module": 1,
+        "field:module_origin_hash": 1,
+        "field:pr": 1,
+        "field:primary_requirement": 1,
+        "field:proofs": 1,
+        "field:report": 1,
+        "field:root_proof": 1,
+        "field:tree": 1,
+        "int": 1,
+        "list": 1,
+        "str": 36
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/typed_detection_selector_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:approved_head": 1,
+        "field:id": 1,
+        "field:merge_commit": 1,
+        "field:pr": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:tree": 1,
+        "int": 1,
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/variable_ordering_evidence",
+      "recursive_descendant_field_counts": {
+        "dict": 1,
+        "field:all_intended_checks": 1,
+        "field:diagnostic_policy": 1,
+        "field:final_CodeQL": 1,
+        "field:head": 1,
+        "field:local_full_suites": 1,
+        "field:main": 1,
+        "field:native_evidence": 1,
+        "field:new_test_groups": 1,
+        "field:pr": 1,
+        "field:production_lines_added": 1,
+        "field:public_apis": 1,
+        "field:real_public_RED_observations": 1,
+        "field:report": 1,
+        "field:scope": 1,
+        "field:tree": 1,
+        "int": 6,
+        "str": 9
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "dict": 1
+      },
+      "pointer_pattern": "/ledger/languages[]/wildcard_source_normalization_evidence",
+      "recursive_descendant_field_counts": {
+        "bool": 4,
+        "dict": 2,
+        "field:approved_head": 1,
+        "field:consumption_unverified": 1,
+        "field:diagnostic_cases": 1,
+        "field:diagnostic_or_incomplete_cases": 1,
+        "field:expected_api_cells": 1,
+        "field:failure_case_ids": 1,
+        "field:id": 1,
+        "field:incomplete_cases": 1,
+        "field:integrity_pass": 1,
+        "field:internal_failures": 1,
+        "field:language": 2,
+        "field:main_sha": 1,
+        "field:manifest_sha256": 1,
+        "field:metrics": 1,
+        "field:observed_api_cells": 1,
+        "field:parser_revision": 1,
+        "field:policy": 1,
+        "field:pr": 1,
+        "field:qualified_schema_unknown_cases": 1,
+        "field:reason": 1,
+        "field:root_proof": 1,
+        "field:schema_unknown_cases": 1,
+        "field:schema_unknown_debt_cases": 1,
+        "field:schema_version": 1,
+        "field:semantics_unverified": 1,
+        "field:source_occurrences": 1,
+        "field:strict_pass": 1,
+        "field:support_complete": 1,
+        "field:tree": 1,
+        "field:unique_input_hashes": 1,
+        "field:unresolved_classifications": 1,
+        "field:unresolved_provenance": 1,
+        "field:whole_user_target_met": 1,
+        "int": 17,
+        "list": 1,
+        "str": 1042
+      }
+    },
+    {
+      "occurrences": 6,
+      "omitted_value_types": {
+        "str": 6
+      },
+      "pointer_pattern": "/ledger/languages[]/worktree",
+      "recursive_descendant_field_counts": {
+        "str": 6
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "int": 1
+      },
+      "pointer_pattern": "/ledger/schema_version",
+      "recursive_descendant_field_counts": {
+        "int": 1
+      }
+    },
+    {
+      "occurrences": 1,
+      "omitted_value_types": {
+        "str": 1
+      },
+      "pointer_pattern": "/ledger/scope",
+      "recursive_descendant_field_counts": {
+        "str": 1
+      }
+    }
+  ],
+  "source_inputs": {
+    "coverage": {
+      "sha256": "2d87d5927defd7f91c164e063fb0923b64ed84ea8422b7fca59d8fadbe7e7291",
+      "source_workspace_path": ".Codex/coverage-to-100-20261228/strict-complete-translations-20261229/full-coverage-v1/coverage.json"
+    },
+    "parser_capabilities": {
+      "sha256": "0114eaf8d8b9cb3cf42fd8269b1bab6a69b8e92f1de221523dfcecf55ab6ba16",
+      "source_workspace_path": ".Codex/parser-capabilities.json"
+    }
+  }
+}
