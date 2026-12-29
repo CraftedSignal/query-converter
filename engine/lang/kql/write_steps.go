@@ -127,6 +127,9 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 	case *plan.Limit:
 		return c.limit(x)
 	case *plan.Top:
+		if !countRepresentable(x.N) {
+			return nil, emit.No(plan.NotMapped, "top")
+		}
 		// KQL top takes one key.
 		if len(x.Keys) != 1 && !c.own {
 			return []string{"sort by " + c.sortKeys(x.Keys), "take " + x.N}, nil
@@ -762,6 +765,9 @@ func (c *speller) perRow(x *plan.Aggregate) ([]string, *emit.Cannot) {
 
 // limit writes the first or the last rows.
 func (c *speller) limit(x *plan.Limit) ([]string, *emit.Cannot) {
+	if !countRepresentable(x.N) {
+		return nil, emit.No(plan.NotMapped, "limit")
+	}
 	sequences := false
 	c.walkStages(func(stages []plan.Stage, i int, st plan.Stage) {
 		if st == plan.Stage(x) {

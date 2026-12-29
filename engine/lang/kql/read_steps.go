@@ -216,13 +216,16 @@ func (p *parser) count() string {
 			t.kind, t.text = tNumber, lit.Text
 		}
 	}
-	if t.kind == tNumber {
-		if _, err := strconv.ParseUint(t.text, 10, 64); err == nil {
-			return t.text
-		}
+	if t.kind == tNumber && countRepresentable(t.text) {
+		return t.text
 	}
 	p.notMapped()
 	return ""
+}
+
+func countRepresentable(text string) bool {
+	_, err := strconv.ParseUint(text, 10, 64)
+	return err == nil
 }
 
 // conjuncts reads a condition. A part of a conjunction that cannot be read is
