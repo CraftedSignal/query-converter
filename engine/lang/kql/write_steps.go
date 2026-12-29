@@ -112,7 +112,7 @@ func (c *speller) stage(st plan.Stage) ([]string, *emit.Cannot) {
 		return line("where " + c.condition(x.Cond).String())
 	case *plan.Extend:
 		if lowered, proof, applicable := plan.LowerNamedFillnull(c.presence, x); applicable {
-			if proof != plan.NamedFillnullIdentity {
+			if !proof.Proved() {
 				return nil, emit.NoAtomic(plan.NotMapped, plan.WhatNamedFillnull)
 			}
 			x = lowered

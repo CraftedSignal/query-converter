@@ -1,0 +1,68 @@
+{
+  "case": "closed-source-creates-one-absent-named-field",
+  "request": {
+    "id": 71,
+    "source": "spl",
+    "target": "kql",
+    "query": "| makeresults format=json data=\"[{\\\"marker\\\":\\\"first\\\"},{\\\"marker\\\":\\\"second\\\"}]\" | fillnull value=\"x\" password | table marker password"
+  },
+  "expectedResponse": {
+    "id": 71,
+    "status": "success",
+    "output": "datatable(marker:string)[\"first\", \"second\"]\n| extend password = \"x\"\n| project marker, password",
+    "diagnostics": [
+      {
+        "severity": "warning",
+        "code": "data-source-mapping",
+        "message": "Replace the placeholder table Source with the matching target table."
+      }
+    ],
+    "reportable": false,
+    "versions": {
+      "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+      "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+      "kql": "v0.18.0",
+      "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+      "sigma": "v0.11.0",
+      "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+    },
+    "fidelity": "exact",
+    "tier": 2
+  },
+  "expectedOutcome": {
+    "Draft": false,
+    "Text": "datatable(marker:string)[\"first\", \"second\"]\n| extend password = \"x\"\n| project marker, password",
+    "Fidelity": "exact",
+    "Notes": null,
+    "Carried": null,
+    "Steps": 2,
+    "Native": 2,
+    "SelfCheck": "",
+    "Places": [],
+    "Agreement": "same",
+    "Difference": ""
+  },
+  "expectedColumns": ["marker", "password"],
+  "inputRows": [
+    {"marker": "first"},
+    {"marker": "second"}
+  ],
+  "expectedRows": [
+    {"marker": "first", "password": "x"},
+    {"marker": "second", "password": "x"}
+  ],
+  "failureInventory": [
+    {"case": "absent-one-field", "expectation": "native creation"},
+    {"case": "absent-two-fields", "expectation": "native creation for both"},
+    {"case": "existing-and-absent-fields", "expectation": "atomic native creation/identity"},
+    {"case": "existing-empty-and-nonempty-values", "expectation": "retain identity"},
+    {"case": "unknown-source-schema", "expectation": "whole-step NotMapped"},
+    {"case": "non-adjacent-source-rows", "expectation": "whole-step NotMapped"},
+    {"case": "nullable-source-cell", "expectation": "whole-step NotMapped"},
+    {"case": "non-string-source-cell", "expectation": "whole-step NotMapped"},
+    {"case": "malformed-or-ragged-source-rows", "expectation": "whole-step NotMapped"},
+    {"case": "duplicate-or-empty-source-column", "expectation": "whole-step NotMapped"},
+    {"case": "empty-fallback-for-creation", "expectation": "whole-step NotMapped"},
+    {"case": "ordinary-coalesce-and-numeric-default-controls", "expectation": "unchanged"}
+  ]
+}
