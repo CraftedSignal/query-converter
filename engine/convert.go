@@ -244,8 +244,10 @@ func CheckCompleteness(source string, query string) (complete bool, diagnostics 
 	if strings.TrimSpace(query) == "" {
 		return false, diagnostic("empty-source", "An empty query is not reportable.")
 	}
-	if d := preflight(source, query); len(d) != 0 {
-		return false, d
+	preflightDiagnostics := preflight(source, query)
+	deferredLEQLHeuristic := source == "leql" && len(preflightDiagnostics) != 0 && preflightDiagnostics[0].Code == "incomplete-source"
+	if len(preflightDiagnostics) != 0 && !deferredLEQLHeuristic {
+		return false, preflightDiagnostics
 	}
 	var p parsedSource
 	if source == "sigma" {
@@ -254,6 +256,12 @@ func CheckCompleteness(source string, query string) (complete bool, diagnostics 
 		})
 	} else {
 		p = parseWithTimeout(source, query)
+	}
+	if deferredLEQLHeuristic {
+		if p.complete && !p.resource && p.invalid == "" {
+			return true, []Diagnostic{}
+		}
+		return false, preflightDiagnostics
 	}
 	if !p.complete || p.invalid != "" {
 		_, d := parseStatus(p)
