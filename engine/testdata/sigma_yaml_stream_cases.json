@@ -1,0 +1,104 @@
+[
+  {
+    "id": "ordinary-detection-lf",
+    "purpose": "ordinary Sigma detection control",
+    "query": "title: Stream boundary control\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: 4625\n  condition: selection\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "ordinary-detection-crlf",
+    "purpose": "same ordinary Sigma detection with CRLF line endings",
+    "query": "title: Stream boundary control\r\nlogsource:\r\n  product: windows\r\ndetection:\r\n  selection:\r\n    EventID: 4625\r\n  condition: selection\r\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "bare-marker-correlation-mapping",
+    "purpose": "bare document marker and mapping-only correlation envelope policy",
+    "query": "title: Stream boundary control\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: 4625\n  condition: selection\n---\ncorrelation:\n  type: event_count\n  rules: [rule]\n  group-by: [host]\n  timespan: 5m\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "commented-marker-correlation-mapping",
+    "purpose": "YAML document-start marker with trailing comment and mapping envelope",
+    "query": "title: Stream boundary control\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: 4625\n  condition: selection\n--- # second document\ncorrelation:\n  type: event_count\n  rules: [rule]\n  group-by: [host]\n  timespan: 5m\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "bare-marker-correlation-sequence",
+    "purpose": "bare marker control: correlation envelope must be a mapping",
+    "query": "title: Stream boundary control\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: 4625\n  condition: selection\n---\ncorrelation: []\n",
+    "expected_errors": ["correlation is not a mapping"],
+    "expected_resource": false
+  },
+  {
+    "id": "commented-marker-correlation-sequence",
+    "purpose": "minimized marker-comment boundary discrepancy candidate",
+    "query": "title: Stream boundary control\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: 4625\n  condition: selection\n--- # second document\ncorrelation: []\n",
+    "expected_errors": ["correlation is not a mapping"],
+    "expected_resource": false
+  },
+  {
+    "id": "scalar-root",
+    "purpose": "nonmapping YAML root refusal",
+    "query": "just a scalar\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false
+  },
+  {
+    "id": "sequence-root",
+    "purpose": "nonmapping YAML root refusal",
+    "query": "- one\n- two\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false
+  },
+  {
+    "id": "malformed-yaml",
+    "purpose": "malformed document refusal",
+    "query": "title: [unterminated\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false
+  },
+  {
+    "id": "tagged-string-selector-key",
+    "purpose": "native selector-key tag semantics control",
+    "query": "title: Tagged selector control\nlogsource:\n  product: windows\ndetection:\n  selection:\n    !!str EventID: 4625\n  condition: selection\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "local-anchor-alias",
+    "purpose": "local alias structure semantics control",
+    "query": "title: Local alias control\nlogsource:\n  product: windows\ndetection:\n  selection: &selection\n    EventID: 4625\n  selection_copy: *selection\n  condition: selection\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "marker-looking-block-scalar",
+    "purpose": "indented marker-looking text remains block scalar content",
+    "query": "title: |\n  --- # title text\nlogsource:\n  product: windows\ndetection:\n  selection:\n    EventID: 4625\n  condition: selection\n",
+    "expected_errors": [],
+    "expected_resource": false
+  },
+  {
+    "id": "empty-document-adjudication",
+    "purpose": "root adjudication only; record legacy outcome and decoder node shape",
+    "query": "---\n---\n",
+    "adjudication_only": true
+  },
+  {
+    "id": "comment-only-document-adjudication",
+    "purpose": "root adjudication only; record legacy outcome and decoder node shape",
+    "query": "# comment only\n",
+    "adjudication_only": true
+  },
+  {
+    "id": "null-root-adjudication",
+    "purpose": "root adjudication only; record legacy outcome and decoder node shape",
+    "query": "null\n",
+    "adjudication_only": true
+  }
+]
