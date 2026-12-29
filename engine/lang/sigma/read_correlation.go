@@ -137,8 +137,19 @@ func fileCorrelationInput(docs []*document, inputBytes int) (*correlationRules, 
 	if out.timespan == "" || len(names) != rules {
 		return nil, false
 	}
-	if aliases != nil && (out.kind != temporal && out.kind != temporalOrdered || !out.readAliases(aliases, names)) {
-		return nil, false
+	if aliases != nil {
+		switch out.kind {
+		case temporal, temporalOrdered:
+			if !out.readAliases(aliases, names) {
+				return nil, false
+			}
+		case eventCount:
+			if !out.readIdentityAliases(aliases, names) {
+				return nil, false
+			}
+		default:
+			return nil, false
+		}
 	}
 	used := map[*document]bool{}
 	for _, name := range names {
@@ -202,6 +213,38 @@ func (c *correlationRules) readAliases(aliases map[string]any, rules []string) b
 	}
 	c.by = shared
 	return used == len(aliases)
+}
+
+// readIdentityAliases admits only no-op event-count group aliases. readAliases
+// validates the complete mapping shape and records one field vector per alias;
+// matching each vector to its authored key lets this profile restore the full
+// group order without retaining alias metadata in the plan.
+func (c *correlationRules) readIdentityAliases(aliases map[string]any, rules []string) bool {
+	groupBy := append([]string(nil), c.by...)
+	if !c.readAliases(aliases, rules) {
+		return false
+	}
+	aliasIndex := 0
+	for _, key := range groupBy {
+		if _, aliased := aliases[key]; !aliased {
+			continue
+		}
+		if aliasIndex >= len(c.aliases) || len(c.aliases[aliasIndex]) != len(rules) {
+			return false
+		}
+		for _, field := range c.aliases[aliasIndex] {
+			if field != key {
+				return false
+			}
+		}
+		aliasIndex++
+	}
+	if aliasIndex != len(c.aliases) {
+		return false
+	}
+	c.by = groupBy
+	c.aliases = nil
+	return true
 }
 
 // readCondition reads the bounds of a count, and the field of a value count.
