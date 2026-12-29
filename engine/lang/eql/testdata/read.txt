@@ -556,7 +556,7 @@ any where a == 1 and wildcard(b, "x", "y",)
 @@ plan
 eql
 source none
-filter (and (eq $a 1) (opaque unreadable eql "wildcard(b, \"x\", \"y\",)"))
+opaque unreadable eql elastic-trailing-call-comma "any where a == 1 and wildcard(b, \"x\", \"y\",)"
 
 @@ case: empty text
    

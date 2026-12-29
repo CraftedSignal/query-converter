@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/antlr4-go/antlr/v4 v4.13.1
-	github.com/craftedsignal/eql-parser v0.3.28-0.20261213062410-7337b67c01b0
+	github.com/craftedsignal/eql-parser v0.3.29-0.20261229002025-e8646c1684c5
 	github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b
 	github.com/craftedsignal/kql-parser v0.18.0
 	github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2

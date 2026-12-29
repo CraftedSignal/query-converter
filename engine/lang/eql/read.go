@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	eqlparser "github.com/craftedsignal/eql-parser"
 	"github.com/craftedsignal/query-converter/engine/carry"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -61,7 +62,14 @@ func Read(text string) *plan.Query {
 		q.Root.Stages = []plan.Stage{r.opaque(span, plan.Unreadable, "")}
 	}
 	q.Root = plan.MapPipeline(q.Root, func(e plan.Expr) plan.Expr { return members(notEmptyText(e)) })
-	return plan.Finish(q, eventTimeField)
+	finished := plan.Finish(q, eventTimeField)
+	if finished.Draft {
+		return finished
+	}
+	if native := eqlparser.AnalyzeQuery(text); native != nil && native.TrailingCallCommaUsed {
+		return plan.RejectWholeSourceSyntax(finished, "elastic-trailing-call-comma", eventTimeField)
+	}
+	return finished
 }
 
 func (r *reader) add(st ...plan.Stage) { r.q.Root.Stages = append(r.q.Root.Stages, st...) }
