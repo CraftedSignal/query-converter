@@ -456,18 +456,15 @@
       },
       "expectedResponse": {
         "id": 6,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, name)\n// > name: rule_1\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Converted query\n// > correlation:\n// >     type: event_count\n// >     rules:\n// >         - absent_rule\n// >     group-by:\n// >         - SourceIP\n// >     timespan: 1h\n// >     condition:\n// >         gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 9,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -487,11 +484,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 23,
-            "end": 35,
-            "place": {
-              "start": 125,
-              "end": 173
-            }
+            "end": 35
           },
           {
             "language": "sigma",
@@ -501,11 +494,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 125,
-            "end": 295,
-            "place": {
-              "start": 203,
-              "end": 514
-            }
+            "end": 295
           }
         ],
         "tier": 2
@@ -796,18 +785,15 @@
       },
       "expectedResponse": {
         "id": 2,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 8,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -827,11 +813,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 137,
-              "end": 185
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -839,11 +821,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 186,
-              "end": 232
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -851,11 +829,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 233,
-              "end": 348
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -865,11 +839,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 117,
-            "end": 265,
-            "place": {
-              "start": 381,
-              "end": 665
-            }
+            "end": 265
           },
           {
             "language": "sigma",
@@ -879,11 +849,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 270,
-            "end": 396,
-            "place": {
-              "start": 666,
-              "end": 910
-            }
+            "end": 396
           }
         ],
         "tier": 2
@@ -994,18 +960,15 @@
       },
       "expectedResponse": {
         "id": 3,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n// > ---\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -1025,11 +988,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 126,
-              "end": 174
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -1037,11 +996,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 175,
-              "end": 221
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -1049,11 +1004,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 222,
-              "end": 337
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -1063,11 +1014,7 @@
             "lossy": true,
             "why": "this part could not be read.",
             "start": 63,
-            "end": 287,
-            "place": {
-              "start": 345,
-              "end": 716
-            }
+            "end": 287
           },
           {
             "language": "sigma",
@@ -1075,11 +1022,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 139,
-            "end": 151,
-            "place": {
-              "start": 717,
-              "end": 766
-            }
+            "end": 151
           },
           {
             "language": "sigma",
@@ -1087,11 +1030,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 152,
-            "end": 163,
-            "place": {
-              "start": 767,
-              "end": 814
-            }
+            "end": 163
           }
         ],
         "tier": 2
@@ -1216,18 +1155,15 @@
       },
       "expectedResponse": {
         "id": 4,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 8,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -1247,11 +1183,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 137,
-              "end": 185
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -1259,11 +1191,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 186,
-              "end": 232
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -1271,11 +1199,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 233,
-              "end": 348
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -1285,11 +1209,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 117,
-            "end": 265,
-            "place": {
-              "start": 381,
-              "end": 665
-            }
+            "end": 265
           },
           {
             "language": "sigma",
@@ -1299,11 +1219,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 270,
-            "end": 418,
-            "place": {
-              "start": 666,
-              "end": 932
-            }
+            "end": 418
           }
         ],
         "tier": 2
@@ -1414,18 +1330,15 @@
       },
       "expectedResponse": {
         "id": 5,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (undefined-selection). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, undefined-selection): this part could not be read.\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel and absent\n// > ---\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -1445,11 +1358,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 133,
-              "end": 181
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -1457,11 +1366,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 182,
-              "end": 228
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -1469,11 +1374,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 229,
-              "end": 344
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -1483,11 +1384,7 @@
             "lossy": true,
             "why": "this part could not be read.",
             "start": 63,
-            "end": 276,
-            "place": {
-              "start": 352,
-              "end": 719
-            }
+            "end": 276
           },
           {
             "language": "sigma",
@@ -1495,11 +1392,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 128,
-            "end": 140,
-            "place": {
-              "start": 720,
-              "end": 769
-            }
+            "end": 140
           },
           {
             "language": "sigma",
@@ -1507,11 +1400,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 141,
-            "end": 152,
-            "place": {
-              "start": 770,
-              "end": 817
-            }
+            "end": 152
           }
         ],
         "tier": 2
@@ -1636,18 +1525,15 @@
       },
       "expectedResponse": {
         "id": 6,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel and absent",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 8,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -1667,11 +1553,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 137,
-              "end": 185
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -1679,11 +1561,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 186,
-              "end": 232
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -1691,11 +1569,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 233,
-              "end": 348
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -1705,11 +1579,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 117,
-            "end": 265,
-            "place": {
-              "start": 381,
-              "end": 665
-            }
+            "end": 265
           },
           {
             "language": "sigma",
@@ -1719,11 +1589,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 270,
-            "end": 407,
-            "place": {
-              "start": 666,
-              "end": 921
-            }
+            "end": 407
           }
         ],
         "tier": 2
@@ -1828,18 +1694,15 @@
       },
       "expectedResponse": {
         "id": 7,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: inner\n// > name: inner\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: temporal\n// >   rules: [inner]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   generate: false",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 8,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -1859,11 +1722,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 127,
-              "end": 175
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -1871,11 +1730,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 176,
-              "end": 222
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -1883,11 +1738,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 223,
-              "end": 338
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -1897,11 +1748,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 117,
-            "end": 265,
-            "place": {
-              "start": 371,
-              "end": 655
-            }
+            "end": 265
           },
           {
             "language": "sigma",
@@ -1911,11 +1758,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 270,
-            "end": 394,
-            "place": {
-              "start": 656,
-              "end": 911
-            }
+            "end": 394
           }
         ],
         "tier": 2
@@ -2020,18 +1863,15 @@
       },
       "expectedResponse": {
         "id": 8,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 3 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: orphan\n// > name: orphan\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: other\n// > name: other\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: visible\n// > name: visible\n// > correlation:\n// >   type: event_count\n// >   rules: [other]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "3 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 3 part(s) are unsupported. No output was generated.",
+            "line": 8,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -2051,11 +1891,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 137,
-              "end": 185
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -2063,11 +1899,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 186,
-              "end": 232
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -2075,11 +1907,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 233,
-              "end": 348
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -2089,11 +1917,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 117,
-            "end": 267,
-            "place": {
-              "start": 381,
-              "end": 667
-            }
+            "end": 267
           },
           {
             "language": "sigma",
@@ -2103,11 +1927,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 272,
-            "end": 386,
-            "place": {
-              "start": 668,
-              "end": 900
-            }
+            "end": 386
           },
           {
             "language": "sigma",
@@ -2117,11 +1937,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 391,
-            "end": 544,
-            "place": {
-              "start": 901,
-              "end": 1190
-            }
+            "end": 544
           }
         ],
         "tier": 2
@@ -2246,8 +2062,8 @@
       },
       "expectedResponse": {
         "id": 9,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 3 parts are not translated (correlation, nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: inner\n// > name: inner\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: temporal\n// >   rules: [inner]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   generate: false",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
             "severity": "warning",
@@ -2257,14 +2073,11 @@
             "column": 1
           },
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "3 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 3 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -2292,11 +2105,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 141,
-              "end": 189
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -2304,11 +2113,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 190,
-              "end": 236
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -2316,11 +2121,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 237,
-              "end": 352
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -2330,11 +2131,7 @@
             "lossy": true,
             "why": "this part could not be read.",
             "start": 63,
-            "end": 134,
-            "place": {
-              "start": 360,
-              "end": 528
-            }
+            "end": 134
           },
           {
             "language": "sigma",
@@ -2344,11 +2141,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 287,
-            "place": {
-              "start": 554,
-              "end": 838
-            }
+            "end": 287
           },
           {
             "language": "sigma",
@@ -2358,11 +2151,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 292,
-            "end": 416,
-            "place": {
-              "start": 839,
-              "end": 1094
-            }
+            "end": 416
           }
         ],
         "tier": 2
@@ -2496,8 +2285,8 @@
       },
       "expectedResponse": {
         "id": 10,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 4 parts are not translated (correlation, document, nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: orphan\n// > name: orphan\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: other\n// > name: other\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: visible\n// > name: visible\n// > correlation:\n// >   type: event_count\n// >   rules: [other]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
             "severity": "warning",
@@ -2507,14 +2296,11 @@
             "column": 1
           },
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "4 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 4 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -2542,11 +2328,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 11,
-            "place": {
-              "start": 151,
-              "end": 199
-            }
+            "end": 11
           },
           {
             "language": "sigma",
@@ -2554,11 +2336,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 12,
-            "end": 22,
-            "place": {
-              "start": 200,
-              "end": 246
-            }
+            "end": 22
           },
           {
             "language": "sigma",
@@ -2566,11 +2344,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 23,
-            "end": 62,
-            "place": {
-              "start": 247,
-              "end": 362
-            }
+            "end": 62
           },
           {
             "language": "sigma",
@@ -2580,11 +2354,7 @@
             "lossy": true,
             "why": "this part could not be read.",
             "start": 63,
-            "end": 134,
-            "place": {
-              "start": 370,
-              "end": 538
-            }
+            "end": 134
           },
           {
             "language": "sigma",
@@ -2594,11 +2364,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 289,
-            "place": {
-              "start": 564,
-              "end": 850
-            }
+            "end": 289
           },
           {
             "language": "sigma",
@@ -2608,11 +2374,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 294,
-            "end": 408,
-            "place": {
-              "start": 851,
-              "end": 1083
-            }
+            "end": 408
           },
           {
             "language": "sigma",
@@ -2622,11 +2384,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 413,
-            "end": 566,
-            "place": {
-              "start": 1084,
-              "end": 1373
-            }
+            "end": 566
           }
         ],
         "tier": 2

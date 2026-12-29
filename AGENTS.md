@@ -1,10 +1,10 @@
 # Query converter
 
-- Read README.md and engine/README.md. Every query gets a translation. Nothing of the source may vanish: translate it, carry it with its reason, or name the difference in a note.
+- Read README.md and engine/README.md. Public conversion returns a complete translation or an error with no target output. Preserve unsupported source parts and their reasons as error details; never offer partial target text. Internal translation outcomes retain their carriers for coverage analysis.
 - Never grade `exact` what does not read back as the same query. A note names a real difference. A leniency in the comparison (`engine/translate/agree.go`) is opened by its note, or by a fact about the source that the comment of `compare` states.
 - An order that a query does not state is not part of what it asks for. A reader states the order of its language wherever a step reads it: a limit, a dedup, a running value.
 - Write each expectation before the code and independently of it, from the vendor's documentation. Never change one to match what the code prints. Parse/round-trip success alone is not semantic proof.
-- Page expectations pin the full output text, the status, the fidelity grade and the carried parts; a partial result's carried parts are pinned too. Do not weaken an expectation to a substring or drop a case.
+- Page expectations pin the full output text, the status, the fidelity grade and the carried parts. Unsupported conversions pin empty target output and all source-local error details. Do not weaken an expectation to a substring or drop a case.
 - Reasons `not-mapped` and `unreadable` mark work to do, not answers.
 - Source text stays local until a deliberate, previewed, consented report. Never add automatic query telemetry, persistence, or URL state.
 - Edits and language changes invalidate output and report previews. Never treat a debounce or parser recovery as evidence that a draft is complete.

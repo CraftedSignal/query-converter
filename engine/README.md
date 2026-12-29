@@ -1,6 +1,6 @@
 # Conversion engine
 
-The engine translates readable detection queries between Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic Falcon FQL and InsightIDR LEQL. What the target language cannot say is kept as text, with a reason. A native explicit syntax-failure marker or internal reader failure blocks conversion before target text is produced; ordinary reader-coverage gaps can be carried.
+The engine translates readable detection queries between Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic Falcon FQL and InsightIDR LEQL. Public conversion returns a complete translation or an error without target output. Unsupported source parts retain their text, locations and reasons as error details. Internal translation outcomes keep attempted text and carriers for capability analysis.
 
 - Module: `github.com/craftedsignal/query-converter/engine`, root package `converter`.
 - Go version: 1.27.5 (`go.mod`).
@@ -12,12 +12,12 @@ The packages are public on purpose (nothing lives under `internal/`), so that an
 ## Pipeline
 
 ```
-source text → reader → plan → writer → carriers → self-check → read-back comparison → grade
+source text → reader → plan → writer → carriers → self-check → read-back comparison → grade → complete output or error
 ```
 
 1. **Reader** (`lang/<language>`, `Read`) turns the source into a plan (`plan.Query`) in which every part of the text is owned by a node. A part that is not understood becomes a `plan.Opaque` node with its exact text and a reason. The EQL and FQL readers use the pinned parsers' syntax trees, the Sigma reader reads the YAML document, and the KQL, SPL and LEQL readers are the converter's own.
 2. **Writer** (`lang/<language>`, `Write`) turns the plan into the target language. It never fails: what it cannot say comes back in `plan.Result.Carried`.
-3. **Carriers** (`carry`) put the carried parts into the text: `//` lines in KQL and EQL, a triple-backtick comment in SPL, `x-untranslated` entries in Sigma. LEQL and FQL have no comment syntax, so `carry.Beside` returns the parts as a separate text. A partial result starts with a `PARTIAL TRANSLATION` header in the languages that have comments.
+3. **Carriers** (`carry`) put retained parts into the internal attempted text: `//` lines in KQL and EQL, a triple-backtick comment in SPL, `x-untranslated` entries in Sigma. LEQL and FQL have no comment syntax, so `carry.Beside` returns separate text. Internal partial outcomes can have a `PARTIAL TRANSLATION` header; public responses never expose that attempted query.
 4. **Self-check.** Every part kept as text must be carried or written back; the target's own reader must read the output completely; every carried part that belongs in the text must be there; writing what was read back must give the same text. `Convert` also asks the pinned parser of the target language to accept the output. A failed check gives no translated text: the whole query is carried (reason `not-mapped`, what `self-check`) and `SelfCheck` names the check.
 5. **Read-back comparison** (`translate/agree.go`). The plan read back from the output must be the same query as the source plan without its carried parts. The comment on `compare` lists what counts as the same without a note; every other allowed difference needs the note that declares it. A result that differs gets the note `not-confirmed`.
 6. **Grade.**
@@ -26,10 +26,10 @@ source text → reader → plan → writer → carriers → self-check → read-
 | --- | --- |
 | `exact` | Nothing that affects the result is carried, and there is no note. A result that read back as another query is never `exact`. |
 | `notes` | Nothing that affects the result is carried; each assumption is named by a note. |
-| `partial` | At least one part is carried for a reason that loses meaning. |
+| `partial` | At least one part loses meaning. Public conversion returns an error and no output. |
 | `unread` | A native explicit syntax-failure marker or internal reader failure blocks conversion before target writing. Ordinary reader-coverage gaps can be carried. |
 
-The grade is a statement about query text. Nothing here executes a SIEM. Some results cannot be compared (no output text, or a filter of which only some conditions are written); `Agreement` is then empty.
+The grade is a statement about query text. Nothing here executes a SIEM. Some internal outcomes cannot be compared (no attempted text, or a filter of which only some conditions are written); `Agreement` is then empty. At the public response boundary, any incomplete translation becomes `status: error`, with empty `Output` and `Beside` and no target `Place` ranges. Source-local carrier details and the internal fidelity grade remain available; suppressing output does not close the gap.
 
 ### Note codes
 
@@ -116,18 +116,11 @@ for _, d := range response.Diagnostics {
 ```
 
 ```
-partial partial 2 true
-// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
-// DATA SOURCE (spl): replace the placeholder with your data source.
-// > index=windows
-Source
-| where EventCode == 4625
-// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
-// > transaction host maxspan=5m
+error partial 2 true
+
 source lossy=false "index=windows"
 no-equivalent lossy=true "transaction host maxspan=5m"
-warning partial-translation
-warning data-source-mapping
+error unsupported-translation
 ```
 
 `Response` fields:
@@ -135,18 +128,18 @@ warning data-source-mapping
 | Field | Content |
 | --- | --- |
 | `ID` | The request's `ID`. |
-| `Status` | `empty`, `success`, `warning`, `partial`, `incomplete` (the source is still being typed) or `error` (including unreadable source). |
-| `Output` | The translated text. |
+| `Status` | `empty`, `success`, `warning`, `incomplete` (the source is still being typed) or `error` (including unreadable or unsupported conversion). |
+| `Output` | The complete translated text; empty for errors. |
 | `Diagnostics` | `Severity`, `Code`, `Message`, and `Line` and `Column` where known. Notes are repeated here as warnings. |
 | `Reportable` | Whether the report collector may receive this source. |
 | `Versions` | Parser versions from the compiled Go dependency metadata. Missing metadata is `unknown`; an unversioned local replacement is `(devel)`. |
 | `Fidelity` | `exact`, `notes`, `partial` or `unread`. |
 | `Notes` | `Code`, `Message`, and `Start` and `End` as byte offsets into the source. |
-| `Carried` | `Language`, `Text`, `Reason`, `What`, `Lossy`, `Why`, `Start`, `End` (source byte offsets) and `Place` (byte range in `Output`, nil when the part is not in it). |
-| `Beside` | For LEQL and FQL targets: the carried parts as one text. |
+| `Carried` | `Language`, `Text`, `Reason`, `What`, `Lossy`, `Why`, `Start`, `End` (source byte offsets) and `Place` (byte range in complete `Output`; always nil for errors). |
+| `Beside` | Non-lossy context beside a complete LEQL or FQL translation; empty for errors. |
 | `Tier` | 2 for the total translation, 1 where the proven subset answered. |
 
-A request with the same source and target language returns a readable source unchanged with grade `exact`, or `notes` when a readable source has a semantic contradiction. A native explicit syntax-failure marker or internal reader failure returns an error and no output; ordinary reader-coverage gaps can remain carried. A readable source that the completeness parser calls invalid is otherwise still translated: it carries the parser's complaint as a note and a warning (`invalid-source`), is never `exact` and is never reportable.
+A request with the same source and target language returns a readable source unchanged with grade `exact`, or `notes` when a readable source has a semantic contradiction. Native syntax failures, internal reader failures and unsupported cross-language conversions return an error and no target output. A readable source that the completeness parser finds contradictory otherwise retains the `invalid-source` warning, is never `exact` and is never reportable. An unsupported-conversion error is reportable only when the independent source-completeness check accepts it; reporting remains explicit and consented.
 
 ### `converter.ConvertWith`
 
@@ -156,7 +149,7 @@ A request with the same source and target language returns a readable source unc
 | --- | --- |
 | `converter.Total` | The total translation, with the completeness check beside it. This is `Convert`. |
 | `converter.ProvenFirst` | The proven subset first, the total translation for what it refuses. |
-| `converter.TotalOnly` | The total translation without the completeness check; a partial result is never reportable. |
+| `converter.TotalOnly` | The total translation without the completeness check; unsupported-conversion errors are never reportable. |
 
 ```go
 request := converter.Request{ID: 2, Source: "kql", Target: "spl",
@@ -199,7 +192,7 @@ incomplete-source Source appears unfinished; close quotes/groups and complete th
 
 ### `translate.Translate`
 
-`translate.Translate(source, target, query, accepts)` returns a `translate.Outcome`. `accepts` is a `translate.Check`, an independent syntax check of the target language; nil skips it. A check returns `translate.ErrUnchecked` (wrapped) when it cannot judge a text, which adds the note `not-checked`. A text that holds several queries gives one translated query each.
+`translate.Translate(source, target, query, accepts)` returns an internal `translate.Outcome`, including attempted partial text for analysis. Use `converter.Convert` or `ConvertJSON` for the public complete-output-or-error policy. `accepts` is a `translate.Check`, an independent syntax check of the target language; nil skips it. A check returns `translate.ErrUnchecked` (wrapped) when it cannot judge a text, which adds the note `not-checked`. A text that holds several queries gives one translated query each.
 
 | `Outcome` field | Content |
 | --- | --- |

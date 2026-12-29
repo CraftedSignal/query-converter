@@ -72,17 +72,19 @@ const clipboard = (page: Page): Promise<string> => page.evaluate(() => navigator
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-test('a partly translated query shows its output and copies exactly it', async ({ page }) => {
+test('a partly translated query shows its error and keeps target output empty', async ({ page }) => {
   const expected = await translate(page, 'kql', 'spl', PARTIAL);
-  expect(expected.status).toBe('partial');
-  expect(expected.output).toContain('extend a=ABS(1)');
-  expect((await editorState(page, 'output')).document).toBe(expected.output);
-  await expect(page.locator('#output-help')).toContainText('Check field names and data sources before use');
-  await expect(page.locator('#output-help')).toContainText('Some parts are kept as text');
-  await copyButton(page).click();
-  // The button's name changes with its text.
-  await expect(page.locator('#copy')).toHaveText('Copied');
-  expect(await clipboard(page)).toBe(expected.output);
+  expect(expected.status).toBe('error');
+  expect(expected.output).toBe('');
+  expect(expected.fidelity).toBe('partial');
+  await expect(page.locator('#status')).toHaveText('Needs attention', { timeout: 60_000 });
+  await expect(page.locator('#grade')).toHaveText('1 unsupported part');
+  await expect(page.locator('#diagnostics .diagnostic.error')).toContainText('No output was generated');
+  expect((await editorState(page, 'output')).document).toBe('');
+  await expect(page.locator('#output-help')).toContainText('No target query was generated');
+  await expect(copyButton(page)).toBeDisabled();
+  await expect(page.locator('#carried')).toBeVisible();
+  await expect(page.locator('#carried-lossy')).toContainText('Unsupported by target; source retained');
 });
 
 test('status and grade follow the fidelity of the answer', async ({ page }) => {
@@ -95,8 +97,8 @@ test('status and grade follow the fidelity of the answer', async ({ page }) => {
   await source.fill(PARTIAL);
   const partial = await engine('kql', 'spl', PARTIAL);
   const lossy = partial.carried!.filter(part => part.lossy).length;
-  await expect(status).toHaveText('Partly translated', { timeout: 60_000 });
-  await expect(grade).toHaveText(lossy === 1 ? '1 part kept as text' : `${lossy} parts kept as text`);
+  await expect(status).toHaveText('Needs attention', { timeout: 60_000 });
+  await expect(grade).toHaveText(lossy === 1 ? '1 unsupported part' : `${lossy} unsupported parts`);
   await expect(grade).toHaveAttribute('data-grade', 'partial');
 
   await page.getByRole('combobox', { name: 'Target language' }).selectOption('kql');
@@ -136,8 +138,10 @@ test('a note selects the text it is about in the source editor', async ({ page }
   }
 });
 
-test('parts kept as text are listed, explained and selectable', async ({ page }) => {
+test('unsupported parts remain selectable in the source without target links', async ({ page }) => {
   const expected = await translate(page, 'kql', 'spl', PARTIAL_WIDE);
+  expect(expected.status).toBe('error');
+  expect(expected.output).toBe('');
   const listed = expected.carried!.filter(part => part.reason !== 'comment');
   const lossy = listed.filter(part => part.lossy);
   const other = listed.filter(part => !part.lossy);
@@ -145,7 +149,7 @@ test('parts kept as text are listed, explained and selectable', async ({ page })
 
   const section = page.locator('#carried');
   await expect(section).toBeVisible();
-  await expect(section.getByRole('heading', { name: /not translated/i })).toBeVisible();
+  await expect(section.getByRole('heading', { name: /unsupported by target/i })).toBeVisible();
   const items = section.locator('#carried-lossy li');
   await expect(items).toHaveCount(lossy.length);
   if (other.length) {
@@ -168,13 +172,9 @@ test('parts kept as text are listed, explained and selectable', async ({ page })
     const source = await editorState(page, 'query');
     expect(source.selected).toBe(slice(PARTIAL_WIDE, part));
     expect(source.focused).toBe(true);
-    const outputButton = item.getByRole('button', { name: 'Show in output' });
-    await expect(outputButton).toHaveAttribute('aria-label', `Show in output for part ${index + 1}: ${part.what ?? part.text}`);
-    await outputButton.click();
-    const output = await editorState(page, 'output');
-    expect(output.selected).toBe(slice(expected.output, part.place!));
-    expect(output.focused).toBe(true);
+    await expect(item.getByRole('button', { name: 'Show in output' })).toHaveCount(0);
   }
+  expect((await editorState(page, 'output')).document).toBe('');
 });
 
 test('parts that do not change the translation are closed by default', async ({ page }) => {
@@ -205,49 +205,47 @@ test('a result with nothing translated says so', async ({ page }) => {
   const nothing = 'T | evaluate bag_unpack(d)';
   await source.fill(nothing);
   const empty = await engine('kql', 'eql', nothing);
-  expect(empty.status).toBe('partial');
+  expect(empty.status).toBe('error');
   expect(empty.output).toBe('');
-  await expect(page.locator('#status')).toHaveText('Not translated', { timeout: 60_000 });
+  await expect(page.locator('#status')).toHaveText('Needs attention', { timeout: 60_000 });
+  await expect(page.locator('#grade')).toHaveText('1 unsupported part');
   await expect(copyButton(page)).toBeDisabled();
   await expect(page.locator('#carried')).toBeVisible();
 
-  // Unread text is kept in the output as text, but it is not a translation.
+  // Reader-coverage failures remain errors without exposing source text as a target query.
   const prose = 'hello world foo';
   const unread = await engine('kql', 'spl', prose);
   expect(unread.fidelity).toBe('unread');
   await source.fill(prose);
   await page.getByRole('combobox', { name: 'Target language' }).selectOption('spl');
   await expect(page.locator('#grade')).toHaveText('Not read', { timeout: 60_000 });
-  await expect(page.locator('#status')).toHaveText('Not translated');
-  expect((await editorState(page, 'output')).document).toBe(unread.output);
-  await expect(copyButton(page)).toBeEnabled();
+  await expect(page.locator('#status')).toHaveText('Needs attention');
+  expect(unread.output).toBe('');
+  expect((await editorState(page, 'output')).document).toBe('');
+  await expect(copyButton(page)).toBeDisabled();
 });
 
-test('every carried part is marked in the output, lossy ones more strongly', async ({ page }) => {
+test('unsupported parts have no target placement or output highlight', async ({ page }) => {
   const expected = await translate(page, 'kql', 'spl', PARTIAL_WIDE);
-  const placed = expected.carried!.filter(part => part.place);
-  expect(placed.some(part => part.lossy)).toBe(true);
+  expect(expected.status).toBe('error');
+  expect(expected.output).toBe('');
+  expect(expected.carried!.some(part => part.lossy)).toBe(true);
+  expect(expected.carried!.every(part => !part.place)).toBe(true);
   const output = page.locator('#output');
-  const marked = async (selector: string): Promise<string> => (await output.locator(selector).allTextContents()).join('');
-  await expect(output.locator('.cm-carried').first()).toBeVisible();
-  expect(await marked('.cm-carried')).toBe(placed.map(part => slice(expected.output, part.place!)).join('').replaceAll('\n', ''));
-  expect(await marked('.cm-carried-lossy')).toBe(placed.filter(part => part.lossy).map(part => slice(expected.output, part.place!)).join('').replaceAll('\n', ''));
-  const lossyStyle = await output.locator('.cm-carried-lossy').first().evaluate(node => getComputedStyle(node).backgroundColor);
-  expect(lossyStyle).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(output.locator('.cm-carried')).toHaveCount(0);
+  expect((await editorState(page, 'output')).document).toBe('');
 });
 
 for (const target of ['leql', 'fql']) {
-  test(`${target} shows what it cannot hold beside the output, with its own copy`, async ({ page }) => {
+  test(`${target} does not expose beside-output parts after an unsupported translation`, async ({ page }) => {
     const expected = await translate(page, 'kql', target, UNPACK);
-    expect(expected.beside).toBeTruthy();
+    expect(expected.status).toBe('error');
+    expect(expected.output).toBe('');
+    expect(expected.beside ?? '').toBe('');
     const beside = page.locator('#beside');
-    await expect(beside).toBeVisible();
-    await expect(beside.getByRole('heading')).toContainText(LABEL[target]!);
-    await expect(beside.getByRole('heading')).toContainText(/cannot hold/i);
-    expect(await beside.locator('pre').textContent()).toBe(expected.beside);
-    await page.locator('#copy-beside').click();
-    await expect(page.locator('#copy-beside')).toHaveText('Copied');
-    expect(await clipboard(page)).toBe(expected.beside);
+    await expect(beside).toBeHidden();
+    await expect(page.locator('#copy-beside')).toBeDisabled();
+    expect((await editorState(page, 'output')).document).toBe('');
     await page.getByRole('combobox', { name: 'Target language' }).selectOption('spl');
     await expect(beside).toBeHidden();
   });
@@ -264,7 +262,9 @@ test('a partly translated query can be reported after preview and consent', asyn
     await route.fulfill({ status: 202, headers: allow, body: '{}' });
   });
   const expected = await translate(page, 'kql', 'spl', PARTIAL);
-  expect(expected.status).toBe('partial');
+  expect(expected.status).toBe('error');
+  expect(expected.output).toBe('');
+  expect(expected.diagnostics.some(diagnostic => diagnostic.code === 'unsupported-translation')).toBe(true);
   expect(expected.reportable, 'the example must be one the engine lets the user report').toBe(true);
   await page.getByRole('button', { name: 'Report issue', exact: true }).click();
   await expect(page.locator('#report-preview')).toHaveText(PARTIAL);
@@ -279,7 +279,7 @@ test('a partly translated query can be reported after preview and consent', asyn
 for (const change of ['an edit', 'a language change'] as const) {
   test(`${change} clears every part of the previous answer at once`, async ({ page }) => {
     await translate(page, 'kql', 'leql', UNPACK);
-    await expect(page.locator('#beside')).toBeVisible();
+    await expect(page.locator('#beside')).toBeHidden();
     await expect(page.locator('#carried')).toBeVisible();
     await page.getByRole('button', { name: 'Report issue', exact: true }).click();
     await expect(page.locator('#report-panel')).toBeVisible();
@@ -324,7 +324,8 @@ test('a long note message is cut to the collector limit in the report', async ({
   const hint = 'hint.' + 'a'.repeat(1100);
   const query = `T | summarize ${hint}=1 count() by a | evaluate f(d)`;
   const expected = await translate(page, 'kql', 'spl', query);
-  expect(expected.status).toBe('partial');
+  expect(expected.status).toBe('error');
+  expect(expected.output).toBe('');
   expect(expected.reportable).toBe(true);
   await page.getByRole('button', { name: 'Report issue', exact: true }).click();
   await page.getByRole('checkbox').check();
@@ -339,21 +340,21 @@ test('a long note message is cut to the collector limit in the report', async ({
 test('a long carried list renders a bounded number of parts and says how many more', async ({ page }) => {
   const query = 'T' + Array.from({ length: 60 }, (_, i) => ` | extend c${i}=ABS(${i})`).join('');
   const expected = await translate(page, 'kql', 'spl', query);
-  expect(expected.status).toBe('partial');
+  expect(expected.status).toBe('error');
+  expect(expected.output).toBe('');
   expect(expected.carried!.filter(part => part.lossy).length).toBe(60);
   const items = page.locator('#carried-lossy li');
   await expect(items).toHaveCount(51);
   await expect(items.last()).toContainText('and 10 more');
-  expect((await editorState(page, 'output')).document).toBe(expected.output);
-  expect(expected.output).toContain('extend c59=ABS(59)');
+  expect((await editorState(page, 'output')).document).toBe('');
 });
 
-test('the partial-translation row stays visible with more than 15 notes', async ({ page }) => {
+test('the unsupported-translation error stays visible with more than 15 notes', async ({ page }) => {
   const query = 'T' + Array.from({ length: 20 }, (_, i) => ` | evaluate bag_unpack(d${i})`).join('') + ' | extend z=ABS(1)';
   const expected = await translate(page, 'kql', 'spl', query);
-  expect(expected.status).toBe('partial');
+  expect(expected.status).toBe('error');
   expect(expected.notes!.length).toBe(20);
   await expect(page.locator('#diagnostics .diagnostic')).toHaveCount(16);
-  await expect(page.locator('#diagnostics')).toContainText('1 part(s) of the source are not translated');
-  await expect(page.locator('#grade')).toHaveText('1 part kept as text');
+  await expect(page.locator('#diagnostics')).toContainText('The query cannot be fully translated');
+  await expect(page.locator('#grade')).toHaveText('1 unsupported part');
 });

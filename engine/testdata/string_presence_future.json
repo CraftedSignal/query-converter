@@ -2103,18 +2103,15 @@
       },
       "expected": {
         "id": 18,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2134,11 +2131,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2148,11 +2141,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 54,
-            "place": {
-              "start": 218,
-              "end": 427
-            }
+            "end": 54
           }
         ],
         "tier": 2
@@ -2197,18 +2186,15 @@
       },
       "expected": {
         "id": 19,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > eval result=if(NOT match(password,\"^x.*[a-z]\"),\"NoMatch\",\"MatchOrUnknown\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2228,11 +2214,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2242,11 +2224,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 91,
-            "place": {
-              "start": 218,
-              "end": 464
-            }
+            "end": 91
           }
         ],
         "tier": 2
@@ -2291,18 +2269,15 @@
       },
       "expected": {
         "id": 20,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > eval result=case(NOT match(password,\"^x.*[a-z]\"),\"NoMatch\",match(password,\"^x.*[a-z]\"),\"Match\",true(),\"Unknown\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2322,11 +2297,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2336,11 +2307,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 129,
-            "place": {
-              "start": 218,
-              "end": 502
-            }
+            "end": 129
           }
         ],
         "tier": 2
@@ -2385,18 +2352,15 @@
       },
       "expected": {
         "id": 21,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > eval result=case(match(password,\"^x.*[a-z]\"),\"Match\",NOT match(password,\"^x.*[a-z]\"),\"NoMatch\",true(),\"Unknown\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2416,11 +2380,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2430,11 +2390,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 129,
-            "place": {
-              "start": 218,
-              "end": 502
-            }
+            "end": 129
           }
         ],
         "tier": 2
@@ -2479,18 +2435,15 @@
       },
       "expected": {
         "id": 22,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where match(password,\"^$\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2510,11 +2463,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2524,11 +2473,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 43,
-            "place": {
-              "start": 218,
-              "end": 416
-            }
+            "end": 43
           }
         ],
         "tier": 2
@@ -2573,18 +2518,15 @@
       },
       "expected": {
         "id": 23,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where match(password,\"^x.*[a-z]\") OR NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2604,11 +2546,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2618,11 +2556,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 85,
-            "place": {
-              "start": 218,
-              "end": 458
-            }
+            "end": 85
           }
         ],
         "tier": 2
@@ -2667,18 +2601,15 @@
       },
       "expected": {
         "id": 24,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where NOT match(lower(password),\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2698,11 +2629,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2712,11 +2639,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 61,
-            "place": {
-              "start": 218,
-              "end": 434
-            }
+            "end": 61
           }
         ],
         "tier": 2
@@ -2761,18 +2684,15 @@
       },
       "expected": {
         "id": 25,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\") OR flag=1",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2792,11 +2712,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2806,11 +2722,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 64,
-            "place": {
-              "start": 218,
-              "end": 431
-            }
+            "end": 64
           }
         ],
         "tier": 2
@@ -2834,18 +2746,15 @@
       },
       "expected": {
         "id": 26,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > eval password=\"\", result=if(NOT match(other,\"^x.*[a-z]\"),\"NoMatch\",\"MatchOrUnknown\"), tail=\"kept\"",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -2865,11 +2774,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2879,11 +2784,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 114,
-            "place": {
-              "start": 218,
-              "end": 487
-            }
+            "end": 114
           }
         ],
         "tier": 2
@@ -2928,18 +2829,15 @@
       },
       "expected": {
         "id": 27,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"\"\n| extend password = other\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 59
           }
         ],
         "reportable": true,
@@ -2959,11 +2857,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -2973,11 +2867,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 58,
-            "end": 95,
-            "place": {
-              "start": 267,
-              "end": 476
-            }
+            "end": 95
           }
         ],
         "tier": 2
@@ -3030,18 +2920,15 @@
       },
       "expected": {
         "id": 28,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"\"\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(password,\"^x.*[a-z]\"),\"NoMatch\",\"MatchOrUnknown\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 60
           }
         ],
         "reportable": true,
@@ -3061,11 +2948,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3075,11 +2958,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 59,
-            "end": 133,
-            "place": {
-              "start": 275,
-              "end": 515
-            }
+            "end": 133
           }
         ],
         "tier": 2
@@ -3111,18 +2990,15 @@
       },
       "expected": {
         "id": 29,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(null(),\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -3142,11 +3018,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3156,11 +3028,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 52,
-            "place": {
-              "start": 218,
-              "end": 419
-            }
+            "end": 52
           }
         ],
         "tier": 2
@@ -3184,18 +3052,15 @@
       },
       "expected": {
         "id": 30,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 36
           }
         ],
         "reportable": true,
@@ -3215,11 +3080,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3229,11 +3090,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 35,
-            "end": 72,
-            "place": {
-              "start": 240,
-              "end": 443
-            }
+            "end": 72
           }
         ],
         "tier": 2
@@ -3261,18 +3118,15 @@
       },
       "expected": {
         "id": 31,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(json_extract(payload,\"password\"),\"^x.*[a-z]\"),\"NoMatch\",\"MatchOrUnknown\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -3292,11 +3146,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3306,11 +3156,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 115,
-            "place": {
-              "start": 218,
-              "end": 482
-            }
+            "end": 115
           }
         ],
         "tier": 2
@@ -3334,18 +3180,15 @@
       },
       "expected": {
         "id": 32,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (anomalousvalue, string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"\"\n// NOT TRANSLATED (spl, not-mapped, anomalousvalue): no translation rule for this step yet.\n// > anomalousvalue password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 37
           }
         ],
         "reportable": false,
@@ -3365,11 +3208,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 147,
-              "end": 228
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3379,11 +3218,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 36,
-            "end": 59,
-            "place": {
-              "start": 259,
-              "end": 379
-            }
+            "end": 59
           },
           {
             "language": "spl",
@@ -3393,11 +3228,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 62,
-            "end": 99,
-            "place": {
-              "start": 380,
-              "end": 583
-            }
+            "end": 99
           }
         ],
         "tier": 2
@@ -3430,18 +3261,15 @@
       },
       "expected": {
         "id": 33,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (anomalousvalue). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, anomalousvalue): no translation rule for this step yet.\n// > anomalousvalue password\n| extend password = \"\"\n| where not(password matches regex \"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": false,
@@ -3461,11 +3289,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 128,
-              "end": 209
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3475,11 +3299,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 17,
-            "end": 40,
-            "place": {
-              "start": 217,
-              "end": 337
-            }
+            "end": 40
           }
         ],
         "tier": 2
@@ -3511,18 +3331,15 @@
       },
       "expected": {
         "id": 34,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"\"\n| project-away password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 57
           }
         ],
         "reportable": true,
@@ -3542,11 +3359,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -3556,11 +3369,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 56,
-            "end": 93,
-            "place": {
-              "start": 265,
-              "end": 468
-            }
+            "end": 93
           }
         ],
         "tier": 2
@@ -3592,18 +3401,15 @@
       },
       "expected": {
         "id": 35,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl, Source_1): replace the placeholder with your data source.\n// > index=x\nSource_1\n| extend password = \"\"\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > append [search index=y | where NOT match(password,\"^x.*[a-z]\")]",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 37
           }
         ],
         "reportable": true,
@@ -3624,10 +3430,6 @@
             "why": "replace the placeholder with your data source.",
             "start": 0,
             "end": 14,
-            "place": {
-              "start": 129,
-              "end": 220
-            },
             "what": "Source_1"
           },
           {
@@ -3638,11 +3440,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 36,
-            "end": 99,
-            "place": {
-              "start": 253,
-              "end": 488
-            }
+            "end": 99
           }
         ],
         "tier": 2
@@ -3739,18 +3537,15 @@
       },
       "expected": {
         "id": 36,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl, Source_1): replace the placeholder with your data source.\n// > index=x\nSource_1\n| extend password = \"\"\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > join type=inner password [search index=y | where NOT match(password,\"^x.*[a-z]\")]",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 37
           }
         ],
         "reportable": true,
@@ -3771,10 +3566,6 @@
             "why": "replace the placeholder with your data source.",
             "start": 0,
             "end": 14,
-            "place": {
-              "start": 129,
-              "end": 220
-            },
             "what": "Source_1"
           },
           {
@@ -3785,11 +3576,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 36,
-            "end": 117,
-            "place": {
-              "start": 253,
-              "end": 506
-            }
+            "end": 117
           }
         ],
         "tier": 2
@@ -3878,18 +3665,15 @@
       },
       "expected": {
         "id": 37,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl, Source_1): replace the placeholder with your data source.\n// > index=x\nSource_1\n| extend password = \"\"\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > append [search index=y | where NOT match(password,\"^x.*[a-z]\")]\n| extend password = \"\"\n| where not(password matches regex \"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 37
           }
         ],
         "reportable": true,
@@ -3910,10 +3694,6 @@
             "why": "replace the placeholder with your data source.",
             "start": 0,
             "end": 14,
-            "place": {
-              "start": 129,
-              "end": 220
-            },
             "what": "Source_1"
           },
           {
@@ -3924,11 +3704,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 36,
-            "end": 99,
-            "place": {
-              "start": 253,
-              "end": 488
-            }
+            "end": 99
           }
         ],
         "tier": 2
@@ -4033,18 +3809,15 @@
       },
       "expected": {
         "id": 38,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where isnotnull(password)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -4064,11 +3837,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 131,
-              "end": 212
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4078,11 +3847,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 42,
-            "place": {
-              "start": 220,
-              "end": 417
-            }
+            "end": 42
           },
           {
             "language": "spl",
@@ -4092,11 +3857,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 45,
-            "end": 82,
-            "place": {
-              "start": 418,
-              "end": 621
-            }
+            "end": 82
           }
         ],
         "tier": 2
@@ -4146,18 +3907,15 @@
       },
       "expected": {
         "id": 39,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, no-equivalent, string-presence): KQL string columns cannot distinguish source missing or null values from present empty strings for this step.\n// > where isnull(password)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -4177,11 +3935,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 131,
-              "end": 212
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4191,11 +3945,7 @@
             "lossy": true,
             "why": "KQL string columns cannot distinguish source missing or null values from present empty strings for this step.",
             "start": 17,
-            "end": 39,
-            "place": {
-              "start": 220,
-              "end": 414
-            }
+            "end": 39
           },
           {
             "language": "spl",
@@ -4205,11 +3955,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 42,
-            "end": 79,
-            "place": {
-              "start": 415,
-              "end": 618
-            }
+            "end": 79
           }
         ],
         "tier": 2
@@ -4259,18 +4005,15 @@
       },
       "expected": {
         "id": 40,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(password,\"^x.*[a-z]\"),\"Same\",\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 36
           }
         ],
         "reportable": true,
@@ -4290,11 +4033,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4304,11 +4043,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 35,
-            "end": 96,
-            "place": {
-              "start": 240,
-              "end": 467
-            }
+            "end": 96
           }
         ],
         "tier": 2
@@ -4345,18 +4080,15 @@
       },
       "expected": {
         "id": 41,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=case(NOT match(password,\"^x.*[a-z]\"),\"Same\",match(password,\"^x.*[a-z]\"),\"Same\",true(),\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 36
           }
         ],
         "reportable": true,
@@ -4376,11 +4108,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4390,11 +4118,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 35,
-            "end": 140,
-            "place": {
-              "start": 240,
-              "end": 511
-            }
+            "end": 140
           }
         ],
         "tier": 2
@@ -4431,18 +4155,15 @@
       },
       "expected": {
         "id": 42,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\") OR true()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 36
           }
         ],
         "reportable": true,
@@ -4462,11 +4183,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4476,11 +4193,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 35,
-            "end": 82,
-            "place": {
-              "start": 240,
-              "end": 453
-            }
+            "end": 82
           }
         ],
         "tier": 2
@@ -4517,18 +4230,15 @@
       },
       "expected": {
         "id": 43,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\") AND false()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 36
           }
         ],
         "reportable": true,
@@ -4548,11 +4258,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4562,11 +4268,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 35,
-            "end": 84,
-            "place": {
-              "start": 240,
-              "end": 455
-            }
+            "end": 84
           }
         ],
         "tier": 2
@@ -4603,18 +4305,15 @@
       },
       "expected": {
         "id": 44,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=7, result=if(NOT match(password,\"^x.*[a-z]\"),\"Same\",\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -4634,11 +4333,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4648,11 +4343,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 90,
-            "place": {
-              "start": 218,
-              "end": 457
-            }
+            "end": 90
           }
         ],
         "tier": 2
@@ -4685,18 +4376,15 @@
       },
       "expected": {
         "id": 45,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=7, result=case(NOT match(password,\"^x.*[a-z]\"),\"Same\",match(password,\"^x.*[a-z]\"),\"Same\",true(),\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -4716,11 +4404,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4730,11 +4414,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 134,
-            "place": {
-              "start": 218,
-              "end": 501
-            }
+            "end": 134
           }
         ],
         "tier": 2
@@ -4767,18 +4447,15 @@
       },
       "expected": {
         "id": 46,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=7, result=if(NOT match(password,\"^x.*[a-z]\") OR true(),\"Keep\",\"Drop\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -4798,11 +4475,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4812,11 +4485,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 100,
-            "place": {
-              "start": 218,
-              "end": 467
-            }
+            "end": 100
           }
         ],
         "tier": 2
@@ -4849,18 +4518,15 @@
       },
       "expected": {
         "id": 47,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=7, result=if(NOT match(password,\"^x.*[a-z]\") AND false(),\"Keep\",\"Drop\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -4880,11 +4546,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4894,11 +4556,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 102,
-            "place": {
-              "start": 218,
-              "end": 469
-            }
+            "end": 102
           }
         ],
         "tier": 2
@@ -4931,18 +4589,15 @@
       },
       "expected": {
         "id": 48,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(copied,\"^x.*[a-z]\"),\"Same\",\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 59
           }
         ],
         "reportable": true,
@@ -4962,11 +4617,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -4976,11 +4627,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 58,
-            "end": 117,
-            "place": {
-              "start": 267,
-              "end": 492
-            }
+            "end": 117
           }
         ],
         "tier": 2
@@ -5021,18 +4668,15 @@
       },
       "expected": {
         "id": 49,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=case(NOT match(copied,\"^x.*[a-z]\"),\"Same\",match(copied,\"^x.*[a-z]\"),\"Same\",true(),\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 59
           }
         ],
         "reportable": true,
@@ -5052,11 +4696,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5066,11 +4706,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 58,
-            "end": 159,
-            "place": {
-              "start": 267,
-              "end": 534
-            }
+            "end": 159
           }
         ],
         "tier": 2
@@ -5111,18 +4747,15 @@
       },
       "expected": {
         "id": 50,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(copied,\"^x.*[a-z]\") OR true()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 59
           }
         ],
         "reportable": true,
@@ -5142,11 +4775,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5156,11 +4785,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 58,
-            "end": 103,
-            "place": {
-              "start": 267,
-              "end": 478
-            }
+            "end": 103
           }
         ],
         "tier": 2
@@ -5201,18 +4826,15 @@
       },
       "expected": {
         "id": 51,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = 7\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(copied,\"^x.*[a-z]\") AND false()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 59
           }
         ],
         "reportable": true,
@@ -5232,11 +4854,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5246,11 +4864,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 58,
-            "end": 105,
-            "place": {
-              "start": 267,
-              "end": 480
-            }
+            "end": 105
           }
         ],
         "tier": 2
@@ -5291,18 +4905,15 @@
       },
       "expected": {
         "id": 52,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(password,\"^x.*[a-z]\"),\"Same\",\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 41
           }
         ],
         "reportable": true,
@@ -5322,11 +4933,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5336,11 +4943,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 40,
-            "end": 101,
-            "place": {
-              "start": 252,
-              "end": 479
-            }
+            "end": 101
           }
         ],
         "tier": 2
@@ -5377,18 +4980,15 @@
       },
       "expected": {
         "id": 53,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=case(NOT match(password,\"^x.*[a-z]\"),\"Same\",match(password,\"^x.*[a-z]\"),\"Same\",true(),\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 41
           }
         ],
         "reportable": true,
@@ -5408,11 +5008,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5422,11 +5018,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 40,
-            "end": 145,
-            "place": {
-              "start": 252,
-              "end": 523
-            }
+            "end": 145
           }
         ],
         "tier": 2
@@ -5463,18 +5055,15 @@
       },
       "expected": {
         "id": 54,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\") OR true()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 41
           }
         ],
         "reportable": true,
@@ -5494,11 +5083,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5508,11 +5093,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 40,
-            "end": 87,
-            "place": {
-              "start": 252,
-              "end": 465
-            }
+            "end": 87
           }
         ],
         "tier": 2
@@ -5549,18 +5130,15 @@
       },
       "expected": {
         "id": 55,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(password,\"^x.*[a-z]\") AND false()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 41
           }
         ],
         "reportable": true,
@@ -5580,11 +5158,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5594,11 +5168,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 40,
-            "end": 89,
-            "place": {
-              "start": 252,
-              "end": 467
-            }
+            "end": 89
           }
         ],
         "tier": 2
@@ -5635,18 +5205,15 @@
       },
       "expected": {
         "id": 56,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=null(), result=if(NOT match(password,\"^x.*[a-z]\"),\"Same\",\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -5666,11 +5233,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5680,11 +5243,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 95,
-            "place": {
-              "start": 218,
-              "end": 462
-            }
+            "end": 95
           }
         ],
         "tier": 2
@@ -5717,18 +5276,15 @@
       },
       "expected": {
         "id": 57,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=null(), result=case(NOT match(password,\"^x.*[a-z]\"),\"Same\",match(password,\"^x.*[a-z]\"),\"Same\",true(),\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -5748,11 +5304,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5762,11 +5314,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 139,
-            "place": {
-              "start": 218,
-              "end": 506
-            }
+            "end": 139
           }
         ],
         "tier": 2
@@ -5799,18 +5347,15 @@
       },
       "expected": {
         "id": 58,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=null(), result=if(NOT match(password,\"^x.*[a-z]\") OR true(),\"Keep\",\"Drop\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -5830,11 +5375,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5844,11 +5385,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 105,
-            "place": {
-              "start": 218,
-              "end": 472
-            }
+            "end": 105
           }
         ],
         "tier": 2
@@ -5881,18 +5418,15 @@
       },
       "expected": {
         "id": 59,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval password=null(), result=if(NOT match(password,\"^x.*[a-z]\") AND false(),\"Keep\",\"Drop\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -5912,11 +5446,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -5926,11 +5456,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 107,
-            "place": {
-              "start": 218,
-              "end": 474
-            }
+            "end": 107
           }
         ],
         "tier": 2
@@ -5963,18 +5489,15 @@
       },
       "expected": {
         "id": 60,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(copied,\"^x.*[a-z]\"),\"Same\",\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 64
           }
         ],
         "reportable": true,
@@ -5994,11 +5517,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -6008,11 +5527,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 63,
-            "end": 122,
-            "place": {
-              "start": 279,
-              "end": 504
-            }
+            "end": 122
           }
         ],
         "tier": 2
@@ -6053,18 +5568,15 @@
       },
       "expected": {
         "id": 61,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=case(NOT match(copied,\"^x.*[a-z]\"),\"Same\",match(copied,\"^x.*[a-z]\"),\"Same\",true(),\"Same\")",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 64
           }
         ],
         "reportable": true,
@@ -6084,11 +5596,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -6098,11 +5606,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 63,
-            "end": 164,
-            "place": {
-              "start": 279,
-              "end": 546
-            }
+            "end": 164
           }
         ],
         "tier": 2
@@ -6143,18 +5647,15 @@
       },
       "expected": {
         "id": 62,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(copied,\"^x.*[a-z]\") OR true()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 64
           }
         ],
         "reportable": true,
@@ -6174,11 +5675,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -6188,11 +5685,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 63,
-            "end": 108,
-            "place": {
-              "start": 279,
-              "end": 490
-            }
+            "end": 108
           }
         ],
         "tier": 2
@@ -6233,18 +5726,15 @@
       },
       "expected": {
         "id": 63,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = dynamic(null)\n| extend copied = password\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > where NOT match(copied,\"^x.*[a-z]\") AND false()",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 64
           }
         ],
         "reportable": true,
@@ -6264,11 +5754,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -6278,11 +5764,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 63,
-            "end": 110,
-            "place": {
-              "start": 279,
-              "end": 492
-            }
+            "end": 110
           }
         ],
         "tier": 2
@@ -6323,18 +5805,15 @@
       },
       "expected": {
         "id": 64,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (string-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, string-presence): A faithful translation preserving source null and empty-string behavior has not been proved for this step.\n// > eval result=if(NOT match(password,\"^x.*[a-z]\"),\"NoMatch\",\"MatchOrUnknown\"), result=\"Same\"",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -6354,11 +5833,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 129,
-              "end": 210
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -6368,11 +5843,7 @@
             "lossy": true,
             "why": "A faithful translation preserving source null and empty-string behavior has not been proved for this step.",
             "start": 17,
-            "end": 106,
-            "place": {
-              "start": 218,
-              "end": 473
-            }
+            "end": 106
           }
         ],
         "tier": 2

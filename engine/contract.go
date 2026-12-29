@@ -58,8 +58,9 @@ type Place struct {
 }
 
 // Response statuses: empty, success, warning (translated, with caveats),
-// partial (translated in part; Carried lists the rest), incomplete (the
-// source is still being typed), error.
+// incomplete (the source is still being typed), error (invalid input or no
+// complete translation). A partial fidelity is returned as an error without
+// target output; Carried lists the untranslated source parts.
 //
 // Fidelity grades a translation: exact, notes, partial or unread. Tier is 2
 // for the total translation, which answers Convert, and 1 where the proven

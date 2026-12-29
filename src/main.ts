@@ -91,18 +91,20 @@ function changed(): void {
 
 const plural = (count: number, one: string, many: string): string => count === 1 ? `1 ${one}` : `${count} ${many}`;
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const hasNoTarget = (result: Result): boolean => result.status === 'error' || result.status === 'partial' || result.fidelity === 'partial';
 
 // The status says what became of the query, the grade how far it can be trusted.
 function verdict(result: Result): { label: string; tone: string; grade: string } {
+  if (hasNoTarget(result)) {
+    const count = result.carried?.filter(part => part.lossy).length ?? 0;
+    const grade = result.fidelity === 'partial' ? (count ? plural(count, 'unsupported part', 'unsupported parts') : 'No target output') : result.fidelity === 'unread' ? 'Not read' : '';
+    return { label: 'Needs attention', tone: 'error', grade };
+  }
   switch (result.fidelity) {
     case 'exact': return { label: 'Translated', tone: 'success', grade: 'Exact' };
     case 'notes': {
       const count = result.notes?.length ?? 0;
       return { label: 'Translated', tone: 'success', grade: count ? plural(count, 'note', 'notes') : 'With notes' };
-    }
-    case 'partial': {
-      const count = result.carried?.filter(part => part.lossy).length ?? 0;
-      return { label: result.output ? 'Partly translated' : 'Not translated', tone: result.output ? 'partial' : 'untranslated', grade: plural(count, 'part kept as text', 'parts kept as text') };
     }
     case 'unread': return { label: 'Not translated', tone: 'untranslated', grade: 'Not read' };
   }
@@ -118,7 +120,7 @@ function selectControl(label: string, editor: { select(range: EditorRange): void
   return button;
 }
 
-function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => EditorRange, target: (range: ByteRange) => EditorRange): void {
+function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => EditorRange, target: (range: ByteRange) => EditorRange, sourceOnly: boolean): void {
   const items = (list: CarriedPart[], start: number): HTMLLIElement[] => {
     const shown = list.slice(0, CARRIED_ITEM_LIMIT).map((part, index) => {
       const item = document.createElement('li');
@@ -131,7 +133,7 @@ function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => Edito
       const partName = part.what ?? part.text;
       const number = start + index + 1;
       actions.append(selectControl('Show in source', query, source(part), `Show in source for part ${number}: ${partName}`));
-      if (part.place) actions.append(selectControl('Show in output', output, target(part.place), `Show in output for part ${number}: ${partName}`));
+      if (!sourceOnly && part.place) actions.append(selectControl('Show in output', output, target(part.place), `Show in output for part ${number}: ${partName}`));
       item.append(summary, text, actions);
       return item;
     });
@@ -147,16 +149,19 @@ function renderCarried(parts: CarriedPart[], source: (range: ByteRange) => Edito
   const other = listed.filter(part => !part.lossy);
   carried.hidden = !listed.length;
   carriedLossy.hidden = !lossy.length;
+  carried.setAttribute('aria-label', sourceOnly ? 'Unsupported source parts' : 'Parts kept as text');
+  carriedLossy.querySelector('h2')!.textContent = sourceOnly ? 'Unsupported by target; source retained' : 'Not translated, kept as text';
   carriedLossy.querySelector('ul')!.replaceChildren(...items(lossy, 0));
   carriedOther.hidden = !other.length;
   carriedOther.open = false;
-  carriedOther.querySelector('summary')!.textContent = `Other parts kept as text (${other.length})`;
+  carriedOther.querySelector('summary')!.textContent = `${sourceOnly ? 'Other source parts retained' : 'Other parts kept as text'} (${other.length})`;
   carriedOther.querySelector('ul')!.replaceChildren(...items(other, lossy.length));
 }
 
 function render(): void {
   const result = state.result;
   const editing = !!state.query.trim() && !result;
+  const hasUnsupportedSourceParts = !!result?.carried?.some(part => part.lossy);
   const text = canCopy(state) ? result!.output : '';
   const source = editorRanges(result ? state.query : '');
   const target = editorRanges(text);
@@ -178,7 +183,7 @@ function render(): void {
   grade.dataset.grade = result?.fidelity ?? '';
   outputHelp.textContent = editing ? 'Updating your translation'
     : result?.fidelity === 'unread' ? 'This query could not be read'
-    : result?.status === 'partial' ? (canCopy(state) ? 'Check field names and data sources before use. Some parts are kept as text; see below' : 'Some parts are kept as text; see below')
+    : result && hasNoTarget(result) ? `No target query was generated.${hasUnsupportedSourceParts ? ' See the unsupported source parts below.' : ''}`
     : canCopy(state) ? 'Check field names and data sources before use'
     : result?.status === 'incomplete' ? 'Finish your query to continue'
     : result ? 'Review the message below' : 'Waiting for a query';
@@ -202,10 +207,13 @@ function render(): void {
     note.textContent = editing ? 'Translation happens locally. Nothing is being uploaded.' : 'Translation ready.';
     diagnostics.append(note);
   }
-  renderCarried(result?.carried ?? [], source, target);
-  beside.hidden = !result?.beside;
-  besideText.textContent = result?.beside ?? '';
-  element('beside-title').textContent = result?.beside ? `${LABELS[state.target]} cannot hold these parts` : '';
+  const sourceOnly = result ? hasNoTarget(result) : false;
+  renderCarried(result?.carried ?? [], source, target, sourceOnly);
+  const besideTextValue = sourceOnly ? '' : result?.beside ?? '';
+  beside.hidden = !besideTextValue;
+  besideText.textContent = besideTextValue;
+  copyBeside.disabled = !besideTextValue;
+  element('beside-title').textContent = besideTextValue ? `${LABELS[state.target]} cannot hold these parts` : '';
   copyBeside.textContent = 'Copy parts';
   report.hidden = !canReport(state);
   element('report-controls').hidden = !canReport(state);
@@ -226,7 +234,7 @@ copy.addEventListener('click', async () => {
 });
 
 copyBeside.addEventListener('click', async () => {
-  const text = state.result?.beside;
+  const text = state.result && hasNoTarget(state.result) ? '' : state.result?.beside;
   if (!text) return;
   const revision = state.revision;
   try {

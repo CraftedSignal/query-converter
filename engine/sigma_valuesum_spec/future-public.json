@@ -26786,18 +26786,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -26817,11 +26814,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -26829,11 +26822,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -26841,11 +26830,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -26855,11 +26840,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 293,
-            "place": {
-              "start": 380,
-              "end": 675
-            }
+            "end": 293
           }
         ],
         "tier": 2
@@ -26949,18 +26930,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     gt: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -26980,11 +26958,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -26992,11 +26966,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27004,11 +26974,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27018,11 +26984,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 293,
-            "place": {
-              "start": 386,
-              "end": 654
-            }
+            "end": 293
           }
         ],
         "tier": 2
@@ -27112,18 +27074,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: \"\"\n// >     gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -27143,11 +27102,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -27155,11 +27110,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27167,11 +27118,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27181,11 +27128,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 307,
-            "place": {
-              "start": 380,
-              "end": 694
-            }
+            "end": 307
           }
         ],
         "tier": 2
@@ -27275,18 +27218,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: \"\"\n>     gt: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -27306,11 +27246,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -27318,11 +27254,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27330,11 +27262,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27344,11 +27272,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 307,
-            "place": {
-              "start": 386,
-              "end": 670
-            }
+            "end": 307
           }
         ],
         "tier": 2
@@ -27438,18 +27362,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: 7\n// >     gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -27469,11 +27390,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -27481,11 +27398,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27493,11 +27406,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27507,11 +27416,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 306,
-            "place": {
-              "start": 380,
-              "end": 693
-            }
+            "end": 306
           }
         ],
         "tier": 2
@@ -27601,18 +27506,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: 7\n>     gt: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -27632,11 +27534,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -27644,11 +27542,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27656,11 +27550,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27670,11 +27560,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 306,
-            "place": {
-              "start": 386,
-              "end": 669
-            }
+            "end": 306
           }
         ],
         "tier": 2
@@ -27764,18 +27650,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: [bytes_sent]\n// >     gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -27795,11 +27678,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -27807,11 +27686,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27819,11 +27694,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27833,11 +27704,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 317,
-            "place": {
-              "start": 380,
-              "end": 704
-            }
+            "end": 317
           }
         ],
         "tier": 2
@@ -27927,18 +27794,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: [bytes_sent]\n>     gt: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -27958,11 +27822,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -27970,11 +27830,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -27982,11 +27838,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -27996,11 +27848,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 317,
-            "place": {
-              "start": 386,
-              "end": 680
-            }
+            "end": 317
           }
         ],
         "tier": 2
@@ -28090,18 +27938,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: \"10.5\"",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -28121,11 +27966,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -28133,11 +27974,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -28145,11 +27982,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -28159,11 +27992,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 319,
-            "place": {
-              "start": 380,
-              "end": 706
-            }
+            "end": 319
           }
         ],
         "tier": 2
@@ -28253,18 +28082,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: \"10.5\"```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -28284,11 +28110,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -28296,11 +28118,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -28308,11 +28126,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -28322,11 +28136,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 319,
-            "place": {
-              "start": 386,
-              "end": 682
-            }
+            "end": 319
           }
         ],
         "tier": 2
@@ -28416,18 +28226,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: !metric 10.5",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -28447,11 +28254,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -28459,11 +28262,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -28471,11 +28270,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -28485,11 +28280,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 325,
-            "place": {
-              "start": 380,
-              "end": 712
-            }
+            "end": 325
           }
         ],
         "tier": 2
@@ -28579,18 +28370,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: !metric 10.5```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -28610,11 +28398,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -28622,11 +28406,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -28634,11 +28414,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -28648,11 +28424,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 325,
-            "place": {
-              "start": 386,
-              "end": 688
-            }
+            "end": 325
           }
         ],
         "tier": 2
@@ -28742,18 +28514,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: .nan",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -28773,11 +28542,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -28785,11 +28550,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -28797,11 +28558,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -28811,11 +28568,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 317,
-            "place": {
-              "start": 380,
-              "end": 704
-            }
+            "end": 317
           }
         ],
         "tier": 2
@@ -28905,18 +28658,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: .nan```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -28936,11 +28686,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -28948,11 +28694,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -28960,11 +28702,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -28974,11 +28712,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 317,
-            "place": {
-              "start": 386,
-              "end": 680
-            }
+            "end": 317
           }
         ],
         "tier": 2
@@ -29068,18 +28802,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: .inf",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -29099,11 +28830,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -29111,11 +28838,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -29123,11 +28846,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -29137,11 +28856,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 317,
-            "place": {
-              "start": 380,
-              "end": 704
-            }
+            "end": 317
           }
         ],
         "tier": 2
@@ -29231,18 +28946,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: .inf```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -29262,11 +28974,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -29274,11 +28982,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -29286,11 +28990,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -29300,11 +29000,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 317,
-            "place": {
-              "start": 386,
-              "end": 680
-            }
+            "end": 317
           }
         ],
         "tier": 2
@@ -29394,18 +29090,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 10\n// >     gt: 20",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -29425,11 +29118,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -29437,11 +29126,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -29449,11 +29134,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -29463,11 +29144,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 326,
-            "place": {
-              "start": 380,
-              "end": 718
-            }
+            "end": 326
           }
         ],
         "tier": 2
@@ -29557,18 +29234,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 10\n>     gt: 20```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -29588,11 +29262,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -29600,11 +29270,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -29612,11 +29278,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -29626,11 +29288,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 326,
-            "place": {
-              "start": 386,
-              "end": 691
-            }
+            "end": 326
           }
         ],
         "tier": 2
@@ -29720,18 +29378,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     between: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -29751,11 +29406,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -29763,11 +29414,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -29775,11 +29422,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -29789,11 +29432,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 320,
-            "place": {
-              "start": 380,
-              "end": 707
-            }
+            "end": 320
           }
         ],
         "tier": 2
@@ -29883,18 +29522,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     between: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -29914,11 +29550,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -29926,11 +29558,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -29938,11 +29566,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -29952,11 +29576,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 320,
-            "place": {
-              "start": 386,
-              "end": 683
-            }
+            "end": 320
           }
         ],
         "tier": 2
@@ -30046,18 +29666,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 10\n// >     lte: 20\n// >     neq: 15",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -30077,11 +29694,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -30089,11 +29702,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -30101,11 +29710,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -30115,11 +29720,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 339,
-            "place": {
-              "start": 380,
-              "end": 736
-            }
+            "end": 339
           }
         ],
         "tier": 2
@@ -30209,18 +29810,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 10\n>     lte: 20\n>     neq: 15```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -30240,11 +29838,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -30252,11 +29846,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -30264,11 +29854,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -30278,11 +29864,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 339,
-            "place": {
-              "start": 386,
-              "end": 706
-            }
+            "end": 339
           }
         ],
         "tier": 2
@@ -31155,18 +30737,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: event_count\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     gt: 10.5",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -31186,11 +30765,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -31198,11 +30773,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -31210,11 +30781,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -31224,11 +30791,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 297,
-            "place": {
-              "start": 380,
-              "end": 679
-            }
+            "end": 297
           }
         ],
         "tier": 2
@@ -31318,18 +30881,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: event_count\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     gt: 10.5```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -31349,11 +30909,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -31361,11 +30917,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -31373,11 +30925,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -31387,11 +30935,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 297,
-            "place": {
-              "start": 386,
-              "end": 658
-            }
+            "end": 297
           }
         ],
         "tier": 2
@@ -31481,18 +31025,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: event_count\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     neq: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -31512,11 +31053,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -31524,11 +31061,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -31536,11 +31069,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -31550,11 +31079,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 296,
-            "place": {
-              "start": 380,
-              "end": 678
-            }
+            "end": 296
           }
         ],
         "tier": 2
@@ -31644,18 +31169,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: event_count\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     neq: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -31675,11 +31197,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -31687,11 +31205,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -31699,11 +31213,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -31713,11 +31223,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 296,
-            "place": {
-              "start": 386,
-              "end": 657
-            }
+            "end": 296
           }
         ],
         "tier": 2
@@ -31807,18 +31313,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_count\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 10.5",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -31838,11 +31341,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -31850,11 +31349,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -31862,11 +31357,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -31876,11 +31367,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 319,
-            "place": {
-              "start": 380,
-              "end": 706
-            }
+            "end": 319
           }
         ],
         "tier": 2
@@ -31970,18 +31457,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_count\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 10.5```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -32001,11 +31485,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32013,11 +31493,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -32025,11 +31501,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -32039,11 +31511,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 319,
-            "place": {
-              "start": 386,
-              "end": 682
-            }
+            "end": 319
           }
         ],
         "tier": 2
@@ -32133,18 +31601,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_count\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     neq: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -32164,11 +31629,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32176,11 +31637,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -32188,11 +31645,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -32202,11 +31655,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 318,
-            "place": {
-              "start": 380,
-              "end": 705
-            }
+            "end": 318
           }
         ],
         "tier": 2
@@ -32296,18 +31745,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_count\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     neq: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -32327,11 +31773,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32339,11 +31781,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -32351,11 +31789,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -32365,11 +31799,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 318,
-            "place": {
-              "start": 386,
-              "end": 681
-            }
+            "end": 318
           }
         ],
         "tier": 2
@@ -32459,18 +31889,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by: []\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -32490,11 +31917,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32502,11 +31925,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -32514,11 +31933,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -32528,11 +31943,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 303,
-            "place": {
-              "start": 380,
-              "end": 685
-            }
+            "end": 303
           }
         ],
         "tier": 2
@@ -32622,18 +32033,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by: []\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -32653,11 +32061,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32665,11 +32069,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -32677,11 +32077,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -32691,11 +32087,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 303,
-            "place": {
-              "start": 386,
-              "end": 664
-            }
+            "end": 303
           }
         ],
         "tier": 2
@@ -32785,18 +32177,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by: [7]\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -32816,11 +32205,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32828,11 +32213,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -32840,11 +32221,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -32854,11 +32231,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 304,
-            "place": {
-              "start": 380,
-              "end": 686
-            }
+            "end": 304
           }
         ],
         "tier": 2
@@ -32948,18 +32321,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by: [7]\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 10```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -32979,11 +32349,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -32991,11 +32357,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -33003,11 +32365,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -33017,11 +32375,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 304,
-            "place": {
-              "start": 386,
-              "end": 665
-            }
+            "end": 304
           }
         ],
         "tier": 2
@@ -33371,18 +32725,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 1e-1000000000",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -33402,11 +32753,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -33414,11 +32761,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -33426,11 +32769,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -33440,11 +32779,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 326,
-            "place": {
-              "start": 380,
-              "end": 713
-            }
+            "end": 326
           }
         ],
         "tier": 2
@@ -33534,18 +32869,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 1e-1000000000```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -33565,11 +32897,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -33577,11 +32905,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -33589,11 +32913,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -33603,11 +32923,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 326,
-            "place": {
-              "start": 386,
-              "end": 689
-            }
+            "end": 326
           }
         ],
         "tier": 2
@@ -33697,18 +33013,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 1e-1023",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -33728,11 +33041,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -33740,11 +33049,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -33752,11 +33057,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -33766,11 +33067,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 320,
-            "place": {
-              "start": 380,
-              "end": 707
-            }
+            "end": 320
           }
         ],
         "tier": 2
@@ -33860,18 +33157,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 1e-1023```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -33891,11 +33185,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -33903,11 +33193,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -33915,11 +33201,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -33929,11 +33211,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 320,
-            "place": {
-              "start": 386,
-              "end": 683
-            }
+            "end": 320
           }
         ],
         "tier": 2
@@ -34023,18 +33301,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: -1e-1022",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -34054,11 +33329,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -34066,11 +33337,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -34078,11 +33345,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -34092,11 +33355,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 321,
-            "place": {
-              "start": 380,
-              "end": 708
-            }
+            "end": 321
           }
         ],
         "tier": 2
@@ -34186,18 +33445,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: -1e-1022```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -34217,11 +33473,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -34229,11 +33481,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -34241,11 +33489,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -34255,11 +33499,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 321,
-            "place": {
-              "start": 386,
-              "end": 684
-            }
+            "end": 321
           }
         ],
         "tier": 2
@@ -34349,18 +33589,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Sent bytes above ten\n// > description: ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\n// > correlation:\n// >   type: value_sum\n// >   rules:\n// >     - website_access\n// >   group-by:\n// >     - SourceIP\n// >   timespan: 1h\n// >   condition:\n// >     field: bytes_sent\n// >     gt: 1e-2047",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -34380,11 +33617,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 125,
-              "end": 183
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -34392,11 +33625,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 184,
-              "end": 240
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -34404,11 +33633,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 241,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -34418,11 +33643,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 2047,
-            "place": {
-              "start": 380,
-              "end": 2439
-            }
+            "end": 2047
           }
         ],
         "tier": 2
@@ -34512,18 +33733,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "```PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.```\n```RULE METADATA (sigma, title)\n> title: Website access```\n```RULE METADATA (sigma, name)\n> name: website_access```\n```DATA SOURCE (sigma): replace the placeholder with your data source.\n> logsource:\n>   category: proxy```\nsearch index=YOUR_INDEX status=200\n```NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n> title: Sent bytes above ten\n> description: ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\n> correlation:\n>   type: value_sum\n>   rules:\n>     - website_access\n>   group-by:\n>     - SourceIP\n>   timespan: 1h\n>   condition:\n>     field: bytes_sent\n>     gt: 1e-2047```",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 10,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -34543,11 +33761,7 @@
             "reason": "metadata",
             "what": "title",
             "start": 0,
-            "end": 21,
-            "place": {
-              "start": 128,
-              "end": 186
-            }
+            "end": 21
           },
           {
             "language": "sigma",
@@ -34555,11 +33769,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 22,
-            "end": 42,
-            "place": {
-              "start": 187,
-              "end": 243
-            }
+            "end": 42
           },
           {
             "language": "sigma",
@@ -34567,11 +33777,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 43,
-            "end": 71,
-            "place": {
-              "start": 244,
-              "end": 350
-            }
+            "end": 71
           },
           {
             "language": "sigma",
@@ -34581,11 +33787,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 139,
-            "end": 2047,
-            "place": {
-              "start": 386,
-              "end": 2412
-            }
+            "end": 2047
           }
         ],
         "tier": 2

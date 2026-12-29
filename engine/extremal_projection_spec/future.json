@@ -984,18 +984,15 @@
     "Query": "T | where P == true | summarize arg_max(Y-X, Label) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, Label) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -1015,11 +1012,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -1029,11 +1022,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 56,
-          "place": {
-            "start": 246,
-            "end": 373
-          }
+          "end": 56
         }
       ],
       "tier": 2
@@ -1087,18 +1076,15 @@
     "Query": "T | where P == true | summarize arg_min(Y-X, Label) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, Label) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -1118,11 +1104,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -1132,11 +1114,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 56,
-          "place": {
-            "start": 246,
-            "end": 373
-          }
+          "end": 56
         }
       ],
       "tier": 2
@@ -1260,18 +1238,15 @@
     "Query": "T | summarize (Label, Label) = arg_max(X, Y) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Label, Label) = arg_max(X, Y) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -1291,11 +1266,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -1305,11 +1276,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 49,
-          "place": {
-            "start": 227,
-            "end": 365
-          }
+          "end": 49
         }
       ],
       "tier": 2
@@ -1360,11 +1327,11 @@
   },
   {
     "ID": "2f5b80890c3b",
-    "Query": "// Get the Sign-in logs we want to query\nlet base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n);\n// Get all the WHfB signins by looking at the authentication method and incomming token\nlet whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n);\n// Save the time frame for each WHfB PRT token\n// We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used\nlet prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n);\n// Save all the Session IDs for the logins that came from a WHfB authentication method\nlet whfb_sessions = toscalar(\n    whfb\n    | summarize make_set(SessionId)\n);\nbase\n| mv-expand todynamic(AuthenticationDetails)\n| extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n// Get all signins related to a WHfB Session\n| where SessionId in (whfb_sessions)\n// Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device\n| join kind=inner prt_timeframes on DeviceID\n| extend CurrentSessionID = SessionId, OtherSessionID = SessionId1, OtherSessionTimeMin = TimeMin, OtherSessionTimeMax = TimeMax, DeviceName = tostring(DeviceDetail.displayName)\n// Get logins where the current SessionID is not the same as another one\n| where CurrentSessionID != OtherSessionID\n// Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)\n| summarize arg_min(AuthenticationDateTime, *) by DeviceID, CurrentSessionID\n| where AuthenticationDateTime between (OtherSessionTimeMin .. OtherSessionTimeMax)\n// Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)\n| where AppDisplayName != \"Windows Sign In\"\n| project AuthenticationDateTime, UserPrincipalName, DeviceID, DeviceName, CurrentSessionID, OtherSessionID, OtherSessionTimeMin, OtherSessionTimeMax, AppDisplayName, ResourceDisplayName",
+    "Query": "// Get the Sign-in logs we want to query\nlet base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n);\n// Get all the WHfB signins by looking at the authentication method and incomming token\nlet whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n);\n// Save the time frame for each WHfB PRT token\n// We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used\nlet prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n);\n// Save all the Session IDs for the logins that came from a WHfB authentication method\nlet whfb_sessions = toscalar(\n    whfb\n    | summarize make_set(SessionId)\n);\nbase\n| mv-expand todynamic(AuthenticationDetails)\n| extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n// Get all signins related to a WHfB Session\n| where SessionId in (whfb_sessions)\n// Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device\n| join kind=inner prt_timeframes on DeviceID\n| extend CurrentSessionID = SessionId, OtherSessionID = SessionId1, OtherSessionTimeMin = TimeMin, OtherSessionTimeMax = TimeMax, DeviceName = tostring(DeviceDetail.displayName)\n// Get logins where the current SessionID is not the same as another one\n| where CurrentSessionID != OtherSessionID\n// Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)\n| summarize arg_min(AuthenticationDateTime, *) by DeviceID, CurrentSessionID\n| where AuthenticationDateTime between (OtherSessionTimeMin .. OtherSessionTimeMax)\n// Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)\n| where AppDisplayName != \"Windows Sign In\"\n| project AuthenticationDateTime, UserPrincipalName, DeviceID, DeviceName, CurrentSessionID, OtherSessionID, OtherSessionTimeMin, OtherSessionTimeMax, AppDisplayName, ResourceDisplayName",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n\u003e join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime \u003e= OtherSessionTimeMin AND AuthenticationDateTime \u003c= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
           "severity": "warning",
@@ -1451,14 +1418,11 @@
           "column": 153
         },
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 36,
+          "column": 3
         }
       ],
       "reportable": false,
@@ -1555,7 +1519,7 @@
         },
         {
           "language": "kql",
-          "text": "let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)",
+          "text": "let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)",
           "reason": "comment",
           "what": "let",
           "start": 41,
@@ -1567,11 +1531,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 69,
-          "end": 79,
-          "place": {
-            "start": 251,
-            "end": 335
-          }
+          "end": 79
         },
         {
           "language": "kql",
@@ -1579,11 +1539,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 69,
-          "end": 79,
-          "place": {
-            "start": 2173,
-            "end": 2257
-          }
+          "end": 79
         },
         {
           "language": "kql",
@@ -1672,11 +1628,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 1699,
-          "end": 1741,
-          "place": {
-            "start": 3130,
-            "end": 3265
-          }
+          "end": 1741
         },
         {
           "language": "kql",
@@ -1704,7 +1656,7 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n\u003e join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime \u003e= OtherSessionTimeMin AND AuthenticationDateTime \u003c= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Get the Sign-in logs we want to query```\n```let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\n```let whfb = (\n    base\n    // Get WHfB signins\n    | mv-expand todynamic(AuthenticationDetails)\n    | where AuthenticationDetails.authenticationMethod == \"Windows Hello for Business\"\n    | where IncomingTokenType == \"primaryRefreshToken\"\n    | extend DeviceID = tostring(DeviceDetail.deviceId), AuthenticationDateTime = todatetime(AuthenticationDetails.authenticationStepDateTime)\n    // Remove empty Session and Device IDs\n    | where SessionId != \"\" and DeviceID != \"\"\n)```\n```let prt_timeframes = (\n    whfb\n    // Summarize the first and last PRT usage per device, by using the Session ID\n    | summarize TimeMin = arg_min(AuthenticationDateTime,*), TimeMax=arg_max(AuthenticationDateTime,*) by DeviceID, SessionId\n    | project DeviceID, SessionId, TimeMin, TimeMax\n)```\nsearch index=YOUR_INDEX earliest=-1d\n``` Get all the WHfB signins by looking at the authentication method and incomming token```\n``` Get WHfB signins```\n``` Remove empty Session and Device IDs```\n``` Save the time frame for each WHfB PRT token```\n``` We use the SessionID to identify a specific PRT token since the SessionID changes when a new refresh token is being used```\n``` Summarize the first and last PRT usage per device, by using the Session ID```\n``` Save all the Session IDs for the logins that came from a WHfB authentication method```\n| eval AuthenticationDetails=AuthenticationDetails\n| mvexpand AuthenticationDetails\n| eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\")))\n``` Get all signins related to a WHfB Session```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\n| search [search index=YOUR_INDEX earliest=-1d | eval AuthenticationDetails=AuthenticationDetails | mvexpand AuthenticationDetails | where json_extract(AuthenticationDetails, \"authenticationMethod\") = \"Windows Hello for Business\" | where IncomingTokenType = \"primaryRefreshToken\" | eval DeviceID=tostring(json_extract(DeviceDetail, \"deviceId\")), AuthenticationDateTime=coalesce(strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(AuthenticationDetails, \"authenticationStepDateTime\"))) | where SessionId != \"\" AND DeviceID != \"\" | where isnotnull(SessionId) | table SessionId]\n``` Join the access token requests comming from a WHfB session with all the PRT tokens used in the past for each device```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> join kind=inner prt_timeframes on DeviceID```\n| eval CurrentSessionID=SessionId, OtherSessionID=SessionId1, OtherSessionTimeMin=TimeMin, OtherSessionTimeMax=TimeMax, DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n``` Get logins where the current SessionID is not the same as another one```\n| where (isnull(CurrentSessionID) OR isnull(OtherSessionID) OR CurrentSessionID != OtherSessionID) AND (isnotnull(CurrentSessionID) OR isnotnull(OtherSessionID))\n``` Check if the new Session ID is seen while other Session IDs are still active (only check first login of the current Session ID)```\n| fillnull value=\"\" DeviceID CurrentSessionID\n| sort 0 AuthenticationDateTime\n| dedup DeviceID CurrentSessionID\n| where AuthenticationDateTime >= OtherSessionTimeMin AND AuthenticationDateTime <= OtherSessionTimeMax\n``` Exclude Windows Sign In as application login since attackers will use the PRT to request access tokens for other applications (they do not need to signin into Windows anymore)```\n| where isnull(AppDisplayName) OR AppDisplayName != \"Windows Sign In\"\n| table AuthenticationDateTime UserPrincipalName DeviceID DeviceName CurrentSessionID OtherSessionID OtherSessionTimeMin OtherSessionTimeMax AppDisplayName ResourceDisplayName",
       "Fidelity": "partial",
       "Notes": [
         {
@@ -1817,7 +1769,7 @@
         },
         {
           "Lang": "kql",
-          "Text": "let base = materialize(\n    SigninLogs\n    | where Timestamp \u003e ago(1d)\n)",
+          "Text": "let base = materialize(\n    SigninLogs\n    | where Timestamp > ago(1d)\n)",
           "Reason": "comment",
           "What": "let",
           "Span": {
@@ -2086,8 +2038,8 @@
     "Query": "// Name: Publicly Internet-Facing Devices\n// Author: Rica Grande\n// Date: 2025-07-31\n// Severity: Informational\n// Description: Identifies devices that have been observed as being directly exposed to the public internet. This is based on Microsoft Defender for Endpoint's device discovery capabilities. Such devices may be at higher risk of attack and should be reviewed to ensure the exposure is intentional and properly secured.\n// False Positives: Medium. The accuracy depends on the discovery data. Complex NAT/network configurations might lead to misidentifications. This is more of an inventory/assessment query than a threat alert.\n// Tags: Discovery, Asset Inventory\n\nlet lookback = 1d; // Define the lookback period. Can be adjusted as needed.\nDeviceInfo\n| where TimeGenerated > ago(lookback)\n// Parse the AdditionalFields column to access nested properties.\n| extend ParsedFields = todynamic(AdditionalFields)\n// Filter for devices seen as internet-facing within the lookback period.\n| where isnotempty(ParsedFields.InternetFacingLastSeen) and todatetime(ParsedFields.InternetFacingLastSeen) > ago(lookback)\n// For each unique internet-facing endpoint, find the most recent observation.\n| summarize arg_max(todatetime(ParsedFields.InternetFacingLastSeen), *) by\n    DeviceName,\n    tostring(ParsedFields.InternetFacingLocalIp),\n    tostring(ParsedFields.InternetFacingLocalPort),\n    tostring(ParsedFields.InternetFacingPublicScannedIp),\n    tostring(ParsedFields.InternetFacingPublicScannedPort),\n    tostring(ParsedFields.InternetFacingTransportProtocol)\n// Project the relevant fields for a clean output.\n| project\n    LastSeen = todatetime(ParsedFields_InternetFacingLastSeen),\n    DeviceName,\n    LocalIp = ParsedFields_InternetFacingLocalIp,\n    LocalPort = ParsedFields_InternetFacingLocalPort,\n    PublicIp = ParsedFields_InternetFacingPublicScannedIp,\n    PublicPort = ParsedFields_InternetFacingPublicScannedPort,\n    Protocol = ParsedFields_InternetFacingTransportProtocol,\n    Reason = tostring(ParsedFields.InternetFacingReason)\n",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Name: Publicly Internet-Facing Devices```\n``` Author: Rica Grande```\n``` Date: 2025-07-31```\n``` Severity: Informational```\n``` Description: Identifies devices that have been observed as being directly exposed to the public internet. This is based on Microsoft Defender for Endpoint's device discovery capabilities. Such devices may be at higher risk of attack and should be reviewed to ensure the exposure is intentional and properly secured.```\n``` False Positives: Medium. The accuracy depends on the discovery data. Complex NAT/network configurations might lead to misidentifications. This is more of an inventory/assessment query than a threat alert.```\n``` Tags: Discovery, Asset Inventory```\n``` Define the lookback period. Can be adjusted as needed.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceInfo```\nsearch index=YOUR_INDEX earliest=-1d\n``` Parse the AdditionalFields column to access nested properties.```\n| eval ParsedFields=AdditionalFields\n``` Filter for devices seen as internet-facing within the lookback period.```\n| where json_extract(ParsedFields, \"InternetFacingLastSeen\") != \"\" AND coalesce(strptime(json_extract(ParsedFields, \"InternetFacingLastSeen\"), \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(json_extract(ParsedFields, \"InternetFacingLastSeen\"), \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(json_extract(ParsedFields, \"InternetFacingLastSeen\"))) > relative_time(now(), \"-1d\")\n``` For each unique internet-facing endpoint, find the most recent observation.```\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(todatetime(ParsedFields.InternetFacingLastSeen), *) by\n>     DeviceName,\n>     tostring(ParsedFields.InternetFacingLocalIp),\n>     tostring(ParsedFields.InternetFacingLocalPort),\n>     tostring(ParsedFields.InternetFacingPublicScannedIp),\n>     tostring(ParsedFields.InternetFacingPublicScannedPort),\n>     tostring(ParsedFields.InternetFacingTransportProtocol)```\n``` Project the relevant fields for a clean output.```\n| eval LastSeen=coalesce(strptime(ParsedFields_InternetFacingLastSeen, \"%Y-%m-%dT%H:%M:%S.%N%Z\"), strptime(ParsedFields_InternetFacingLastSeen, \"%Y-%m-%dT%H:%M:%S%Z\"), tonumber(ParsedFields_InternetFacingLastSeen)), LocalIp=ParsedFields_InternetFacingLocalIp, LocalPort=ParsedFields_InternetFacingLocalPort, PublicIp=ParsedFields_InternetFacingPublicScannedIp, PublicPort=ParsedFields_InternetFacingPublicScannedPort, Protocol=ParsedFields_InternetFacingTransportProtocol, Reason=tostring(json_extract(ParsedFields, \"InternetFacingReason\"))\n| table LastSeen DeviceName LocalIp LocalPort PublicIp PublicPort Protocol Reason",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
           "severity": "warning",
@@ -2132,14 +2084,11 @@
           "column": 23
         },
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 17,
+          "column": 3
         }
       ],
       "reportable": true,
@@ -2253,11 +2202,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 753,
-          "end": 763,
-          "place": {
-            "start": 892,
-            "end": 976
-          }
+          "end": 763
         },
         {
           "language": "kql",
@@ -2288,11 +2233,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 1199,
-          "end": 1566,
-          "place": {
-            "start": 1633,
-            "end": 2105
-          }
+          "end": 1566
         },
         {
           "language": "kql",
@@ -2766,18 +2707,15 @@
     "Query": "T | summarize (Selected) = arg_max(X, Y-X) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected) = arg_max(X, Y-X) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -2797,11 +2735,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -2811,11 +2745,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 47,
-          "place": {
-            "start": 227,
-            "end": 363
-          }
+          "end": 47
         }
       ],
       "tier": 2
@@ -2869,18 +2799,15 @@
     "Query": "T | summarize (G, Difference) = arg_max(X, Y-X) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (G, Difference) = arg_max(X, Y-X) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -2900,11 +2827,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -2914,11 +2837,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 52,
-          "place": {
-            "start": 227,
-            "end": 368
-          }
+          "end": 52
         }
       ],
       "tier": 2
@@ -2972,18 +2891,15 @@
     "Query": "T | summarize (Selected, Difference) = arg_max(X, Y-X) by Y=X+1",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected, Difference) = arg_max(X, Y-X) by Y=X+1```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -3003,11 +2919,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -3017,11 +2929,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 63,
-          "place": {
-            "start": 227,
-            "end": 379
-          }
+          "end": 63
         }
       ],
       "tier": 2
@@ -3215,18 +3123,15 @@
     "Query": "T | summarize (Selected, Difference) = arg_max(X, *) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected, Difference) = arg_max(X, *) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -3246,11 +3151,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -3260,11 +3161,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 57,
-          "place": {
-            "start": 227,
-            "end": 373
-          }
+          "end": 57
         }
       ],
       "tier": 2
@@ -3318,18 +3215,15 @@
     "Query": "T | summarize (Selected, Difference) = arg_max(X, mystery(Y)) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected, Difference) = arg_max(X, mystery(Y)) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -3349,11 +3243,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -3363,11 +3253,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 66,
-          "place": {
-            "start": 227,
-            "end": 382
-          }
+          "end": 66
         }
       ],
       "tier": 2
@@ -3515,18 +3401,15 @@
     "Query": "T | summarize (A,B)=arg_max(X,Y) by G=G+1, H=G+1",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (A,B)=arg_max(X,Y) by G=G+1, H=G+1```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -3546,11 +3429,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -3560,11 +3439,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 48,
-          "place": {
-            "start": 227,
-            "end": 364
-          }
+          "end": 48
         }
       ],
       "tier": 2
@@ -3618,18 +3493,15 @@
     "Query": "T | summarize (A,B)=arg_min(X,Y) by G=G+1, H=G+1",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize (A,B)=arg_min(X,Y) by G=G+1, H=G+1```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 5
         }
       ],
       "reportable": true,
@@ -3649,11 +3521,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -3663,11 +3531,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 4,
-          "end": 48,
-          "place": {
-            "start": 227,
-            "end": 364
-          }
+          "end": 48
         }
       ],
       "tier": 2
@@ -4234,11 +4098,11 @@
   },
   {
     "ID": "9cef553f225c",
-    "Query": "// =============================================================================\n// FILES COPIED TO USB DRIVES \u2014 Enhanced with Intune Device Control Identifiers\n// =============================================================================\n// Detects files written to USB-mounted removable drives and enriches alerts\n// with VID_PID, InstancePathId, and SerialNumberId from fleet-wide PnP events\n// so analysts can cross-reference Intune's approved device exclusion list.\n//\n// DATA SOURCES: DeviceEvents (UsbDriveMounted, PnpDeviceConnected),\n//               DeviceFileEvents (FileCreated)\n// PLATFORM:     Microsoft Sentinel (TimeGenerated). For Defender XDR Advanced\n//               Hunting, replace TimeGenerated with Timestamp.\n// MITRE:        TA0010 \u2192 T1052.001 (Exfiltration Over USB)\n// AUTHOR:       Nicholas Isakson\n// =============================================================================\n// TUNABLE THRESHOLDS\nlet PnpLookbackDays = 30d;  // Fleet-wide PnP scan window \u2014 reduce to 14d if performance degrades\nlet DetectionWindow = 2h;    // Must match Rule Period in analytics rule config\n// Step 1: USB mount events\nlet UsbDriveMount = DeviceEvents\n    | where TimeGenerated >= ago(DetectionWindow)\n    | where ActionType == \"UsbDriveMounted\"\n    | extend ParsedFields = parse_json(AdditionalFields)\n    | project\n        DeviceId,\n        DeviceName,\n        DriveLetter = tostring(ParsedFields.DriveLetter),\n        MountTime = TimeGenerated,\n        ProductName = trim_end(@'\\s+', trim_start(@'\\s+', tostring(ParsedFields.ProductName))),\n        SerialNumber = trim_end(@'\\s+', trim_start(@'\\s+', tostring(ParsedFields.SerialNumber))),\n        Manufacturer = trim_end(@'\\s+', trim_start(@'\\s+', tostring(ParsedFields.Manufacturer)));\n// Step 2: File creation on removable drives\nlet FileCreation = DeviceFileEvents\n    | where TimeGenerated >= ago(DetectionWindow)\n    | where InitiatingProcessAccountName != \"system\"\n    | where ActionType == \"FileCreated\"\n    | where FolderPath !startswith \"C:\\\\\" and FolderPath !startswith \"\\\\\\\\\"\n    | project\n        ReportId,\n        DeviceId,\n        InitiatingProcessAccountDomain,\n        InitiatingProcessAccountName,\n        InitiatingProcessAccountUpn,\n        FileName,\n        FolderPath,\n        SHA256,\n        TimeGenerated,\n        SensitivityLabel,\n        IsAzureInfoProtectionApplied;\n// Step 3: Core detection \u2014 file written to USB-mounted drive\nlet UsbFileCopies = FileCreation\n    | lookup kind=inner (UsbDriveMount) on DeviceId\n    | where FolderPath startswith DriveLetter\n    | where TimeGenerated >= MountTime\n    | partition hint.strategy=native by ReportId (top 1 by MountTime);\n// Step 4: DiskDrive PnP \u2014 bridge between ProductName and USB serial (fleet-wide)\n// USBSTOR path encodes ProductName between Prod_ and &Rev_, serial in last segment\nlet DiskDrivePnp = DeviceEvents\n    | where TimeGenerated >= ago(PnpLookbackDays)\n    | where ActionType == \"PnpDeviceConnected\"\n    | extend Pnp = parse_json(AdditionalFields)\n    | where tostring(Pnp.ClassName) == \"DiskDrive\"\n    | extend DiskInstancePath = tostring(Pnp.DeviceId)\n    | where DiskInstancePath startswith \"USBSTOR\\\\\"\n    | extend\n        DiskProductName = trim_end(\n                      @'\\s+',\n                      trim_start(\n                          @'\\s+',\n                          replace_string(\n                              extract(@\"Prod_(.+?)&Rev_\", 1, DiskInstancePath),\n                              \"_\",\n                              \" \"\n                          )\n                      )\n                  ),\n        DiskSerial = extract(@\"USBSTOR\\\\[^\\\\]+\\\\([^&]+)\", 1, DiskInstancePath)\n    | where isnotempty(DiskProductName) and isnotempty(DiskSerial)\n    | summarize\n        DiskProductName = take_any(DiskProductName),\n        DiskPnpLastSeen = max(TimeGenerated),\n        DiskSeenOnMachines = make_set(DeviceName, 10)\n        by DiskSerial;\n// Step 5: USB-class PnP \u2014 VID_PID source, joined to DiskDrive via shared serial\nlet UsbClassPnp = DeviceEvents\n    | where TimeGenerated >= ago(PnpLookbackDays)\n    | where ActionType == \"PnpDeviceConnected\"\n    | extend Pnp = parse_json(AdditionalFields)\n    | where tostring(Pnp.ClassName) == \"USB\"\n    | extend UsbInstancePathId = tostring(Pnp.DeviceId)\n    | where UsbInstancePathId startswith \"USB\\\\VID_\"\n    | extend\n        UsbVID_PID = extract(@\"USB\\\\(VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+)\", 1, UsbInstancePathId),\n        UsbSerial = extract(@\"USB\\\\VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+\\\\(.+)$\", 1, UsbInstancePathId)\n    | where isnotempty(UsbVID_PID) and isnotempty(UsbSerial) and UsbSerial !has \"&\"\n    | summarize\n        UsbInstancePathId = take_any(UsbInstancePathId),\n        UsbVID_PID = take_any(UsbVID_PID)\n        by UsbSerial;\n// Step 6: Build device reference \u2014 DiskDrive + USB joined by serial\nlet DeviceReference = DiskDrivePnp\n    | join kind=inner (UsbClassPnp) on $left.DiskSerial == $right.UsbSerial\n    | project\n        DiskProductName,\n        IntuneInstancePathId = UsbInstancePathId,   // \u2192 Intune: InstancePathId\n        IntuneVID_PID = UsbVID_PID,                 // \u2192 Intune: VID_PID\n        IntuneSerialNumberId = DiskSerial,           // \u2192 Intune: SerialNumberId\n        DiskSeenOnMachines,\n        DiskPnpLastSeen;\n// Step 7: Enrich detections and output\nUsbFileCopies\n| join kind=leftouter (DeviceReference) on $left.ProductName == $right.DiskProductName\n| extend HostName = iff(DeviceName has '.', substring(DeviceName, 0, indexof(DeviceName, '.')), DeviceName)\n| extend DnsDomain = iff(DeviceName has '.', substring(DeviceName, indexof(DeviceName, '.') + 1), \"\")\n| extend FileHashAlgorithm = 'SHA256'\n| project\n    TimeGenerated,\n    DeviceName,\n    HostName,\n    DnsDomain,\n    InitiatingProcessAccountDomain,\n    InitiatingProcessAccountName,\n    InitiatingProcessAccountUpn,\n    FileName,\n    FolderPath,\n    SHA256,\n    FileHashAlgorithm,\n    DriveLetter,\n    MountTime,\n    ProductName,\n    SerialNumber,\n    Manufacturer,\n    IntuneVID_PID,\n    IntuneInstancePathId,\n    IntuneSerialNumberId,\n    DiskSeenOnMachines,\n    DiskPnpLastSeen,\n    SensitivityLabel,\n    IsAzureInfoProtectionApplied,\n    ReportId,\n    DeviceId\n| order by DeviceId asc, TimeGenerated desc",
+    "Query": "// =============================================================================\n// FILES COPIED TO USB DRIVES — Enhanced with Intune Device Control Identifiers\n// =============================================================================\n// Detects files written to USB-mounted removable drives and enriches alerts\n// with VID_PID, InstancePathId, and SerialNumberId from fleet-wide PnP events\n// so analysts can cross-reference Intune's approved device exclusion list.\n//\n// DATA SOURCES: DeviceEvents (UsbDriveMounted, PnpDeviceConnected),\n//               DeviceFileEvents (FileCreated)\n// PLATFORM:     Microsoft Sentinel (TimeGenerated). For Defender XDR Advanced\n//               Hunting, replace TimeGenerated with Timestamp.\n// MITRE:        TA0010 → T1052.001 (Exfiltration Over USB)\n// AUTHOR:       Nicholas Isakson\n// =============================================================================\n// TUNABLE THRESHOLDS\nlet PnpLookbackDays = 30d;  // Fleet-wide PnP scan window — reduce to 14d if performance degrades\nlet DetectionWindow = 2h;    // Must match Rule Period in analytics rule config\n// Step 1: USB mount events\nlet UsbDriveMount = DeviceEvents\n    | where TimeGenerated >= ago(DetectionWindow)\n    | where ActionType == \"UsbDriveMounted\"\n    | extend ParsedFields = parse_json(AdditionalFields)\n    | project\n        DeviceId,\n        DeviceName,\n        DriveLetter = tostring(ParsedFields.DriveLetter),\n        MountTime = TimeGenerated,\n        ProductName = trim_end(@'\\s+', trim_start(@'\\s+', tostring(ParsedFields.ProductName))),\n        SerialNumber = trim_end(@'\\s+', trim_start(@'\\s+', tostring(ParsedFields.SerialNumber))),\n        Manufacturer = trim_end(@'\\s+', trim_start(@'\\s+', tostring(ParsedFields.Manufacturer)));\n// Step 2: File creation on removable drives\nlet FileCreation = DeviceFileEvents\n    | where TimeGenerated >= ago(DetectionWindow)\n    | where InitiatingProcessAccountName != \"system\"\n    | where ActionType == \"FileCreated\"\n    | where FolderPath !startswith \"C:\\\\\" and FolderPath !startswith \"\\\\\\\\\"\n    | project\n        ReportId,\n        DeviceId,\n        InitiatingProcessAccountDomain,\n        InitiatingProcessAccountName,\n        InitiatingProcessAccountUpn,\n        FileName,\n        FolderPath,\n        SHA256,\n        TimeGenerated,\n        SensitivityLabel,\n        IsAzureInfoProtectionApplied;\n// Step 3: Core detection — file written to USB-mounted drive\nlet UsbFileCopies = FileCreation\n    | lookup kind=inner (UsbDriveMount) on DeviceId\n    | where FolderPath startswith DriveLetter\n    | where TimeGenerated >= MountTime\n    | partition hint.strategy=native by ReportId (top 1 by MountTime);\n// Step 4: DiskDrive PnP — bridge between ProductName and USB serial (fleet-wide)\n// USBSTOR path encodes ProductName between Prod_ and &Rev_, serial in last segment\nlet DiskDrivePnp = DeviceEvents\n    | where TimeGenerated >= ago(PnpLookbackDays)\n    | where ActionType == \"PnpDeviceConnected\"\n    | extend Pnp = parse_json(AdditionalFields)\n    | where tostring(Pnp.ClassName) == \"DiskDrive\"\n    | extend DiskInstancePath = tostring(Pnp.DeviceId)\n    | where DiskInstancePath startswith \"USBSTOR\\\\\"\n    | extend\n        DiskProductName = trim_end(\n                      @'\\s+',\n                      trim_start(\n                          @'\\s+',\n                          replace_string(\n                              extract(@\"Prod_(.+?)&Rev_\", 1, DiskInstancePath),\n                              \"_\",\n                              \" \"\n                          )\n                      )\n                  ),\n        DiskSerial = extract(@\"USBSTOR\\\\[^\\\\]+\\\\([^&]+)\", 1, DiskInstancePath)\n    | where isnotempty(DiskProductName) and isnotempty(DiskSerial)\n    | summarize\n        DiskProductName = take_any(DiskProductName),\n        DiskPnpLastSeen = max(TimeGenerated),\n        DiskSeenOnMachines = make_set(DeviceName, 10)\n        by DiskSerial;\n// Step 5: USB-class PnP — VID_PID source, joined to DiskDrive via shared serial\nlet UsbClassPnp = DeviceEvents\n    | where TimeGenerated >= ago(PnpLookbackDays)\n    | where ActionType == \"PnpDeviceConnected\"\n    | extend Pnp = parse_json(AdditionalFields)\n    | where tostring(Pnp.ClassName) == \"USB\"\n    | extend UsbInstancePathId = tostring(Pnp.DeviceId)\n    | where UsbInstancePathId startswith \"USB\\\\VID_\"\n    | extend\n        UsbVID_PID = extract(@\"USB\\\\(VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+)\", 1, UsbInstancePathId),\n        UsbSerial = extract(@\"USB\\\\VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+\\\\(.+)$\", 1, UsbInstancePathId)\n    | where isnotempty(UsbVID_PID) and isnotempty(UsbSerial) and UsbSerial !has \"&\"\n    | summarize\n        UsbInstancePathId = take_any(UsbInstancePathId),\n        UsbVID_PID = take_any(UsbVID_PID)\n        by UsbSerial;\n// Step 6: Build device reference — DiskDrive + USB joined by serial\nlet DeviceReference = DiskDrivePnp\n    | join kind=inner (UsbClassPnp) on $left.DiskSerial == $right.UsbSerial\n    | project\n        DiskProductName,\n        IntuneInstancePathId = UsbInstancePathId,   // → Intune: InstancePathId\n        IntuneVID_PID = UsbVID_PID,                 // → Intune: VID_PID\n        IntuneSerialNumberId = DiskSerial,           // → Intune: SerialNumberId\n        DiskSeenOnMachines,\n        DiskPnpLastSeen;\n// Step 7: Enrich detections and output\nUsbFileCopies\n| join kind=leftouter (DeviceReference) on $left.ProductName == $right.DiskProductName\n| extend HostName = iff(DeviceName has '.', substring(DeviceName, 0, indexof(DeviceName, '.')), DeviceName)\n| extend DnsDomain = iff(DeviceName has '.', substring(DeviceName, indexof(DeviceName, '.') + 1), \"\")\n| extend FileHashAlgorithm = 'SHA256'\n| project\n    TimeGenerated,\n    DeviceName,\n    HostName,\n    DnsDomain,\n    InitiatingProcessAccountDomain,\n    InitiatingProcessAccountName,\n    InitiatingProcessAccountUpn,\n    FileName,\n    FolderPath,\n    SHA256,\n    FileHashAlgorithm,\n    DriveLetter,\n    MountTime,\n    ProductName,\n    SerialNumber,\n    Manufacturer,\n    IntuneVID_PID,\n    IntuneInstancePathId,\n    IntuneSerialNumberId,\n    DiskSeenOnMachines,\n    DiskPnpLastSeen,\n    SensitivityLabel,\n    IsAzureInfoProtectionApplied,\n    ReportId,\n    DeviceId\n| order by DeviceId asc, TimeGenerated desc",
     "Response": {
       "id": 0,
       "status": "warning",
-      "output": "``` =============================================================================```\n``` FILES COPIED TO USB DRIVES \u2014 Enhanced with Intune Device Control Identifiers```\n``` =============================================================================```\n``` Detects files written to USB-mounted removable drives and enriches alerts```\n``` with VID_PID, InstancePathId, and SerialNumberId from fleet-wide PnP events```\n``` so analysts can cross-reference Intune's approved device exclusion list.```\n``````\n``` DATA SOURCES: DeviceEvents (UsbDriveMounted, PnpDeviceConnected),```\n```               DeviceFileEvents (FileCreated)```\n``` PLATFORM:     Microsoft Sentinel (TimeGenerated). For Defender XDR Advanced```\n```               Hunting, replace TimeGenerated with Timestamp.```\n``` MITRE:        TA0010 \u2192 T1052.001 (Exfiltration Over USB)```\n``` AUTHOR:       Nicholas Isakson```\n``` =============================================================================```\n``` TUNABLE THRESHOLDS```\n``` Fleet-wide PnP scan window \u2014 reduce to 14d if performance degrades```\n``` Must match Rule Period in analytics rule config```\n``` Step 1: USB mount events```\n``` Step 2: File creation on removable drives```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceFileEvents```\nsearch index=YOUR_INDEX_1 earliest=-2h\n| where isnull(InitiatingProcessAccountName) OR InitiatingProcessAccountName != \"system\"\n| where ActionType = \"FileCreated\"\n| search NOT FolderPath=\"C:\\\\*\" NOT FolderPath=\"\\\\\\\\*\"\n| table ReportId DeviceId InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 _time SensitivityLabel IsAzureInfoProtectionApplied\n``` Step 3: Core detection \u2014 file written to USB-mounted drive```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join max=0 DeviceId [search index=YOUR_INDEX_2 earliest=-2h | where ActionType = \"UsbDriveMounted\" | eval ParsedFields=AdditionalFields | eval DriveLetter=tostring(json_extract(ParsedFields, \"DriveLetter\")), MountTime=_time, ProductName=rtrim(ltrim(tostring(json_extract(ParsedFields, \"ProductName\")))), SerialNumber=rtrim(ltrim(tostring(json_extract(ParsedFields, \"SerialNumber\")))), Manufacturer=rtrim(ltrim(tostring(json_extract(ParsedFields, \"Manufacturer\")))) | table DeviceId DeviceName DriveLetter MountTime ProductName SerialNumber Manufacturer]\n| where match(FolderPath, \"(?i)^\" . replace(DriveLetter, \"([^A-Za-z0-9 ])\", \"\\\\\\\\\\\\1\"))\n| where _time >= MountTime\n| fillnull value=\"\" ReportId\n| sort 0 -MountTime\n| dedup ReportId\n``` Step 4: DiskDrive PnP \u2014 bridge between ProductName and USB serial (fleet-wide)```\n``` USBSTOR path encodes ProductName between Prod_ and &Rev_, serial in last segment```\n``` Step 5: USB-class PnP \u2014 VID_PID source, joined to DiskDrive via shared serial```\n``` Step 6: Build device reference \u2014 DiskDrive + USB joined by serial```\n``` \u2192 Intune: InstancePathId```\n``` \u2192 Intune: VID_PID```\n``` \u2192 Intune: SerialNumberId```\n``` Step 7: Enrich detections and output```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join type=left max=0 ProductName [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"DiskDrive\" | eval DiskInstancePath=tostring(json_extract(Pnp, \"DeviceId\")) | search DiskInstancePath=\"USBSTOR\\\\*\" | eval DiskProductName=rtrim(ltrim(replace(if(match(DiskInstancePath, \"Prod_(.+?)&Rev_\"), replace(DiskInstancePath, \"^[\\\\s\\\\S]*?(?:Prod_(.+?)&Rev_)[\\\\s\\\\S]*$\", \"\\\\1\"), null()), \"_\", \" \"))) | rex field=DiskInstancePath \"USBSTOR\\\\\\\\[^\\\\\\\\]+\\\\\\\\(?<DiskSerial>[^&]+)\" | where DiskProductName != \"\" AND DiskSerial != \"\" | stats first(DiskProductName) AS DiskProductName, max(_time) AS DiskPnpLastSeen, values(DeviceName) AS DiskSeenOnMachines BY DiskSerial | eval DiskSeenOnMachines=mvindex(DiskSeenOnMachines, 0, 9) | join max=0 DiskSerial [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"USB\" | eval UsbInstancePathId=tostring(json_extract(Pnp, \"DeviceId\")) | search UsbInstancePathId=\"USB\\\\VID_*\" | rex field=UsbInstancePathId \"USB\\\\\\\\(?<UsbVID_PID>VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+)\" | rex field=UsbInstancePathId \"USB\\\\\\\\VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+\\\\\\\\(?<UsbSerial>.+)$\" | where UsbVID_PID != \"\" AND UsbSerial != \"\" AND (isnull(UsbSerial) OR NOT match(UsbSerial, \"(?i)(^|[^0-9A-Za-z])&($|[^0-9A-Za-z])\")) | stats first(UsbInstancePathId) AS UsbInstancePathId, first(UsbVID_PID) AS UsbVID_PID BY UsbSerial | eval DiskSerial=UsbSerial] | eval IntuneInstancePathId=UsbInstancePathId, IntuneVID_PID=UsbVID_PID, IntuneSerialNumberId=DiskSerial | table DiskProductName IntuneInstancePathId IntuneVID_PID IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen | eval ProductName=DiskProductName]\n| eval HostName=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, 1, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1)), DeviceName)\n| eval DnsDomain=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1) + 1 + 1), \"\")\n| eval FileHashAlgorithm=\"SHA256\"\n| table _time DeviceName HostName DnsDomain InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 FileHashAlgorithm DriveLetter MountTime ProductName SerialNumber Manufacturer IntuneVID_PID IntuneInstancePathId IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen SensitivityLabel IsAzureInfoProtectionApplied ReportId DeviceId\n| eval sort_key=if(isnull(DeviceId), 0, 1)\n| sort 0 sort_key, DeviceId, -_time\n| fields - sort_key",
+      "output": "``` =============================================================================```\n``` FILES COPIED TO USB DRIVES — Enhanced with Intune Device Control Identifiers```\n``` =============================================================================```\n``` Detects files written to USB-mounted removable drives and enriches alerts```\n``` with VID_PID, InstancePathId, and SerialNumberId from fleet-wide PnP events```\n``` so analysts can cross-reference Intune's approved device exclusion list.```\n``````\n``` DATA SOURCES: DeviceEvents (UsbDriveMounted, PnpDeviceConnected),```\n```               DeviceFileEvents (FileCreated)```\n``` PLATFORM:     Microsoft Sentinel (TimeGenerated). For Defender XDR Advanced```\n```               Hunting, replace TimeGenerated with Timestamp.```\n``` MITRE:        TA0010 → T1052.001 (Exfiltration Over USB)```\n``` AUTHOR:       Nicholas Isakson```\n``` =============================================================================```\n``` TUNABLE THRESHOLDS```\n``` Fleet-wide PnP scan window — reduce to 14d if performance degrades```\n``` Must match Rule Period in analytics rule config```\n``` Step 1: USB mount events```\n``` Step 2: File creation on removable drives```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceFileEvents```\nsearch index=YOUR_INDEX_1 earliest=-2h\n| where isnull(InitiatingProcessAccountName) OR InitiatingProcessAccountName != \"system\"\n| where ActionType = \"FileCreated\"\n| search NOT FolderPath=\"C:\\\\*\" NOT FolderPath=\"\\\\\\\\*\"\n| table ReportId DeviceId InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 _time SensitivityLabel IsAzureInfoProtectionApplied\n``` Step 3: Core detection — file written to USB-mounted drive```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join max=0 DeviceId [search index=YOUR_INDEX_2 earliest=-2h | where ActionType = \"UsbDriveMounted\" | eval ParsedFields=AdditionalFields | eval DriveLetter=tostring(json_extract(ParsedFields, \"DriveLetter\")), MountTime=_time, ProductName=rtrim(ltrim(tostring(json_extract(ParsedFields, \"ProductName\")))), SerialNumber=rtrim(ltrim(tostring(json_extract(ParsedFields, \"SerialNumber\")))), Manufacturer=rtrim(ltrim(tostring(json_extract(ParsedFields, \"Manufacturer\")))) | table DeviceId DeviceName DriveLetter MountTime ProductName SerialNumber Manufacturer]\n| where match(FolderPath, \"(?i)^\" . replace(DriveLetter, \"([^A-Za-z0-9 ])\", \"\\\\\\\\\\\\1\"))\n| where _time >= MountTime\n| fillnull value=\"\" ReportId\n| sort 0 -MountTime\n| dedup ReportId\n``` Step 4: DiskDrive PnP — bridge between ProductName and USB serial (fleet-wide)```\n``` USBSTOR path encodes ProductName between Prod_ and &Rev_, serial in last segment```\n``` Step 5: USB-class PnP — VID_PID source, joined to DiskDrive via shared serial```\n``` Step 6: Build device reference — DiskDrive + USB joined by serial```\n``` → Intune: InstancePathId```\n``` → Intune: VID_PID```\n``` → Intune: SerialNumberId```\n``` Step 7: Enrich detections and output```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join type=left max=0 ProductName [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"DiskDrive\" | eval DiskInstancePath=tostring(json_extract(Pnp, \"DeviceId\")) | search DiskInstancePath=\"USBSTOR\\\\*\" | eval DiskProductName=rtrim(ltrim(replace(if(match(DiskInstancePath, \"Prod_(.+?)&Rev_\"), replace(DiskInstancePath, \"^[\\\\s\\\\S]*?(?:Prod_(.+?)&Rev_)[\\\\s\\\\S]*$\", \"\\\\1\"), null()), \"_\", \" \"))) | rex field=DiskInstancePath \"USBSTOR\\\\\\\\[^\\\\\\\\]+\\\\\\\\(?<DiskSerial>[^&]+)\" | where DiskProductName != \"\" AND DiskSerial != \"\" | stats first(DiskProductName) AS DiskProductName, max(_time) AS DiskPnpLastSeen, values(DeviceName) AS DiskSeenOnMachines BY DiskSerial | eval DiskSeenOnMachines=mvindex(DiskSeenOnMachines, 0, 9) | join max=0 DiskSerial [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"USB\" | eval UsbInstancePathId=tostring(json_extract(Pnp, \"DeviceId\")) | search UsbInstancePathId=\"USB\\\\VID_*\" | rex field=UsbInstancePathId \"USB\\\\\\\\(?<UsbVID_PID>VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+)\" | rex field=UsbInstancePathId \"USB\\\\\\\\VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+\\\\\\\\(?<UsbSerial>.+)$\" | where UsbVID_PID != \"\" AND UsbSerial != \"\" AND (isnull(UsbSerial) OR NOT match(UsbSerial, \"(?i)(^|[^0-9A-Za-z])&($|[^0-9A-Za-z])\")) | stats first(UsbInstancePathId) AS UsbInstancePathId, first(UsbVID_PID) AS UsbVID_PID BY UsbSerial | eval DiskSerial=UsbSerial] | eval IntuneInstancePathId=UsbInstancePathId, IntuneVID_PID=UsbVID_PID, IntuneSerialNumberId=DiskSerial | table DiskProductName IntuneInstancePathId IntuneVID_PID IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen | eval ProductName=DiskProductName]\n| eval HostName=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, 1, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1)), DeviceName)\n| eval DnsDomain=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1) + 1 + 1), \"\")\n| eval FileHashAlgorithm=\"SHA256\"\n| table _time DeviceName HostName DnsDomain InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 FileHashAlgorithm DriveLetter MountTime ProductName SerialNumber Manufacturer IntuneVID_PID IntuneInstancePathId IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen SensitivityLabel IsAzureInfoProtectionApplied ReportId DeviceId\n| eval sort_key=if(isnull(DeviceId), 0, 1)\n| sort 0 sort_key, DeviceId, -_time\n| fields - sort_key",
       "diagnostics": [
         {
           "severity": "warning",
@@ -4528,7 +4392,7 @@
         },
         {
           "language": "kql",
-          "text": " FILES COPIED TO USB DRIVES \u2014 Enhanced with Intune Device Control Identifiers",
+          "text": " FILES COPIED TO USB DRIVES — Enhanced with Intune Device Control Identifiers",
           "reason": "comment",
           "start": 81,
           "end": 162
@@ -4598,7 +4462,7 @@
         },
         {
           "language": "kql",
-          "text": " MITRE:        TA0010 \u2192 T1052.001 (Exfiltration Over USB)",
+          "text": " MITRE:        TA0010 → T1052.001 (Exfiltration Over USB)",
           "reason": "comment",
           "start": 739,
           "end": 800
@@ -4626,7 +4490,7 @@
         },
         {
           "language": "kql",
-          "text": " Fleet-wide PnP scan window \u2014 reduce to 14d if performance degrades",
+          "text": " Fleet-wide PnP scan window — reduce to 14d if performance degrades",
           "reason": "comment",
           "start": 966,
           "end": 1037
@@ -4680,14 +4544,14 @@
         },
         {
           "language": "kql",
-          "text": " Step 3: Core detection \u2014 file written to USB-mounted drive",
+          "text": " Step 3: Core detection — file written to USB-mounted drive",
           "reason": "comment",
           "start": 2373,
           "end": 2436
         },
         {
           "language": "kql",
-          "text": " Step 4: DiskDrive PnP \u2014 bridge between ProductName and USB serial (fleet-wide)",
+          "text": " Step 4: DiskDrive PnP — bridge between ProductName and USB serial (fleet-wide)",
           "reason": "comment",
           "start": 2678,
           "end": 2761
@@ -4714,7 +4578,7 @@
         },
         {
           "language": "kql",
-          "text": " Step 5: USB-class PnP \u2014 VID_PID source, joined to DiskDrive via shared serial",
+          "text": " Step 5: USB-class PnP — VID_PID source, joined to DiskDrive via shared serial",
           "reason": "comment",
           "start": 3930,
           "end": 4012
@@ -4734,28 +4598,28 @@
         },
         {
           "language": "kql",
-          "text": " Step 6: Build device reference \u2014 DiskDrive + USB joined by serial",
+          "text": " Step 6: Build device reference — DiskDrive + USB joined by serial",
           "reason": "comment",
           "start": 4774,
           "end": 4844
         },
         {
           "language": "kql",
-          "text": " \u2192 Intune: InstancePathId",
+          "text": " → Intune: InstancePathId",
           "reason": "comment",
           "start": 5047,
           "end": 5076
         },
         {
           "language": "kql",
-          "text": " \u2192 Intune: VID_PID",
+          "text": " → Intune: VID_PID",
           "reason": "comment",
           "start": 5129,
           "end": 5151
         },
         {
           "language": "kql",
-          "text": " \u2192 Intune: SerialNumberId",
+          "text": " → Intune: SerialNumberId",
           "reason": "comment",
           "start": 5205,
           "end": 5234
@@ -4772,7 +4636,7 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "``` =============================================================================```\n``` FILES COPIED TO USB DRIVES \u2014 Enhanced with Intune Device Control Identifiers```\n``` =============================================================================```\n``` Detects files written to USB-mounted removable drives and enriches alerts```\n``` with VID_PID, InstancePathId, and SerialNumberId from fleet-wide PnP events```\n``` so analysts can cross-reference Intune's approved device exclusion list.```\n``````\n``` DATA SOURCES: DeviceEvents (UsbDriveMounted, PnpDeviceConnected),```\n```               DeviceFileEvents (FileCreated)```\n``` PLATFORM:     Microsoft Sentinel (TimeGenerated). For Defender XDR Advanced```\n```               Hunting, replace TimeGenerated with Timestamp.```\n``` MITRE:        TA0010 \u2192 T1052.001 (Exfiltration Over USB)```\n``` AUTHOR:       Nicholas Isakson```\n``` =============================================================================```\n``` TUNABLE THRESHOLDS```\n``` Fleet-wide PnP scan window \u2014 reduce to 14d if performance degrades```\n``` Must match Rule Period in analytics rule config```\n``` Step 1: USB mount events```\n``` Step 2: File creation on removable drives```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceFileEvents```\nsearch index=YOUR_INDEX_1 earliest=-2h\n| where isnull(InitiatingProcessAccountName) OR InitiatingProcessAccountName != \"system\"\n| where ActionType = \"FileCreated\"\n| search NOT FolderPath=\"C:\\\\*\" NOT FolderPath=\"\\\\\\\\*\"\n| table ReportId DeviceId InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 _time SensitivityLabel IsAzureInfoProtectionApplied\n``` Step 3: Core detection \u2014 file written to USB-mounted drive```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join max=0 DeviceId [search index=YOUR_INDEX_2 earliest=-2h | where ActionType = \"UsbDriveMounted\" | eval ParsedFields=AdditionalFields | eval DriveLetter=tostring(json_extract(ParsedFields, \"DriveLetter\")), MountTime=_time, ProductName=rtrim(ltrim(tostring(json_extract(ParsedFields, \"ProductName\")))), SerialNumber=rtrim(ltrim(tostring(json_extract(ParsedFields, \"SerialNumber\")))), Manufacturer=rtrim(ltrim(tostring(json_extract(ParsedFields, \"Manufacturer\")))) | table DeviceId DeviceName DriveLetter MountTime ProductName SerialNumber Manufacturer]\n| where match(FolderPath, \"(?i)^\" . replace(DriveLetter, \"([^A-Za-z0-9 ])\", \"\\\\\\\\\\\\1\"))\n| where _time >= MountTime\n| fillnull value=\"\" ReportId\n| sort 0 -MountTime\n| dedup ReportId\n``` Step 4: DiskDrive PnP \u2014 bridge between ProductName and USB serial (fleet-wide)```\n``` USBSTOR path encodes ProductName between Prod_ and &Rev_, serial in last segment```\n``` Step 5: USB-class PnP \u2014 VID_PID source, joined to DiskDrive via shared serial```\n``` Step 6: Build device reference \u2014 DiskDrive + USB joined by serial```\n``` \u2192 Intune: InstancePathId```\n``` \u2192 Intune: VID_PID```\n``` \u2192 Intune: SerialNumberId```\n``` Step 7: Enrich detections and output```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join type=left max=0 ProductName [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"DiskDrive\" | eval DiskInstancePath=tostring(json_extract(Pnp, \"DeviceId\")) | search DiskInstancePath=\"USBSTOR\\\\*\" | eval DiskProductName=rtrim(ltrim(replace(if(match(DiskInstancePath, \"Prod_(.+?)&Rev_\"), replace(DiskInstancePath, \"^[\\\\s\\\\S]*?(?:Prod_(.+?)&Rev_)[\\\\s\\\\S]*$\", \"\\\\1\"), null()), \"_\", \" \"))) | rex field=DiskInstancePath \"USBSTOR\\\\\\\\[^\\\\\\\\]+\\\\\\\\(?<DiskSerial>[^&]+)\" | where DiskProductName != \"\" AND DiskSerial != \"\" | stats first(DiskProductName) AS DiskProductName, max(_time) AS DiskPnpLastSeen, values(DeviceName) AS DiskSeenOnMachines BY DiskSerial | eval DiskSeenOnMachines=mvindex(DiskSeenOnMachines, 0, 9) | join max=0 DiskSerial [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"USB\" | eval UsbInstancePathId=tostring(json_extract(Pnp, \"DeviceId\")) | search UsbInstancePathId=\"USB\\\\VID_*\" | rex field=UsbInstancePathId \"USB\\\\\\\\(?<UsbVID_PID>VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+)\" | rex field=UsbInstancePathId \"USB\\\\\\\\VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+\\\\\\\\(?<UsbSerial>.+)$\" | where UsbVID_PID != \"\" AND UsbSerial != \"\" AND (isnull(UsbSerial) OR NOT match(UsbSerial, \"(?i)(^|[^0-9A-Za-z])&($|[^0-9A-Za-z])\")) | stats first(UsbInstancePathId) AS UsbInstancePathId, first(UsbVID_PID) AS UsbVID_PID BY UsbSerial | eval DiskSerial=UsbSerial] | eval IntuneInstancePathId=UsbInstancePathId, IntuneVID_PID=UsbVID_PID, IntuneSerialNumberId=DiskSerial | table DiskProductName IntuneInstancePathId IntuneVID_PID IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen | eval ProductName=DiskProductName]\n| eval HostName=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, 1, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1)), DeviceName)\n| eval DnsDomain=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1) + 1 + 1), \"\")\n| eval FileHashAlgorithm=\"SHA256\"\n| table _time DeviceName HostName DnsDomain InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 FileHashAlgorithm DriveLetter MountTime ProductName SerialNumber Manufacturer IntuneVID_PID IntuneInstancePathId IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen SensitivityLabel IsAzureInfoProtectionApplied ReportId DeviceId\n| eval sort_key=if(isnull(DeviceId), 0, 1)\n| sort 0 sort_key, DeviceId, -_time\n| fields - sort_key",
+      "Text": "``` =============================================================================```\n``` FILES COPIED TO USB DRIVES — Enhanced with Intune Device Control Identifiers```\n``` =============================================================================```\n``` Detects files written to USB-mounted removable drives and enriches alerts```\n``` with VID_PID, InstancePathId, and SerialNumberId from fleet-wide PnP events```\n``` so analysts can cross-reference Intune's approved device exclusion list.```\n``````\n``` DATA SOURCES: DeviceEvents (UsbDriveMounted, PnpDeviceConnected),```\n```               DeviceFileEvents (FileCreated)```\n``` PLATFORM:     Microsoft Sentinel (TimeGenerated). For Defender XDR Advanced```\n```               Hunting, replace TimeGenerated with Timestamp.```\n``` MITRE:        TA0010 → T1052.001 (Exfiltration Over USB)```\n``` AUTHOR:       Nicholas Isakson```\n``` =============================================================================```\n``` TUNABLE THRESHOLDS```\n``` Fleet-wide PnP scan window — reduce to 14d if performance degrades```\n``` Must match Rule Period in analytics rule config```\n``` Step 1: USB mount events```\n``` Step 2: File creation on removable drives```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceFileEvents```\nsearch index=YOUR_INDEX_1 earliest=-2h\n| where isnull(InitiatingProcessAccountName) OR InitiatingProcessAccountName != \"system\"\n| where ActionType = \"FileCreated\"\n| search NOT FolderPath=\"C:\\\\*\" NOT FolderPath=\"\\\\\\\\*\"\n| table ReportId DeviceId InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 _time SensitivityLabel IsAzureInfoProtectionApplied\n``` Step 3: Core detection — file written to USB-mounted drive```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join max=0 DeviceId [search index=YOUR_INDEX_2 earliest=-2h | where ActionType = \"UsbDriveMounted\" | eval ParsedFields=AdditionalFields | eval DriveLetter=tostring(json_extract(ParsedFields, \"DriveLetter\")), MountTime=_time, ProductName=rtrim(ltrim(tostring(json_extract(ParsedFields, \"ProductName\")))), SerialNumber=rtrim(ltrim(tostring(json_extract(ParsedFields, \"SerialNumber\")))), Manufacturer=rtrim(ltrim(tostring(json_extract(ParsedFields, \"Manufacturer\")))) | table DeviceId DeviceName DriveLetter MountTime ProductName SerialNumber Manufacturer]\n| where match(FolderPath, \"(?i)^\" . replace(DriveLetter, \"([^A-Za-z0-9 ])\", \"\\\\\\\\\\\\1\"))\n| where _time >= MountTime\n| fillnull value=\"\" ReportId\n| sort 0 -MountTime\n| dedup ReportId\n``` Step 4: DiskDrive PnP — bridge between ProductName and USB serial (fleet-wide)```\n``` USBSTOR path encodes ProductName between Prod_ and &Rev_, serial in last segment```\n``` Step 5: USB-class PnP — VID_PID source, joined to DiskDrive via shared serial```\n``` Step 6: Build device reference — DiskDrive + USB joined by serial```\n``` → Intune: InstancePathId```\n``` → Intune: VID_PID```\n``` → Intune: SerialNumberId```\n``` Step 7: Enrich detections and output```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| join type=left max=0 ProductName [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"DiskDrive\" | eval DiskInstancePath=tostring(json_extract(Pnp, \"DeviceId\")) | search DiskInstancePath=\"USBSTOR\\\\*\" | eval DiskProductName=rtrim(ltrim(replace(if(match(DiskInstancePath, \"Prod_(.+?)&Rev_\"), replace(DiskInstancePath, \"^[\\\\s\\\\S]*?(?:Prod_(.+?)&Rev_)[\\\\s\\\\S]*$\", \"\\\\1\"), null()), \"_\", \" \"))) | rex field=DiskInstancePath \"USBSTOR\\\\\\\\[^\\\\\\\\]+\\\\\\\\(?<DiskSerial>[^&]+)\" | where DiskProductName != \"\" AND DiskSerial != \"\" | stats first(DiskProductName) AS DiskProductName, max(_time) AS DiskPnpLastSeen, values(DeviceName) AS DiskSeenOnMachines BY DiskSerial | eval DiskSeenOnMachines=mvindex(DiskSeenOnMachines, 0, 9) | join max=0 DiskSerial [search index=YOUR_INDEX_2 earliest=-30d | where ActionType = \"PnpDeviceConnected\" | eval Pnp=AdditionalFields | where tostring(json_extract(Pnp, \"ClassName\")) = \"USB\" | eval UsbInstancePathId=tostring(json_extract(Pnp, \"DeviceId\")) | search UsbInstancePathId=\"USB\\\\VID_*\" | rex field=UsbInstancePathId \"USB\\\\\\\\(?<UsbVID_PID>VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+)\" | rex field=UsbInstancePathId \"USB\\\\\\\\VID_[0-9A-Fa-f]+&PID_[0-9A-Fa-f]+\\\\\\\\(?<UsbSerial>.+)$\" | where UsbVID_PID != \"\" AND UsbSerial != \"\" AND (isnull(UsbSerial) OR NOT match(UsbSerial, \"(?i)(^|[^0-9A-Za-z])&($|[^0-9A-Za-z])\")) | stats first(UsbInstancePathId) AS UsbInstancePathId, first(UsbVID_PID) AS UsbVID_PID BY UsbSerial | eval DiskSerial=UsbSerial] | eval IntuneInstancePathId=UsbInstancePathId, IntuneVID_PID=UsbVID_PID, IntuneSerialNumberId=DiskSerial | table DiskProductName IntuneInstancePathId IntuneVID_PID IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen | eval ProductName=DiskProductName]\n| eval HostName=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, 1, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1)), DeviceName)\n| eval DnsDomain=if(match(DeviceName, \"(?i)(^|[^0-9A-Za-z])\\\\.($|[^0-9A-Za-z])\"), substr(DeviceName, if(match(DeviceName, \"\\\\.\"), len(replace(DeviceName, \"\\\\.[\\\\s\\\\S]*$\", \"\")), -1) + 1 + 1), \"\")\n| eval FileHashAlgorithm=\"SHA256\"\n| table _time DeviceName HostName DnsDomain InitiatingProcessAccountDomain InitiatingProcessAccountName InitiatingProcessAccountUpn FileName FolderPath SHA256 FileHashAlgorithm DriveLetter MountTime ProductName SerialNumber Manufacturer IntuneVID_PID IntuneInstancePathId IntuneSerialNumberId DiskSeenOnMachines DiskPnpLastSeen SensitivityLabel IsAzureInfoProtectionApplied ReportId DeviceId\n| eval sort_key=if(isnull(DeviceId), 0, 1)\n| sort 0 sort_key, DeviceId, -_time\n| fields - sort_key",
       "Fidelity": "notes",
       "Notes": [
         {
@@ -4949,7 +4813,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " FILES COPIED TO USB DRIVES \u2014 Enhanced with Intune Device Control Identifiers",
+          "Text": " FILES COPIED TO USB DRIVES — Enhanced with Intune Device Control Identifiers",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5049,7 +4913,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " MITRE:        TA0010 \u2192 T1052.001 (Exfiltration Over USB)",
+          "Text": " MITRE:        TA0010 → T1052.001 (Exfiltration Over USB)",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5089,7 +4953,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " Fleet-wide PnP scan window \u2014 reduce to 14d if performance degrades",
+          "Text": " Fleet-wide PnP scan window — reduce to 14d if performance degrades",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5149,7 +5013,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " Step 3: Core detection \u2014 file written to USB-mounted drive",
+          "Text": " Step 3: Core detection — file written to USB-mounted drive",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5159,7 +5023,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " Step 4: DiskDrive PnP \u2014 bridge between ProductName and USB serial (fleet-wide)",
+          "Text": " Step 4: DiskDrive PnP — bridge between ProductName and USB serial (fleet-wide)",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5189,7 +5053,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " Step 5: USB-class PnP \u2014 VID_PID source, joined to DiskDrive via shared serial",
+          "Text": " Step 5: USB-class PnP — VID_PID source, joined to DiskDrive via shared serial",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5209,7 +5073,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " Step 6: Build device reference \u2014 DiskDrive + USB joined by serial",
+          "Text": " Step 6: Build device reference — DiskDrive + USB joined by serial",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5219,7 +5083,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " \u2192 Intune: InstancePathId",
+          "Text": " → Intune: InstancePathId",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5229,7 +5093,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " \u2192 Intune: VID_PID",
+          "Text": " → Intune: VID_PID",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -5239,7 +5103,7 @@
         },
         {
           "Lang": "kql",
-          "Text": " \u2192 Intune: SerialNumberId",
+          "Text": " → Intune: SerialNumberId",
           "Reason": "comment",
           "What": "",
           "Span": {
@@ -6245,7 +6109,7 @@
     "Response": {
       "id": 0,
       "status": "warning",
-      "output": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n\u003e DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n\u003e DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n\u003e DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring(json_extract(AdditionalFields, \"Account\")) | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
+      "output": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n> DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring(json_extract(AdditionalFields, \"Account\")) | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
       "diagnostics": [
         {
           "severity": "warning",
@@ -6413,7 +6277,7 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n\u003e DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n\u003e DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n\u003e DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring(json_extract(AdditionalFields, \"Account\")) | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
+      "Text": "``` Name: NetBird Tunneling Tool Deployment```\n``` Author: Adarsh Pandey```\n``` Date: 2026-03-13```\n``` Description: Detects the installation or execution of NetBird, a zero-trust mesh networking platform. This tool has been observed being used by the Handala threat actor for lateral movement and tunneling to bypass perimeter defenses.```\n``` False Positives: Medium. NetBird is a legitimate tool and may be used by IT or development teams. If NetBird is used legitimately in your environment, consider excluding specific hosts or user accounts to reduce noise.```\n``` References: https://research.checkpoint.com/2026/handala-hack-unveiling-groups-modus-operandi/```\n``` Tactics: Command and Control, Execution```\n``` Techniques: T1572, T1105```\n```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceProcessEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n```DATA SOURCE (kql, index=YOUR_INDEX_3): replace the placeholder with your data source.\n> DeviceFileEvents```\n| union [| union [search index=YOUR_INDEX_1 FileName IN (\"netbird.exe\", \"netbird-ui.exe\") | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_2 ServiceName=\"NetBird\" | where ActionType = \"ServiceInstalled\" | eval source_FileName=FileName | eval FileName=ServiceName, ProcessCommandLine=\"Service Installed: \" . ServiceName . \", File: \" . source_FileName, AccountName=tostring(json_extract(AdditionalFields, \"Account\")) | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1] [search index=YOUR_INDEX_3 SHA1=\"3dfb151d082df7937b01e2bb6030fe4a\" | eval ProcessCommandLine=FolderPath | table _time DeviceName ActionType FileName ProcessCommandLine InitiatingProcessFileName AccountName ReportId SHA1]]\n``` Detects the execution of NetBird executables.```\n``` Detects the installation of the NetBird service.```\n``` Detects the NetBird installer file based on its known hash from the report.```",
       "Fidelity": "notes",
       "Notes": [
         {
@@ -6642,11 +6506,11 @@
   },
   {
     "ID": "b6603acb47d8",
-    "Query": "SigninLogs\n| where TimeGenerated \u003e ago(7d)\nand UserPrincipalName contains \"\" //Enter UserPrincipalName\n| extend MFAresult = tostring(Status.additionalDetails)\n| extend OperatingSystem = tostring(DeviceDetail.operatingSystem)\n| extend DeviceId = tostring(DeviceDetail.deviceId)\n| extend DeviceName = tostring(DeviceDetail.displayName)\n| extend TrustType = tostring(DeviceDetail.trustType)\n| extend ParsedAuthDetails = parse_json(AuthenticationDetails)\n| project TimeGenerated, \n          IPAddress, \n          UserPrincipalName, \n          MFAresult, \n          AppDisplayName, \n          ResourceDisplayName,\n          ClientAppUsed,\n          ResultType, \n          ResultDescription, \n          ConditionalAccessStatus, \n          UserAgent, \n          AuthenticationRequirement, \n          AuthenticationMethodsUsed,\n          AuthStep0 = tostring(ParsedAuthDetails[0].authenticationStepResultDetail),\n          AuthStep1 = tostring(ParsedAuthDetails[1].authenticationStepResultDetail)",
+    "Query": "SigninLogs\n| where TimeGenerated > ago(7d)\nand UserPrincipalName contains \"\" //Enter UserPrincipalName\n| extend MFAresult = tostring(Status.additionalDetails)\n| extend OperatingSystem = tostring(DeviceDetail.operatingSystem)\n| extend DeviceId = tostring(DeviceDetail.deviceId)\n| extend DeviceName = tostring(DeviceDetail.displayName)\n| extend TrustType = tostring(DeviceDetail.trustType)\n| extend ParsedAuthDetails = parse_json(AuthenticationDetails)\n| project TimeGenerated, \n          IPAddress, \n          UserPrincipalName, \n          MFAresult, \n          AppDisplayName, \n          ResourceDisplayName,\n          ClientAppUsed,\n          ResultType, \n          ResultDescription, \n          ConditionalAccessStatus, \n          UserAgent, \n          AuthenticationRequirement, \n          AuthenticationMethodsUsed,\n          AuthStep0 = tostring(ParsedAuthDetails[0].authenticationStepResultDetail),\n          AuthStep1 = tostring(ParsedAuthDetails[1].authenticationStepResultDetail)",
     "Response": {
       "id": 0,
       "status": "warning",
-      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring(json_extract(Status, \"additionalDetails\"))\n| eval OperatingSystem=tostring(json_extract(DeviceDetail, \"operatingSystem\"))\n| eval DeviceId=tostring(json_extract(DeviceDetail, \"deviceId\"))\n| eval DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n| eval TrustType=tostring(json_extract(DeviceDetail, \"trustType\"))\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring(json_extract(Status, \"additionalDetails\"))\n| eval OperatingSystem=tostring(json_extract(DeviceDetail, \"operatingSystem\"))\n| eval DeviceId=tostring(json_extract(DeviceDetail, \"deviceId\"))\n| eval DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n| eval TrustType=tostring(json_extract(DeviceDetail, \"trustType\"))\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
       "diagnostics": [
         {
           "severity": "warning",
@@ -6795,7 +6659,7 @@
     },
     "Outcome": {
       "Draft": false,
-      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n\u003e SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring(json_extract(Status, \"additionalDetails\"))\n| eval OperatingSystem=tostring(json_extract(DeviceDetail, \"operatingSystem\"))\n| eval DeviceId=tostring(json_extract(DeviceDetail, \"deviceId\"))\n| eval DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n| eval TrustType=tostring(json_extract(DeviceDetail, \"trustType\"))\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs```\nsearch index=YOUR_INDEX earliest=-7d\n```Enter UserPrincipalName```\n| eval MFAresult=tostring(json_extract(Status, \"additionalDetails\"))\n| eval OperatingSystem=tostring(json_extract(DeviceDetail, \"operatingSystem\"))\n| eval DeviceId=tostring(json_extract(DeviceDetail, \"deviceId\"))\n| eval DeviceName=tostring(json_extract(DeviceDetail, \"displayName\"))\n| eval TrustType=tostring(json_extract(DeviceDetail, \"trustType\"))\n| eval ParsedAuthDetails=AuthenticationDetails\n| eval AuthStep0=tostring(json_extract(ParsedAuthDetails, \"{0}.authenticationStepResultDetail\")), AuthStep1=tostring(json_extract(ParsedAuthDetails, \"{1}.authenticationStepResultDetail\"))\n| table _time IPAddress UserPrincipalName MFAresult AppDisplayName ResourceDisplayName ClientAppUsed ResultType ResultDescription ConditionalAccessStatus UserAgent AuthenticationRequirement AuthenticationMethodsUsed AuthStep0 AuthStep1",
       "Fidelity": "notes",
       "Notes": [
         {
@@ -6907,8 +6771,8 @@
     "Query": "// Author: Sam Danesis\n// Display name: Summarization of dependencies latency by country or region\n// Description: Summarization of dependencies latency by country or region \n// Categories: Dataverse\n// Resource types: Dataverse\n// Topic: Dependency Diagnostics\n\ndependencies\n| extend cd = parse_json(customDimensions)\n| project stall = cd[\"stall\"], client_CountryOrRegion, download = cd[\"download\"], Duration = cd[\"duration\"]\n| extend downloadstall = todouble(stall),DDL = todouble(download), DDuration = todouble(Duration)\n| extend total = downloadstall + DDL + DDuration\n| summarize percentile(total),90) by client_CountryOrRegion",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.```\n``` Author: Sam Danesis```\n``` Display name: Summarization of dependencies latency by country or region```\n``` Description: Summarization of dependencies latency by country or region ```\n``` Categories: Dataverse```\n``` Resource types: Dataverse```\n``` Topic: Dependency Diagnostics```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> dependencies```\nsearch index=YOUR_INDEX\n| eval cd=customDimensions\n| eval stall=json_extract(cd, \"stall\"), download=json_extract(cd, \"download\"), Duration=json_extract(cd, \"duration\")\n| table stall client_CountryOrRegion download Duration\n| eval downloadstall=tonumber(stall), DDL=tonumber(download), DDuration=tonumber(Duration)\n| eval total=downloadstall + DDL + DDuration\n```NOT TRANSLATED (kql, not-mapped, summarize): no translation rule for this step yet.\n> summarize percentile(total),90) by client_CountryOrRegion```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
           "severity": "warning",
@@ -6939,14 +6803,11 @@
           "column": 94
         },
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 13,
+          "column": 3
         }
       ],
       "reportable": false,
@@ -7034,11 +6895,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 263,
-          "end": 275,
-          "place": {
-            "start": 412,
-            "end": 498
-          }
+          "end": 275
         },
         {
           "language": "kql",
@@ -7048,11 +6905,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 576,
-          "end": 633,
-          "place": {
-            "start": 858,
-            "end": 1007
-          }
+          "end": 633
         }
       ],
       "tier": 2

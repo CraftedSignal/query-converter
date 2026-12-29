@@ -17,13 +17,15 @@ test('production Pages path, strict CSP and compressed WASM work without automat
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625');
   await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText(/4625/, { timeout: 20_000 });
   // EQL has no aggregate step; SPL supports dcount's distinct-count lowering.
-  // Pin the same EQL partial contract as the compiled WASM smoke test.
+  // Pin the same EQL unsupported-result contract as the compiled WASM smoke test.
   await page.getByRole('combobox', { name: 'Target language' }).selectOption('eql');
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
-  await expect(page.locator('#status')).toHaveText('Partly translated');
-  await expect(page.locator('#grade')).toHaveText('1 part kept as text');
+  await expect(page.locator('#status')).toHaveText('Needs attention');
+  await expect(page.locator('#grade')).toHaveText('1 unsupported part');
   await expect(page.locator('#grade')).toHaveAttribute('data-grade', 'partial');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('// PARTIAL TRANSLATION: 1 part is not translated (aggregate). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (kql): replace the placeholder with your data source.\n// > YourTable\nany where EventID == 4625\n// NOT TRANSLATED (kql, no-equivalent, aggregate): EQL has no equivalent for this step.\n// > summarize dcount(User)', { useInnerText: true });
+  await expect(page.locator('#diagnostics .diagnostic.error')).toContainText('No output was generated');
+  await expect(page.locator('#output .cm-line')).toHaveText('Your translation will appear here.');
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await expect(page.locator('#carried-lossy pre')).toHaveText('summarize dcount(User)');
   if (await page.getByRole('button', { name: 'Report issue', exact: true }).isDisabled()) {
     await expect(page.locator('#report-unavailable')).toBeVisible();

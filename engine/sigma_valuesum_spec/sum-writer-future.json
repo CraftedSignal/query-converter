@@ -11180,18 +11180,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (aggregate, where). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: spl\n      reason: source\n      text: 'index=main'\n    - language: spl\n      reason: no-equivalent\n      what: 'aggregate'\n      text: 'bin _time span=1h | stats sum(bytes_sent) as total by SourceIP _time'\n    - language: spl\n      reason: unreadable\n      what: 'where'\n      text: 'where total > 1e1'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 25
           }
         ],
         "reportable": true,
@@ -11211,11 +11208,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 10,
-            "place": {
-              "start": 233,
-              "end": 294
-            }
+            "end": 10
           },
           {
             "language": "spl",
@@ -11225,11 +11218,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 24,
-            "end": 92,
-            "place": {
-              "start": 299,
-              "end": 449
-            }
+            "end": 92
           },
           {
             "language": "spl",
@@ -11239,11 +11228,7 @@
             "lossy": true,
             "why": "this part could not be read.",
             "start": 95,
-            "end": 112,
-            "place": {
-              "start": 454,
-              "end": 546
-            }
+            "end": 112
           }
         ],
         "tier": 2
@@ -12697,18 +12682,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, computed-key). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'computed-key'\n      text: 'summarize total = sum(bytes_sent) by SourceIP, bin_at(TimeGenerated, 1h, datetime(2020-01-01))'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -12728,11 +12710,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 249,
-              "end": 306
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -12742,11 +12720,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 125,
-            "place": {
-              "start": 311,
-              "end": 490
-            }
+            "end": 125
           },
           {
             "language": "kql",
@@ -12756,11 +12730,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 128,
-            "end": 144,
-            "place": {
-              "start": 495,
-              "end": 602
-            }
+            "end": 144
           }
         ],
         "tier": 2
@@ -12835,18 +12805,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, aggregate-field). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'aggregate-field'\n      text: 'summarize total = sum(bytes_sent + 1) by SourceIP, bin(TimeGenerated, 1h)'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -12866,11 +12833,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 252,
-              "end": 309
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -12880,11 +12843,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 104,
-            "place": {
-              "start": 314,
-              "end": 475
-            }
+            "end": 104
           },
           {
             "language": "kql",
@@ -12894,11 +12853,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 107,
-            "end": 123,
-            "place": {
-              "start": 480,
-              "end": 587
-            }
+            "end": 123
           }
         ],
         "tier": 2
@@ -12973,18 +12928,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, aggregate). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'aggregate'\n      text: 'summarize total = sum(bytes_sent), other = sum(other_field) by SourceIP, bin(TimeGenerated, 1h)'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -13004,11 +12956,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 246,
-              "end": 303
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -13018,11 +12966,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 126,
-            "place": {
-              "start": 308,
-              "end": 485
-            }
+            "end": 126
           },
           {
             "language": "kql",
@@ -13032,11 +12976,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 129,
-            "end": 145,
-            "place": {
-              "start": 490,
-              "end": 597
-            }
+            "end": 145
           }
         ],
         "tier": 2
@@ -13111,18 +13051,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, aggregate). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'aggregate'\n      text: 'summarize total = sumif(bytes_sent, status == 200) by SourceIP, bin(TimeGenerated, 1h)'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -13142,11 +13079,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 246,
-              "end": 303
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -13156,11 +13089,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 117,
-            "place": {
-              "start": 308,
-              "end": 476
-            }
+            "end": 117
           },
           {
             "language": "kql",
@@ -13170,11 +13099,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 120,
-            "end": 136,
-            "place": {
-              "start": 481,
-              "end": 588
-            }
+            "end": 136
           }
         ],
         "tier": 2
@@ -13249,18 +13174,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, aggregate). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'aggregate'\n      text: 'summarize total = sum(bytes_sent) by SourceIP, bin(TimeGenerated, 1h)'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10 and total < 20 and total != 15'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -13280,11 +13202,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 246,
-              "end": 303
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -13294,11 +13212,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 100,
-            "place": {
-              "start": 308,
-              "end": 459
-            }
+            "end": 100
           },
           {
             "language": "kql",
@@ -13308,11 +13222,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 103,
-            "end": 150,
-            "place": {
-              "start": 464,
-              "end": 602
-            }
+            "end": 150
           }
         ],
         "tier": 2
@@ -13387,18 +13297,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, aggregate). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'aggregate'\n      text: 'summarize total = sum(bytes_sent) by SourceIP, bin(TimeGenerated, 1h)'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10 and total > 20'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -13418,11 +13325,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 246,
-              "end": 303
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -13432,11 +13335,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 100,
-            "place": {
-              "start": 308,
-              "end": 459
-            }
+            "end": 100
           },
           {
             "language": "kql",
@@ -13446,11 +13345,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 103,
-            "end": 134,
-            "place": {
-              "start": 464,
-              "end": 586
-            }
+            "end": 134
           }
         ],
         "tier": 2
@@ -13525,18 +13420,15 @@
       },
       "expectedResponse": {
         "id": 1,
-        "status": "partial",
-        "output": "# PARTIAL TRANSLATION: 2 parts are not translated (after-carried-step, aggregate). Each is kept under x-untranslated.\ntitle: Converted query\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'\n    - language: kql\n      reason: no-equivalent\n      what: 'aggregate'\n      text: 'summarize total = sum(bytes_sent) by bin(TimeGenerated, 1h)'\n    - language: kql\n      reason: no-equivalent\n      what: 'after-carried-step'\n      text: 'where total > 10 and total < 20'",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Set the empty logsource to match your target data source; only the filter is translated."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 32
           }
         ],
         "reportable": true,
@@ -13556,11 +13448,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 6,
-            "place": {
-              "start": 246,
-              "end": 303
-            }
+            "end": 6
           },
           {
             "language": "kql",
@@ -13570,11 +13458,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 31,
-            "end": 90,
-            "place": {
-              "start": 308,
-              "end": 449
-            }
+            "end": 90
           },
           {
             "language": "kql",
@@ -13584,11 +13468,7 @@
             "lossy": true,
             "why": "Sigma has no equivalent for this step.",
             "start": 93,
-            "end": 124,
-            "place": {
-              "start": 454,
-              "end": 576
-            }
+            "end": 124
           }
         ],
         "tier": 2
