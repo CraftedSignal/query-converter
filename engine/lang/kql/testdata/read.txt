@@ -675,7 +675,7 @@ kql
 let f(a:string, b:long=1) = concat($a $b)
 let g(p:string) = {source named [T] origin source kql "T" | filter (eq $x $p)}
 source let g args ["z"] origin source kql "g(\"z\")"
-extend y=?kql:f("q")
+extend y=concat("q" 1)
 
 @@ case: unreadable let keeps the rest
 let a = 1 +* ;

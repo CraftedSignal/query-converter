@@ -103,6 +103,18 @@ func (failure *SourceFailure) EngineFailure() bool {
 	return failure != nil && (failure.What == readerFailureWhat || failure.What == readerCoverageWhat)
 }
 
+// ResourceFailure reports that the source reader stopped at a typed resource
+// boundary rather than finding malformed or unsupported source syntax.
+func (failure *SourceFailure) ResourceFailure() bool {
+	return failure != nil && failure.Reason == plan.Resource
+}
+
+// InvalidSourceFailure reports a positive semantic fact that the source is
+// invalid, rather than a failure to read or translate it.
+func (failure *SourceFailure) InvalidSourceFailure() bool {
+	return failure != nil && failure.Reason == plan.InvalidSource
+}
+
 // Admit returns the first unreadable source fact in the native plan, including
 // facts inside nested pipelines and later statements. Other opaque reasons,
 // such as NotMapped and Display, remain valid source plans.
@@ -116,8 +128,14 @@ func admitFrom(q *plan.Query, from int) *SourceFailure {
 	}
 	var first *SourceFailure
 	for _, opaque := range plan.Opaques(q) {
-		if opaque.Carrier || opaque.Lang != q.Lang || opaque.Reason != plan.Unreadable ||
-			!opaque.SyntaxFailure && opaque.What != readerFailureWhat && opaque.What != readerCoverageWhat {
+		if opaque.Carrier || opaque.Lang != q.Lang {
+			continue
+		}
+		resource := opaque.Reason == plan.Resource
+		invalidSource := opaque.Reason == plan.InvalidSource
+		unreadable := opaque.Reason == plan.Unreadable &&
+			(opaque.SyntaxFailure || opaque.What == readerFailureWhat || opaque.What == readerCoverageWhat)
+		if !resource && !invalidSource && !unreadable {
 			continue
 		}
 		if first == nil || opaque.Span.Start < first.Span.Start {

@@ -1,0 +1,8966 @@
+{
+  "blockers": {
+    "eql \u2192 fql": [
+      {
+        "queries": 243,
+        "reason": "no-equivalent",
+        "sole": 239,
+        "what": "sequence"
+      },
+      {
+        "queries": 192,
+        "reason": "no-equivalent",
+        "sole": 192,
+        "what": "one-char-wildcard"
+      },
+      {
+        "queries": 29,
+        "reason": "no-equivalent",
+        "sole": 29,
+        "what": "regex"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 15,
+        "what": "dedup"
+      },
+      {
+        "queries": 10,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "fn:len"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "field-comparison"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 6,
+        "what": ""
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "cidr"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "field-name"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "aggregate"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "descendant_of"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "event_of"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:substr"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "limit-tail"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "child_of"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "constant"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:concat"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "index"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "sequence"
+      }
+    ],
+    "eql \u2192 kql": [
+      {
+        "queries": 10,
+        "reason": "not-mapped",
+        "sole": 10,
+        "what": "sequence"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 6,
+        "what": ""
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "descendant_of"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "event_of"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "child_of"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "tail"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "sequence"
+      }
+    ],
+    "eql \u2192 leql": [
+      {
+        "queries": 243,
+        "reason": "no-equivalent",
+        "sole": 241,
+        "what": "sequence"
+      },
+      {
+        "queries": 21,
+        "reason": "no-equivalent",
+        "sole": 19,
+        "what": "dedup"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 8,
+        "what": "field-reference"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 6,
+        "what": ""
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "fn:substr"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "descendant_of"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "event_of"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "constant"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:concat"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "sort"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "string-ordering"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "child_of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "sequence"
+      }
+    ],
+    "eql \u2192 sigma": [
+      {
+        "queries": 51,
+        "reason": "no-equivalent",
+        "sole": 48,
+        "what": "sequence"
+      },
+      {
+        "queries": 20,
+        "reason": "no-equivalent",
+        "sole": 19,
+        "what": "sort"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "computed-value"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 6,
+        "what": ""
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "descendant_of"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "event_of"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:substring"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "top"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "aggregate"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "child_of"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "constant-test"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:concat"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:length"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "text-comparison"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "sequence"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "limit"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "dedup"
+      }
+    ],
+    "eql \u2192 spl": [
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 6,
+        "what": ""
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "descendant_of"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "after-sequence"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "event_of"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "child_of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "sequence"
+      }
+    ],
+    "fql \u2192 eql": [
+      {
+        "queries": 4,
+        "reason": "not-mapped",
+        "sole": 4,
+        "what": "time-literal"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:now"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "index"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "text-match"
+      }
+    ],
+    "fql \u2192 kql": [
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "text-match"
+      }
+    ],
+    "fql \u2192 leql": [
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "time-literal"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:ago"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "missing-value-test"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "text-match"
+      }
+    ],
+    "fql \u2192 sigma": [
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "time-comparison"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:now"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "text-match"
+      }
+    ],
+    "fql \u2192 spl": [
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "text-match"
+      }
+    ],
+    "kql \u2192 eql": [
+      {
+        "queries": 1081,
+        "reason": "no-equivalent",
+        "sole": 469,
+        "what": "aggregate"
+      },
+      {
+        "queries": 293,
+        "reason": "no-equivalent",
+        "sole": 195,
+        "what": "subquery"
+      },
+      {
+        "queries": 286,
+        "reason": "no-equivalent",
+        "sole": 182,
+        "what": "union"
+      },
+      {
+        "queries": 651,
+        "reason": "no-equivalent",
+        "sole": 155,
+        "what": "extend"
+      },
+      {
+        "queries": 523,
+        "reason": "no-equivalent",
+        "sole": 104,
+        "what": "join"
+      },
+      {
+        "queries": 73,
+        "reason": "no-equivalent",
+        "sole": 36,
+        "what": "index"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 12,
+        "what": "lookup"
+      },
+      {
+        "queries": 19,
+        "reason": "no-equivalent",
+        "sole": 12,
+        "what": "time-window"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "empty-query"
+      },
+      {
+        "queries": 31,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "extract"
+      },
+      {
+        "queries": 30,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "step"
+      },
+      {
+        "queries": 11,
+        "reason": "unreadable",
+        "sole": 9,
+        "what": "prose"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "dedup"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "free-text"
+      },
+      {
+        "queries": 23,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "fn:ago"
+      },
+      {
+        "queries": 268,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "project"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "summarize"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "source"
+      },
+      {
+        "queries": 9,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "where"
+      },
+      {
+        "queries": 55,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "expand"
+      },
+      {
+        "queries": 46,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "top"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "let"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "regex"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:array_length"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:todatetime"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:set_has_element"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:toint"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "regex-syntax"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:parse_version"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:has_any_ipv4_prefix"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "filter"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:countof"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:tolower"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:version_less_than"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "reduce"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "term"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:startswith"
+      },
+      {
+        "queries": 43,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:now"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:startofday"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:tolong"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "rows"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:bin"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:has_any"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "mv-expand"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "summarize"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "fn:seenby"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "as"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "declare"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "graph-match"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "make-graph"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "partition"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:ipv4_is_in_any_range"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "time-literal"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "extend"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "join"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "let"
+      }
+    ],
+    "kql \u2192 fql": [
+      {
+        "queries": 1081,
+        "reason": "no-equivalent",
+        "sole": 473,
+        "what": "aggregate"
+      },
+      {
+        "queries": 289,
+        "reason": "no-equivalent",
+        "sole": 193,
+        "what": "sub-query"
+      },
+      {
+        "queries": 286,
+        "reason": "no-equivalent",
+        "sole": 179,
+        "what": "union"
+      },
+      {
+        "queries": 661,
+        "reason": "no-equivalent",
+        "sole": 159,
+        "what": "extend"
+      },
+      {
+        "queries": 523,
+        "reason": "no-equivalent",
+        "sole": 94,
+        "what": "join"
+      },
+      {
+        "queries": 84,
+        "reason": "no-equivalent",
+        "sole": 62,
+        "what": "regex"
+      },
+      {
+        "queries": 77,
+        "reason": "no-equivalent",
+        "sole": 38,
+        "what": "index"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "lookup"
+      },
+      {
+        "queries": 29,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "cidr"
+      },
+      {
+        "queries": 30,
+        "reason": "not-mapped",
+        "sole": 9,
+        "what": "step"
+      },
+      {
+        "queries": 11,
+        "reason": "unreadable",
+        "sole": 9,
+        "what": "prose"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "dedup"
+      },
+      {
+        "queries": 31,
+        "reason": "no-equivalent",
+        "sole": 8,
+        "what": "extract"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 8,
+        "what": "free-text"
+      },
+      {
+        "queries": 268,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "project"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "empty-query"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "fn:len"
+      },
+      {
+        "queries": 42,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "relative-time"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "fn:tostring"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "summarize"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "source"
+      },
+      {
+        "queries": 9,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "where"
+      },
+      {
+        "queries": 55,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "expand"
+      },
+      {
+        "queries": 24,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "field-comparison"
+      },
+      {
+        "queries": 12,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "constant"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "let"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "arithmetic"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:array_len"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:totime"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:toint"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:array_has"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "field-name"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:has_any_ipv4_prefix"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "filter"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:coalesce"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:count_of"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:lower"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:parse_version"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:startswith"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:tonumber"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:version_less_than"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "reduce"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "search"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:start_of_day"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "rows"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "comparison"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:bin"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:has_any"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "mv-expand"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "summarize"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "fn:seenby"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "as"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "declare"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:ipv4_is_in_any_range"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "graph-match"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "make-graph"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "partition"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "extend"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "join"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "let"
+      }
+    ],
+    "kql \u2192 leql": [
+      {
+        "queries": 640,
+        "reason": "no-equivalent",
+        "sole": 255,
+        "what": "extend"
+      },
+      {
+        "queries": 298,
+        "reason": "no-equivalent",
+        "sole": 242,
+        "what": "subquery"
+      },
+      {
+        "queries": 286,
+        "reason": "no-equivalent",
+        "sole": 219,
+        "what": "union"
+      },
+      {
+        "queries": 523,
+        "reason": "no-equivalent",
+        "sole": 151,
+        "what": "join"
+      },
+      {
+        "queries": 117,
+        "reason": "no-equivalent",
+        "sole": 98,
+        "what": "multiple-aggregates"
+      },
+      {
+        "queries": 88,
+        "reason": "no-equivalent",
+        "sole": 72,
+        "what": "fn:argmax"
+      },
+      {
+        "queries": 24,
+        "reason": "no-equivalent",
+        "sole": 21,
+        "what": "computed-key"
+      },
+      {
+        "queries": 28,
+        "reason": "no-equivalent",
+        "sole": 18,
+        "what": "extract"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 14,
+        "what": "lookup"
+      },
+      {
+        "queries": 14,
+        "reason": "no-equivalent",
+        "sole": 13,
+        "what": "index"
+      },
+      {
+        "queries": 23,
+        "reason": "no-equivalent",
+        "sole": 12,
+        "what": "fn:ago"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 12,
+        "what": "groupby-limit"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "time-window"
+      },
+      {
+        "queries": 14,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "filter-after-aggregate"
+      },
+      {
+        "queries": 55,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "expand"
+      },
+      {
+        "queries": 19,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "rename"
+      },
+      {
+        "queries": 30,
+        "reason": "not-mapped",
+        "sole": 9,
+        "what": "step"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "fn:toint"
+      },
+      {
+        "queries": 11,
+        "reason": "unreadable",
+        "sole": 9,
+        "what": "prose"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "dedup"
+      },
+      {
+        "queries": 31,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "top"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "fn:totime"
+      },
+      {
+        "queries": 33,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "sort"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "empty-query"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "fn:tostring"
+      },
+      {
+        "queries": 9,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "where"
+      },
+      {
+        "queries": 34,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "select-with-groupby"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "summarize"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "fn:start_of_day"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "source"
+      },
+      {
+        "queries": 33,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "project"
+      },
+      {
+        "queries": 17,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "computed-column"
+      },
+      {
+        "queries": 14,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "aggregate"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "let"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "fn:array_has"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "fn:tonumber"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "select-without-where"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "missing-value-test"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:array_len"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:bin"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:concat"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:has_any_ipv4_prefix"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "filter-after-limit"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:coalesce"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:count_of"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:len"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:lower"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:parse_version"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:startswith"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:values"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:version_less_than"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "timeslice"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "reduce"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "search"
+      },
+      {
+        "queries": 72,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "filter-after-select"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "constant"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:now"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "rows"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "expression"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:argmin"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:has_any"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:list"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "mv-expand"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "summarize"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "fn:seenby"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "arithmetic"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:any"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:ipv4_is_in_any_range"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "string-ordering"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "time-literal"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "as"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "declare"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "graph-match"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "make-graph"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "partition"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "extend"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "join"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "let"
+      }
+    ],
+    "kql \u2192 sigma": [
+      {
+        "queries": 807,
+        "reason": "no-equivalent",
+        "sole": 375,
+        "what": "aggregate"
+      },
+      {
+        "queries": 373,
+        "reason": "no-equivalent",
+        "sole": 198,
+        "what": "subquery"
+      },
+      {
+        "queries": 286,
+        "reason": "no-equivalent",
+        "sole": 187,
+        "what": "union"
+      },
+      {
+        "queries": 656,
+        "reason": "no-equivalent",
+        "sole": 124,
+        "what": "extend"
+      },
+      {
+        "queries": 523,
+        "reason": "no-equivalent",
+        "sole": 87,
+        "what": "join"
+      },
+      {
+        "queries": 196,
+        "reason": "no-equivalent",
+        "sole": 38,
+        "what": "computed-value"
+      },
+      {
+        "queries": 112,
+        "reason": "no-equivalent",
+        "sole": 32,
+        "what": "agg:arg_max"
+      },
+      {
+        "queries": 64,
+        "reason": "no-equivalent",
+        "sole": 22,
+        "what": "top"
+      },
+      {
+        "queries": 69,
+        "reason": "no-equivalent",
+        "sole": 16,
+        "what": "computed-key"
+      },
+      {
+        "queries": 17,
+        "reason": "no-equivalent",
+        "sole": 15,
+        "what": "empty-query"
+      },
+      {
+        "queries": 31,
+        "reason": "no-equivalent",
+        "sole": 13,
+        "what": "extract"
+      },
+      {
+        "queries": 59,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "time-window"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 11,
+        "what": "lookup"
+      },
+      {
+        "queries": 11,
+        "reason": "unreadable",
+        "sole": 9,
+        "what": "prose"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "dedup"
+      },
+      {
+        "queries": 41,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "fn:ago"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "aggregate-field"
+      },
+      {
+        "queries": 14,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "fn:tostring"
+      },
+      {
+        "queries": 14,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "limit"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "summarize"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "fn:strlen"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "top-nested"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "source"
+      },
+      {
+        "queries": 9,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "where"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "pivot"
+      },
+      {
+        "queries": 165,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "project"
+      },
+      {
+        "queries": 55,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "expand"
+      },
+      {
+        "queries": 23,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:array_length"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "agg:make_list"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "mv-apply"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "let"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:todatetime"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:set_has_element"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:toint"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:has_any_ipv4_prefix"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:parse_version"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:tolower"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:countof"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:column_ifexists"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:startswith"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:todouble"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:version_less_than"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "reduce"
+      },
+      {
+        "queries": 45,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "filter"
+      },
+      {
+        "queries": 12,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:abs"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "make-series"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:now"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "constant-test"
+      },
+      {
+        "queries": 6,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "literal"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "agg:arg_min"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "agg:make_set"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "bag-unpack"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:startofday"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:tolong"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "rows"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "rule-without-filter"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "agg:percentile"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:array_index_of"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:bin"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:binary_and"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:has_any"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "mv-expand"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "text-comparison"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "summarize"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "fn:seenby"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "agg:any"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "agg:make_bag"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:ingestion_time"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:ipv4_is_in_any_range"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:prev"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:strcat"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:toreal"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:trim_end"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "mv-apply=totime($@time)"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "time-comparison"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "as"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "cidr"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "declare"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "graph-match"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "make-graph"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "partition"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "extend"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "join"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "let"
+      }
+    ],
+    "kql \u2192 spl": [
+      {
+        "queries": 11,
+        "reason": "unreadable",
+        "sole": 11,
+        "what": "prose"
+      },
+      {
+        "queries": 10,
+        "reason": "unreadable",
+        "sole": 10,
+        "what": "where"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "fn:base64_decode_tostring"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "source"
+      },
+      {
+        "queries": 5,
+        "reason": "external",
+        "sole": 5,
+        "what": "fn:seenby"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "summarize"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 4,
+        "what": "let"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "fn:base64_encode_tostring"
+      },
+      {
+        "queries": 4,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "fn:series_decompose_anomalies"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "fn:datetime_local_to_utc"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "fn:make_bag"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "fn:parse_command_line"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "summarize"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "subsearch"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "fn:datetime_utc_to_local"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "fn:extract"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "fn:format_datetime"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "fn:row_window_session"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "scalar"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:has_any"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:ipv4_is_in_any_range"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:make_set"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:next"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "make-graph"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "mv-expand"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "bool-number"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "as"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "duration"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "find"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:arg_max"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:arg_min"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:count"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:dynamic_to_json"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:extract_all"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:extract_regex"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:extractall"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:format_timespan"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:hash"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:jaccard_index"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:make_datetime"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:max"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:parse_path"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:parse_xml"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:set_intersect"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:startswith"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:take_any"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:totimespan"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "fn:version_less_than"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "partition"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "reduce"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "extend"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "join"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "project"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "project-rename"
+      },
+      {
+        "queries": 6,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:series_fit_2lines"
+      },
+      {
+        "queries": 6,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:series_fit_line"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "join-rightouter"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "fn:_im_networksession"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:reverse"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "declare"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:gzip_decompress_from_base64_string"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:ipv6_is_in_any_range"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:make_timespan"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:to_utf8"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "fn:zlib_decompress_from_base64_string"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "graph-match"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "lookup"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "let"
+      }
+    ],
+    "leql \u2192 eql": [
+      {
+        "queries": 530,
+        "reason": "no-equivalent",
+        "sole": 363,
+        "what": "aggregate"
+      },
+      {
+        "queries": 128,
+        "reason": "no-equivalent",
+        "sole": 60,
+        "what": "free-text"
+      },
+      {
+        "queries": 17,
+        "reason": "external",
+        "sole": 9,
+        "what": "variable"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "timeslice"
+      },
+      {
+        "queries": 61,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "extract"
+      },
+      {
+        "queries": 30,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "where"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "limit"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "select"
+      }
+    ],
+    "leql \u2192 fql": [
+      {
+        "queries": 530,
+        "reason": "no-equivalent",
+        "sole": 369,
+        "what": "aggregate"
+      },
+      {
+        "queries": 128,
+        "reason": "no-equivalent",
+        "sole": 60,
+        "what": "free-text"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 12,
+        "what": "cidr"
+      },
+      {
+        "queries": 17,
+        "reason": "external",
+        "sole": 9,
+        "what": "variable"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "regex"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "field-comparison"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "timeslice"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "field-name"
+      },
+      {
+        "queries": 61,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "extract"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "where"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "limit"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "select"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "sort"
+      }
+    ],
+    "leql \u2192 kql": [
+      {
+        "queries": 17,
+        "reason": "external",
+        "sole": 17,
+        "what": "variable"
+      },
+      {
+        "queries": 4,
+        "reason": "not-mapped",
+        "sole": 4,
+        "what": "timeslice"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "where"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "limit"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "select"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "regex"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "sort"
+      }
+    ],
+    "leql \u2192 sigma": [
+      {
+        "queries": 505,
+        "reason": "no-equivalent",
+        "sole": 402,
+        "what": "aggregate"
+      },
+      {
+        "queries": 17,
+        "reason": "external",
+        "sole": 9,
+        "what": "variable"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "agg:COUNT"
+      },
+      {
+        "queries": 4,
+        "reason": "not-mapped",
+        "sole": 4,
+        "what": "timeslice"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "aggregate-field"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "top"
+      },
+      {
+        "queries": 61,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "extract"
+      },
+      {
+        "queries": 30,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 12,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "limit"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "where"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "select"
+      }
+    ],
+    "leql \u2192 spl": [
+      {
+        "queries": 17,
+        "reason": "external",
+        "sole": 17,
+        "what": "variable"
+      },
+      {
+        "queries": 4,
+        "reason": "not-mapped",
+        "sole": 4,
+        "what": "timeslice"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "where"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "limit"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "select"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "sort"
+      }
+    ],
+    "sigma \u2192 eql": [
+      {
+        "queries": 128,
+        "reason": "no-equivalent",
+        "sole": 126,
+        "what": "free-text"
+      },
+      {
+        "queries": 42,
+        "reason": "no-equivalent",
+        "sole": 42,
+        "what": "aggregate"
+      },
+      {
+        "queries": 14,
+        "reason": "unreadable",
+        "sole": 14,
+        "what": "duplicate-key"
+      },
+      {
+        "queries": 12,
+        "reason": "no-equivalent",
+        "sole": 12,
+        "what": "regex-syntax"
+      },
+      {
+        "queries": 12,
+        "reason": "unreadable",
+        "sole": 12,
+        "what": "condition"
+      },
+      {
+        "queries": 8,
+        "reason": "unreadable",
+        "sole": 8,
+        "what": "nested-value"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 5,
+        "what": "correlation"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "case-insensitive-comparison"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "undefined-selection"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "aggregation"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "wildcard-literal"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 2,
+        "what": "placeholder"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "unordered-sequence"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:contains_any"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:ne"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:regex"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "index"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "n-of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:ip"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:none"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:query"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "timeframe"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "document"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "project"
+      }
+    ],
+    "sigma \u2192 fql": [
+      {
+        "queries": 200,
+        "reason": "no-equivalent",
+        "sole": 199,
+        "what": "field-name"
+      },
+      {
+        "queries": 186,
+        "reason": "no-equivalent",
+        "sole": 183,
+        "what": "regex"
+      },
+      {
+        "queries": 117,
+        "reason": "no-equivalent",
+        "sole": 115,
+        "what": "free-text"
+      },
+      {
+        "queries": 42,
+        "reason": "no-equivalent",
+        "sole": 39,
+        "what": "aggregate"
+      },
+      {
+        "queries": 30,
+        "reason": "no-equivalent",
+        "sole": 30,
+        "what": "one-char-wildcard"
+      },
+      {
+        "queries": 29,
+        "reason": "no-equivalent",
+        "sole": 29,
+        "what": "cidr"
+      },
+      {
+        "queries": 12,
+        "reason": "unreadable",
+        "sole": 12,
+        "what": "condition"
+      },
+      {
+        "queries": 12,
+        "reason": "unreadable",
+        "sole": 12,
+        "what": "duplicate-key"
+      },
+      {
+        "queries": 8,
+        "reason": "unreadable",
+        "sole": 8,
+        "what": "nested-value"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "field-comparison"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "sequence"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "undefined-selection"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "correlation"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "aggregation"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 2,
+        "what": "placeholder"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:contains_any"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:regex"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "n-of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:ip"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:ne"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:none"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:query"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "timeframe"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "document"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "project"
+      }
+    ],
+    "sigma \u2192 kql": [
+      {
+        "queries": 14,
+        "reason": "unreadable",
+        "sole": 14,
+        "what": "duplicate-key"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 13,
+        "what": "regex"
+      },
+      {
+        "queries": 12,
+        "reason": "unreadable",
+        "sole": 12,
+        "what": "condition"
+      },
+      {
+        "queries": 8,
+        "reason": "unreadable",
+        "sole": 8,
+        "what": "nested-value"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 5,
+        "what": "correlation"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "undefined-selection"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "aggregation"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 2,
+        "what": "placeholder"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "sequence"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:contains_any"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:ne"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:regex"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "n-of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:ip"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:none"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:query"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "timeframe"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "document"
+      }
+    ],
+    "sigma \u2192 leql": [
+      {
+        "queries": 30,
+        "reason": "no-equivalent",
+        "sole": 30,
+        "what": "filter-after-aggregate"
+      },
+      {
+        "queries": 14,
+        "reason": "unreadable",
+        "sole": 14,
+        "what": "duplicate-key"
+      },
+      {
+        "queries": 13,
+        "reason": "no-equivalent",
+        "sole": 13,
+        "what": "regex-dialect"
+      },
+      {
+        "queries": 12,
+        "reason": "unreadable",
+        "sole": 12,
+        "what": "condition"
+      },
+      {
+        "queries": 8,
+        "reason": "unreadable",
+        "sole": 8,
+        "what": "nested-value"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 5,
+        "what": "correlation"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "sequence"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "undefined-selection"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "aggregation"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 2,
+        "what": "placeholder"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:contains_any"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:ne"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:regex"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "field-reference"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "missing-value-test"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "n-of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:ip"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:none"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:query"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "timeframe"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "document"
+      }
+    ],
+    "sigma \u2192 spl": [
+      {
+        "queries": 14,
+        "reason": "unreadable",
+        "sole": 14,
+        "what": "duplicate-key"
+      },
+      {
+        "queries": 12,
+        "reason": "unreadable",
+        "sole": 12,
+        "what": "condition"
+      },
+      {
+        "queries": 8,
+        "reason": "unreadable",
+        "sole": 8,
+        "what": "nested-value"
+      },
+      {
+        "queries": 7,
+        "reason": "not-mapped",
+        "sole": 5,
+        "what": "correlation"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "undefined-selection"
+      },
+      {
+        "queries": 6,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "aggregation"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 2,
+        "what": "placeholder"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 2,
+        "what": "sequence"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:contains_any"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:ne"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 2,
+        "what": "modifier:regex"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "n-of"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:ip"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:none"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "modifier:query"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "timeframe"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "document"
+      }
+    ],
+    "spl \u2192 eql": [
+      {
+        "queries": 253,
+        "reason": "no-equivalent",
+        "sole": 100,
+        "what": "aggregate"
+      },
+      {
+        "queries": 10,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "empty-query"
+      },
+      {
+        "queries": 47,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "free-text"
+      },
+      {
+        "queries": 41,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "step"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "extract"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "subquery"
+      },
+      {
+        "queries": 119,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "extend"
+      },
+      {
+        "queries": 10,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "foreign-comment"
+      },
+      {
+        "queries": 20,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "sort"
+      },
+      {
+        "queries": 3,
+        "reason": "external",
+        "sole": 2,
+        "what": "macro:security_content_summaries"
+      },
+      {
+        "queries": 54,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "project"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "union"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "join"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "lookup"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:tstats"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "gentimes"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "mstats"
+      },
+      {
+        "queries": 40,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "top"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "expand"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": ""
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "unknown-command"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "where"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:rename"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "dedup"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "from"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "alert"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "decrypt"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "event_type"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_annotations"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_summariesonly_authentication_format"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:vmware_critical_asset_list"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "filter"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:mvfind"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "subsearch"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "time-window"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "fields"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "rex"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "stats"
+      }
+    ],
+    "spl \u2192 fql": [
+      {
+        "queries": 257,
+        "reason": "no-equivalent",
+        "sole": 100,
+        "what": "aggregate"
+      },
+      {
+        "queries": 10,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "empty-query"
+      },
+      {
+        "queries": 47,
+        "reason": "no-equivalent",
+        "sole": 9,
+        "what": "free-text"
+      },
+      {
+        "queries": 41,
+        "reason": "not-mapped",
+        "sole": 9,
+        "what": "step"
+      },
+      {
+        "queries": 122,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "extend"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "extract"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "regex"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "sub-query"
+      },
+      {
+        "queries": 10,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "foreign-comment"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "dedup"
+      },
+      {
+        "queries": 3,
+        "reason": "external",
+        "sole": 2,
+        "what": "macro:security_content_summaries"
+      },
+      {
+        "queries": 54,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "project"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "union"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "join"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "lookup"
+      },
+      {
+        "queries": 5,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "cidr"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "field-name"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:tstats"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:len"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "gentimes"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "mstats"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "expand"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": ""
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "unknown-command"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "where"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:rename"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "from"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "alert"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "decrypt"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "event_type"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_annotations"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_summariesonly_authentication_format"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:vmware_critical_asset_list"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "field-comparison"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:array_indexof"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:start_of_hour"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "one-char-wildcard"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "subsearch"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "fields"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "rex"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "stats"
+      }
+    ],
+    "spl \u2192 kql": [
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "transaction"
+      },
+      {
+        "queries": 10,
+        "reason": "unreadable",
+        "sole": 5,
+        "what": "foreign-comment"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "totals"
+      },
+      {
+        "queries": 4,
+        "reason": "not-mapped",
+        "sole": 4,
+        "what": "fillnull-presence"
+      },
+      {
+        "queries": 3,
+        "reason": "external",
+        "sole": 3,
+        "what": "macro:security_content_summaries"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "fn:mvfilter"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "map"
+      },
+      {
+        "queries": 3,
+        "reason": "not-mapped",
+        "sole": 3,
+        "what": "streamstats-by"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fillnull"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "anomalydetection"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "regex"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "transpose"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": ""
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "where"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "outputlookup"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "decrypt"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:esxi_host_list"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:tstats"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:vmware_critical_asset_list"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "bucket"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "cluster"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "fn:mvzip"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "foreach"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "kmeans"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "outputcsv"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "predict"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "top-values"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "trendline"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "untable"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "xyseries"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "gentimes"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "mstats"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "rex"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "stats"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "wildcard-rename"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "tstats"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "unknown-command"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:rename"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "from"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "alert"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "event_type"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_annotations"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_ctime"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_summariesonly"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_summariesonly_authentication_format"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "format"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "like"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "subsearch"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "fields"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "rex"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "sort"
+      }
+    ],
+    "spl \u2192 leql": [
+      {
+        "queries": 94,
+        "reason": "no-equivalent",
+        "sole": 72,
+        "what": "multiple-aggregates"
+      },
+      {
+        "queries": 120,
+        "reason": "no-equivalent",
+        "sole": 21,
+        "what": "extend"
+      },
+      {
+        "queries": 41,
+        "reason": "not-mapped",
+        "sole": 17,
+        "what": "step"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "extract"
+      },
+      {
+        "queries": 10,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "empty-query"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "groupby-limit"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "computed-key"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 6,
+        "what": "subquery"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "aggregate"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "union"
+      },
+      {
+        "queries": 10,
+        "reason": "unreadable",
+        "sole": 4,
+        "what": "foreign-comment"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "rename"
+      },
+      {
+        "queries": 10,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "sort"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 3,
+        "what": "lookup"
+      },
+      {
+        "queries": 9,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "dedup"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "filter-after-aggregate"
+      },
+      {
+        "queries": 3,
+        "reason": "external",
+        "sole": 2,
+        "what": "macro:security_content_summaries"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "string-ordering"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "eventstats"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "fn:values"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "join"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "where"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:security_content_summariesonly"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:tstats"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "conditional-aggregate"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "constant"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "regex-dialect"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "gentimes"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "mstats"
+      },
+      {
+        "queries": 36,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "top"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "expand"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": ""
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "unknown-command"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "streamstats"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "time-window"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:rename"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "filter-after-select"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "select-with-groupby"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "from"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "alert"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "decrypt"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "event_type"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:esxi_host_list"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_annotations"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_ctime"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_summariesonly_authentication_format"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:vmware_critical_asset_list"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "filter-after-limit"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:array_indexof"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:latest"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "project"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "subsearch"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "event-time"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "fields"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "rex"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "stats"
+      }
+    ],
+    "spl \u2192 sigma": [
+      {
+        "queries": 222,
+        "reason": "no-equivalent",
+        "sole": 102,
+        "what": "aggregate"
+      },
+      {
+        "queries": 10,
+        "reason": "no-equivalent",
+        "sole": 10,
+        "what": "empty-query"
+      },
+      {
+        "queries": 39,
+        "reason": "no-equivalent",
+        "sole": 7,
+        "what": "extract"
+      },
+      {
+        "queries": 120,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "extend"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 5,
+        "what": "subquery"
+      },
+      {
+        "queries": 50,
+        "reason": "no-equivalent",
+        "sole": 4,
+        "what": "top"
+      },
+      {
+        "queries": 10,
+        "reason": "unreadable",
+        "sole": 3,
+        "what": "foreign-comment"
+      },
+      {
+        "queries": 23,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "sort"
+      },
+      {
+        "queries": 18,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "union"
+      },
+      {
+        "queries": 3,
+        "reason": "external",
+        "sole": 2,
+        "what": "macro:security_content_summaries"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "computed-key"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 2,
+        "what": "text-comparison"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "join"
+      },
+      {
+        "queries": 8,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "pivot"
+      },
+      {
+        "queries": 7,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "lookup"
+      },
+      {
+        "queries": 6,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "transaction"
+      },
+      {
+        "queries": 3,
+        "reason": "unreadable",
+        "sole": 1,
+        "what": "where"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "outputlookup"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:security_content_summariesonly"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 1,
+        "what": "macro:tstats"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 1,
+        "what": "agg:values"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "gentimes"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 1,
+        "what": "mstats"
+      },
+      {
+        "queries": 41,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "project"
+      },
+      {
+        "queries": 11,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "expand"
+      },
+      {
+        "queries": 5,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": ""
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "time-window"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "totals"
+      },
+      {
+        "queries": 4,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "tstats"
+      },
+      {
+        "queries": 4,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "unknown-command"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "computed-value"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fillnull"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:lower"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:mvfind"
+      },
+      {
+        "queries": 3,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "map"
+      },
+      {
+        "queries": 2,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:rename"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "anomalydetection"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "dedup"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "filter"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:mvcount"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "limit"
+      },
+      {
+        "queries": 2,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "transpose"
+      },
+      {
+        "queries": 2,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "from"
+      },
+      {
+        "queries": 2,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "search"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "alert"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "decrypt"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "event_type"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:esxi_host_list"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_annotations"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_ctime"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:security_content_summariesonly_authentication_format"
+      },
+      {
+        "queries": 1,
+        "reason": "external",
+        "sole": 0,
+        "what": "macro:vmware_critical_asset_list"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "agg:latest"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "bag-unpack"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "bucket"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "cluster"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "constant-test"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "event-time-field"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:abs"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "fn:relative_time"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "foreach"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "format"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "kmeans"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "makemv"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "outputcsv"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "predict"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "trendline"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "untable"
+      },
+      {
+        "queries": 1,
+        "reason": "no-equivalent",
+        "sole": 0,
+        "what": "xyseries"
+      },
+      {
+        "queries": 1,
+        "reason": "not-mapped",
+        "sole": 0,
+        "what": "subsearch"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "fields"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "rex"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "sort"
+      },
+      {
+        "queries": 1,
+        "reason": "unreadable",
+        "sole": 0,
+        "what": "stats"
+      }
+    ]
+  },
+  "carried": {
+    "eql": [
+      {
+        "count": 1476,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 1456,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 1183,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 689,
+        "reason": "no-equivalent",
+        "what": "join"
+      },
+      {
+        "count": 530,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 339,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 319,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 318,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 301,
+        "reason": "no-equivalent",
+        "what": "subquery"
+      },
+      {
+        "count": 298,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 180,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 128,
+        "reason": "no-equivalent",
+        "what": "free-text"
+      },
+      {
+        "count": 128,
+        "reason": "no-equivalent",
+        "what": "free-text"
+      },
+      {
+        "count": 92,
+        "reason": "no-equivalent",
+        "what": "index"
+      },
+      {
+        "count": 75,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 62,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 61,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 56,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 49,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 49,
+        "reason": "no-equivalent",
+        "what": "free-text"
+      },
+      {
+        "count": 47,
+        "reason": "no-equivalent",
+        "what": "step"
+      },
+      {
+        "count": 46,
+        "reason": "no-equivalent",
+        "what": "top"
+      },
+      {
+        "count": 44,
+        "reason": "no-equivalent",
+        "what": "lookup"
+      },
+      {
+        "count": 43,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 42,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 40,
+        "reason": "no-equivalent",
+        "what": "top"
+      },
+      {
+        "count": 39,
+        "reason": "no-equivalent",
+        "what": "step"
+      },
+      {
+        "count": 37,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 31,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 30,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 25,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 23,
+        "reason": "no-equivalent",
+        "what": "fn:ago"
+      },
+      {
+        "count": 21,
+        "reason": "not-mapped",
+        "what": "let"
+      },
+      {
+        "count": 20,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 19,
+        "reason": "no-equivalent",
+        "what": "time-window"
+      },
+      {
+        "count": 17,
+        "reason": "external",
+        "what": "variable"
+      },
+      {
+        "count": 16,
+        "reason": "unreadable",
+        "what": "unknown-command"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "empty-query"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 14,
+        "reason": "unreadable",
+        "what": "duplicate-key"
+      }
+    ],
+    "fql": [
+      {
+        "count": 1587,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 1467,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 1183,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 689,
+        "reason": "no-equivalent",
+        "what": "join"
+      },
+      {
+        "count": 530,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 339,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 324,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 321,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 298,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 297,
+        "reason": "no-equivalent",
+        "what": "sub-query"
+      },
+      {
+        "count": 243,
+        "reason": "no-equivalent",
+        "what": "sequence"
+      },
+      {
+        "count": 230,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 200,
+        "reason": "no-equivalent",
+        "what": "field-name"
+      },
+      {
+        "count": 192,
+        "reason": "no-equivalent",
+        "what": "one-char-wildcard"
+      },
+      {
+        "count": 186,
+        "reason": "no-equivalent",
+        "what": "regex"
+      },
+      {
+        "count": 128,
+        "reason": "no-equivalent",
+        "what": "free-text"
+      },
+      {
+        "count": 117,
+        "reason": "no-equivalent",
+        "what": "free-text"
+      },
+      {
+        "count": 96,
+        "reason": "no-equivalent",
+        "what": "index"
+      },
+      {
+        "count": 87,
+        "reason": "no-equivalent",
+        "what": "regex"
+      },
+      {
+        "count": 75,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 62,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 61,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 60,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 56,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 49,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 49,
+        "reason": "no-equivalent",
+        "what": "free-text"
+      },
+      {
+        "count": 47,
+        "reason": "not-mapped",
+        "what": "step"
+      },
+      {
+        "count": 44,
+        "reason": "no-equivalent",
+        "what": "lookup"
+      },
+      {
+        "count": 42,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 42,
+        "reason": "no-equivalent",
+        "what": "relative-time"
+      },
+      {
+        "count": 39,
+        "reason": "not-mapped",
+        "what": "step"
+      },
+      {
+        "count": 37,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 30,
+        "reason": "no-equivalent",
+        "what": "one-char-wildcard"
+      },
+      {
+        "count": 29,
+        "reason": "no-equivalent",
+        "what": "cidr"
+      },
+      {
+        "count": 29,
+        "reason": "no-equivalent",
+        "what": "cidr"
+      },
+      {
+        "count": 29,
+        "reason": "no-equivalent",
+        "what": "regex"
+      },
+      {
+        "count": 25,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 24,
+        "reason": "no-equivalent",
+        "what": "field-comparison"
+      },
+      {
+        "count": 21,
+        "reason": "not-mapped",
+        "what": "let"
+      },
+      {
+        "count": 18,
+        "reason": "no-equivalent",
+        "what": "dedup"
+      }
+    ],
+    "kql": [
+      {
+        "count": 37,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 17,
+        "reason": "external",
+        "what": "variable"
+      },
+      {
+        "count": 16,
+        "reason": "unreadable",
+        "what": "unknown-command"
+      },
+      {
+        "count": 14,
+        "reason": "unreadable",
+        "what": "duplicate-key"
+      },
+      {
+        "count": 13,
+        "reason": "no-equivalent",
+        "what": "regex"
+      },
+      {
+        "count": 12,
+        "reason": "unreadable",
+        "what": "condition"
+      },
+      {
+        "count": 11,
+        "reason": "not-mapped",
+        "what": "correlation"
+      },
+      {
+        "count": 10,
+        "reason": "not-mapped",
+        "what": "sequence"
+      },
+      {
+        "count": 10,
+        "reason": "unreadable",
+        "what": "foreign-comment"
+      },
+      {
+        "count": 9,
+        "reason": "no-equivalent",
+        "what": "wildcard-rename"
+      },
+      {
+        "count": 8,
+        "reason": "unreadable",
+        "what": "aggregation"
+      },
+      {
+        "count": 8,
+        "reason": "unreadable",
+        "what": "nested-value"
+      },
+      {
+        "count": 6,
+        "reason": "no-equivalent",
+        "what": "transaction"
+      },
+      {
+        "count": 6,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 5,
+        "reason": "external",
+        "what": "event_type"
+      },
+      {
+        "count": 5,
+        "reason": "no-equivalent",
+        "what": "map"
+      },
+      {
+        "count": 5,
+        "reason": "unreadable",
+        "what": "undefined-selection"
+      },
+      {
+        "count": 5,
+        "reason": "unreadable",
+        "what": "where"
+      },
+      {
+        "count": 4,
+        "reason": "external",
+        "what": "macro:security_content_summaries"
+      },
+      {
+        "count": 4,
+        "reason": "no-equivalent",
+        "what": "totals"
+      },
+      {
+        "count": 4,
+        "reason": "no-equivalent",
+        "what": "tstats"
+      },
+      {
+        "count": 4,
+        "reason": "not-mapped",
+        "what": "fillnull-presence"
+      },
+      {
+        "count": 4,
+        "reason": "not-mapped",
+        "what": "timeslice"
+      },
+      {
+        "count": 4,
+        "reason": "unreadable",
+        "what": "where"
+      },
+      {
+        "count": 3,
+        "reason": "external",
+        "what": "macro:esxi_host_list"
+      },
+      {
+        "count": 3,
+        "reason": "no-equivalent",
+        "what": "fillnull"
+      },
+      {
+        "count": 3,
+        "reason": "no-equivalent",
+        "what": "fn:mvfilter"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "descendant_of"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "limit"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "streamstats-by"
+      },
+      {
+        "count": 3,
+        "reason": "unreadable",
+        "what": "timeframe"
+      },
+      {
+        "count": 2,
+        "reason": "external",
+        "what": "macro:rename"
+      },
+      {
+        "count": 2,
+        "reason": "external",
+        "what": "placeholder"
+      },
+      {
+        "count": 2,
+        "reason": "no-equivalent",
+        "what": "anomalydetection"
+      },
+      {
+        "count": 2,
+        "reason": "no-equivalent",
+        "what": "outputlookup"
+      },
+      {
+        "count": 2,
+        "reason": "no-equivalent",
+        "what": "regex"
+      },
+      {
+        "count": 2,
+        "reason": "no-equivalent",
+        "what": "transpose"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "document"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "event_of"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "from"
+      }
+    ],
+    "leql": [
+      {
+        "count": 1907,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 1419,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 689,
+        "reason": "no-equivalent",
+        "what": "join"
+      },
+      {
+        "count": 339,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 319,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 306,
+        "reason": "no-equivalent",
+        "what": "subquery"
+      },
+      {
+        "count": 305,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 243,
+        "reason": "no-equivalent",
+        "what": "sequence"
+      },
+      {
+        "count": 121,
+        "reason": "no-equivalent",
+        "what": "multiple-aggregates"
+      },
+      {
+        "count": 118,
+        "reason": "no-equivalent",
+        "what": "filter-after-select"
+      },
+      {
+        "count": 117,
+        "reason": "no-equivalent",
+        "what": "multiple-aggregates"
+      },
+      {
+        "count": 88,
+        "reason": "no-equivalent",
+        "what": "fn:argmax"
+      },
+      {
+        "count": 62,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 56,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 50,
+        "reason": "no-equivalent",
+        "what": "rename"
+      },
+      {
+        "count": 47,
+        "reason": "not-mapped",
+        "what": "step"
+      },
+      {
+        "count": 44,
+        "reason": "no-equivalent",
+        "what": "lookup"
+      },
+      {
+        "count": 42,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 39,
+        "reason": "not-mapped",
+        "what": "step"
+      },
+      {
+        "count": 37,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 36,
+        "reason": "no-equivalent",
+        "what": "select-with-groupby"
+      },
+      {
+        "count": 36,
+        "reason": "no-equivalent",
+        "what": "top"
+      },
+      {
+        "count": 34,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 33,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 31,
+        "reason": "no-equivalent",
+        "what": "top"
+      },
+      {
+        "count": 30,
+        "reason": "no-equivalent",
+        "what": "filter-after-aggregate"
+      },
+      {
+        "count": 25,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 24,
+        "reason": "no-equivalent",
+        "what": "computed-key"
+      },
+      {
+        "count": 23,
+        "reason": "no-equivalent",
+        "what": "fn:ago"
+      },
+      {
+        "count": 22,
+        "reason": "no-equivalent",
+        "what": "dedup"
+      },
+      {
+        "count": 21,
+        "reason": "not-mapped",
+        "what": "let"
+      },
+      {
+        "count": 20,
+        "reason": "no-equivalent",
+        "what": "rename"
+      },
+      {
+        "count": 18,
+        "reason": "no-equivalent",
+        "what": "time-window"
+      },
+      {
+        "count": 17,
+        "reason": "no-equivalent",
+        "what": "computed-column"
+      },
+      {
+        "count": 16,
+        "reason": "unreadable",
+        "what": "unknown-command"
+      },
+      {
+        "count": 15,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "filter-after-aggregate"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "index"
+      },
+      {
+        "count": 14,
+        "reason": "unreadable",
+        "what": "duplicate-key"
+      }
+    ],
+    "sigma": [
+      {
+        "count": 1461,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 1209,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 865,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 689,
+        "reason": "no-equivalent",
+        "what": "join"
+      },
+      {
+        "count": 505,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 400,
+        "reason": "no-equivalent",
+        "what": "subquery"
+      },
+      {
+        "count": 339,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 319,
+        "reason": "no-equivalent",
+        "what": "extend"
+      },
+      {
+        "count": 286,
+        "reason": "no-equivalent",
+        "what": "aggregate"
+      },
+      {
+        "count": 242,
+        "reason": "no-equivalent",
+        "what": "computed-value"
+      },
+      {
+        "count": 178,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 167,
+        "reason": "no-equivalent",
+        "what": "after-carried-step"
+      },
+      {
+        "count": 114,
+        "reason": "no-equivalent",
+        "what": "agg:arg_max"
+      },
+      {
+        "count": 69,
+        "reason": "no-equivalent",
+        "what": "computed-key"
+      },
+      {
+        "count": 64,
+        "reason": "no-equivalent",
+        "what": "top"
+      },
+      {
+        "count": 62,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 61,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 60,
+        "reason": "no-equivalent",
+        "what": "time-window"
+      },
+      {
+        "count": 56,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 52,
+        "reason": "no-equivalent",
+        "what": "project"
+      },
+      {
+        "count": 51,
+        "reason": "no-equivalent",
+        "what": "sequence"
+      },
+      {
+        "count": 50,
+        "reason": "no-equivalent",
+        "what": "top"
+      },
+      {
+        "count": 49,
+        "reason": "no-equivalent",
+        "what": "extract"
+      },
+      {
+        "count": 45,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 44,
+        "reason": "no-equivalent",
+        "what": "lookup"
+      },
+      {
+        "count": 41,
+        "reason": "no-equivalent",
+        "what": "fn:ago"
+      },
+      {
+        "count": 37,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 30,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 26,
+        "reason": "no-equivalent",
+        "what": "fn:array_length"
+      },
+      {
+        "count": 25,
+        "reason": "no-equivalent",
+        "what": "filter"
+      },
+      {
+        "count": 25,
+        "reason": "no-equivalent",
+        "what": "union"
+      },
+      {
+        "count": 23,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 21,
+        "reason": "no-equivalent",
+        "what": "sort"
+      },
+      {
+        "count": 21,
+        "reason": "not-mapped",
+        "what": "let"
+      },
+      {
+        "count": 18,
+        "reason": "no-equivalent",
+        "what": "empty-query"
+      },
+      {
+        "count": 17,
+        "reason": "external",
+        "what": "variable"
+      },
+      {
+        "count": 16,
+        "reason": "unreadable",
+        "what": "unknown-command"
+      },
+      {
+        "count": 15,
+        "reason": "no-equivalent",
+        "what": "fn:tostring"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "expand"
+      },
+      {
+        "count": 14,
+        "reason": "no-equivalent",
+        "what": "fn:todatetime"
+      }
+    ],
+    "spl": [
+      {
+        "count": 21,
+        "reason": "not-mapped",
+        "what": "let"
+      },
+      {
+        "count": 17,
+        "reason": "external",
+        "what": "variable"
+      },
+      {
+        "count": 15,
+        "reason": "unreadable",
+        "what": "where"
+      },
+      {
+        "count": 14,
+        "reason": "unreadable",
+        "what": "duplicate-key"
+      },
+      {
+        "count": 12,
+        "reason": "unreadable",
+        "what": "condition"
+      },
+      {
+        "count": 11,
+        "reason": "not-mapped",
+        "what": "correlation"
+      },
+      {
+        "count": 11,
+        "reason": "unreadable",
+        "what": "prose"
+      },
+      {
+        "count": 10,
+        "reason": "no-equivalent",
+        "what": "fn:base64_decode_tostring"
+      },
+      {
+        "count": 8,
+        "reason": "not-mapped",
+        "what": "fn:datetime_local_to_utc"
+      },
+      {
+        "count": 8,
+        "reason": "unreadable",
+        "what": "aggregation"
+      },
+      {
+        "count": 8,
+        "reason": "unreadable",
+        "what": "nested-value"
+      },
+      {
+        "count": 6,
+        "reason": "not-mapped",
+        "what": "fn:series_fit_2lines"
+      },
+      {
+        "count": 6,
+        "reason": "not-mapped",
+        "what": "fn:series_fit_line"
+      },
+      {
+        "count": 6,
+        "reason": "unreadable",
+        "what": ""
+      },
+      {
+        "count": 6,
+        "reason": "unreadable",
+        "what": "source"
+      },
+      {
+        "count": 5,
+        "reason": "external",
+        "what": "fn:seenby"
+      },
+      {
+        "count": 5,
+        "reason": "no-equivalent",
+        "what": "fn:base64_encode_tostring"
+      },
+      {
+        "count": 5,
+        "reason": "not-mapped",
+        "what": "fn:series_decompose_anomalies"
+      },
+      {
+        "count": 5,
+        "reason": "unreadable",
+        "what": "summarize"
+      },
+      {
+        "count": 5,
+        "reason": "unreadable",
+        "what": "undefined-selection"
+      },
+      {
+        "count": 4,
+        "reason": "not-mapped",
+        "what": "fn:ipv4_is_in_any_range"
+      },
+      {
+        "count": 4,
+        "reason": "not-mapped",
+        "what": "timeslice"
+      },
+      {
+        "count": 4,
+        "reason": "unreadable",
+        "what": "where"
+      },
+      {
+        "count": 3,
+        "reason": "external",
+        "what": "fn:_im_networksession"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "descendant_of"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "fn:datetime_utc_to_local"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "fn:make_bag"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "fn:make_timespan"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "fn:parse_command_line"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "limit"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "make-graph"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "subsearch"
+      },
+      {
+        "count": 3,
+        "reason": "not-mapped",
+        "what": "summarize"
+      },
+      {
+        "count": 3,
+        "reason": "unreadable",
+        "what": "timeframe"
+      },
+      {
+        "count": 2,
+        "reason": "external",
+        "what": "placeholder"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "after-sequence"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "as"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "document"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "event_of"
+      },
+      {
+        "count": 2,
+        "reason": "not-mapped",
+        "what": "fn:extract"
+      }
+    ]
+  },
+  "differences": {
+    "eql \u2192 spl": [
+      {
+        "count": 52,
+        "grade": "notes",
+        "kind": "sequence / filter (notes)"
+      }
+    ],
+    "kql \u2192 eql": [
+      {
+        "count": 2,
+        "grade": "notes",
+        "kind": "sort / (nothing) (notes)"
+      }
+    ],
+    "kql \u2192 leql": [
+      {
+        "count": 4,
+        "grade": "notes",
+        "kind": "filter / filter (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "extend / extend (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "extend / project (notes)"
+      }
+    ],
+    "kql \u2192 spl": [
+      {
+        "count": 32,
+        "grade": "notes",
+        "kind": "extend / extend (notes)"
+      },
+      {
+        "count": 25,
+        "grade": "notes",
+        "kind": "join / join (notes)"
+      },
+      {
+        "count": 17,
+        "grade": "notes",
+        "kind": "filter / filter (notes)"
+      },
+      {
+        "count": 10,
+        "grade": "notes",
+        "kind": "aggregate / extend (notes)"
+      },
+      {
+        "count": 8,
+        "grade": "notes",
+        "kind": "source / source (notes)"
+      },
+      {
+        "count": 8,
+        "grade": "notes",
+        "kind": "union / union (notes)"
+      },
+      {
+        "count": 6,
+        "grade": "notes",
+        "kind": "aggregate / aggregate (notes)"
+      },
+      {
+        "count": 4,
+        "grade": "notes",
+        "kind": "mv-apply / extend (notes)"
+      },
+      {
+        "count": 4,
+        "grade": "notes",
+        "kind": "top-nested / aggregate (notes)"
+      },
+      {
+        "count": 3,
+        "grade": "notes",
+        "kind": "bag-unpack / bag-unpack (notes)"
+      },
+      {
+        "count": 3,
+        "grade": "notes",
+        "kind": "make-series / pivot (notes)"
+      },
+      {
+        "count": 3,
+        "grade": "notes",
+        "kind": "sort / project (notes)"
+      },
+      {
+        "count": 2,
+        "grade": "notes",
+        "kind": "sort / extend (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "aggregate / sort (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "dedup / sort (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "extend / aggregate (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "extend / filter (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "filter / project (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "join / extend (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "project / project (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "sort / sort (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "unsorted / aggregate (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "unsorted / extend (notes)"
+      }
+    ],
+    "sigma \u2192 eql": [
+      {
+        "count": 4,
+        "grade": "notes",
+        "kind": "filter / filter (notes)"
+      }
+    ],
+    "sigma \u2192 spl": [
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "project / project (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "sequence / filter (notes)"
+      }
+    ],
+    "spl \u2192 kql": [
+      {
+        "count": 4,
+        "grade": "notes",
+        "kind": "pivot / pivot (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "aggregate / aggregate (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "filter / filter (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "join / join (notes)"
+      },
+      {
+        "count": 1,
+        "grade": "notes",
+        "kind": "makemv / extend (notes)"
+      }
+    ],
+    "spl \u2192 leql": [
+      {
+        "count": 2,
+        "grade": "notes",
+        "kind": "project / extend (notes)"
+      }
+    ]
+  },
+  "engineFailures": 0,
+  "errors": [
+    {
+      "code": "unsupported-translation",
+      "count": 14012
+    },
+    {
+      "code": "unreadable-source",
+      "count": 50
+    }
+  ],
+  "failureExamples": [],
+  "notes": {
+    "eql": [
+      {
+        "code": "term-match",
+        "count": 2116
+      },
+      {
+        "code": "result-shape",
+        "count": 2002
+      },
+      {
+        "code": "time-range",
+        "count": 1056
+      },
+      {
+        "code": "regex-dialect",
+        "count": 419
+      },
+      {
+        "code": "assumed-definition",
+        "count": 260
+      },
+      {
+        "code": "not-query-text",
+        "count": 234
+      },
+      {
+        "code": "stored-json",
+        "count": 224
+      },
+      {
+        "code": "missing-condition",
+        "count": 168
+      },
+      {
+        "code": "function-nuance",
+        "count": 25
+      },
+      {
+        "code": "list-order",
+        "count": 19
+      },
+      {
+        "code": "not-confirmed",
+        "count": 9
+      },
+      {
+        "code": "repaired-input",
+        "count": 4
+      },
+      {
+        "code": "invalid-source",
+        "count": 2
+      },
+      {
+        "code": "not-checked",
+        "count": 1
+      }
+    ],
+    "fql": [
+      {
+        "code": "assumed-definition",
+        "count": 7859
+      },
+      {
+        "code": "result-shape",
+        "count": 2044
+      },
+      {
+        "code": "term-match",
+        "count": 1641
+      },
+      {
+        "code": "missing-condition",
+        "count": 608
+      },
+      {
+        "code": "not-query-text",
+        "count": 234
+      },
+      {
+        "code": "stored-json",
+        "count": 209
+      },
+      {
+        "code": "row-order",
+        "count": 66
+      },
+      {
+        "code": "regex-dialect",
+        "count": 38
+      },
+      {
+        "code": "function-nuance",
+        "count": 4
+      },
+      {
+        "code": "repaired-input",
+        "count": 4
+      },
+      {
+        "code": "invalid-source",
+        "count": 2
+      },
+      {
+        "code": "not-checked",
+        "count": 1
+      }
+    ],
+    "kql": [
+      {
+        "code": "assumed-definition",
+        "count": 1180
+      },
+      {
+        "code": "term-match",
+        "count": 1109
+      },
+      {
+        "code": "group-limit",
+        "count": 354
+      },
+      {
+        "code": "sequence-matching",
+        "count": 237
+      },
+      {
+        "code": "not-query-text",
+        "count": 101
+      },
+      {
+        "code": "event-text",
+        "count": 91
+      },
+      {
+        "code": "function-nuance",
+        "count": 86
+      },
+      {
+        "code": "approximate-distinct",
+        "count": 82
+      },
+      {
+        "code": "missing-condition",
+        "count": 37
+      },
+      {
+        "code": "missing-values",
+        "count": 30
+      },
+      {
+        "code": "not-checked",
+        "count": 28
+      },
+      {
+        "code": "time-format",
+        "count": 17
+      },
+      {
+        "code": "not-confirmed",
+        "count": 16
+      },
+      {
+        "code": "row-order",
+        "count": 10
+      },
+      {
+        "code": "result-shape",
+        "count": 4
+      },
+      {
+        "code": "regex-dialect",
+        "count": 3
+      }
+    ],
+    "leql": [
+      {
+        "code": "result-shape",
+        "count": 1218
+      },
+      {
+        "code": "time-range",
+        "count": 1104
+      },
+      {
+        "code": "assumed-definition",
+        "count": 348
+      },
+      {
+        "code": "group-limit",
+        "count": 330
+      },
+      {
+        "code": "column-name",
+        "count": 272
+      },
+      {
+        "code": "stored-json",
+        "count": 235
+      },
+      {
+        "code": "not-query-text",
+        "count": 234
+      },
+      {
+        "code": "missing-condition",
+        "count": 105
+      },
+      {
+        "code": "group-count",
+        "count": 57
+      },
+      {
+        "code": "missing-values",
+        "count": 45
+      },
+      {
+        "code": "function-nuance",
+        "count": 20
+      },
+      {
+        "code": "not-checked",
+        "count": 10
+      },
+      {
+        "code": "not-confirmed",
+        "count": 8
+      },
+      {
+        "code": "row-order",
+        "count": 7
+      },
+      {
+        "code": "case-sensitivity",
+        "count": 5
+      },
+      {
+        "code": "repaired-input",
+        "count": 4
+      },
+      {
+        "code": "term-match",
+        "count": 4
+      },
+      {
+        "code": "invalid-source",
+        "count": 2
+      }
+    ],
+    "sigma": [
+      {
+        "code": "result-shape",
+        "count": 1334
+      },
+      {
+        "code": "term-match",
+        "count": 1203
+      },
+      {
+        "code": "time-range",
+        "count": 1046
+      },
+      {
+        "code": "not-query-text",
+        "count": 234
+      },
+      {
+        "code": "stored-json",
+        "count": 215
+      },
+      {
+        "code": "assumed-definition",
+        "count": 199
+      },
+      {
+        "code": "missing-values",
+        "count": 44
+      },
+      {
+        "code": "column-name",
+        "count": 31
+      },
+      {
+        "code": "group-limit",
+        "count": 17
+      },
+      {
+        "code": "function-nuance",
+        "count": 16
+      },
+      {
+        "code": "regex-dialect",
+        "count": 8
+      },
+      {
+        "code": "approximate-distinct",
+        "count": 4
+      },
+      {
+        "code": "repaired-input",
+        "count": 4
+      },
+      {
+        "code": "invalid-source",
+        "count": 2
+      }
+    ],
+    "spl": [
+      {
+        "code": "function-nuance",
+        "count": 3176
+      },
+      {
+        "code": "result-limit",
+        "count": 1748
+      },
+      {
+        "code": "term-match",
+        "count": 685
+      },
+      {
+        "code": "assumed-definition",
+        "count": 488
+      },
+      {
+        "code": "group-limit",
+        "count": 354
+      },
+      {
+        "code": "missing-values",
+        "count": 251
+      },
+      {
+        "code": "sequence-matching",
+        "count": 247
+      },
+      {
+        "code": "not-confirmed",
+        "count": 213
+      },
+      {
+        "code": "approximate-distinct",
+        "count": 196
+      },
+      {
+        "code": "time-format",
+        "count": 143
+      },
+      {
+        "code": "not-query-text",
+        "count": 134
+      },
+      {
+        "code": "case-sensitivity",
+        "count": 89
+      },
+      {
+        "code": "result-shape",
+        "count": 82
+      },
+      {
+        "code": "missing-condition",
+        "count": 37
+      },
+      {
+        "code": "not-checked",
+        "count": 34
+      },
+      {
+        "code": "row-order",
+        "count": 12
+      },
+      {
+        "code": "repaired-input",
+        "count": 6
+      },
+      {
+        "code": "flat-lists",
+        "count": 4
+      },
+      {
+        "code": "regex-dialect",
+        "count": 4
+      },
+      {
+        "code": "invalid-source",
+        "count": 2
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "agreement": {
+        "exact": {
+          "same": 1474
+        },
+        "notes": {
+          "differs": 135,
+          "same": 1558
+        }
+      },
+      "conversions": 3306,
+      "display": {
+        "render": 125
+      },
+      "fidelity": {
+        "exact": 1474,
+        "none": 7,
+        "notes": 1693,
+        "partial": 123,
+        "unread": 9
+      },
+      "lossyCarried": 132,
+      "lossyUnreadableOnly": 35,
+      "nativeSteps": 17865,
+      "output": 3167,
+      "pair": "kql \u2192 spl",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9579552329098608,
+        "fidelity": {
+          "exact": 0.4458560193587417,
+          "none": 0.002117362371445856,
+          "notes": 0.5120992135511192,
+          "partial": 0.03720508166969147,
+          "unread": 0.0027223230490018148
+        },
+        "lossyCarried": 0.039927404718693285,
+        "nativeSteps": 0.9386822194199244,
+        "output": 0.9579552329098608,
+        "status": {
+          "empty": 0,
+          "error": 0.041742286751361164,
+          "incomplete": 0.00030248033877797946,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.4458560193587417,
+          "timeout": 0,
+          "warning": 0.5120992135511192
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 138,
+        "incomplete": 1,
+        "success": 1474,
+        "warning": 1693
+      },
+      "steps": 19032,
+      "tier": {
+        "2": 3306
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 189
+        },
+        "notes": {
+          "same": 938
+        }
+      },
+      "conversions": 3306,
+      "display": {
+        "columns": 225,
+        "computed": 180,
+        "order": 142,
+        "render": 1
+      },
+      "fidelity": {
+        "exact": 189,
+        "none": 7,
+        "notes": 938,
+        "partial": 2163,
+        "unread": 9
+      },
+      "lossyCarried": 2172,
+      "lossyUnreadableOnly": 20,
+      "nativeSteps": 4152,
+      "output": 1127,
+      "pair": "kql \u2192 sigma",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.3408953418027828,
+        "fidelity": {
+          "exact": 0.05716878402903811,
+          "none": 0.002117362371445856,
+          "notes": 0.2837265577737447,
+          "partial": 0.6542649727767695,
+          "unread": 0.0027223230490018148
+        },
+        "lossyCarried": 0.6569872958257713,
+        "nativeSteps": 0.2506943605844705,
+        "output": 0.3408953418027828,
+        "status": {
+          "empty": 0,
+          "error": 0.6588021778584392,
+          "incomplete": 0.00030248033877797946,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.05716878402903811,
+          "timeout": 0,
+          "warning": 0.2837265577737447
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 2178,
+        "incomplete": 1,
+        "success": 189,
+        "warning": 938
+      },
+      "steps": 16562,
+      "tier": {
+        "2": 3306
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 79
+        },
+        "notes": {
+          "differs": 2,
+          "same": 1050
+        }
+      },
+      "conversions": 3306,
+      "display": {
+        "columns": 742,
+        "computed": 182,
+        "order": 132
+      },
+      "fidelity": {
+        "exact": 79,
+        "none": 7,
+        "notes": 1052,
+        "partial": 2159,
+        "unread": 9
+      },
+      "lossyCarried": 2168,
+      "lossyUnreadableOnly": 20,
+      "nativeSteps": 3539,
+      "output": 1131,
+      "pair": "kql \u2192 eql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.34210526315789475,
+        "fidelity": {
+          "exact": 0.023895946763460376,
+          "none": 0.002117362371445856,
+          "notes": 0.31820931639443434,
+          "partial": 0.6530550514216575,
+          "unread": 0.0027223230490018148
+        },
+        "lossyCarried": 0.6557773744706594,
+        "nativeSteps": 0.2216307615230461,
+        "output": 0.34210526315789475,
+        "status": {
+          "empty": 0,
+          "error": 0.6575922565033273,
+          "incomplete": 0.00030248033877797946,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.023895946763460376,
+          "timeout": 0,
+          "warning": 0.31820931639443434
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 2174,
+        "incomplete": 1,
+        "success": 79,
+        "warning": 1052
+      },
+      "steps": 15968,
+      "tier": {
+        "2": 3306
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 629
+        },
+        "notes": {
+          "differs": 6,
+          "same": 803
+        }
+      },
+      "conversions": 3306,
+      "display": {
+        "columns": 180,
+        "computed": 206,
+        "order": 70,
+        "render": 61
+      },
+      "fidelity": {
+        "exact": 629,
+        "none": 7,
+        "notes": 809,
+        "partial": 1852,
+        "unread": 9
+      },
+      "lossyCarried": 1861,
+      "lossyUnreadableOnly": 22,
+      "nativeSteps": 5174,
+      "output": 1438,
+      "pair": "kql \u2192 leql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.43496672716273443,
+        "fidelity": {
+          "exact": 0.19026013309134907,
+          "none": 0.002117362371445856,
+          "notes": 0.24470659407138537,
+          "partial": 0.5601935874168179,
+          "unread": 0.0027223230490018148
+        },
+        "lossyCarried": 0.5629159104658197,
+        "nativeSteps": 0.3094312541115962,
+        "output": 0.43496672716273443,
+        "status": {
+          "empty": 0,
+          "error": 0.5647307924984876,
+          "incomplete": 0.00030248033877797946,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.19026013309134907,
+          "timeout": 0,
+          "warning": 0.24470659407138537
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 1867,
+        "incomplete": 1,
+        "success": 629,
+        "warning": 809
+      },
+      "steps": 16721,
+      "tier": {
+        "2": 3306
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 22
+        },
+        "notes": {
+          "same": 1028
+        }
+      },
+      "conversions": 3306,
+      "display": {
+        "columns": 685,
+        "computed": 168,
+        "order": 94
+      },
+      "fidelity": {
+        "exact": 22,
+        "none": 7,
+        "notes": 1028,
+        "partial": 2240,
+        "unread": 9
+      },
+      "lossyCarried": 2249,
+      "lossyUnreadableOnly": 20,
+      "nativeSteps": 3229,
+      "output": 1050,
+      "pair": "kql \u2192 fql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.3176043557168784,
+        "fidelity": {
+          "exact": 0.006654567453115548,
+          "none": 0.002117362371445856,
+          "notes": 0.31094978826376285,
+          "partial": 0.677555958862674,
+          "unread": 0.0027223230490018148
+        },
+        "lossyCarried": 0.6802782819116757,
+        "nativeSteps": 0.20169904428758823,
+        "output": 0.3176043557168784,
+        "status": {
+          "empty": 0,
+          "error": 0.6820931639443436,
+          "incomplete": 0.00030248033877797946,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.006654567453115548,
+          "timeout": 0,
+          "warning": 0.31094978826376285
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 2255,
+        "incomplete": 1,
+        "success": 22,
+        "warning": 1028
+      },
+      "steps": 16009,
+      "tier": {
+        "2": 3306
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 103
+        },
+        "notes": {
+          "differs": 8,
+          "same": 238
+        }
+      },
+      "conversions": 431,
+      "display": {
+        "fieldformat": 1
+      },
+      "fidelity": {
+        "exact": 103,
+        "none": 2,
+        "notes": 246,
+        "partial": 80
+      },
+      "lossyCarried": 80,
+      "lossyUnreadableOnly": 13,
+      "nativeSteps": 1551,
+      "output": 349,
+      "pair": "spl \u2192 kql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.8097447795823666,
+        "fidelity": {
+          "exact": 0.23897911832946636,
+          "none": 0.004640371229698376,
+          "notes": 0.5707656612529002,
+          "partial": 0.18561484918793503,
+          "unread": 0
+        },
+        "lossyCarried": 0.18561484918793503,
+        "nativeSteps": 0.7521823472356935,
+        "output": 0.8097447795823666,
+        "status": {
+          "empty": 0,
+          "error": 0.18561484918793503,
+          "incomplete": 0.004640371229698376,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.23897911832946636,
+          "timeout": 0,
+          "warning": 0.5707656612529002
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 80,
+        "incomplete": 2,
+        "success": 103,
+        "warning": 246
+      },
+      "steps": 2062,
+      "tier": {
+        "2": 431
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 65
+        },
+        "notes": {
+          "same": 28
+        }
+      },
+      "conversions": 431,
+      "display": {
+        "columns": 10,
+        "computed": 7
+      },
+      "fidelity": {
+        "exact": 65,
+        "none": 2,
+        "notes": 28,
+        "partial": 336
+      },
+      "lossyCarried": 336,
+      "lossyUnreadableOnly": 7,
+      "nativeSteps": 193,
+      "output": 93,
+      "pair": "spl \u2192 sigma",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.21577726218097448,
+        "fidelity": {
+          "exact": 0.15081206496519722,
+          "none": 0.004640371229698376,
+          "notes": 0.06496519721577726,
+          "partial": 0.7795823665893271,
+          "unread": 0
+        },
+        "lossyCarried": 0.7795823665893271,
+        "nativeSteps": 0.11515513126491647,
+        "output": 0.21577726218097448,
+        "status": {
+          "empty": 0,
+          "error": 0.7795823665893271,
+          "incomplete": 0.004640371229698376,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.15081206496519722,
+          "timeout": 0,
+          "warning": 0.06496519721577726
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 336,
+        "incomplete": 2,
+        "success": 65,
+        "warning": 28
+      },
+      "steps": 1676,
+      "tier": {
+        "2": 431
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 24
+        },
+        "notes": {
+          "same": 56
+        }
+      },
+      "conversions": 431,
+      "display": {
+        "columns": 41,
+        "computed": 7
+      },
+      "fidelity": {
+        "exact": 24,
+        "none": 2,
+        "notes": 56,
+        "partial": 349
+      },
+      "lossyCarried": 349,
+      "lossyUnreadableOnly": 5,
+      "nativeSteps": 123,
+      "output": 80,
+      "pair": "spl \u2192 eql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.18561484918793503,
+        "fidelity": {
+          "exact": 0.05568445475638051,
+          "none": 0.004640371229698376,
+          "notes": 0.12993039443155452,
+          "partial": 0.8097447795823666,
+          "unread": 0
+        },
+        "lossyCarried": 0.8097447795823666,
+        "nativeSteps": 0.075045759609518,
+        "output": 0.18561484918793503,
+        "status": {
+          "empty": 0,
+          "error": 0.8097447795823666,
+          "incomplete": 0.004640371229698376,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.05568445475638051,
+          "timeout": 0,
+          "warning": 0.12993039443155452
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 349,
+        "incomplete": 2,
+        "success": 24,
+        "warning": 56
+      },
+      "steps": 1639,
+      "tier": {
+        "2": 431
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 59
+        },
+        "notes": {
+          "differs": 2,
+          "same": 41
+        }
+      },
+      "conversions": 431,
+      "display": {
+        "columns": 10,
+        "computed": 8
+      },
+      "fidelity": {
+        "exact": 59,
+        "none": 2,
+        "notes": 43,
+        "partial": 327
+      },
+      "lossyCarried": 327,
+      "lossyUnreadableOnly": 8,
+      "nativeSteps": 213,
+      "output": 102,
+      "pair": "spl \u2192 leql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.23665893271461716,
+        "fidelity": {
+          "exact": 0.1368909512761021,
+          "none": 0.004640371229698376,
+          "notes": 0.09976798143851508,
+          "partial": 0.7587006960556845,
+          "unread": 0
+        },
+        "lossyCarried": 0.7587006960556845,
+        "nativeSteps": 0.12693682955899882,
+        "output": 0.23665893271461716,
+        "status": {
+          "empty": 0,
+          "error": 0.7587006960556845,
+          "incomplete": 0.004640371229698376,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.1368909512761021,
+          "timeout": 0,
+          "warning": 0.09976798143851508
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 327,
+        "incomplete": 2,
+        "success": 59,
+        "warning": 43
+      },
+      "steps": 1678,
+      "tier": {
+        "2": 431
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 4
+        },
+        "notes": {
+          "same": 66
+        }
+      },
+      "conversions": 431,
+      "display": {
+        "columns": 33,
+        "computed": 4
+      },
+      "fidelity": {
+        "exact": 4,
+        "none": 2,
+        "notes": 66,
+        "partial": 359
+      },
+      "lossyCarried": 359,
+      "lossyUnreadableOnly": 5,
+      "nativeSteps": 103,
+      "output": 70,
+      "pair": "spl \u2192 fql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.16241299303944315,
+        "fidelity": {
+          "exact": 0.009280742459396751,
+          "none": 0.004640371229698376,
+          "notes": 0.1531322505800464,
+          "partial": 0.8329466357308585,
+          "unread": 0
+        },
+        "lossyCarried": 0.8329466357308585,
+        "nativeSteps": 0.06272838002436054,
+        "output": 0.16241299303944315,
+        "status": {
+          "empty": 0,
+          "error": 0.8329466357308585,
+          "incomplete": 0.004640371229698376,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.009280742459396751,
+          "timeout": 0,
+          "warning": 0.1531322505800464
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 359,
+        "incomplete": 2,
+        "success": 4,
+        "warning": 66
+      },
+      "steps": 1642,
+      "tier": {
+        "2": 431
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 5292
+        },
+        "notes": {
+          "same": 230
+        }
+      },
+      "conversions": 5610,
+      "fidelity": {
+        "exact": 5292,
+        "none": 9,
+        "notes": 230,
+        "partial": 79
+      },
+      "lossyCarried": 79,
+      "lossyUnreadableOnly": 54,
+      "nativeSteps": 5678,
+      "output": 5522,
+      "pair": "sigma \u2192 kql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.984313725490196,
+        "fidelity": {
+          "exact": 0.9433155080213904,
+          "none": 0.0016042780748663102,
+          "notes": 0.040998217468805706,
+          "partial": 0.014081996434937611,
+          "unread": 0
+        },
+        "lossyCarried": 0.014081996434937611,
+        "nativeSteps": 0.9772805507745267,
+        "output": 0.984313725490196,
+        "status": {
+          "empty": 0,
+          "error": 0.014081996434937611,
+          "incomplete": 0.0016042780748663102,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.9433155080213904,
+          "timeout": 0,
+          "warning": 0.040998217468805706
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 79,
+        "incomplete": 9,
+        "success": 5292,
+        "warning": 230
+      },
+      "steps": 5810,
+      "tier": {
+        "2": 5610
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 5443
+        },
+        "notes": {
+          "differs": 2,
+          "same": 90
+        }
+      },
+      "conversions": 5610,
+      "fidelity": {
+        "exact": 5443,
+        "none": 9,
+        "notes": 92,
+        "partial": 66
+      },
+      "lossyCarried": 66,
+      "lossyUnreadableOnly": 54,
+      "nativeSteps": 5701,
+      "output": 5535,
+      "pair": "sigma \u2192 spl",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9866310160427807,
+        "fidelity": {
+          "exact": 0.9702317290552585,
+          "none": 0.0016042780748663102,
+          "notes": 0.01639928698752228,
+          "partial": 0.011764705882352941,
+          "unread": 0
+        },
+        "lossyCarried": 0.011764705882352941,
+        "nativeSteps": 0.9812392426850258,
+        "output": 0.9866310160427807,
+        "status": {
+          "empty": 0,
+          "error": 0.011764705882352941,
+          "incomplete": 0.0016042780748663102,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.9702317290552585,
+          "timeout": 0,
+          "warning": 0.01639928698752228
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 66,
+        "incomplete": 9,
+        "success": 5443,
+        "warning": 92
+      },
+      "steps": 5810,
+      "tier": {
+        "2": 5610
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 5075
+        },
+        "notes": {
+          "differs": 4,
+          "same": 267
+        }
+      },
+      "conversions": 5610,
+      "display": {
+        "columns": 117
+      },
+      "fidelity": {
+        "exact": 5075,
+        "none": 9,
+        "notes": 271,
+        "partial": 255
+      },
+      "lossyCarried": 255,
+      "lossyUnreadableOnly": 54,
+      "nativeSteps": 5348,
+      "output": 5346,
+      "pair": "sigma \u2192 eql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9529411764705882,
+        "fidelity": {
+          "exact": 0.9046345811051694,
+          "none": 0.0016042780748663102,
+          "notes": 0.0483065953654189,
+          "partial": 0.045454545454545456,
+          "unread": 0
+        },
+        "lossyCarried": 0.045454545454545456,
+        "nativeSteps": 0.9422128259337562,
+        "output": 0.9529411764705882,
+        "status": {
+          "empty": 0,
+          "error": 0.045454545454545456,
+          "incomplete": 0.0016042780748663102,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.9046345811051694,
+          "timeout": 0,
+          "warning": 0.0483065953654189
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 255,
+        "incomplete": 9,
+        "success": 5075,
+        "warning": 271
+      },
+      "steps": 5676,
+      "tier": {
+        "2": 5610
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 5414
+        },
+        "notes": {
+          "same": 73
+        }
+      },
+      "conversions": 5610,
+      "fidelity": {
+        "exact": 5414,
+        "none": 9,
+        "notes": 73,
+        "partial": 114
+      },
+      "lossyCarried": 114,
+      "lossyUnreadableOnly": 54,
+      "nativeSteps": 5612,
+      "output": 5487,
+      "pair": "sigma \u2192 leql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9780748663101604,
+        "fidelity": {
+          "exact": 0.9650623885918004,
+          "none": 0.0016042780748663102,
+          "notes": 0.01301247771836007,
+          "partial": 0.020320855614973262,
+          "unread": 0
+        },
+        "lossyCarried": 0.020320855614973262,
+        "nativeSteps": 0.9697598064627614,
+        "output": 0.9780748663101604,
+        "status": {
+          "empty": 0,
+          "error": 0.020320855614973262,
+          "incomplete": 0.0016042780748663102,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.9650623885918004,
+          "timeout": 0,
+          "warning": 0.01301247771836007
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 114,
+        "incomplete": 9,
+        "success": 5414,
+        "warning": 73
+      },
+      "steps": 5787,
+      "tier": {
+        "2": 5610
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 826
+        },
+        "notes": {
+          "same": 4105
+        }
+      },
+      "conversions": 5610,
+      "display": {
+        "columns": 94
+      },
+      "fidelity": {
+        "exact": 826,
+        "none": 9,
+        "notes": 4105,
+        "partial": 670
+      },
+      "lossyCarried": 670,
+      "lossyUnreadableOnly": 51,
+      "nativeSteps": 4933,
+      "output": 4931,
+      "pair": "sigma \u2192 fql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.8789661319073083,
+        "fidelity": {
+          "exact": 0.14723707664884136,
+          "none": 0.0016042780748663102,
+          "notes": 0.731729055258467,
+          "partial": 0.11942959001782531,
+          "unread": 0
+        },
+        "lossyCarried": 0.11942959001782531,
+        "nativeSteps": 0.8690979563072586,
+        "output": 0.8789661319073083,
+        "status": {
+          "empty": 0,
+          "error": 0.11942959001782531,
+          "incomplete": 0.0016042780748663102,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.14723707664884136,
+          "timeout": 0,
+          "warning": 0.731729055258467
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 670,
+        "incomplete": 9,
+        "success": 826,
+        "warning": 4105
+      },
+      "steps": 5676,
+      "tier": {
+        "2": 5610
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 954
+        },
+        "notes": {
+          "same": 277
+        }
+      },
+      "conversions": 1269,
+      "fidelity": {
+        "exact": 954,
+        "none": 14,
+        "notes": 277,
+        "partial": 21,
+        "unread": 3
+      },
+      "lossyCarried": 24,
+      "lossyUnreadableOnly": 7,
+      "nativeSteps": 1259,
+      "output": 1231,
+      "pair": "eql \u2192 kql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9700551615445232,
+        "fidelity": {
+          "exact": 0.75177304964539,
+          "none": 0.01103230890464933,
+          "notes": 0.21828211189913319,
+          "partial": 0.016548463356973995,
+          "unread": 0.002364066193853428
+        },
+        "lossyCarried": 0.018912529550827423,
+        "nativeSteps": 0.97900466562986,
+        "output": 0.9700551615445232,
+        "status": {
+          "empty": 0,
+          "error": 0.02206461780929866,
+          "incomplete": 0.007880220646178092,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.75177304964539,
+          "timeout": 0,
+          "warning": 0.21828211189913319
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 28,
+        "incomplete": 10,
+        "success": 954,
+        "warning": 277
+      },
+      "steps": 1286,
+      "tier": {
+        "2": 1269
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 962
+        },
+        "notes": {
+          "differs": 52,
+          "same": 226
+        }
+      },
+      "conversions": 1269,
+      "fidelity": {
+        "exact": 962,
+        "none": 14,
+        "notes": 278,
+        "partial": 12,
+        "unread": 3
+      },
+      "lossyCarried": 15,
+      "lossyUnreadableOnly": 7,
+      "nativeSteps": 1269,
+      "output": 1240,
+      "pair": "eql \u2192 spl",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9771473601260835,
+        "fidelity": {
+          "exact": 0.7580772261623325,
+          "none": 0.01103230890464933,
+          "notes": 0.219070133963751,
+          "partial": 0.009456264775413711,
+          "unread": 0.002364066193853428
+        },
+        "lossyCarried": 0.01182033096926714,
+        "nativeSteps": 0.9867807153965785,
+        "output": 0.9771473601260835,
+        "status": {
+          "empty": 0,
+          "error": 0.014972419227738377,
+          "incomplete": 0.007880220646178092,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.7580772261623325,
+          "timeout": 0,
+          "warning": 0.219070133963751
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 19,
+        "incomplete": 10,
+        "success": 962,
+        "warning": 278
+      },
+      "steps": 1286,
+      "tier": {
+        "2": 1269
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 1136
+        },
+        "notes": {
+          "same": 20
+        }
+      },
+      "conversions": 1269,
+      "fidelity": {
+        "exact": 1136,
+        "none": 14,
+        "notes": 20,
+        "partial": 96,
+        "unread": 3
+      },
+      "lossyCarried": 99,
+      "lossyUnreadableOnly": 7,
+      "nativeSteps": 1156,
+      "output": 1156,
+      "pair": "eql \u2192 sigma",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9109535066981875,
+        "fidelity": {
+          "exact": 0.8951930654058313,
+          "none": 0.01103230890464933,
+          "notes": 0.015760441292356184,
+          "partial": 0.07565011820330969,
+          "unread": 0.002364066193853428
+        },
+        "lossyCarried": 0.07801418439716312,
+        "nativeSteps": 0.8989113530326595,
+        "output": 0.9109535066981875,
+        "status": {
+          "empty": 0,
+          "error": 0.08116627265563436,
+          "incomplete": 0.007880220646178092,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.8951930654058313,
+          "timeout": 0,
+          "warning": 0.015760441292356184
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 103,
+        "incomplete": 10,
+        "success": 1136,
+        "warning": 20
+      },
+      "steps": 1286,
+      "tier": {
+        "2": 1269
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 945
+        },
+        "notes": {
+          "same": 20
+        }
+      },
+      "conversions": 1269,
+      "fidelity": {
+        "exact": 945,
+        "none": 14,
+        "notes": 20,
+        "partial": 287,
+        "unread": 3
+      },
+      "lossyCarried": 290,
+      "lossyUnreadableOnly": 7,
+      "nativeSteps": 966,
+      "output": 965,
+      "pair": "eql \u2192 leql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.760441292356186,
+        "fidelity": {
+          "exact": 0.7446808510638298,
+          "none": 0.01103230890464933,
+          "notes": 0.015760441292356184,
+          "partial": 0.22616233254531126,
+          "unread": 0.002364066193853428
+        },
+        "lossyCarried": 0.2285263987391647,
+        "nativeSteps": 0.7511664074650077,
+        "output": 0.760441292356186,
+        "status": {
+          "empty": 0,
+          "error": 0.23167848699763594,
+          "incomplete": 0.007880220646178092,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.7446808510638298,
+          "timeout": 0,
+          "warning": 0.015760441292356184
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 294,
+        "incomplete": 10,
+        "success": 945,
+        "warning": 20
+      },
+      "steps": 1286,
+      "tier": {
+        "2": 1269
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 281
+        },
+        "notes": {
+          "same": 448
+        }
+      },
+      "conversions": 1269,
+      "fidelity": {
+        "exact": 281,
+        "none": 14,
+        "notes": 448,
+        "partial": 523,
+        "unread": 3
+      },
+      "lossyCarried": 526,
+      "lossyUnreadableOnly": 7,
+      "nativeSteps": 730,
+      "output": 729,
+      "pair": "eql \u2192 fql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.574468085106383,
+        "fidelity": {
+          "exact": 0.2214342001576044,
+          "none": 0.01103230890464933,
+          "notes": 0.3530338849487786,
+          "partial": 0.41213553979511425,
+          "unread": 0.002364066193853428
+        },
+        "lossyCarried": 0.4144996059889677,
+        "nativeSteps": 0.567651632970451,
+        "output": 0.574468085106383,
+        "status": {
+          "empty": 0,
+          "error": 0.4176516942474389,
+          "incomplete": 0.007880220646178092,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.2214342001576044,
+          "timeout": 0,
+          "warning": 0.3530338849487786
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 530,
+        "incomplete": 10,
+        "success": 281,
+        "warning": 448
+      },
+      "steps": 1286,
+      "tier": {
+        "2": 1269
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 237
+        },
+        "notes": {
+          "same": 460
+        }
+      },
+      "conversions": 730,
+      "fidelity": {
+        "exact": 237,
+        "none": 1,
+        "notes": 460,
+        "partial": 32
+      },
+      "lossyCarried": 32,
+      "lossyUnreadableOnly": 4,
+      "nativeSteps": 1229,
+      "output": 697,
+      "pair": "leql \u2192 kql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9547945205479452,
+        "fidelity": {
+          "exact": 0.32465753424657534,
+          "none": 0.0013698630136986301,
+          "notes": 0.6301369863013698,
+          "partial": 0.043835616438356165,
+          "unread": 0
+        },
+        "lossyCarried": 0.043835616438356165,
+        "nativeSteps": 0.9497681607418856,
+        "output": 0.9547945205479452,
+        "status": {
+          "empty": 0,
+          "error": 0.043835616438356165,
+          "incomplete": 0.0013698630136986301,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.32465753424657534,
+          "timeout": 0,
+          "warning": 0.6301369863013698
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 32,
+        "incomplete": 1,
+        "success": 237,
+        "warning": 460
+      },
+      "steps": 1294,
+      "tier": {
+        "2": 730
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 332
+        },
+        "notes": {
+          "same": 366
+        }
+      },
+      "conversions": 730,
+      "fidelity": {
+        "exact": 332,
+        "none": 1,
+        "notes": 366,
+        "partial": 31
+      },
+      "lossyCarried": 31,
+      "lossyUnreadableOnly": 4,
+      "nativeSteps": 1231,
+      "output": 698,
+      "pair": "leql \u2192 spl",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9561643835616438,
+        "fidelity": {
+          "exact": 0.4547945205479452,
+          "none": 0.0013698630136986301,
+          "notes": 0.5013698630136987,
+          "partial": 0.04246575342465753,
+          "unread": 0
+        },
+        "lossyCarried": 0.04246575342465753,
+        "nativeSteps": 0.9513137557959814,
+        "output": 0.9561643835616438,
+        "status": {
+          "empty": 0,
+          "error": 0.04246575342465753,
+          "incomplete": 0.0013698630136986301,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.4547945205479452,
+          "timeout": 0,
+          "warning": 0.5013698630136987
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 31,
+        "incomplete": 1,
+        "success": 332,
+        "warning": 366
+      },
+      "steps": 1294,
+      "tier": {
+        "2": 730
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 171
+        },
+        "notes": {
+          "same": 31
+        }
+      },
+      "conversions": 730,
+      "display": {
+        "columns": 4,
+        "order": 5
+      },
+      "fidelity": {
+        "exact": 171,
+        "none": 1,
+        "notes": 31,
+        "partial": 527
+      },
+      "lossyCarried": 527,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 238,
+      "output": 202,
+      "pair": "leql \u2192 sigma",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.27671232876712326,
+        "fidelity": {
+          "exact": 0.23424657534246576,
+          "none": 0.0013698630136986301,
+          "notes": 0.04246575342465753,
+          "partial": 0.7219178082191781,
+          "unread": 0
+        },
+        "lossyCarried": 0.7219178082191781,
+        "nativeSteps": 0.18888888888888888,
+        "output": 0.27671232876712326,
+        "status": {
+          "empty": 0,
+          "error": 0.7219178082191781,
+          "incomplete": 0.0013698630136986301,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.23424657534246576,
+          "timeout": 0,
+          "warning": 0.04246575342465753
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 527,
+        "incomplete": 1,
+        "success": 171,
+        "warning": 31
+      },
+      "steps": 1260,
+      "tier": {
+        "2": 730
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 111
+        },
+        "notes": {
+          "same": 15
+        }
+      },
+      "conversions": 730,
+      "display": {
+        "columns": 5
+      },
+      "fidelity": {
+        "exact": 111,
+        "none": 1,
+        "notes": 15,
+        "partial": 603
+      },
+      "lossyCarried": 603,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 127,
+      "output": 126,
+      "pair": "leql \u2192 eql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.1726027397260274,
+        "fidelity": {
+          "exact": 0.15205479452054796,
+          "none": 0.0013698630136986301,
+          "notes": 0.02054794520547945,
+          "partial": 0.826027397260274,
+          "unread": 0
+        },
+        "lossyCarried": 0.826027397260274,
+        "nativeSteps": 0.10095389507154214,
+        "output": 0.1726027397260274,
+        "status": {
+          "empty": 0,
+          "error": 0.826027397260274,
+          "incomplete": 0.0013698630136986301,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.15205479452054796,
+          "timeout": 0,
+          "warning": 0.02054794520547945
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 603,
+        "incomplete": 1,
+        "success": 111,
+        "warning": 15
+      },
+      "steps": 1258,
+      "tier": {
+        "2": 730
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 71
+        },
+        "notes": {
+          "same": 32
+        }
+      },
+      "conversions": 730,
+      "display": {
+        "columns": 5
+      },
+      "fidelity": {
+        "exact": 71,
+        "none": 1,
+        "notes": 32,
+        "partial": 626
+      },
+      "lossyCarried": 626,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 104,
+      "output": 103,
+      "pair": "leql \u2192 fql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.1410958904109589,
+        "fidelity": {
+          "exact": 0.09726027397260274,
+          "none": 0.0013698630136986301,
+          "notes": 0.043835616438356165,
+          "partial": 0.8575342465753425,
+          "unread": 0
+        },
+        "lossyCarried": 0.8575342465753425,
+        "nativeSteps": 0.08267090620031796,
+        "output": 0.1410958904109589,
+        "status": {
+          "empty": 0,
+          "error": 0.8575342465753425,
+          "incomplete": 0.0013698630136986301,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.09726027397260274,
+          "timeout": 0,
+          "warning": 0.043835616438356165
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 626,
+        "incomplete": 1,
+        "success": 71,
+        "warning": 32
+      },
+      "steps": 1258,
+      "tier": {
+        "2": 730
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 17
+        },
+        "notes": {
+          "same": 11
+        }
+      },
+      "conversions": 29,
+      "fidelity": {
+        "exact": 17,
+        "notes": 11,
+        "partial": 1
+      },
+      "lossyCarried": 1,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 29,
+      "output": 28,
+      "pair": "fql \u2192 kql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9655172413793104,
+        "fidelity": {
+          "exact": 0.5862068965517241,
+          "none": 0,
+          "notes": 0.3793103448275862,
+          "partial": 0.034482758620689655,
+          "unread": 0
+        },
+        "lossyCarried": 0.034482758620689655,
+        "nativeSteps": 0.9666666666666667,
+        "output": 0.9655172413793104,
+        "status": {
+          "empty": 0,
+          "error": 0.034482758620689655,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.5862068965517241,
+          "timeout": 0,
+          "warning": 0.3793103448275862
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 1,
+        "success": 17,
+        "warning": 11
+      },
+      "steps": 30,
+      "tier": {
+        "2": 29
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 15
+        },
+        "notes": {
+          "same": 13
+        }
+      },
+      "conversions": 29,
+      "fidelity": {
+        "exact": 15,
+        "notes": 13,
+        "partial": 1
+      },
+      "lossyCarried": 1,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 29,
+      "output": 28,
+      "pair": "fql \u2192 spl",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.9655172413793104,
+        "fidelity": {
+          "exact": 0.5172413793103449,
+          "none": 0,
+          "notes": 0.4482758620689655,
+          "partial": 0.034482758620689655,
+          "unread": 0
+        },
+        "lossyCarried": 0.034482758620689655,
+        "nativeSteps": 0.9666666666666667,
+        "output": 0.9655172413793104,
+        "status": {
+          "empty": 0,
+          "error": 0.034482758620689655,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.5172413793103449,
+          "timeout": 0,
+          "warning": 0.4482758620689655
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 1,
+        "success": 15,
+        "warning": 13
+      },
+      "steps": 30,
+      "tier": {
+        "2": 29
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 12
+        },
+        "notes": {
+          "same": 11
+        }
+      },
+      "conversions": 29,
+      "fidelity": {
+        "exact": 12,
+        "notes": 11,
+        "partial": 6
+      },
+      "lossyCarried": 6,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 24,
+      "output": 23,
+      "pair": "fql \u2192 sigma",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.7931034482758621,
+        "fidelity": {
+          "exact": 0.41379310344827586,
+          "none": 0,
+          "notes": 0.3793103448275862,
+          "partial": 0.20689655172413793,
+          "unread": 0
+        },
+        "lossyCarried": 0.20689655172413793,
+        "nativeSteps": 0.8,
+        "output": 0.7931034482758621,
+        "status": {
+          "empty": 0,
+          "error": 0.20689655172413793,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.41379310344827586,
+          "timeout": 0,
+          "warning": 0.3793103448275862
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 6,
+        "success": 12,
+        "warning": 11
+      },
+      "steps": 30,
+      "tier": {
+        "2": 29
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 12
+        },
+        "notes": {
+          "same": 10
+        }
+      },
+      "conversions": 29,
+      "fidelity": {
+        "exact": 12,
+        "notes": 10,
+        "partial": 7
+      },
+      "lossyCarried": 7,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 23,
+      "output": 22,
+      "pair": "fql \u2192 eql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.7586206896551724,
+        "fidelity": {
+          "exact": 0.41379310344827586,
+          "none": 0,
+          "notes": 0.3448275862068966,
+          "partial": 0.2413793103448276,
+          "unread": 0
+        },
+        "lossyCarried": 0.2413793103448276,
+        "nativeSteps": 0.7666666666666667,
+        "output": 0.7586206896551724,
+        "status": {
+          "empty": 0,
+          "error": 0.2413793103448276,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.41379310344827586,
+          "timeout": 0,
+          "warning": 0.3448275862068966
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 7,
+        "success": 12,
+        "warning": 10
+      },
+      "steps": 30,
+      "tier": {
+        "2": 29
+      }
+    },
+    {
+      "agreement": {
+        "exact": {
+          "same": 12
+        },
+        "notes": {
+          "same": 10
+        }
+      },
+      "conversions": 29,
+      "fidelity": {
+        "exact": 12,
+        "notes": 10,
+        "partial": 7
+      },
+      "lossyCarried": 7,
+      "lossyUnreadableOnly": 0,
+      "nativeSteps": 23,
+      "output": 22,
+      "pair": "fql \u2192 leql",
+      "regraded": 0,
+      "selfChecks": 0,
+      "shares": {
+        "exactOrNotes": 0.7586206896551724,
+        "fidelity": {
+          "exact": 0.41379310344827586,
+          "none": 0,
+          "notes": 0.3448275862068966,
+          "partial": 0.2413793103448276,
+          "unread": 0
+        },
+        "lossyCarried": 0.2413793103448276,
+        "nativeSteps": 0.7666666666666667,
+        "output": 0.7586206896551724,
+        "status": {
+          "empty": 0,
+          "error": 0.2413793103448276,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0,
+          "success": 0.41379310344827586,
+          "timeout": 0,
+          "warning": 0.3448275862068966
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        }
+      },
+      "status": {
+        "error": 7,
+        "success": 12,
+        "warning": 10
+      },
+      "steps": 30,
+      "tier": {
+        "2": 29
+      }
+    }
+  ],
+  "panics": 0,
+  "run": {
+    "engine": "convert",
+    "queries": {
+      "eql": 1269,
+      "fql": 29,
+      "kql": 3306,
+      "leql": 730,
+      "sigma": 5610,
+      "spl": 431
+    },
+    "sample": 0,
+    "seconds": 281.432827875,
+    "workers": 4
+  },
+  "selfCheckExamples": [],
+  "selfChecks": {},
+  "timeouts": 0,
+  "total": {
+    "agreement": {
+      "exact": {
+        "same": 29966
+      },
+      "notes": {
+        "differs": 211,
+        "same": 12521
+      }
+    },
+    "conversions": 56875,
+    "display": {
+      "columns": 2151,
+      "computed": 762,
+      "fieldformat": 1,
+      "order": 443,
+      "render": 187
+    },
+    "fidelity": {
+      "exact": 29966,
+      "none": 165,
+      "notes": 12732,
+      "partial": 13952,
+      "unread": 60
+    },
+    "lossyCarried": 14012,
+    "lossyUnreadableOnly": 465,
+    "nativeSteps": 71851,
+    "output": 42698,
+    "pair": "total",
+    "regraded": 0,
+    "selfChecks": 0,
+    "shares": {
+      "exactOrNotes": 0.7507340659340659,
+      "fidelity": {
+        "exact": 0.5268747252747252,
+        "none": 0.002901098901098901,
+        "notes": 0.22385934065934066,
+        "partial": 0.2453098901098901,
+        "unread": 0.0010549450549450549
+      },
+      "lossyCarried": 0.24636483516483518,
+      "nativeSteps": 0.5334466783476376,
+      "output": 0.7507340659340659,
+      "status": {
+        "empty": 0,
+        "error": 0.24724395604395605,
+        "incomplete": 0.002021978021978022,
+        "panic": 0,
+        "partial": 0,
+        "success": 0.5268747252747252,
+        "timeout": 0,
+        "warning": 0.22385934065934066
+      },
+      "tier": {
+        "1": 0,
+        "2": 1,
+        "none": 0
+      }
+    },
+    "status": {
+      "error": 14062,
+      "incomplete": 115,
+      "success": 29966,
+      "warning": 12732
+    },
+    "steps": 134692,
+    "tier": {
+      "2": 56875
+    }
+  }
+}

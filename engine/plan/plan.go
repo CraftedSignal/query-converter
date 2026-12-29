@@ -52,6 +52,13 @@ const (
 	NotMapped Reason = "not-mapped"
 	// Unreadable: the reader could not parse this part.
 	Unreadable Reason = "unreadable"
+	// Resource: the source reader stopped because of a resource or time limit.
+	// This is distinct from unreadable syntax and blocks conversion before any
+	// target writer runs.
+	Resource Reason = "resource-limit"
+	// InvalidSource: a positive native semantic fact establishes that the
+	// authored source is invalid, independently of parser coverage.
+	InvalidSource Reason = "invalid-source"
 	// External: it needs a definition that is not in the query (a macro, a
 	// saved function, a lookup definition).
 	External Reason = "external"
@@ -199,6 +206,10 @@ type Source struct {
 type Let struct {
 	Span
 	Name string
+	// Expanded records that the source reader successfully replaced a
+	// reachable use of this declaration in the emitted query. Merely collecting
+	// or attempting to lower a declaration does not set it.
+	Expanded bool
 	// Params is set for a function binding.
 	Params []Param
 	// Exactly one of Value, Table and Opaque is set.

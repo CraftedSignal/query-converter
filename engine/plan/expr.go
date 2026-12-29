@@ -15,6 +15,9 @@ type Field struct {
 	// (EQL ?field). The meaning per row is the same; only a writer for that
 	// language uses it.
 	Optional bool
+	// NoLet marks a field reference whose lexical binding has already been
+	// resolved by the reader. Later plan-level let inlining must preserve it.
+	NoLet bool `json:"-"`
 }
 
 // AnyField stands for the whole event as text. It is the subject of a

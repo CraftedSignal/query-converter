@@ -1,0 +1,60 @@
+{
+  "coverage": {
+    "cases_with_output": 42698,
+    "conversion_cases": 56875,
+    "engine_failures": 0,
+    "fidelity": {
+      "exact": 29966,
+      "none": 165,
+      "notes": 12732,
+      "partial": 13952,
+      "unread": 60
+    },
+    "languages": [
+      "eql",
+      "fql",
+      "kql",
+      "leql",
+      "sigma",
+      "spl"
+    ],
+    "ordered_nonidentity_pairs": 30,
+    "panics": 0,
+    "source_queries": 11375,
+    "source_queries_by_language": {
+      "eql": 1269,
+      "fql": 29,
+      "kql": 3306,
+      "leql": 730,
+      "sigma": 5610,
+      "spl": 431
+    },
+    "timeouts": 0
+  },
+  "inputs": {
+    "coverage_file": "inputs/coverage.json",
+    "coverage_file_sha256": "80160952bdf2278938e61430eedbde9a6a0556910bdf25efac4ba69ad328c92a",
+    "ledger_file": "inputs/parser-capabilities.json",
+    "ledger_file_sha256": "b4eecc8a94cf6e8a3d310baffe7e86c94ffdaa79bdd76c330ed5934cb4b5b101"
+  },
+  "ledger": {
+    "capability_claims": 38,
+    "closed_candidates": 96,
+    "completed_gap_entries": 121
+  },
+  "schema_version": 1,
+  "scope": "Bounded corpus conversion and capability-ledger report. These counts are not full language, native, or backend coverage.",
+  "validation": {
+    "checks": {
+      "fidelity_buckets_sum_to_conversions": true,
+      "pair_conversions_match_total": true,
+      "pair_fidelity_matches_total": true,
+      "pair_matrix_is_complete": true,
+      "pair_names_unique": true,
+      "pair_outputs_match_total": true,
+      "six_language_identities_unique": true
+    },
+    "issues": [],
+    "ok": true
+  }
+}

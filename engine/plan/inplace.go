@@ -402,9 +402,17 @@ func PlainTests(e Expr) Expr {
 	return Map(e, plainTest)
 }
 
+func plainTestsMeter(e Expr, m *finishMeter) Expr {
+	return mapExpr(e, func(n Expr) Expr { return plainTestMeter(n, m) }, m)
+}
+
 func plainTest(n Expr) Expr {
-	if t, ok := textTestOf(n); ok {
-		*t.value, *t.ci = plainCase(*t.value, *t.ci, t.texts)
+	return plainTestMeter(n, nil)
+}
+
+func plainTestMeter(n Expr, m *finishMeter) Expr {
+	if t, ok := textTestOfMeter(n, m); ok {
+		*t.value, *t.ci = plainCaseMeter(*t.value, *t.ci, t.texts, m)
 	}
 	return n
 }
@@ -454,27 +462,49 @@ type textTest struct {
 // textTestOf returns the parts of n when n tests a value against literal
 // texts.
 func textTestOf(n Expr) (textTest, bool) {
+	return textTestOfMeter(n, nil)
+}
+
+func textTestOfMeter(n Expr, m *finishMeter) (textTest, bool) {
 	switch x := n.(type) {
 	case *Cmp:
 		if lit, ok := x.R.(*Lit); ok && x.Op == Eq && lit.Kind == String {
+			if m != nil {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			return textTest{value: &x.L, ci: &x.CI, texts: []string{lit.Text}, whole: true}, true
 		}
 	case *Match:
 		switch x.Kind {
 		case Glob:
+			if m != nil {
+				m.reserve(NativeCost{Slots: len(x.Glob)})
+			}
 			texts := make([]string, len(x.Glob))
 			for i, tok := range x.Glob {
+				if m != nil {
+					m.visit(len(tok.Lit) + 1)
+				}
 				texts[i] = tok.Lit
 			}
 			return textTest{value: &x.X, ci: &x.CI, texts: texts}, true
 		case Contains, Prefix, Suffix, Term, TermPrefix, TermSuffix:
 			if lit, ok := x.Pattern.(*Lit); ok && lit.Kind == String {
+				if m != nil {
+					m.reserve(NativeCost{Slots: 1})
+				}
 				return textTest{value: &x.X, ci: &x.CI, texts: []string{lit.Text}}, true
 			}
 		}
 	case *In:
+		if m != nil {
+			m.reserve(NativeCost{Slots: len(x.Items)})
+		}
 		texts := make([]string, 0, len(x.Items))
 		for _, item := range x.Items {
+			if m != nil {
+				m.visit(1)
+			}
 			lit, ok := item.(*Lit)
 			if !ok || lit.Kind != String {
 				return textTest{}, false
@@ -533,6 +563,10 @@ func plainlyText(text string) bool {
 
 // plainCase is the rule of letter case for one test of value against texts.
 func plainCase(value Expr, ci bool, texts []string) (Expr, bool) {
+	return plainCaseMeter(value, ci, texts, nil)
+}
+
+func plainCaseMeter(value Expr, ci bool, texts []string, m *finishMeter) (Expr, bool) {
 	call, ok := value.(*Call)
 	if !ok || len(call.Args) != 1 || (call.Fn != FnLower && call.Fn != FnUpper) {
 		return value, ci
@@ -546,6 +580,13 @@ func plainCase(value Expr, ci bool, texts []string) (Expr, bool) {
 		fold = strings.ToUpper
 	}
 	for _, text := range texts {
+		if m != nil {
+			m.visit(satAdd(satMul(4, len(text)), 1))
+			// Case folding may create a temporary string. Admit its logical
+			// slot and conservative input-sized byte bound before calling Go's
+			// existing fold operation.
+			m.reserve(NativeCost{Slots: 1, Bytes: satMul(4, len(text))})
+		}
 		if fold(text) != text {
 			return value, false
 		}

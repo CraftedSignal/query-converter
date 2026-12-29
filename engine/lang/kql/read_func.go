@@ -99,6 +99,13 @@ func isScalarFunction(name string) bool {
 	return ok || otherScalars[name]
 }
 
+func absBuiltinArityMismatch(name string, count int) bool {
+	// Official Kusto binding evidence establishes exactly one argument for
+	// abs. The canonical mapping table has different purposes and does not
+	// describe vendor arity for the full built-in inventory.
+	return name == "abs" && count != 1
+}
+
 // typedLiterals are the functions that write a literal of their type.
 var typedLiterals = map[string]plan.LitKind{
 	"int": plan.Int, "long": plan.Int, "real": plan.Float, "double": plan.Float,
@@ -115,6 +122,13 @@ func saved(name string) bool {
 func (p *parser) call() node {
 	start := p.pos
 	name := p.next().text
+	return p.callNamed(start, name)
+}
+
+// callNamed parses a call after its name has already been decoded, including
+// bracket-quoted KQL identifiers.
+func (p *parser) callNamed(start int, name string) node {
+	builtin := isDefaultKustoFunction(name)
 	inner := p.group()
 	switch name {
 	case "dynamic":
@@ -141,6 +155,46 @@ func (p *parser) call() node {
 		args = inner.list()
 	}
 	span := p.since(start)
+	if fn := p.r.nativeArities[name]; fn != nil && !builtin {
+		if nativeLocalArityMismatch(fn, len(args)) {
+			p.r.nativeFault, p.r.nativeFaultSpan = errNativeLocalArity, span
+			return value(&plan.OpaqueExpr{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.Unreadable, What: "native-function"})
+		}
+	}
+	if fn := p.r.nativeFuncs[name]; fn != nil && !builtin {
+		return p.r.expandNativeFunction(span, fn, args)
+	}
+	return p.callNodes(span, name, args)
+}
+
+func nativeExpansionFailed(n node) bool {
+	failed := false
+	check := func(e plan.Expr) {
+		plan.Walk(e, func(x plan.Expr) {
+			if _, ok := x.(*plan.OpaqueExpr); ok {
+				failed = true
+			}
+		})
+	}
+	if n.v != nil {
+		check(n.v)
+	}
+	if n.t != nil {
+		check(n.t.T)
+		check(n.t.F)
+	}
+	return failed
+}
+
+// callNodes lowers already-parsed arguments through the canonical KQL call
+// rules. Both the token reader and the native syntax reader use this owner so
+// call mappings and argument semantics stay shared.
+func (p *parser) callNodes(span plan.Span, name string, args []node) node {
+	builtin := isDefaultKustoFunction(name)
+	if absBuiltinArityMismatch(name, len(args)) {
+		p.r.nativeFault, p.r.nativeFaultSpan = errNativeInvalidSource, span
+		return value(&plan.OpaqueExpr{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.Unreadable, What: "native-function"})
+	}
 	vals := make([]plan.Expr, len(args))
 	for i, a := range args {
 		vals[i] = a.value()
@@ -148,7 +202,7 @@ func (p *parser) call() node {
 	if n, ok := p.testCall(span, name, args, vals); ok {
 		return n
 	}
-	if p.r.lets[name] == nil && saved(name) {
+	if !builtin && p.r.lets[name] == nil && saved(name) {
 		return value(&plan.OpaqueExpr{Span: span, Lang: plan.KQL, Text: p.r.q.Text[span.Start:span.End], Reason: plan.External, What: fnPrefix + strings.ToLower(name)})
 	}
 	if kind, ok := typedLiterals[name]; ok && len(vals) == 1 {
@@ -165,7 +219,7 @@ func (p *parser) call() node {
 		}
 	}
 	out := &plan.Call{Span: span, Native: name, Lang: plan.KQL, Args: vals}
-	if p.r.lets[name] != nil {
+	if p.r.lets[name] != nil && !builtin {
 		return value(out)
 	}
 	p.canonical(out, args)
@@ -236,7 +290,7 @@ func (p *parser) canonical(out *plan.Call, args []node) {
 		if n == 3 {
 			if unit, ok := out.Args[0].(*plan.Lit); ok && unit.Kind == plan.String && timeUnits[unit.Text] != "" {
 				out.Fn = plan.FnTimeDiff
-				p.r.q.Notes = append(p.r.q.Notes, plan.Notef(out.Span, "assumed-definition", "datetime_diff counts the boundaries crossed between two times; the translation counts whole units elapsed."))
+				p.r.appendNativeAwareNote(plan.Notef(out.Span, "assumed-definition", "datetime_diff counts the boundaries crossed between two times; the translation counts whole units elapsed."))
 			}
 		}
 		return
@@ -644,10 +698,10 @@ func (p *parser) aggregateCall(start int, name string, named bool) []plan.Agg {
 		case len(vals) == 1 && args[0].t != nil:
 			// The old form of countif.
 			agg.Fn, agg.Args, agg.Cond = plan.AggCount, nil, plan.Simplify(args[0].truth().T)
-			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "count of a condition is read as countif, its obsolete form."))
+			p.r.appendNativeAwareNote(plan.Notef(span, "assumed-definition", "count of a condition is read as countif, its obsolete form."))
 		case len(vals) == 1:
 			agg.Fn, agg.Args = plan.AggCount, nil
-			p.r.q.Notes = append(p.r.q.Notes, plan.Notef(span, "assumed-definition", "Kusto documents no argument for count(); it is read as the number of rows."))
+			p.r.appendNativeAwareNote(plan.Notef(span, "assumed-definition", "Kusto documents no argument for count(); it is read as the number of rows."))
 		}
 		return []plan.Agg{agg}
 	case "countif":

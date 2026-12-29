@@ -926,6 +926,9 @@ func (p *parser) primary() node {
 		case "[":
 			if p.peekAt(1).kind == tString && p.peekAt(2).text == "]" {
 				name := p.name()
+				if p.peek().text == "(" && p.peek().kind == tOp {
+					return p.callNamed(start, name)
+				}
 				return value(&plan.Field{Span: p.since(start), Name: name})
 			}
 			// A list of values: ["a", "b"]. A single quoted name is a column.

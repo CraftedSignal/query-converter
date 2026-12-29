@@ -1,0 +1,37 @@
+{
+  "expectations": [
+    "The report preserves the coverage and capability-ledger counts as separate bounded measures.",
+    "The completed_gaps and closed_candidates namespaces retain all input stable IDs in input order.",
+    "The report does not infer a complete feature denominator or native overall coverage percentage."
+  ],
+  "expected": {
+    "capability_claims": 38,
+    "closed_candidates": 96,
+    "completed_gap_entries": 121,
+    "conversions": 56875,
+    "directional_pairs": 30,
+    "exact": 29966,
+    "feature_inventory_complete": false,
+    "languages": [
+      "eql",
+      "fql",
+      "kql",
+      "leql",
+      "sigma",
+      "spl"
+    ],
+    "native_overall_coverage_percent": null,
+    "notes": 12732
+  },
+  "purpose": "Independent COV-01 publication controls recorded before reporter edits.",
+  "stable_id_controls": {
+    "closed_candidates": {
+      "count": 96,
+      "ordered_ids_sha256": "75064608041e90410b19ba6fa600fb371e9c9f9ae026a365b229ccf4a49c6d2e"
+    },
+    "completed_gaps": {
+      "count": 121,
+      "ordered_ids_sha256": "12026fd2b624379208af921304309fd6851bf07d9eeca0ea0a920f5566e27adb"
+    }
+  }
+}

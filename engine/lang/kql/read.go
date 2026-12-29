@@ -2,10 +2,13 @@
 package kql
 
 import (
+	"context"
+	"errors"
 	"regexp"
 	"sort"
 	"strings"
 
+	native "github.com/craftedsignal/kql-parser"
 	"github.com/craftedsignal/query-converter/engine/carry"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
@@ -18,15 +21,66 @@ const (
 // Read returns the plan of a KQL query. It never fails: what it cannot read is
 // kept as text in the plan.
 func Read(text string) *plan.Query {
+	return ReadContext(context.Background(), text)
+}
+
+// ReadContext returns the plan of a KQL query while bounding native scalar
+// function parsing and lowering to the reader lifetime. Unreadable input is
+// represented as a typed source block, like Read's compatibility behavior.
+func ReadContext(parent context.Context, text string) *plan.Query {
+	return readContext(parent, text, nil)
+}
+
+func readContext(parent context.Context, text string, hooks *nativeHooks) *plan.Query {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, native.MaxParseTime)
+	defer cancel()
 	r := &reader{
 		q:    &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Source: &plan.Source{Kind: plan.SourceNone}}},
 		lets: map[string]*plan.Let{}, made: map[string]bool{}, named: map[string]madeColumns{}, order: map[*plan.Dedup][]plan.SortKey{}, placed: map[plan.Stage]bool{}, first: map[plan.Stage]bool{}, ends: map[plan.Stage]bool{}, copies: map[plan.Stage]bool{},
-		rest: -1,
+		rest:                -1,
+		nativeFuncs:         map[string]*nativeFunction{},
+		nativeArities:       map[string]*nativeFunction{},
+		nativeBySpan:        map[plan.Span]*nativeFunction{},
+		nativeLocalFuncs:    map[string]*nativeFunction{},
+		ctx:                 ctx,
+		nativeExpansionLeft: 4096,
+		nativeBudget:        newNativeBudget(ctx, nativeLimits{Nodes: nativeNodeLimit, Slots: nativeSlotLimit, Bytes: len(text), Work: nativeWorkLimit, Depth: maxDepth}),
+		nativeHooks:         hooks,
 	}
 	r.q.Root.Span = plan.Span{Start: 0, End: len(text)}
 	r.scan()
+	if r.nativeFault != nil {
+		reason, what := plan.Unreadable, "native-function"
+		if errors.Is(r.nativeFault, errNativeResource) {
+			reason, what = plan.Resource, "native-expansion"
+		}
+		if errors.Is(r.nativeFault, errNativeInvalidSource) {
+			return nativeFailureQuery(text, plan.InvalidSource, "native-builtin-arity")
+		}
+		if errors.Is(r.nativeFault, errNativeLocalArity) {
+			return nativeFailureQuery(text, plan.InvalidSource, "native-function-arity")
+		}
+		if errors.Is(r.nativeFault, errNativeResource) {
+			return nativeFailureQuery(text, reason, what)
+		}
+		span := r.nativeFaultSpan
+		if span.Empty() {
+			span = plan.Span{Start: 0, End: len(text)}
+		}
+		r.q = &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Span: plan.Span{Start: 0, End: len(text)}, Source: &plan.Source{Kind: plan.SourceNone}}, Blocks: []*plan.Opaque{{Span: span, Lang: plan.KQL, Text: text[span.Start:span.End], Reason: reason, What: what}}}
+	}
 	r.finish()
-	return plan.Finish(r.q, r.timeNames()...)
+	if r.nativeBudget == nil || !r.nativeExpanded {
+		return plan.Finish(r.q, r.timeNames()...)
+	}
+	out, err := plan.FinishNative(r.q, r.nativeBudget, r.timeNames()...)
+	if err != nil {
+		return nativeResourceQuery(text)
+	}
+	return out
 }
 
 type reader struct {
@@ -68,6 +122,35 @@ type reader struct {
 	// failed names what made the step being read fail, when that is more
 	// precise than its command.
 	failed string
+	// nativeFuncs contains scalar function bodies already encountered in source order.
+	nativeFuncs              map[string]*nativeFunction
+	nativeArities            map[string]*nativeFunction
+	nativeBySpan             map[plan.Span]*nativeFunction
+	nativeLocalFuncs         map[string]*nativeFunction
+	nativeDefinition         *nativeFunction
+	ctx                      context.Context
+	nativeExpansionLeft      int
+	nativeHooks              *nativeHooks
+	nativeExpansionCount     int
+	nativeLowerFailureRule   int
+	nativeLowerFailureSpan   plan.Span
+	nativeLowerFailureDetail string
+	nativeBudget             *nativeBudget
+	nativeFrame              *nativeFrame
+	nativeTxn                *nativeExpansionTxn
+	nativeFault              error
+	nativeFaultSpan          plan.Span
+	nativePending            map[*nativeFunction]bool
+	nativeExpanded           bool
+}
+
+func nativeResourceQuery(text string) *plan.Query {
+	return nativeFailureQuery(text, plan.Resource, "native-expansion")
+}
+
+func nativeFailureQuery(text string, reason plan.Reason, what string) *plan.Query {
+	span := plan.Span{Start: 0, End: len(text)}
+	return &plan.Query{Lang: plan.KQL, Text: text, Root: &plan.Pipeline{Span: span, Source: &plan.Source{Kind: plan.SourceNone}}, Blocks: []*plan.Opaque{{Span: span, Lang: plan.KQL, Text: text, Reason: reason, What: what}}}
 }
 
 func (r *reader) block(span plan.Span, reason plan.Reason, what string) {
@@ -186,6 +269,28 @@ func (r *reader) chunk(from int) int {
 		r.repaired = true
 		r.q.Notes = append(r.q.Notes, plan.Notef(c.repaired[0], "repaired-input", "Typographic quotes were read as plain quotes."))
 	}
+	// Native callbacks are borrowed. Build independent function records before
+	// the legacy statement reader consumes this chunk, and discard all of them
+	// when the native parser rejects any part of it.
+	if len(c.repaired) == 0 && hasNativeFunctionDeclaration(c.toks) {
+		found, err := collectNativeFunctions(r.ctx, r.q.Text[from:c.end], from, r)
+		if err != nil {
+			reason, what := plan.Unreadable, "native-syntax"
+			if errors.Is(err, native.ErrSyntaxResource) || errors.Is(err, errNativeResource) {
+				reason = plan.Resource
+			} else if !errors.Is(err, native.ErrInvalidSyntax) {
+				what = "reader-failure"
+			}
+			span := plan.Span{Start: from, End: c.end}
+			r.q.Blocks = append(r.q.Blocks, &plan.Opaque{
+				Span: span, Lang: plan.KQL, Text: r.q.Text[span.Start:span.End], Reason: reason,
+				What: what, SyntaxFailure: errors.Is(err, native.ErrInvalidSyntax),
+			})
+			return c.end
+		} else {
+			r.nativeBySpan = found
+		}
+	}
 	p := newParser(r, c.toks)
 	var kept []plan.Span // statements kept as a whole
 	for i := 0; i < len(c.toks); {
@@ -224,6 +329,38 @@ func (r *reader) chunk(from int) int {
 		}
 	}
 	return c.end
+}
+
+func hasNativeFunctionDeclaration(tokens []token) bool {
+	for i := 0; i+3 < len(tokens); i++ {
+		if tokens[i].text != "let" {
+			continue
+		}
+		nameEnd := i + 1
+		if tokens[nameEnd].kind == tIdent {
+			nameEnd++
+		} else if tokens[nameEnd].text == "[" && nameEnd+2 < len(tokens) && tokens[nameEnd+1].kind == tString && tokens[nameEnd+2].text == "]" {
+			nameEnd += 3
+		} else {
+			continue
+		}
+		if nameEnd+1 >= len(tokens) || tokens[nameEnd].text != "=" || tokens[nameEnd+1].text != "(" {
+			continue
+		}
+		depth := 0
+		for j := nameEnd + 1; j < len(tokens); j++ {
+			switch tokens[j].text {
+			case "(":
+				depth++
+			case ")":
+				depth--
+				if depth == 0 && j+1 < len(tokens) && tokens[j+1].text == "{" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func onlyComments(text string) bool {

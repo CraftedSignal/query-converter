@@ -274,6 +274,17 @@ func sourceFailureResponse(request Request, failure *translate.SourceFailure) Re
 	if failure.EngineFailure() {
 		return engineFailureResponse(request)
 	}
+	if failure.ResourceFailure() {
+		return Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
+			Diagnostics: diagnostic("resource-limit", "The source parser reached a resource or time limit. Shorten the query.")}
+	}
+	if failure.InvalidSourceFailure() {
+		line, column := position(request.Query, failure.Span.Start)
+		return Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
+			Diagnostics: []Diagnostic{{Severity: "error", Code: "invalid-source",
+				Message: "The source query is invalid according to its language semantics. Correct it before converting.",
+				Line:    line, Column: column}}}
+	}
 	line, column := position(request.Query, failure.Span.Start)
 	return Response{ID: request.ID, Status: "error", Versions: versions(), Tier: 2,
 		Diagnostics: []Diagnostic{{Severity: "error", Code: "unreadable-source",

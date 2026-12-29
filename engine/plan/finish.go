@@ -1,6 +1,24 @@
 package plan
 
-import "slices"
+type finishChecks struct {
+	meter *finishMeter
+	err   error
+}
+
+func (c *finishChecks) step() bool {
+	if c == nil || c.meter == nil {
+		return true
+	}
+	c.meter.visit(1)
+	return true
+}
+
+func meterOf(c *finishChecks) *finishMeter {
+	if c == nil {
+		return nil
+	}
+	return c.meter
+}
 
 // TimeName is the name of the time of the event wherever a plan names a field
 // instead of reading it: an assigned field, a column of a projection, a group
@@ -32,34 +50,101 @@ const RawName = "_raw"
 //   - A text test has its plain form (PlainTests): a value in one letter
 //     case against text in that case is a test that ignores letter case.
 func Finish(q *Query, timeNames ...string) *Query {
+	out, _ := finish(q, nil, timeNames...)
+	return out
+}
+
+func finish(q *Query, checks *finishChecks, timeNames ...string) (*Query, error) {
 	if q == nil {
-		return nil
+		return nil, nil
+	}
+	check := func() bool { return checks == nil || checks.step() }
+	if !check() {
+		return nil, checks.err
 	}
 	if len(timeNames) > 0 {
-		t := &timeNamer{order: timeNames, names: map[string]bool{}, ends: map[string]map[string]bool{}}
+		if checks != nil {
+			checks.meter.reserve(NativeCost{Slots: 2})
+		}
+		t := &timeNamer{order: timeNames, names: map[string]bool{}, ends: map[string]map[string]bool{}, checks: checks}
+		if checks != nil {
+			checks.meter.reserve(NativeCost{Slots: len(timeNames)})
+		}
 		for _, name := range timeNames {
+			if checks != nil {
+				checks.meter.visit(satAdd(len(name), 1))
+			}
 			t.names[name] = true
 		}
 		for _, let := range q.Lets {
+			if !check() {
+				return nil, checks.err
+			}
 			let.Value = t.expr(let.Value, nil)
+			if m := meterOf(checks); m != nil {
+				m.visit(satAdd(len(let.Name), 1))
+				if _, ok := t.ends[let.Name]; !ok {
+					m.reserve(NativeCost{Slots: 1})
+				}
+			}
 			let.Table, t.ends[let.Name] = t.pipeline(let.Table)
+			if !check() {
+				return nil, checks.err
+			}
 		}
 		q.Root, _ = t.pipeline(q.Root)
+		if !check() {
+			return nil, checks.err
+		}
 		q.TimeField = t.used
 	}
+	if !check() {
+		return nil, checks.err
+	}
 	for _, let := range q.Lets {
-		normalize(let.Table)
-		for _, sub := range exprPipelines(let.Value) {
-			normalize(sub)
+		if checks != nil {
+			checks.step()
+		}
+		if err := normalizeNative(let.Table, checks); err != nil {
+			return nil, err
+		}
+		var nestedErr error
+		exprPipelinesEach(let.Value, meterOf(checks), func(sub *Pipeline) {
+			if checks != nil {
+				checks.step()
+			}
+			if nestedErr == nil {
+				nestedErr = normalizeNative(sub, checks)
+			}
+		})
+		if nestedErr != nil {
+			return nil, nestedErr
 		}
 	}
-	normalize(q.Root)
-	for _, let := range q.Lets {
-		let.Value = PlainTests(let.Value)
-		let.Table = MapPipeline(let.Table, plainTest)
+	if err := normalizeNative(q.Root, checks); err != nil {
+		return nil, err
 	}
-	q.Root = MapPipeline(q.Root, plainTest)
-	return q
+	if !check() {
+		return nil, checks.err
+	}
+	for _, let := range q.Lets {
+		if !check() {
+			return nil, checks.err
+		}
+		let.Value = plainTestsMeter(let.Value, meterOf(checks))
+		let.Table = mapPipelineMeter(let.Table, func(e Expr) Expr { return plainTestMeter(e, meterOf(checks)) }, meterOf(checks))
+		if !check() {
+			return nil, checks.err
+		}
+	}
+	if !check() {
+		return nil, checks.err
+	}
+	q.Root = mapPipelineMeter(q.Root, func(e Expr) Expr { return plainTestMeter(e, meterOf(checks)) }, meterOf(checks))
+	if !check() {
+		return nil, checks.err
+	}
+	return q, nil
 }
 
 // timeNamer gives the time of the event its one name. A language with two
@@ -74,12 +159,16 @@ type timeNamer struct {
 	used string
 	// ends holds, for every table binding, the names that are a field of
 	// their own in its result.
-	ends map[string]map[string]bool
+	ends   map[string]map[string]bool
+	checks *finishChecks
 }
 
 // timed reports whether name stands for the time of the event where own
 // holds the names that do not.
 func (t *timeNamer) timed(name string, own map[string]bool) bool {
+	if m := meterOf(t.checks); m != nil {
+		m.visit(satAdd(len(name), 1))
+	}
 	return t.names[name] && !own[name]
 }
 
@@ -90,14 +179,23 @@ func (t *timeNamer) name(name string, own map[string]bool) string {
 		return name
 	}
 	if t.used == "" {
+		if m := meterOf(t.checks); m != nil {
+			m.reserve(NativeCost{Work: len(name)})
+		}
 		t.used = name
 	}
 	return TimeName
 }
 
 func (t *timeNamer) list(names []string, own map[string]bool) []string {
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: len(names)})
+	}
 	out := make([]string, len(names))
 	for i, name := range names {
+		if t.checks != nil {
+			t.checks.step()
+		}
 		out[i] = t.name(name, own)
 	}
 	return out
@@ -105,8 +203,14 @@ func (t *timeNamer) list(names []string, own map[string]bool) []string {
 
 // keys names the keys of a join: each side has names of its own.
 func (t *timeNamer) keys(keys []JoinKey, left, right map[string]bool) []JoinKey {
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: len(keys)})
+	}
 	out := make([]JoinKey, len(keys))
 	for i, key := range keys {
+		if t.checks != nil {
+			t.checks.step()
+		}
 		out[i] = JoinKey{Left: t.name(key.Left, left), Right: t.name(key.Right, right)}
 	}
 	return out
@@ -116,6 +220,9 @@ func (t *timeNamer) keys(keys []JoinKey, left, right map[string]bool) []JoinKey 
 func (t *timeNamer) read(own map[string]bool) func(Expr) Expr {
 	return func(e Expr) Expr {
 		if f, ok := e.(*Field); ok && t.timed(f.Name, own) {
+			if m := meterOf(t.checks); m != nil {
+				m.reserve(NativeCost{Nodes: 1, Work: len(f.Name)})
+			}
 			return &EventTime{Span: f.Span}
 		}
 		return e
@@ -126,22 +233,34 @@ func (t *timeNamer) read(own map[string]bool) func(Expr) Expr {
 // notes the names that from uses, and does the sub-queries again from the
 // ones that were read, because each of them has names of its own.
 func (t *timeNamer) settle(from, to Expr, own map[string]bool) {
+	if t.checks != nil && !t.checks.step() {
+		return
+	}
 	var subs []*Pipeline
-	Walk(from, func(n Expr) {
+	walkMeter(from, func(n Expr) {
 		switch x := n.(type) {
 		case *Field:
 			t.name(x.Name, own)
 		case *InQuery:
+			if m := meterOf(t.checks); m != nil {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			subs = append(subs, x.Sub)
 		case *Scalar:
+			if m := meterOf(t.checks); m != nil {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			subs = append(subs, x.Sub)
 		}
-	})
+	}, meterOf(t.checks))
 	if len(subs) == 0 {
 		return
 	}
+	if t.checks != nil && !t.checks.step() {
+		return
+	}
 	i := 0
-	Walk(to, func(n Expr) {
+	walkMeter(to, func(n Expr) {
 		switch x := n.(type) {
 		case *InQuery:
 			x.Sub, _ = t.pipeline(subs[i])
@@ -150,7 +269,7 @@ func (t *timeNamer) settle(from, to Expr, own map[string]bool) {
 			x.Sub, _ = t.pipeline(subs[i])
 			i++
 		}
-	})
+	}, meterOf(t.checks))
 }
 
 // expr turns the reads of the time of the event in e into EventTime.
@@ -158,7 +277,7 @@ func (t *timeNamer) expr(e Expr, own map[string]bool) Expr {
 	if e == nil {
 		return nil
 	}
-	out := Map(e, t.read(own))
+	out := mapExpr(e, t.read(own), meterOf(t.checks))
 	t.settle(e, out, own)
 	return out
 }
@@ -175,11 +294,27 @@ type output struct {
 
 // outputs lists the fields a step names as part of its result.
 func outputs(st Stage) []output {
+	return outputsMeter(st, nil)
+}
+
+func outputsMeter(st Stage, meter *finishMeter) []output {
+	if meter != nil {
+		// Pre-admit both each output entry and its temporary value-list shape
+		// before outputs' append-based collectors allocate them.
+		count, slots, textBytes, nodes := outputShape(st, meter)
+		meter.reserve(NativeCost{Nodes: nodes, Slots: slots, Work: satAdd(slots, count), Bytes: textBytes})
+	}
 	var out []output
+	add := func(o output) {
+		if meter != nil {
+			meter.visit(1)
+		}
+		out = append(out, o)
+	}
 	switch x := st.(type) {
 	case *Extend:
 		for _, set := range x.Sets {
-			out = append(out, output{name: set.Name, values: []Expr{set.Value}, set: true, whole: true})
+			add(output{name: set.Name, values: []Expr{set.Value}, set: true, whole: true})
 		}
 	case *Project:
 		if x.Mode != Keep && x.Mode != Rename {
@@ -187,12 +322,12 @@ func outputs(st Stage) []output {
 		}
 		for _, col := range x.Cols {
 			if !col.Glob {
-				out = append(out, output{name: col.Name, values: []Expr{col.From}, set: col.From != nil, whole: true})
+				add(output{name: col.Name, values: []Expr{col.From}, set: col.From != nil, whole: true})
 			}
 		}
 	case *Aggregate:
 		for _, key := range x.Keys {
-			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+			add(output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
 		}
 		for _, agg := range x.Aggs {
 			names := agg.Names
@@ -200,97 +335,187 @@ func outputs(st Stage) []output {
 				names = []string{agg.Name}
 			}
 			for _, name := range names {
-				out = append(out, output{name: name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+				add(output{name: name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 			}
 		}
 	case *Extract:
 		for _, name := range x.Names {
-			out = append(out, output{name: name, values: []Expr{x.From}, set: true})
+			add(output{name: name, values: []Expr{x.From}, set: true})
 		}
 	case *Pivot:
 		for _, key := range x.Keys {
-			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+			add(output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
 		}
 		for _, agg := range x.Aggs {
-			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			add(output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 		}
 	case *MakeSeries:
 		for _, key := range x.Keys {
-			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+			add(output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
 		}
-		out = append(out, output{name: x.TimeColumn, values: []Expr{x.From, x.To, x.Step}, set: true})
+		add(output{name: x.TimeColumn, values: []Expr{x.From, x.To, x.Step}, set: true})
 		for _, agg := range x.Aggs {
-			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			add(output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 		}
 	case *TopNested:
 		for _, level := range x.Levels {
 			for _, name := range level.Of {
-				out = append(out, output{name: name, values: nil, set: true, whole: true})
+				add(output{name: name, values: nil, set: true, whole: true})
 			}
 			for _, agg := range level.By {
-				out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+				add(output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 			}
 		}
 	case *Tstats:
 		for _, key := range x.Keys {
-			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+			add(output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
 		}
 		for _, agg := range x.Aggs {
-			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			add(output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 		}
 	case *Mstats:
 		for _, key := range x.Keys {
-			out = append(out, output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
+			add(output{name: key.Name, values: []Expr{key.Value}, set: key.Value != nil, whole: true})
 		}
 		for _, agg := range x.Aggs {
-			out = append(out, output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
+			add(output{name: agg.Name, values: append(append([]Expr(nil), agg.Args...), agg.Cond), set: true})
 		}
 	case *TopValues:
-		for _, name := range append(append([]string(nil), x.Fields...), x.By...) {
-			out = append(out, output{name: name, values: nil, set: true, whole: true})
+		for _, name := range x.Fields {
+			add(output{name: name, values: nil, set: true, whole: true})
 		}
-		out = append(out, output{name: x.CountField, values: nil, set: true}, output{name: x.PercentField, values: nil, set: true})
+		for _, name := range x.By {
+			add(output{name: name, values: nil, set: true, whole: true})
+		}
+		add(output{name: x.CountField, values: nil, set: true})
+		add(output{name: x.PercentField, values: nil, set: true})
 	case *Makemv:
-		out = append(out, output{name: x.Field, values: nil, set: true, whole: true})
+		add(output{name: x.Field, values: nil, set: true, whole: true})
 	case *Bucket:
-		out = append(out, output{name: x.Field, values: nil, set: true, whole: true})
+		add(output{name: x.Field, values: nil, set: true, whole: true})
 	case *Untable:
-		out = append(out, output{name: x.Key, values: nil, set: true, whole: true},
-			output{name: x.NameColumn, values: nil, set: true}, output{name: x.ValueColumn, values: nil, set: true})
+		add(output{name: x.Key, values: nil, set: true, whole: true})
+		add(output{name: x.NameColumn, values: nil, set: true})
+		add(output{name: x.ValueColumn, values: nil, set: true})
 	case *Cluster:
-		out = append(out, output{name: x.CountField, values: nil, set: true}, output{name: x.LabelField, values: nil, set: true})
+		add(output{name: x.CountField, values: nil, set: true})
+		add(output{name: x.LabelField, values: nil, set: true})
 	case *Trendline:
 		for _, term := range x.Terms {
 			name := term.Name
 			if name == "" {
 				name = term.Kind + term.Period + "(" + term.Field + ")"
 			}
-			out = append(out, output{name: name, values: []Expr{&Field{Name: term.Field}}, set: true})
+			add(output{name: name, values: []Expr{&Field{Name: term.Field}}, set: true})
 		}
 	case *Gentimes:
 		for _, name := range []string{"starttime", "starthuman", "endtime", "endhuman"} {
-			out = append(out, output{name: name, values: nil, set: true})
+			add(output{name: name, values: nil, set: true})
 		}
 	case *Format:
-		out = append(out, output{name: "search", values: nil, set: true})
+		add(output{name: "search", values: nil, set: true})
 	}
 	return out
+}
+
+func outputShape(st Stage, meter *finishMeter) (count, slots, textBytes, nodes int) {
+	add := func(n, valueSlots int) { count = satAdd(count, n); slots = satAdd(slots, satAdd(n, valueSlots)) }
+	addAggs := func(aggs []Agg) {
+		for _, agg := range aggs {
+			if meter != nil {
+				meter.visit(1)
+				meter.visit(satAdd(len(agg.Name), len(agg.Names)))
+			}
+			n := len(agg.Names)
+			tempNames := 0
+			if n == 0 {
+				n = 1
+				tempNames = 1
+			}
+			add(n, satAdd(tempNames, satMul(n, satAdd(satMul(2, len(agg.Args)), 1))))
+		}
+	}
+	switch x := st.(type) {
+	case *Extend:
+		add(len(x.Sets), len(x.Sets))
+	case *Project:
+		add(len(x.Cols), len(x.Cols))
+	case *Aggregate:
+		add(len(x.Keys), len(x.Keys))
+		addAggs(x.Aggs)
+	case *Extract:
+		add(len(x.Names), len(x.Names))
+	case *Pivot:
+		add(len(x.Keys)+len(x.Split), len(x.Keys)+len(x.Split))
+		addAggs(x.Aggs)
+	case *MakeSeries:
+		add(len(x.Keys), len(x.Keys))
+		add(1, 3)
+		addAggs(x.Aggs)
+	case *TopNested:
+		for _, level := range x.Levels {
+			if meter != nil {
+				meter.visit(1)
+			}
+			add(len(level.Of), len(level.Of))
+			addAggs(level.By)
+		}
+	case *Tstats:
+		add(len(x.Keys), len(x.Keys))
+		addAggs(x.Aggs)
+	case *Mstats:
+		add(len(x.Keys), len(x.Keys))
+		addAggs(x.Aggs)
+	case *TopValues:
+		add(len(x.Fields)+len(x.By)+2, satMul(2, len(x.Fields)+len(x.By)+2))
+	case *Makemv, *Bucket:
+		add(1, 1)
+	case *Untable:
+		add(3, 3)
+	case *Cluster:
+		add(2, 2)
+	case *Trendline:
+		add(len(x.Terms), len(x.Terms))
+		nodes = len(x.Terms)
+		for _, term := range x.Terms {
+			if meter != nil {
+				meter.visit(1)
+			}
+			if term.Name == "" {
+				textBytes = satAdd(textBytes, satAdd(len(term.Kind)+len(term.Period)+len(term.Field), 2))
+			}
+		}
+	case *Gentimes:
+		add(4, 4)
+	case *Format:
+		add(1, 1)
+	}
+	return
 }
 
 // mentions returns the names for the time that a step of this pipeline uses:
 // read in an expression of its own, or named. The time under no name counts
 // as TimeName.
 func (t *timeNamer) mentions(st Stage) map[string]bool {
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: 1})
+	}
 	out := map[string]bool{}
 	note := func(name string) {
+		if m := meterOf(t.checks); m != nil {
+			m.visit(satAdd(len(name), 1))
+		}
 		if t.names[name] || name == TimeName {
+			if m := meterOf(t.checks); m != nil && !out[name] {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			out[name] = true
 		}
 	}
-	for _, e := range StageExprs(st) {
+	stageExprsEach(st, meterOf(t.checks), func(e Expr) {
 		t.reads(e, out)
-	}
-	for _, o := range outputs(st) {
+	})
+	for _, o := range outputsMeter(st, meterOf(t.checks)) {
 		note(o.name)
 	}
 	switch x := st.(type) {
@@ -328,13 +553,19 @@ func (t *timeNamer) mentions(st Stage) map[string]bool {
 			note(name)
 		}
 	case *AnomalyDetection:
-		for _, name := range append(append([]string(nil), x.Fields...), x.By...) {
+		for _, name := range x.Fields {
+			note(name)
+		}
+		for _, name := range x.By {
 			note(name)
 		}
 	case *Transpose:
 		note(x.HeaderField)
 	case *TopValues:
-		for _, name := range append(append([]string(nil), x.Fields...), x.By...) {
+		for _, name := range x.Fields {
+			note(name)
+		}
+		for _, name := range x.By {
 			note(name)
 		}
 	case *Makemv:
@@ -373,21 +604,33 @@ func (t *timeNamer) mentions(st Stage) map[string]bool {
 
 // reads adds the names for the time that e reads to into.
 func (t *timeNamer) reads(e Expr, into map[string]bool) {
-	Walk(e, func(n Expr) {
+	walkMeter(e, func(n Expr) {
 		switch x := n.(type) {
 		case *Field:
+			if m := meterOf(t.checks); m != nil {
+				m.visit(satAdd(len(x.Name), 1))
+			}
 			if t.names[x.Name] || x.Name == TimeName {
+				if m := meterOf(t.checks); m != nil && !into[x.Name] {
+					m.reserve(NativeCost{Slots: 1})
+				}
 				into[x.Name] = true
 			}
 		case *EventTime:
+			if m := meterOf(t.checks); m != nil && !into[TimeName] {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			into[TimeName] = true
 		}
-	})
+	}, meterOf(t.checks))
 }
 
 // other reports whether in holds a name for the time that is not name.
 func (t *timeNamer) other(name string, in, own map[string]bool) bool {
 	for m := range in {
+		if meter := meterOf(t.checks); meter != nil {
+			meter.visit(satAdd(satAdd(len(m), len(name)), 1))
+		}
 		if m != name && (m == TimeName || t.timed(m, own)) {
 			return true
 		}
@@ -416,6 +659,9 @@ func (t *timeNamer) isTime(e Expr, own map[string]bool) bool {
 // side only the preferred one can be the time. A name that is given the
 // other name itself still holds the time.
 func (t *timeNamer) takes(outs []output, own, later map[string]bool) map[string]bool {
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: 3})
+	}
 	takes := map[string]bool{}
 	if len(t.order) < 2 {
 		return takes
@@ -423,41 +669,97 @@ func (t *timeNamer) takes(outs []output, own, later map[string]bool) map[string]
 	// A name that this step names holds what the step gives it from here on:
 	// a later use of it says nothing about the time before the step.
 	after := map[string]bool{}
-	merge(after, later)
+	merge(after, later, meterOf(t.checks))
 	for _, o := range outs {
+		if t.checks != nil {
+			t.checks.step()
+		}
+		if m := meterOf(t.checks); m != nil {
+			m.visit(satAdd(len(o.name), 1))
+		}
 		delete(after, o.name)
 	}
 	var kept []string
 	for _, o := range outs {
+		if t.checks != nil {
+			t.checks.step()
+		}
 		if !t.timed(o.name, own) {
 			if o.name == TimeName {
+				if m := meterOf(t.checks); m != nil {
+					m.reserve(NativeCost{Slots: 1})
+					m.visit(1)
+				}
 				kept = append(kept, TimeName)
 			}
 			continue
 		}
 		if o.set && !(o.whole && t.isTime(o.values[0], own)) {
+			if m := meterOf(t.checks); m != nil {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			read := map[string]bool{}
 			for _, value := range o.values {
+				if t.checks != nil {
+					t.checks.step()
+				}
 				if value != nil {
 					t.reads(value, read)
 				}
 			}
 			if t.other(o.name, read, own) || t.other(o.name, after, own) {
+				if m := meterOf(t.checks); m != nil && !takes[o.name] {
+					m.reserve(NativeCost{Slots: 1})
+				}
 				takes[o.name] = true
 				continue
 			}
 		}
+		if m := meterOf(t.checks); m != nil {
+			m.reserve(NativeCost{Slots: 1})
+		}
 		kept = append(kept, o.name)
 	}
 	first := ""
-	for _, name := range append([]string{TimeName}, t.order...) {
-		if slices.Contains(kept, name) {
+	contains := func(name string) bool {
+		for _, have := range kept {
+			if m := meterOf(t.checks); m != nil {
+				m.visit(satAdd(satAdd(len(have), len(name)), 1))
+			}
+			if have == name {
+				return true
+			}
+		}
+		return false
+	}
+	if t.checks != nil {
+		t.checks.step()
+	}
+	if contains(TimeName) {
+		first = TimeName
+	}
+	matched := first == TimeName
+	for _, name := range t.order {
+		if matched {
+			break
+		}
+		if t.checks != nil {
+			t.checks.step()
+		}
+		if contains(name) {
 			first = name
+			matched = true
 			break
 		}
 	}
 	for _, name := range kept {
+		if t.checks != nil {
+			t.checks.step()
+		}
 		if name != first {
+			if m := meterOf(t.checks); m != nil && !takes[name] {
+				m.reserve(NativeCost{Slots: 1})
+			}
 			takes[name] = true
 		}
 	}
@@ -469,14 +771,30 @@ func (t *timeNamer) takes(outs []output, own, later map[string]bool) map[string]
 // the name (seen): then the name is this side's.
 func (t *timeNamer) brings(own, ends, seen map[string]bool) {
 	for name := range ends {
+		if m := meterOf(t.checks); m != nil {
+			m.visit(satAdd(len(name), 1))
+			if !own[name] && !seen[name] {
+				m.reserve(NativeCost{Slots: 1})
+			}
+		}
 		if !seen[name] {
 			own[name] = true
 		}
 	}
 }
 
-func merge(into, from map[string]bool) {
+func merge(into, from map[string]bool, meters ...*finishMeter) {
+	var m *finishMeter
+	if len(meters) != 0 {
+		m = meters[0]
+	}
 	for name := range from {
+		if m != nil {
+			m.visit(satAdd(len(name), 1))
+			if !into[name] {
+				m.reserve(NativeCost{Slots: 1})
+			}
+		}
 		into[name] = true
 	}
 }
@@ -485,44 +803,79 @@ func merge(into, from map[string]bool) {
 // names that are a field of their own in its result. Every pipeline inside
 // it has names of its own.
 func (t *timeNamer) pipeline(p *Pipeline) (*Pipeline, map[string]bool) {
-	own := map[string]bool{}
 	if p == nil {
-		return nil, own
+		return nil, map[string]bool{}
 	}
+	if m := meterOf(t.checks); m != nil {
+		done := m.enter()
+		defer done()
+		m.reserve(NativeCost{Slots: 2})
+	}
+	own := map[string]bool{}
 	// MapPipeline copies the source; its sub-queries are done again below.
+	if t.checks != nil && !t.checks.step() {
+		return p, own
+	}
 	source := *p
 	source.Stages = nil
-	c := *MapPipeline(&source, t.read(nil))
+	c := *mapPipelineMeter(&source, t.read(nil), meterOf(t.checks))
+	if t.checks != nil && !t.checks.step() {
+		return p, own
+	}
 	if p.Source != nil {
 		for i, arg := range p.Source.Args {
+			if t.checks != nil && !t.checks.step() {
+				return p, own
+			}
 			t.settle(arg, c.Source.Args[i], nil)
 		}
 		for i, row := range p.Source.Rows {
 			for j, cell := range row {
+				if t.checks != nil && !t.checks.step() {
+					return p, own
+				}
 				t.settle(cell, c.Source.Rows[i][j], nil)
 			}
 		}
 		for i, sub := range p.Source.Sub {
+			if t.checks != nil && !t.checks.step() {
+				return p, own
+			}
 			var ends map[string]bool
 			c.Source.Sub[i], ends = t.pipeline(sub)
-			merge(own, ends)
+			merge(own, ends, meterOf(t.checks))
 		}
 		if p.Source.Kind == SourceLet && len(p.Source.Names) > 0 {
-			merge(own, t.ends[p.Source.Names[0]])
+			merge(own, t.ends[p.Source.Names[0]], meterOf(t.checks))
 		}
 	}
 	// later[i] holds the names that step i and the steps after it use.
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: len(p.Stages) + 1})
+	}
 	later := make([]map[string]bool, len(p.Stages)+1)
 	later[len(p.Stages)] = map[string]bool{}
 	for i := len(p.Stages) - 1; i >= 0; i-- {
+		if t.checks != nil && !t.checks.step() {
+			return p, own
+		}
 		later[i] = t.mentions(p.Stages[i])
-		merge(later[i], later[i+1])
+		merge(later[i], later[i+1], meterOf(t.checks))
+	}
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: len(p.Stages)})
+	}
+	if m := meterOf(t.checks); m != nil {
+		m.reserve(NativeCost{Slots: 1})
 	}
 	seen := map[string]bool{}
 	c.Stages = make([]Stage, len(p.Stages))
 	for i, st := range p.Stages {
+		if t.checks != nil && !t.checks.step() {
+			return p, own
+		}
 		c.Stages[i] = t.stage(st, own, seen, later[i+1])
-		merge(seen, t.mentions(st))
+		merge(seen, t.mentions(st), meterOf(t.checks))
 	}
 	return &c, own
 }
@@ -534,24 +887,32 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 	if x, ok := st.(*Extend); ok && x.Sequential && len(x.Sets) > 1 {
 		// Each assignment sees the ones to its left: one step each.
 		c := *x
+		if m := meterOf(t.checks); m != nil {
+			m.reserve(NativeCost{Slots: len(x.Sets)})
+		}
 		c.Sets = make([]Assign, len(x.Sets))
 		for i, set := range x.Sets {
+			if t.checks != nil && !t.checks.step() {
+				return &c
+			}
+			if m := meterOf(t.checks); m != nil {
+				m.reserve(NativeCost{Nodes: 1})
+			}
 			rest := t.mentions(&Extend{Sets: x.Sets[i+1:]})
-			merge(rest, later)
+			merge(rest, later, meterOf(t.checks))
+			if m := meterOf(t.checks); m != nil {
+				m.reserve(NativeCost{Nodes: 1, Slots: 1})
+			}
 			c.Sets[i] = t.stage(&Extend{Sets: []Assign{set}}, own, seen, rest).(*Extend).Sets[0]
 		}
 		return &c
 	}
-	takes := t.takes(outputs(st), own, later)
-	name := func(name string) string {
-		if takes[name] {
-			return name
-		}
-		return t.name(name, own)
-	}
+	takes := t.takes(outputsMeter(st, meterOf(t.checks)), own, later)
+	name := func(name string) string { return t.stageName(name, takes, own) }
 	// The step reads the fields as they are before it.
-	out := MapStage(st, t.read(own))
-	from, to := StageExprs(st), StageExprs(out)
+	out := mapStageMeter(st, t.read(own), meterOf(t.checks))
+	from := stageExprsMeter(st, meterOf(t.checks))
+	to := stageExprsMeter(out, meterOf(t.checks))
 	for i := range from {
 		t.settle(from[i], to[i], own)
 	}
@@ -569,9 +930,15 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 			switch at, isTime := col.From.(*EventTime); {
 			case x.Mode == Rename && isTime:
 				// The source of a rename stays a field: it is a name, too.
+				if m := meterOf(t.checks); m != nil {
+					m.reserve(NativeCost{Nodes: 1})
+				}
 				x.Cols[i].From = &Field{Span: at.Span, Name: TimeName}
 			case x.Mode == Keep && col.From == nil && takes[col.Name]:
 				// Kept beside the time under a name of its own.
+				if m := meterOf(t.checks); m != nil {
+					m.reserve(NativeCost{Nodes: 1})
+				}
 				x.Cols[i].From = &EventTime{Span: col.Span}
 			}
 		}
@@ -579,6 +946,9 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 		for i, key := range x.Keys {
 			x.Keys[i].Name = name(key.Name)
 			if key.Value == nil && takes[key.Name] {
+				if m := meterOf(t.checks); m != nil {
+					m.reserve(NativeCost{Nodes: 1})
+				}
 				x.Keys[i].Value = &EventTime{Span: key.Span}
 			}
 		}
@@ -592,15 +962,13 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 		var ends map[string]bool
 		x.Right, ends = t.pipeline(st.(*Join).Right)
 		x.Keys = t.keys(x.Keys, own, ends)
-		for _, key := range st.(*Join).Keys {
-			seen[key.Left] = true
-		}
+		t.markSeen(st.(*Join).Keys, seen)
 		t.brings(own, ends, seen)
 	case *Union:
 		for i, branch := range st.(*Union).Branches {
 			var ends map[string]bool
 			x.Branches[i], ends = t.pipeline(branch)
-			merge(own, ends)
+			merge(own, ends, meterOf(t.checks))
 		}
 	case *Lookup:
 		var ends map[string]bool
@@ -611,11 +979,12 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 				x.Out[i].Name = t.name(col.Name, ends)
 			}
 		}
-		for _, key := range st.(*Lookup).Keys {
-			seen[key.Left] = true
-		}
+		t.markSeen(st.(*Lookup).Keys, seen)
 		t.brings(own, ends, seen)
 	case *Extract:
+		if m := meterOf(t.checks); m != nil {
+			m.reserve(NativeCost{Slots: len(x.Names)})
+		}
 		names := make([]string, len(x.Names))
 		for i, n := range x.Names {
 			names[i] = name(n)
@@ -726,38 +1095,133 @@ func (t *timeNamer) stage(st Stage, own, seen, later map[string]bool) Stage {
 			x.YDataFields[i] = name(x.YDataFields[i])
 		}
 	}
-	merge(own, takes)
+	merge(own, takes, meterOf(t.checks))
 	return out
+}
+
+func mapBoolHasMeter(m *finishMeter, values map[string]bool, name string) bool {
+	if m != nil {
+		m.visit(satAdd(len(name), 1))
+	}
+	return values[name]
+}
+
+func (t *timeNamer) stageName(name string, takes, own map[string]bool) string {
+	if mapBoolHasMeter(meterOf(t.checks), takes, name) {
+		return name
+	}
+	return t.name(name, own)
+}
+
+func (t *timeNamer) markSeen(keys []JoinKey, seen map[string]bool) {
+	m := meterOf(t.checks)
+	for _, key := range keys {
+		if m != nil {
+			// Charge the lookup hash/comparison before map access.
+			m.visit(satAdd(len(key.Left), 1))
+		}
+		value, present := seen[key.Left]
+		if value {
+			continue
+		}
+		if m != nil {
+			// A false existing value still needs a separately charged write.
+			m.reserve(NativeCost{Work: satAdd(len(key.Left), 1)})
+			if !present {
+				m.reserve(NativeCost{Slots: 1})
+			}
+		}
+		seen[key.Left] = true
+	}
 }
 
 // normalize applies the stage rules of Finish to p and to every pipeline
 // inside it.
 func normalize(p *Pipeline) {
+	_ = normalizeNative(p, nil)
+}
+
+func normalizeNative(p *Pipeline, checks *finishChecks) error {
+	check := func() bool { return checks == nil || checks.step() }
 	if p == nil {
-		return
+		return nil
+	}
+	if meter := meterOf(checks); meter != nil {
+		done := meter.enter()
+		defer done()
+	}
+	if !check() {
+		return checks.err
 	}
 	if p.Source != nil {
 		for _, sub := range p.Source.Sub {
-			normalize(sub)
+			if checks != nil {
+				checks.step()
+			}
+			if err := normalizeNative(sub, checks); err != nil {
+				return err
+			}
 		}
 	}
 	for _, st := range p.Stages {
-		for _, sub := range SubPipelines(st) {
-			normalize(sub)
+		if !check() {
+			return checks.err
+		}
+		var nestedErr error
+		subPipelinesEach(st, meterOf(checks), func(sub *Pipeline) {
+			if checks != nil {
+				checks.step()
+			}
+			if nestedErr == nil {
+				nestedErr = normalizeNative(sub, checks)
+			}
+		})
+		if nestedErr != nil {
+			return nestedErr
 		}
 	}
-	p.Stages = fuseKeys(p.Stages)
+	var stages []Stage
+	if checks == nil {
+		stages = fuseKeys(p.Stages)
+	} else {
+		var err error
+		stages, err = fuseKeysNative(p.Stages, checks)
+		if err != nil {
+			return err
+		}
+	}
+	p.Stages = stages
 	for i, st := range p.Stages {
+		if !check() {
+			return checks.err
+		}
 		switch x := st.(type) {
 		case *Extend:
 			if len(x.Sets) < 2 {
 				x.Sequential = false
 			}
 		case *Aggregate:
-			if x.KeepMissing && KeysPresent(p.Stages, i) {
+			if x.KeepMissing && keysPresentMeter(p.Stages, i, meterOf(checks)) {
 				x.KeepMissing = false
 			}
 		}
+	}
+	return nil
+}
+
+func fuseKeysNative(stages []Stage, checks *finishChecks) ([]Stage, error) {
+	for {
+		if !checks.step() {
+			return nil, checks.err
+		}
+		out := fuseOnceMeter(stages, meterOf(checks))
+		if !checks.step() {
+			return nil, checks.err
+		}
+		if len(out) == len(stages) {
+			return out, nil
+		}
+		stages = out
 	}
 }
 
@@ -778,15 +1242,29 @@ func fuseKeys(stages []Stage) []Stage {
 }
 
 func fuseOnce(stages []Stage) []Stage {
+	return fuseOnceMeter(stages, nil)
+}
+
+func fuseOnceMeter(stages []Stage, meter *finishMeter) []Stage {
+	if meter != nil {
+		meter.reserve(NativeCost{Slots: len(stages)})
+	}
 	sameStep := func(a, b Stage) bool { return !a.Pos().Empty() && a.Pos() == b.Pos() }
 	var out []Stage
 	for i := 0; i < len(stages); i++ {
+		if meter != nil {
+			meter.visit(1)
+		}
 		set, ok := stages[i].(*Extend)
 		// The step must start with the assignment: stages before it in the
 		// same step belong to something larger.
 		if ok && len(set.Sets) == 1 && i+1 < len(stages) && !(i > 0 && sameStep(stages[i-1], set)) {
-			if agg, ok := stages[i+1].(*Aggregate); ok && fusable(set.Sets[0], agg) {
+			if agg, ok := stages[i+1].(*Aggregate); ok && fusableMeter(set.Sets[0], agg, meter) {
 				for k := range agg.Keys {
+					if meter != nil {
+						meter.visit(1)
+						meter.reserve(NativeCost{Slots: 1, Work: satAdd(len(agg.Keys[k].Name), len(set.Sets[0].Name))})
+					}
 					if agg.Keys[k].Name == set.Sets[0].Name {
 						agg.Keys[k].Value = set.Sets[0].Value
 					}
@@ -796,6 +1274,9 @@ func fuseOnce(stages []Stage) []Stage {
 					// that step moves with it.
 					old, span := agg.Span, cover(set.Span, agg.Span)
 					for j := i + 1; j < len(stages) && (j == i+1 || (!old.Empty() && stages[j].Pos() == old)); j++ {
+						if meter != nil {
+							meter.visit(1)
+						}
 						respan(stages[j], span)
 					}
 				}
@@ -808,6 +1289,10 @@ func fuseOnce(stages []Stage) []Stage {
 }
 
 func fusable(set Assign, agg *Aggregate) bool {
+	return fusableMeter(set, agg, nil)
+}
+
+func fusableMeter(set Assign, agg *Aggregate, meter *finishMeter) bool {
 	if agg.Scope != PerGroup || set.Value == nil {
 		return false
 	}
@@ -818,21 +1303,38 @@ func fusable(set Assign, agg *Aggregate) bool {
 	}
 	reads := func(e Expr) bool {
 		found := false
-		Walk(e, func(n Expr) {
+		walkMeter(e, func(n Expr) {
+			if meter != nil {
+				meter.visit(1)
+			}
 			switch x := n.(type) {
 			case *Field:
-				found = found || x.Name == set.Name
+				if !found {
+					if meter != nil {
+						meter.visit(satAdd(satAdd(len(x.Name), len(set.Name)), 1))
+					}
+					found = x.Name == set.Name
+				}
 			case *EventTime:
-				found = found || set.Name == TimeName
+				if !found {
+					if meter != nil {
+						meter.visit(satAdd(satAdd(len(TimeName), len(set.Name)), 1))
+					}
+					found = set.Name == TimeName
+				}
 			case *InQuery, *Scalar, *OpaqueExpr:
 				// Text or a sub-query may read it without showing it.
 				found = true
 			}
-		})
+		}, meter)
 		return found
 	}
 	keyed := false
 	for _, key := range agg.Keys {
+		if meter != nil {
+			meter.visit(1)
+			meter.reserve(NativeCost{Work: satAdd(len(key.Name), len(set.Name))})
+		}
 		switch {
 		case key.Name == set.Name && key.Value == nil:
 			keyed = true
@@ -846,10 +1348,17 @@ func fusable(set Assign, agg *Aggregate) bool {
 		return false
 	}
 	for _, a := range agg.Aggs {
+		if meter != nil {
+			meter.visit(1)
+			meter.reserve(NativeCost{Work: satAdd(len(a.Name), len(set.Name))})
+		}
 		if a.Name == set.Name || (a.Cond != nil && reads(a.Cond)) {
 			return false
 		}
 		for _, arg := range a.Args {
+			if meter != nil {
+				meter.visit(1)
+			}
 			if reads(arg) {
 				return false
 			}
