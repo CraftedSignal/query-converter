@@ -3,7 +3,6 @@ package converter
 import (
 	"context"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 
@@ -62,8 +61,6 @@ func parseSource(ctx context.Context, language, query string) parsedSource {
 	return result(true, []string{"unknown language"}, nil, "")
 }
 
-var documentBreak = regexp.MustCompile(`(?m)^---[ \t]*$`)
-
 // syntaxErrors runs the pinned parser of a language over a text and returns
 // the errors it reports. Unlike parseSource it does not ask whether the query
 // fits the first tier: a query whose conditions the parser cannot publish as
@@ -84,34 +81,81 @@ func syntaxErrors(language, text string) (errs []string, resource bool) {
 	case "leql":
 		errs = leql.AnalyzeQueryContext(ctx, text).Errors
 	case "sigma":
-		// A file may hold several documents: detection rules, which the
-		// parser reads, and correlation rules, which its rule API leaves
-		// out. For those only the YAML and the envelope are checked.
-		for _, doc := range documentBreak.Split(text, -1) {
-			if strings.TrimSpace(doc) == "" {
-				continue
-			}
-			var node yaml.Node
-			if err := yaml.Unmarshal([]byte(doc), &node); err != nil || len(node.Content) != 1 || node.Content[0].Kind != yaml.MappingNode {
-				errs = append(errs, "invalid YAML document")
-				continue
-			}
-			correlation := false
-			root := node.Content[0]
-			for i := 0; i+1 < len(root.Content); i += 2 {
-				if root.Content[i].Value == "correlation" {
-					correlation = true
-					if root.Content[i+1].Kind != yaml.MappingNode {
-						errs = append(errs, "correlation is not a mapping")
-					}
-				}
-			}
-			if !correlation {
-				errs = append(errs, sigma.AnalyzeQueryContext(ctx, doc).Errors...)
-			}
-		}
+		errs = sigmaSyntaxErrors(ctx, text)
 	default:
 		return []string{"unknown language"}, false
 	}
 	return errs, ctx.Err() != nil || result(false, errs, nil, "").resource
+}
+
+const invalidYAMLDocument = "invalid YAML document"
+
+func sigmaSyntaxErrors(ctx context.Context, text string) []string {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+
+	decoder := yaml.NewDecoder(strings.NewReader(text))
+	var errs []string
+	decodedAny := false
+	for {
+		if ctx.Err() != nil {
+			break
+		}
+
+		var document yaml.Node
+		err := decoder.Decode(&document)
+		if err == io.EOF {
+			if !decodedAny && strings.TrimSpace(text) != "" && ctx.Err() == nil {
+				errs = append(errs, invalidYAMLDocument)
+			}
+			break
+		}
+		if err != nil {
+			errs = append(errs, invalidYAMLDocument)
+			break
+		}
+		decodedAny = true
+		if ctx.Err() != nil {
+			break
+		}
+		if isImplicitEmptyYAMLDocument(&document) {
+			continue
+		}
+		if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+			errs = append(errs, invalidYAMLDocument)
+			continue
+		}
+
+		root := document.Content[0]
+		correlation := false
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i].Value == "correlation" {
+				correlation = true
+				if root.Content[i+1].Kind != yaml.MappingNode {
+					errs = append(errs, "correlation is not a mapping")
+				}
+			}
+		}
+		if correlation {
+			continue
+		}
+
+		query, err := yaml.Marshal(root)
+		if err != nil {
+			errs = append(errs, invalidYAMLDocument)
+			continue
+		}
+		errs = append(errs, sigma.AnalyzeQueryContext(ctx, string(query)).Errors...)
+	}
+
+	return errs
+}
+
+func isImplicitEmptyYAMLDocument(document *yaml.Node) bool {
+	if document.Kind != yaml.DocumentNode || len(document.Content) != 1 {
+		return false
+	}
+	root := document.Content[0]
+	return root.Kind == yaml.ScalarNode && root.ShortTag() == "!!null" && root.Value == "" && root.Style == 0 && root.Anchor == ""
 }
