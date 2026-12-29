@@ -39,10 +39,3 @@ updates:
     commit-message:
       prefix: fix
       include: scope
-  - package-ecosystem: docker
-    directory: /.devcontainer
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: fix
-      include: scope

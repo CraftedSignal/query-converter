@@ -18,12 +18,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Read canonical Node version
-        id: node_version
-        run: python3 scripts/node-version.py --github-output >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ steps.node_version.outputs.version }}
+          node-version-file: .node-version
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Publish semantic version and GitHub release

@@ -71,7 +71,7 @@ Measured on the real corpus (11,375 queries, 56,875 conversions, 2026-12-27): 91
 
 ## Run locally
 
-Use the pinned devcontainer, or Node 26.15.0 and Go 1.27.5. CI reads Node's exact version from `.devcontainer/Dockerfile` and Go's from `engine/go.mod`.
+Use Node 26.15.1 and Go 1.27.5, pinned in `.node-version` and `engine/go.mod`.
 
 ```sh
 make dev
@@ -95,7 +95,7 @@ For privacy-sensitive queries, use local conversion without sending a report.
 
 The CodeMirror editor loads separately and provides syntax colors, line numbers, bracket matching, undo and search. Its styles preserve the strict CSP. The engine is fetched only after nonempty input. Locked Binaryen optimization reduces the Go artifact. The build ships a content-hashed, precompressed WASM payload; native streaming decompression feeds streaming compilation while the matching Go runtime loads. Returning conversions reuse the worker.
 
-A modern browser with WebAssembly, module workers, adopted stylesheets, streaming decompression and clipboard support is recommended; clipboard failure falls back to selecting the output. Input follows the pinned source parser's UTF-8 ceiling: 128 KiB for KQL, SPL, FQL and LEQL, and 1 MiB for EQL and Sigma. The pinned parsers also keep their own work budgets, so some shapes reach a resource limit sooner. Input is debounced 250 ms. A 15-second worker deadline terminates non-cooperative work. Oversized pastes remain intact and are rejected. Superseded results cannot replace current output. A 60-second initialization limit bounds failed downloads. The build enforces 7.5 MiB compressed WASM and 130 KiB gzip application JavaScript budgets.
+A modern browser with WebAssembly, module workers, adopted stylesheets, streaming decompression and clipboard support is recommended; clipboard failure falls back to selecting the output. Input follows the pinned source parser's UTF-8 ceiling: 128 KiB for KQL, SPL, FQL and LEQL, and 1 MiB for EQL and Sigma. The pinned parsers also keep their own work budgets, so some shapes reach a resource limit sooner. Input is debounced 250 ms. A 15-second worker deadline terminates non-cooperative work. Oversized pastes remain intact and are rejected. Superseded results cannot replace current output. A 60-second initialization limit bounds failed downloads. The build enforces 10 MiB compressed WASM and 130 KiB gzip application JavaScript budgets.
 
 ## Verify
 
@@ -135,7 +135,7 @@ The reporting service scales to zero and avoids fixed edge charges. Cloud Run, s
 
 ## Dependency updates and releases
 
-Dependabot monitors npm, both Go modules, GitHub Actions, the collector base images and the real devcontainer images. Terraform providers are monitored in the infrastructure repository. Parser version reporting reads actual compiled dependency metadata, so reports follow Go module updates automatically.
+Dependabot monitors npm, both Go modules, GitHub Actions and the collector base images. Terraform providers are monitored in the infrastructure repository. Parser version reporting reads actual compiled dependency metadata, so reports follow Go module updates automatically.
 
 Verified main builds publish GitHub Pages and then run semantic-release. Conventional commits select the semantic version; GitHub releases include generated notes and source archives. Release jobs refuse pull requests, forks and non-main branches. Dependencies and Actions are pinned; updates run the same checks before release.
 
