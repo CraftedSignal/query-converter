@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "literal-parenthesis",
+      "source": "leql",
+      "query": "where(message=/\\(/)",
+      "expected_complete": true,
+      "expected_diagnostics": [],
+      "expected_native": {
+        "errors": [],
+        "expression_incomplete": false,
+        "expression_present": true,
+        "syntax_diagnostics": []
+      }
+    },
+    {
+      "id": "literal-bracket",
+      "source": "leql",
+      "query": "where(message=/\\[/)",
+      "expected_complete": true,
+      "expected_diagnostics": [],
+      "expected_native": {
+        "errors": [],
+        "expression_incomplete": false,
+        "expression_present": true,
+        "syntax_diagnostics": []
+      }
+    },
+    {
+      "id": "literal-apostrophe",
+      "source": "leql",
+      "query": "where(message=/'/)",
+      "expected_complete": true,
+      "expected_diagnostics": [],
+      "expected_native": {
+        "errors": [],
+        "expression_incomplete": false,
+        "expression_present": true,
+        "syntax_diagnostics": []
+      }
+    },
+    {
+      "id": "ordinary-regex",
+      "source": "leql",
+      "query": "where(message=/abc/)",
+      "expected_complete": true,
+      "expected_diagnostics": [],
+      "expected_native": {
+        "errors": [],
+        "expression_incomplete": false,
+        "expression_present": true,
+        "syntax_diagnostics": []
+      }
+    },
+    {
+      "id": "missing-outer-parenthesis",
+      "source": "leql",
+      "query": "where(message=/\\(/",
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "incomplete-source",
+          "message": "Source appears unfinished; close quotes/groups and complete the final expression.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    },
+    {
+      "id": "missing-regex-slash",
+      "source": "leql",
+      "query": "where(message=/abc)",
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "incomplete-source",
+          "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    },
+    {
+      "id": "invalid-utf8-early-guard",
+      "source": "leql",
+      "query_encoding": "hex-bytes",
+      "query_hex": "ff",
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "invalid-utf8",
+          "message": "Source must be valid UTF-8.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    },
+    {
+      "id": "source-limit-plus-one-early-guard",
+      "source": "leql",
+      "query_encoding": "source-limit-plus-one",
+      "query_unit": "x",
+      "expected_input_bytes": 131073,
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "resource-limit",
+          "message": "Source exceeds the selected parser's 128 KiB UTF-8 limit.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    },
+    {
+      "id": "empty-source-early-guard",
+      "source": "leql",
+      "query": "",
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "empty-source",
+          "message": "An empty query is not reportable.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    },
+    {
+      "id": "unknown-language-early-guard",
+      "source": "unknown",
+      "query": "ordinary text",
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "invalid-language",
+          "message": "Unknown source language.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    },
+    {
+      "id": "unfinished-kql-control",
+      "source": "kql",
+      "query": "where a =",
+      "expected_complete": false,
+      "expected_diagnostics": [
+        {
+          "severity": "error",
+          "code": "incomplete-source",
+          "message": "Source appears unfinished; close quotes/groups and complete the final expression.",
+          "line": 0,
+          "column": 0
+        }
+      ]
+    }
+  ]
+}
