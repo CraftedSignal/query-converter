@@ -11,7 +11,12 @@ type NamedFillnullProof uint8
 const (
 	NamedFillnullUnknown NamedFillnullProof = iota
 	NamedFillnullIdentity
+	NamedFillnullCreated
 )
+
+func (proof NamedFillnullProof) Proved() bool {
+	return proof == NamedFillnullIdentity || proof == NamedFillnullCreated
+}
 
 // namedFillnullCandidate keeps the ordinary String-fillnull command boundary
 // until its complete step can be proved. Malformed candidates remain
@@ -45,6 +50,9 @@ func LowerNamedFillnull(at PresenceContext, step *Extend) (owned *Extend, proof 
 		return nil, NamedFillnullUnknown, true
 	}
 	seen := map[string]bool{}
+	created := make([]bool, len(step.Sets))
+	rows, closedRows := namedFillnullRows(at)
+	proof = NamedFillnullIdentity
 	var fallback string
 	for i, a := range step.Sets {
 		call, ok := a.Value.(*Call)
@@ -59,58 +67,76 @@ func LowerNamedFillnull(at PresenceContext, step *Extend) (owned *Extend, proof 
 		}
 		fallback = fill.Text
 		literal, known := StringLiteralAt(at, field)
-		if !(known && literal != "") && !namedFillnullRows(at, a.Name) {
-			return nil, NamedFillnullUnknown, true
+		if known && literal != "" {
+			continue
 		}
+		if closedRows && rows.nonEmpty[a.Name] {
+			continue
+		}
+		if closedRows && rows.creationValid && !rows.present[a.Name] && fill.Text != "" {
+			created[i] = true
+			proof = NamedFillnullCreated
+			continue
+		}
+		return nil, NamedFillnullUnknown, true
 	}
 	out := MapStage(step, func(e Expr) Expr { return e }).(*Extend)
 	for i := range out.Sets {
-		out.Sets[i].Value = out.Sets[i].Value.(*Call).Args[0]
+		call := out.Sets[i].Value.(*Call)
+		if created[i] {
+			out.Sets[i].Value = call.Args[1]
+		} else {
+			out.Sets[i].Value = call.Args[0]
+		}
 	}
-	return out, NamedFillnullIdentity, true
+	return out, proof, true
 }
 
-// namedFillnullRows proves only an immediately adjacent closed string event
-// set, with a nonempty schema witness for the named column. It supplies no
-// general ValueFacts or schema evidence to other owners.
-func namedFillnullRows(at PresenceContext, name string) bool {
+type namedFillnullRowsEvidence struct {
+	present       map[string]bool
+	nonEmpty      map[string]bool
+	creationValid bool
+}
+
+// namedFillnullRows is the whole-step owner's bounded closed-row validator.
+// Its existing nonempty-witness evidence retains the old identity boundary;
+// creationValid is the narrower nonempty, named-schema profile for creation.
+// Neither supplies general ValueFacts or schema evidence to other owners.
+func namedFillnullRows(at PresenceContext) (namedFillnullRowsEvidence, bool) {
 	if at.Before != 0 || len(at.Visible) != 0 || at.Pipeline.Source == nil {
-		return false
+		return namedFillnullRowsEvidence{}, false
 	}
 	source := at.Pipeline.Source
-	if source.Kind != SourceRows {
-		return false
+	if source.Kind != SourceRows || len(source.Names) == 0 {
+		return namedFillnullRowsEvidence{}, false
 	}
-	column := -1
-	seen := map[string]bool{}
-	for i, field := range source.Names {
-		if seen[field] {
-			return false
+	evidence := namedFillnullRowsEvidence{present: make(map[string]bool, len(source.Names)), nonEmpty: make(map[string]bool, len(source.Names))}
+	nonemptyNames := true
+	for _, field := range source.Names {
+		if field == "" {
+			nonemptyNames = false
 		}
-		seen[field] = true
-		if field == name {
-			column = i
+		if evidence.present[field] {
+			return namedFillnullRowsEvidence{}, false
 		}
+		evidence.present[field] = true
 	}
-	if column < 0 {
-		return false
-	}
-	witness := false
 	for _, row := range source.Rows {
 		if len(row) != len(source.Names) {
-			return false
+			return namedFillnullRowsEvidence{}, false
 		}
 		for i, cell := range row {
 			literal, ok := cell.(*Lit)
 			if !ok || literal.Kind != String {
-				return false
+				return namedFillnullRowsEvidence{}, false
 			}
-			if i == column && literal.Text != "" {
-				witness = true
+			if literal.Text != "" {
+				evidence.nonEmpty[source.Names[i]] = true
 			}
 		}
 	}
-	return witness
+	evidence.creationValid = nonemptyNames && len(source.Rows) > 0
+	return evidence, true
 }
 
 // NormalizeNamedFillnull uses the same whole-step owner as the writer. Each
@@ -129,7 +155,7 @@ func NormalizeNamedFillnull(q *Query) *Query {
 				continue
 			}
 			lowered, proof, applicable := LowerNamedFillnull(PresenceContext{Pipeline: p, Before: i}, step)
-			if applicable && proof == NamedFillnullIdentity {
+			if applicable && proof.Proved() {
 				copied[j].Stages[i] = lowered
 			}
 		}
