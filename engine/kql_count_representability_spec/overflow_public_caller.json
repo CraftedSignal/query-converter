@@ -6,17 +6,27 @@
       "target": "kql",
       "query": "search index=x | head 18446744073709551616",
       "want": {
-        "status": "partial",
+        "status": "error",
         "fidelity": "partial",
-        "output_nonempty": true,
-        "output_contains": ["Source"],
         "carried": [
           {
             "text": "head 18446744073709551616",
             "reason": "not-mapped"
           }
         ],
-        "diagnostics_absent": ["self-check", "output-unread"]
+        "diagnostics_absent": [
+          "self-check",
+          "output-unread",
+          "data-source-mapping"
+        ],
+        "output_empty": true,
+        "diagnostics": [
+          {
+            "code": "unsupported-translation",
+            "line": 1,
+            "column": 18
+          }
+        ]
       }
     },
     {
@@ -28,7 +38,9 @@
         "status": "warning",
         "fidelity": "notes",
         "output_nonempty": true,
-        "output_contains": ["top 5 by TimeGenerated desc"]
+        "output_contains": [
+          "top 5 by TimeGenerated desc"
+        ]
       }
     },
     {
@@ -40,7 +52,9 @@
         "status": "success",
         "fidelity": "exact",
         "output_nonempty": true,
-        "output_contains": ["take 0"]
+        "output_contains": [
+          "take 0"
+        ]
       }
     },
     {
@@ -52,7 +66,9 @@
         "status": "warning",
         "fidelity": "notes",
         "output_nonempty": true,
-        "output_contains": ["top 0005 by TimeGenerated desc"]
+        "output_contains": [
+          "top 0005 by TimeGenerated desc"
+        ]
       }
     },
     {
@@ -65,7 +81,11 @@
         "fidelity": "",
         "output_empty": true,
         "diagnostics": [
-          {"code": "unreadable-source", "line": 2, "column": 3}
+          {
+            "code": "unreadable-source",
+            "line": 2,
+            "column": 3
+          }
         ]
       }
     }

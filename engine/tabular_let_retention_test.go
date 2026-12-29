@@ -255,16 +255,19 @@ func TestTabularLetRetentionBareScalarInvocation(t *testing.T) {
 				}
 			}
 			response, outcome := ConvertWith(Request{Source: plan.KQL, Target: plan.SPL, Query: c.query}, Total)
-			if response.Output != wantOutput || response.Status != "partial" || response.Fidelity != "partial" {
-				t.Errorf("ambiguous scalar invocation: status=%s fidelity=%s\n%s\nwant partial/partial:\n%s", response.Status, response.Fidelity, response.Output, wantOutput)
+			if response.Output != "" || response.Status != "error" || response.Fidelity != "partial" || outcome == nil || outcome.Text != wantOutput {
+				t.Errorf("ambiguous scalar invocation: status=%s fidelity=%s public=%q outcome=%+v; want error with no public output and preserved engine candidate:\n%s", response.Status, response.Fidelity, response.Output, outcome, wantOutput)
+			}
+			for i := range wantParts {
+				wantParts[i].Place = nil
 			}
 			if !reflect.DeepEqual(response.Carried, wantParts) {
-				t.Errorf("complete source accounting: got %+v; want %+v", response.Carried, wantParts)
+				t.Errorf("source-local accounting: got %+v; want %+v", response.Carried, wantParts)
 			}
 			if len(response.Notes) != 0 || outcome == nil || outcome.SelfCheck != "" || outcome.Agreement != "same" || outcome.Difference != "" {
 				t.Errorf("ambiguous invocation lost source or checks: notes=%+v outcome=%+v", response.Notes, outcome)
 			}
-			if strings.Contains(response.Output, " n=1") || strings.Contains(response.Output, " alias=1") || strings.Contains(response.Output, " f=1") {
+			if outcome != nil && (strings.Contains(outcome.Text, " n=1") || strings.Contains(outcome.Text, " alias=1") || strings.Contains(outcome.Text, " f=1")) {
 				t.Error("an unknown scalar calculation became an event-field predicate")
 			}
 		})
@@ -292,8 +295,11 @@ func TestTabularLetRetentionMixedScalarMembership(t *testing.T) {
 		wantCarried[i].Place = &Place{Start: start, End: start + len(carrier)}
 	}
 	response, outcome := ConvertWith(Request{Source: plan.KQL, Target: plan.SPL, Query: query}, Total)
-	if response.Output != wantOutput || response.Status != "partial" || response.Fidelity != "partial" || !reflect.DeepEqual(response.Carried, wantCarried) {
-		t.Errorf("mixed scalar/tabular use lost its binding: status=%s fidelity=%s carried=%+v\n%s\nwant partial/partial, carried=%+v:\n%s", response.Status, response.Fidelity, response.Carried, response.Output, wantCarried, wantOutput)
+	for i := range wantCarried {
+		wantCarried[i].Place = nil
+	}
+	if response.Output != "" || response.Status != "error" || response.Fidelity != "partial" || !reflect.DeepEqual(response.Carried, wantCarried) || outcome == nil || outcome.Text != wantOutput {
+		t.Errorf("mixed scalar/tabular use lost its source inventory or engine candidate: status=%s fidelity=%s carried=%+v public=%q outcome=%+v; want error with no public output and candidate:\n%s", response.Status, response.Fidelity, response.Carried, response.Output, outcome, wantOutput)
 	}
 	if len(response.Notes) != 0 || outcome == nil || outcome.SelfCheck != "" || outcome.Agreement != "same" || outcome.Difference != "" {
 		t.Errorf("mixed scalar/tabular use lost source or checks: notes=%+v outcome=%+v", response.Notes, outcome)

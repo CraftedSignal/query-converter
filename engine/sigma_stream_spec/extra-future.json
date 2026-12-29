@@ -305,18 +305,15 @@
       },
       "expectedResponse": {
         "id": 105,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, name)\n// > name: rule_1\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: Duplicate query\n// > name: rule_1\n// > logsource: {}\n// > detection:\n// >     selection:\n// >         status: 200\n// >     condition: selection\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Converted query\n// > correlation:\n// >     type: event_count\n// >     rules:\n// >         - rule_1\n// >     group-by:\n// >         - SourceIP\n// >     timespan: 1h\n// >     condition:\n// >         gt: 10",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 2 part(s) are unsupported. No output was generated.",
+            "line": 9,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -336,11 +333,7 @@
             "reason": "metadata",
             "what": "name",
             "start": 23,
-            "end": 35,
-            "place": {
-              "start": 137,
-              "end": 185
-            }
+            "end": 35
           },
           {
             "language": "sigma",
@@ -350,11 +343,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 125,
-            "end": 245,
-            "place": {
-              "start": 215,
-              "end": 458
-            }
+            "end": 245
           },
           {
             "language": "sigma",
@@ -364,11 +353,7 @@
             "lossy": true,
             "why": "no translation rule for this step yet.",
             "start": 250,
-            "end": 415,
-            "place": {
-              "start": 459,
-              "end": 765
-            }
+            "end": 415
           }
         ],
         "tier": 2
@@ -644,13 +629,15 @@
       },
       "expectedResponse": {
         "id": 109,
-        "status": "partial",
+        "status": "error",
         "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "Nothing of this query can be written in the target language. The source is kept as text with the reason."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": true,
@@ -722,13 +709,15 @@
       },
       "expectedResponse": {
         "id": 110,
-        "status": "partial",
+        "status": "error",
         "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "Nothing of this query can be written in the target language. The source is kept as text with the reason."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": false,
@@ -800,13 +789,15 @@
       },
       "expectedResponse": {
         "id": 111,
-        "status": "partial",
+        "status": "error",
         "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "Nothing of this query can be written in the target language. The source is kept as text with the reason."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 4,
+            "column": 1
           }
         ],
         "reportable": false,

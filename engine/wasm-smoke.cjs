@@ -54,12 +54,19 @@ require('../public/wasm_exec.js');
     assert.deepEqual((result.carried ?? []).map(part => part.text), carried);
     assert.deepEqual((result.notes ?? []).map(note => note.code), noteCodes);
   };
-  const assertPartial = (result, output, carried) => {
-    assert.equal(result.status, 'partial');
+  const assertUnsupported = (result, carried) => {
+    assert.equal(result.status, 'error');
     assert.equal(result.fidelity, 'partial');
-    assert.equal(result.output, output);
+    assert.equal(result.output, '');
+    assert.equal(result.beside ?? '', '');
     assert.equal(result.reportable, true);
     assert.deepEqual((result.carried ?? []).map(part => part.text), carried);
+    assert.ok((result.carried ?? []).every(part => part.place == null), 'unsupported carrier places must be empty');
+    const primary = result.diagnostics?.[0];
+    assert.equal(primary?.code, 'unsupported-translation');
+    assert.equal(primary?.severity, 'error');
+    assert.match(primary?.message ?? '', /cannot be fully translated.*No output was generated/);
+    assert.ok(primary.line > 0 && primary.column > 0, 'unsupported error must point into the source');
   };
   for (const [source, query] of Object.entries(examples)) {
     for (const target of Object.keys(examples)) {
@@ -84,7 +91,7 @@ require('../public/wasm_exec.js');
   assertExact(rich, '```DATA SOURCE (kql): replace the placeholder with your data source.\n> SecurityEvent```\nsearch index=YOUR_INDEX score>=1.5\n| where user IN ("Alice", "Bob")\n| eval sort_key=if(isnull(record_id), 0, 1)\n| sort 0 sort_key, record_id\n| fields - sort_key\n| head 7', ['SecurityEvent']);
   assert.ok(rich.diagnostics.some(item => item.code === 'data-source-mapping' && item.message.includes('YOUR_INDEX')));
   const ordered = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'kql', target: 'eql', query: 'YourTable | sort by record_id asc | take 7 | where score > 1' })));
-  assertPartial(ordered, '', ['YourTable', 'sort by record_id asc', 'take 7', 'where score > 1']);
+  assertUnsupported(ordered, ['YourTable', 'sort by record_id asc', 'take 7', 'where score > 1']);
   const nullable = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'kql', target: 'spl', query: 'YourTable | where isnull(x) and x != 1' })));
   assertExact(nullable, '```DATA SOURCE (kql): replace the placeholder with your data source.\n> YourTable```\nsearch index=YOUR_INDEX NOT x=* NOT x=1', ['YourTable']);
   const nullableNegation = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'spl', target: 'kql', query: 'search index=a | where NOT (x=1)' })));
@@ -205,7 +212,7 @@ require('../public/wasm_exec.js');
     assertExact(result, expected, carried);
   }
   const chosen = convert('kql', 'spl', 'let chosen=["Events.With.Dot"]; chosen | project code');
-  assertPartial(chosen, '```PARTIAL TRANSLATION: 1 part is not translated (let). Each is kept below in a NOT TRANSLATED comment at its place.```\n```NOT TRANSLATED (kql, not-mapped, let): no translation rule for this step yet.\n> let chosen=["Events.With.Dot"]```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> chosen```\nsearch index=YOUR_INDEX\n| table code', ['let chosen=["Events.With.Dot"]', 'chosen']);
+  assertUnsupported(chosen, ['let chosen=["Events.With.Dot"]', 'chosen']);
   // I1: a table named let must not be dropped from a union; the bare let is incomplete.
   const bareLet = convert('kql', 'spl', 'let | project code');
   assert.equal(bareLet.status, 'incomplete');
@@ -266,7 +273,7 @@ require('../public/wasm_exec.js');
     if (source === 'kql') assert.ok(!result.diagnostics.some(item => item.code === 'row-order'));
   }
   const notANumber = convert('kql', 'spl', 'Events | summarize n=count() | where isnan(n) | take 1');
-  assertPartial(notANumber, '```PARTIAL TRANSLATION: 1 part is not translated (fn:isnan). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| stats count AS n\n```NOT TRANSLATED (kql, not-mapped, fn:isnan): no translation rule for this step yet.\n> where isnan(n)```\n| head 1', ['Events', 'where isnan(n)']);
+  assertUnsupported(notANumber, ['Events', 'where isnan(n)']);
   for (const [source, target, query, expected, carried, noteCodes] of [
     ['kql', 'spl', 'Events | summarize n=count() | where true or isnan(n) | take 1', '```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| stats count AS n\n```NO EFFECT (kql, where): by its usual definition this step changes nothing.\n> where true or isnan(n)```\n| head 1', ['Events', 'where true or isnan(n)'], []],
     ['spl', 'kql', 'index!=alpha | union [search index=beta earliest=-1h] | table code', 'Source_1\n| where isnotempty(index) and index !~ "alpha"\n// DATA SOURCE (spl, Source_2): replace the placeholder with your data source.\n// > index=beta\n| union (Source_2 | where TimeGenerated >= ago(1h))\n| project code', ['index=beta'], ['assumed-definition', 'assumed-definition']],
@@ -306,9 +313,9 @@ require('../public/wasm_exec.js');
     assertExact(result, expected, carried);
   }
   const distinctCallable = convert('kql', 'spl', 'Events | extend a=ABS(1)');
-  assertPartial(distinctCallable, '```PARTIAL TRANSLATION: 1 part is not translated (fn:abs). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n```NOT TRANSLATED (kql, external, fn:abs): it needs a definition that is not in the query.\n> extend a=ABS(1)```', ['Events', 'extend a=ABS(1)']);
+  assertUnsupported(distinctCallable, ['Events', 'extend a=ABS(1)']);
   const counted = convert('leql', 'eql', 'where(x = 1) calculate(count)');
-  assertPartial(counted, '// PARTIAL TRANSLATION: 1 part is not translated (aggregate). Each is kept below in a NOT TRANSLATED comment at its place.\nany where x == 1\n// NOT TRANSLATED (leql, no-equivalent, aggregate): EQL has no equivalent for this step.\n// > calculate(count)', ['calculate(count)']);
+  assertUnsupported(counted, ['calculate(count)']);
   for (const [source, query, expected, carried] of [
     ['kql', 'YourTable | where EventID == 4625 | take 1', '// DATA SOURCE (kql): replace the placeholder with your data source.\n// > YourTable\nany where EventID == 4625\n| head 1', ['YourTable']],
     ['spl', 'search index=x ip="10.10.10.0/24"', '// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nany where cidrMatch(ip, "10.10.10.0/24")', ['index=x']],
@@ -321,19 +328,12 @@ require('../public/wasm_exec.js');
   assert.equal(incomplete.reportable, false);
   assert.equal(incomplete.output, '');
   const distinct = convert('kql', 'eql', 'YourTable | where EventID == 4625 | summarize dcount(User)');
-  assertPartial(distinct, '// PARTIAL TRANSLATION: 1 part is not translated (aggregate). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (kql): replace the placeholder with your data source.\n// > YourTable\nany where EventID == 4625\n// NOT TRANSLATED (kql, no-equivalent, aggregate): EQL has no equivalent for this step.\n// > summarize dcount(User)', ['YourTable', 'summarize dcount(User)']);
+  assertUnsupported(distinct, ['YourTable', 'summarize dcount(User)']);
   assert.equal(JSON.parse(convertQuery('{')).reportable, false);
   assert.equal(JSON.parse(convertQuery(42)).status, 'error');
-  for (const [target, beside] of [
-    ['sigma', ''],
-    ['eql', ''],
-    ['fql', 'DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceEvents\nNOT TRANSLATED (kql, no-equivalent, union): FQL has no equivalent for this step.\n> union Foo'],
-    ['leql', 'DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceEvents\nNOT TRANSLATED (kql, no-equivalent, union): LEQL has no equivalent for this step.\n> union Foo'],
-  ]) {
+  for (const target of ['sigma', 'eql', 'fql', 'leql']) {
     const response = JSON.parse(convertQuery(JSON.stringify({ id: ++id, source: 'kql', target, query: 'DeviceEvents\n| union Foo' })));
-    assertPartial(response, '', ['DeviceEvents', 'union Foo']);
-    assert.equal(response.beside ?? '', beside);
-    assert.ok(response.diagnostics.some(item => item.code === 'partial-translation'));
+    assertUnsupported(response, ['DeviceEvents', 'union Foo']);
   }
   console.log(JSON.stringify({ pairs: 36, punctuationTargets: 6, initializationMs: Math.round(initialized - started), maxCallMs: Math.round(maxCallMs) }));
   process.exit(0);

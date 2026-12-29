@@ -4,7 +4,7 @@ A small public SIEM query translation tool at `convert.craftedsignal.io`. Static
 
 ## What it does
 
-Paste a query, pick the source and target language, and read the translation. Every readable query gets a result: what the target language can say is written natively, and every other part is kept as the source's own text, with a reason. Nothing is sent anywhere.
+Paste a query, pick the source and target language, and read the translation. If the complete query cannot be translated, the converter shows an error and leaves the target empty. The error details identify the unsupported source parts and their reasons. Nothing is sent anywhere.
 
 Each result has a grade:
 
@@ -12,12 +12,12 @@ Each result has a grade:
 | --- | --- | --- |
 | `exact` | The same query. | Exact |
 | `notes` | The same query under assumptions that the notes name. | a note count |
-| `partial` | Some part is kept as text. The rest still runs, when the target has words for any of it. | parts kept as text |
+| `partial` | At least one part cannot be translated. This remains a gap grade for coverage analysis. | Error; no target output |
 | `unread` | A native explicit syntax-failure marker or internal reader failure blocks conversion. No target query is generated. | Not read |
 
 The grade comes from the converter's own checks of the query text. It does not run a SIEM. Verify field names, types and the data source in your environment.
 
-A **carried part** is a piece of the source kept as text. Where the text goes depends on the target:
+A **carried part** is a piece of the source retained with a reason. Unsupported parts appear as source-local error details, never as a partial target query. For a complete translation, harmless context such as source comments and metadata can accompany the output:
 
 | Target | Carried parts |
 | --- | --- |
@@ -30,7 +30,7 @@ Not every carried part makes a result partial. A data-source selector, a comment
 
 The data source is never guessed. SPL output uses `index=YOUR_INDEX`, KQL output uses the table `Source` and Sigma output has an empty `logsource`. Field names pass through unchanged. If source and target language are the same, a readable source is returned unchanged.
 
-Notes are tied to the source: each note names a real difference and points to the part of the source it concerns. The page lists the carried parts with their reason and why, marks them in the output (lossy parts more strongly), and lets you show a part in the source or the output. For LEQL and FQL the parts are shown beside the output.
+Notes are tied to the source: each note names a real difference and points to the part of the source it concerns. Unsupported-conversion errors retain source locations and reasons. Complete translations can show harmless carried context in or beside their output.
 
 ### Example
 
@@ -40,26 +40,19 @@ SPL to KQL. The source:
 index=windows EventCode=4625 | transaction host maxspan=5m | where eventcount > 3
 ```
 
-The output (grade `partial`):
+The converter reports an error (gap grade `partial`) and produces no output:
 
 ```
-// PARTIAL TRANSLATION: 1 part is not translated (transaction). Each is kept below in a NOT TRANSLATED comment at its place.
-// DATA SOURCE (spl): replace the placeholder with your data source.
-// > index=windows
-Source
-| where EventCode == 4625
-// NOT TRANSLATED (spl, no-equivalent, transaction): KQL has no equivalent for this step.
-// > transaction host maxspan=5m
-| where eventcount > 3
+The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.
 ```
 
-In a KQL or SPL result the steps after a carried step are still written. Check them: here `eventcount` is a column that only `transaction` creates.
+The source details identify `transaction host maxspan=5m` as unsupported. No translated prefix or later step is offered for copying.
 
 ## Languages
 
 Sigma, Kusto KQL, Splunk SPL, Elastic EQL, classic CrowdStrike Falcon FQL and Rapid7 InsightIDR LEQL, each as source and as target.
 
-The six languages cannot say the same things. KQL and SPL take most constructs from each other, and a step one of them has no words for, such as SPL `transaction` in KQL, is carried. Sigma, EQL, FQL and LEQL are filter or correlation languages with less room. Joins, lookups, computed columns, regular-expression extraction and multivalue expansion have no form in them. Aggregation has no form in EQL or classic FQL; Sigma writes some count thresholds, and LEQL writes one grouping with a calculation. LEQL and FQL cannot say event sequences. Classic FQL has no CIDR test and no regular expressions. A Sigma rule has no row limit. Sigma, EQL, LEQL and FQL return events as they are, so a final sort or column selection is kept as text for display. Sigma, EQL and LEQL take the searched time range beside the query, not in it. A macro, saved function or other definition that is not in the query cannot be translated into another language. A construct with no translation rule yet can be carried as `not-mapped`; an explicit native syntax-failure marker or an internal reader failure blocks conversion before target output is generated. Ordinary reader-coverage gaps marked `unreadable` can still be carried.
+The six languages cannot say the same things. KQL and SPL take most constructs from each other. A step without a target equivalent, such as SPL `transaction` in KQL, makes the complete conversion fail. Sigma, EQL, FQL and LEQL are filter or correlation languages with less room. Joins, lookups, computed columns, regular-expression extraction and multivalue expansion have no form in them. Aggregation has no form in EQL or classic FQL; Sigma writes some count thresholds, and LEQL writes one grouping with a calculation. LEQL and FQL cannot say event sequences. Classic FQL has no CIDR test and no regular expressions. A Sigma rule has no row limit. Sigma, EQL, FQL and LEQL return events as they are, so a final sort or column selection can accompany a complete translation as display context. Sigma, EQL and LEQL take the searched time range beside the query, not in it. A macro, saved function or other definition that is not in the query cannot be translated into another language. Missing translation rules (`not-mapped`) and reader-coverage gaps (`unreadable`) also produce errors without target output. These remain coverage gaps to address.
 
 For Sigma, the native parser's positive `DetectionKeyTypesRejected` fact blocks conversion when it rejects a detection selector key for a non-string YAML tag or a conflicting merged key tag. This applies before same-language identity output. The fact is specific to selector-key type rejection; its absence and unrelated parser errors do not establish that the source is valid.
 
@@ -67,7 +60,7 @@ For SPL source admission, a recognized native Boolean-option rejection blocks a 
 
 For LEQL source admission, the native parser’s positive `AllKeyCardinalityRejected` fact blocks a completed singleton `ALL` predicate because LEQL requires at least two keys. The fact does not classify other parser errors, and its absence does not establish general query validity.
 
-Measured on the real corpus (11,375 queries, 56,875 conversions, 2026-12-27): 91.5% of conversions produce output; 75.3% are exact or notes; self-check failures 0; no result graded exact whose read-back differs. kql→spl has a lossy part in 4.2% of queries and spl→kql in 18.6%; the 2% pair target is not met.
+Measured before the strict output policy (11,375 queries, 56,875 conversions, 2026-12-29): 52.69% were exact and 75.07% were exact or notes, with zero self-check failures and no result graded exact whose read-back differed. Suppressing partial output does not increase translation coverage; unsupported conversions remain gaps.
 
 ## Run locally
 
@@ -83,9 +76,9 @@ Reporting is disabled unless `.env` contains the public configuration in `.env.e
 
 ## Privacy and reporting
 
-Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. A result that the engine marks reportable, which needs a partial result and a source that passes the completeness check, exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit or language change invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty, incomplete, stale, successful and resource-limited results are not reports. A readable source with a semantic contradiction is still translated, but cannot be reported; an explicit native syntax-failure marker or an internal reader failure blocks target output, while ordinary reader-coverage gaps can remain carried.
+Typing, pausing, leaving the editor, changing languages and encountering an error never upload a query. An unsupported-conversion error that the engine marks reportable, with a source that passes the completeness check, exposes **Report issue**. The user reviews the exact snapshot and confirms it is finished and may be shared. Any edit or language change invalidates that preview. The server independently rechecks source completeness using the same pinned parsers. Empty or incomplete sources, stale results, successful conversions and resource/runtime errors are not reports. A readable source with a semantic contradiction cannot be reported.
 
-A report sends status `unsupported` for a partial result. Diagnostic messages are cut on a character boundary to the shared limit in `engine/limits.json` (`diagnosticMessageBytes`, 1024 bytes) and the cut is marked; the server enforces the same limit.
+A report sends status `unsupported` for an unsupported-conversion error. Diagnostic messages are cut on a character boundary to the shared limit in `engine/limits.json` (`diagnosticMessageBytes`, 1024 bytes) and the cut is marked; the server enforces the same limit.
 
 Bot checking loads only after the user presses **Send report** with affirmative consent. It uses score-only reCAPTCHA Enterprise: no visible CAPTCHA, floating badge or challenge overlay. A low score or unavailable check refuses reporting while local conversion remains usable. Sending also requires a host-only `Secure; HttpOnly; SameSite=Strict` CSRF cookie, a matching request token and an exact allowed origin. The cookie contains no identity or query. Revoking consent or replacing a preview cancels pending submission. Reports are private and deduplicated. Full consented reports are stored in private regional Cloud Storage objects; small metadata entries in the private log bucket reference those objects. Objects become eligible for deletion at age 30 days, without versioning or extra soft-delete retention; lifecycle execution is asynchronous. Metadata logs have 30-day retention. The collector can create objects but cannot read, list, overwrite or delete them; direct object-reader grants are limited to explicitly configured readers. No automatic retry occurs after an ambiguous connection failure.
 

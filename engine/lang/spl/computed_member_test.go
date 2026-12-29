@@ -30,26 +30,26 @@ func TestKQLStringMemberPublicContract(t *testing.T) {
 		{"exact-key-characters", `Events | extend v = tostring(dynamic({"a.b":"dot","a{0}":"brace","1":"numeric","A":"upper","a":"lower","":"empty"})[tostring(key)])`, source + "\n| eval v=coalesce(tostring(json_extract_exact(json_object(\"a.b\", \"dot\", \"a{0}\", \"brace\", \"1\", \"numeric\", \"A\", \"upper\", \"a\", \"lower\", \"\", \"empty\"), coalesce(tostring(key), \"\"))), \"\")", "warning", "notes", false},
 		{"null-valued-bag", `Events | extend v = tostring(dynamic({"a":null})[tostring(key)])`, source + "\n| eval v=coalesce(tostring(json_extract_exact(json_object(\"a\", null()), coalesce(tostring(key), \"\"))), \"\")", "warning", "notes", false},
 		{"null-key-empty-name", `Events | extend v = tostring(dynamic({"":"empty"})[tostring(dynamic(null))])`, source + "\n| eval v=coalesce(tostring(json_extract_exact(json_object(\"\", \"empty\"), coalesce(tostring(null()), \"\"))), \"\")", "warning", "notes", false},
-		{"guard-empty-bag", `Events | extend v = tostring(dynamic({})[tostring(key)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({})[tostring(key)])```", "partial", "partial", true},
+		{"guard-empty-bag", `Events | extend v = tostring(dynamic({})[tostring(key)])`, "", "error", "partial", true},
 		{"nullable-column", `Events | extend v = tostring(column_ifexists("payload", dynamic(null)).name)`, source + "\n| eval v=coalesce(tostring(json_extract_exact(coalesce(payload, null()), \"name\")), \"\")", "warning", "notes", false},
 		{"nullable-column-computed", `Events | extend v = tostring(column_ifexists("payload", dynamic(null))[tostring(key)])`, source + "\n| eval v=coalesce(tostring(json_extract_exact(coalesce(payload, null()), coalesce(tostring(key), \"\"))), \"\")", "warning", "notes", false},
 		{"nullable-column-exact", `Events | extend v = tostring(column_ifexists("payload", dynamic(null))["a.b"])`, source + "\n| eval v=coalesce(tostring(json_extract_exact(coalesce(payload, null()), \"a.b\")), \"\")", "warning", "notes", false},
-		{"guard-direct-index", `Events | extend v = dynamic({"a":"x"})[tostring(key)]`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = dynamic({\"a\":\"x\"})[tostring(key)]```", "partial", "partial", true},
-		{"guard-boolean-bag", `Events | extend v = tostring(dynamic({"a":true})[tostring(key)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":true})[tostring(key)])```", "partial", "partial", true},
-		{"guard-array-bag", `Events | extend v = tostring(dynamic({"a":[1,null]})[tostring(key)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":[1,null]})[tostring(key)])```", "partial", "partial", true},
-		{"guard-nested-bag", `Events | extend v = tostring(dynamic({"a":{"b":1}})[tostring(key)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":{\"b\":1}})[tostring(key)])```", "partial", "partial", true},
-		{"guard-number-bag", `Events | extend v = tostring(dynamic({"a":1})[tostring(key)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":1})[tostring(key)])```", "partial", "partial", true},
-		{"guard-unknown-key", `Events | extend v = tostring(dynamic({"a":"x"})[key])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":\"x\"})[key])```", "partial", "partial", true},
-		{"guard-unknown-base", `Events | extend v = tostring(coalesce(a,b)[tostring(key)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(coalesce(a,b)[tostring(key)])```", "partial", "partial", true},
-		{"guard-nonnull-fallback", `Events | extend v = tostring(column_ifexists("payload", dynamic({"a":"fallback"})).a)`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(column_ifexists(\"payload\", dynamic({\"a\":\"fallback\"})).a)```", "partial", "partial", true},
-		{"guard-lower-null-composition", `Events | extend v = tostring(dynamic({"":"empty"})[tolower(tostring(dynamic(null)))])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"\":\"empty\"})[tolower(tostring(dynamic(null)))])```", "partial", "partial", true},
-		{"guard-index-hidden-composition", `Events | extend v = tostring(dynamic({"inner":"found","":"empty"})[tostring(parse_json('{"":"inner"}')[tolower(tostring(dynamic(null)))])])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"inner\":\"found\",\"\":\"empty\"})[tostring(parse_json('{\"\":\"inner\"}')[tolower(tostring(dynamic(null)))])])```", "partial", "partial", true},
-		{"guard-direct-concat-composition", `Events | extend v = tostring(dynamic({"x":"found","":"empty"})[tostring(strcat("x",tostring(dynamic(null))))])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"x\":\"found\",\"\":\"empty\"})[tostring(strcat(\"x\",tostring(dynamic(null))))])```", "partial", "partial", true},
-		{"guard-boolean-literal-key", `Events | extend v = tostring(dynamic({"true":"lower","True":"upper"})[tostring(true)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"true\":\"lower\",\"True\":\"upper\"})[tostring(true)])```", "partial", "partial", true},
-		{"guard-numeric-literal-key", `Events | extend v = tostring(dynamic({"1":"one"})[tostring(1)])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"1\":\"one\"})[tostring(1)])```", "partial", "partial", true},
-		{"guard-call-root-key", `Events | extend v = tostring(dynamic({"true":"lower","True":"upper"})[tostring(parse_json(flag))])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"true\":\"lower\",\"True\":\"upper\"})[tostring(parse_json(flag))])```", "partial", "partial", true},
-		{"guard-computed-index-key", `Events | extend v = tostring(dynamic({"a":"found"})[tostring(payload[tostring(key)])])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":\"found\"})[tostring(payload[tostring(key)])])```", "partial", "partial", true},
-		{"guard-string-call-key", `Events | extend v = tostring(dynamic({"a":"found"})[strcat("a", "")])`, "```PARTIAL TRANSLATION: 1 part is not translated (index). Each is kept below in a NOT TRANSLATED comment at its place.```\n" + source + "\n```NOT TRANSLATED (kql, not-mapped, index): no translation rule for this step yet.\n> extend v = tostring(dynamic({\"a\":\"found\"})[strcat(\"a\", \"\")])```", "partial", "partial", true},
+		{"guard-direct-index", `Events | extend v = dynamic({"a":"x"})[tostring(key)]`, "", "error", "partial", true},
+		{"guard-boolean-bag", `Events | extend v = tostring(dynamic({"a":true})[tostring(key)])`, "", "error", "partial", true},
+		{"guard-array-bag", `Events | extend v = tostring(dynamic({"a":[1,null]})[tostring(key)])`, "", "error", "partial", true},
+		{"guard-nested-bag", `Events | extend v = tostring(dynamic({"a":{"b":1}})[tostring(key)])`, "", "error", "partial", true},
+		{"guard-number-bag", `Events | extend v = tostring(dynamic({"a":1})[tostring(key)])`, "", "error", "partial", true},
+		{"guard-unknown-key", `Events | extend v = tostring(dynamic({"a":"x"})[key])`, "", "error", "partial", true},
+		{"guard-unknown-base", `Events | extend v = tostring(coalesce(a,b)[tostring(key)])`, "", "error", "partial", true},
+		{"guard-nonnull-fallback", `Events | extend v = tostring(column_ifexists("payload", dynamic({"a":"fallback"})).a)`, "", "error", "partial", true},
+		{"guard-lower-null-composition", `Events | extend v = tostring(dynamic({"":"empty"})[tolower(tostring(dynamic(null)))])`, "", "error", "partial", true},
+		{"guard-index-hidden-composition", `Events | extend v = tostring(dynamic({"inner":"found","":"empty"})[tostring(parse_json('{"":"inner"}')[tolower(tostring(dynamic(null)))])])`, "", "error", "partial", true},
+		{"guard-direct-concat-composition", `Events | extend v = tostring(dynamic({"x":"found","":"empty"})[tostring(strcat("x",tostring(dynamic(null))))])`, "", "error", "partial", true},
+		{"guard-boolean-literal-key", `Events | extend v = tostring(dynamic({"true":"lower","True":"upper"})[tostring(true)])`, "", "error", "partial", true},
+		{"guard-numeric-literal-key", `Events | extend v = tostring(dynamic({"1":"one"})[tostring(1)])`, "", "error", "partial", true},
+		{"guard-call-root-key", `Events | extend v = tostring(dynamic({"true":"lower","True":"upper"})[tostring(parse_json(flag))])`, "", "error", "partial", true},
+		{"guard-computed-index-key", `Events | extend v = tostring(dynamic({"a":"found"})[tostring(payload[tostring(key)])])`, "", "error", "partial", true},
+		{"guard-string-call-key", `Events | extend v = tostring(dynamic({"a":"found"})[strcat("a", "")])`, "", "error", "partial", true},
 		{"field-key-format-assumption", `Events | extend v = tostring(dynamic({"true":"lower","True":"upper"})[tostring(flag)])`, source + "\n| eval v=coalesce(tostring(json_extract_exact(json_object(\"true\", \"lower\", \"True\", \"upper\"), coalesce(tostring(flag), \"\"))), \"\")", "warning", "notes", false},
 	}
 	for _, c := range cases {
@@ -63,7 +63,15 @@ func TestKQLStringMemberPublicContract(t *testing.T) {
 				t.Fatalf("self-check: %+v", outcome)
 			}
 			if response.Output != c.output || response.Status != c.status || response.Fidelity != c.fidelity {
-				t.Errorf("response: %+v\nwant %s/%s and:\n%s", response, c.status, c.fidelity, c.output)
+				t.Errorf("response: %+v; want %s/%s and output %q", response, c.status, c.fidelity, c.output)
+			}
+			if c.lossy && (!response.Reportable || response.Beside != "") {
+				t.Errorf("unsupported response: reportable=%v beside=%q; want preserved reportability and no beside output", response.Reportable, response.Beside)
+			}
+			for _, part := range response.Carried {
+				if c.lossy && part.Place != nil {
+					t.Errorf("unsupported carrier has target place without output: %+v", part)
+				}
 			}
 			wantCarried := 1
 			if c.lossy {
@@ -85,7 +93,7 @@ func TestKQLStringMemberPublicContract(t *testing.T) {
 			var wantNotes []converter.Note
 			var wantDiagnostics []converter.Diagnostic
 			if c.lossy {
-				wantDiagnostics = []converter.Diagnostic{{Severity: "warning", Code: "partial-translation", Message: "1 part(s) of the source are not translated. Each is kept as text with its reason."}}
+				wantDiagnostics = []converter.Diagnostic{{Severity: "error", Code: "unsupported-translation", Message: "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.", Line: 1, Column: 10}}
 			} else {
 				wantNotes = []converter.Note{{Code: plan.NoteFunctionNuance, Message: "SPL keeps JSON as text; json_extract reads its members.", Start: 29, End: len(c.query) - 1}}
 				if c.name == "bag-computed" || c.name == "exact-key-characters" || c.name == "null-valued-bag" || c.name == "nullable-column-computed" || c.name == "field-key-format-assumption" {
@@ -99,7 +107,9 @@ func TestKQLStringMemberPublicContract(t *testing.T) {
 					wantDiagnostics = append(wantDiagnostics, converter.Diagnostic{Severity: "warning", Code: note.Code, Message: note.Message, Line: 1, Column: note.Start + 1})
 				}
 			}
-			wantDiagnostics = append(wantDiagnostics, converter.Diagnostic{Severity: "warning", Code: "data-source-mapping", Message: "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."})
+			if !c.lossy {
+				wantDiagnostics = append(wantDiagnostics, converter.Diagnostic{Severity: "warning", Code: "data-source-mapping", Message: "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."})
+			}
 			if !reflect.DeepEqual(response.Notes, wantNotes) {
 				t.Errorf("notes: %+v\nwant: %+v", response.Notes, wantNotes)
 			}
@@ -108,7 +118,7 @@ func TestKQLStringMemberPublicContract(t *testing.T) {
 			}
 
 			standard := converter.Convert(request)
-			if standard.Output != c.output || standard.Status != c.status || standard.Fidelity != c.fidelity {
+			if standard.Output != c.output || standard.Status != c.status || standard.Fidelity != c.fidelity || !reflect.DeepEqual(standard.Diagnostics, response.Diagnostics) {
 				t.Errorf("default API differs: %+v", standard)
 			}
 		})

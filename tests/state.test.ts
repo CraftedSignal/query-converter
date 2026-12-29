@@ -6,8 +6,8 @@ import type { Result } from '../src/types.ts';
 
 const query = 'YourTable | where EventID == 4625';
 const failure = (id: number, patch: Partial<Result> = {}): Result => ({
-  id, status: 'partial', output: '', reportable: true,
-  diagnostics: [{ severity: 'warning', code: 'unsupported.operator', message: 'This operator is not supported.' }],
+  id, status: 'error', output: '', fidelity: 'partial', reportable: true,
+  diagnostics: [{ severity: 'error', code: 'unsupported-translation', message: 'The query cannot be fully translated.' }],
   versions: { kql: 'test-pin' }, ...patch,
 });
 
@@ -42,22 +42,42 @@ test('a late response cannot overwrite the latest source revision', () => {
   assert.equal(receive(state, failure(old)), state);
 });
 
-test('a partial result with output can be copied, and reports as unsupported', () => {
+test('unsupported error results can be reported but never copied', () => {
   let state = edit(initialState(), { query });
-  state = receive(state, failure(state.revision, { output: 'search index=YOUR_INDEX' }));
-  assert.equal(canCopy(state), true);
-  assert.equal(canCopy(receive(state, failure(state.revision))), false);
+  state = receive(state, failure(state.revision, {
+    status: 'error', fidelity: 'partial', reportable: true,
+    diagnostics: [{ severity: 'error', code: 'unsupported-translation', message: 'No target output was generated.' }],
+  }));
+  assert.equal(canCopy(state), false);
+  assert.equal(canReport(state), true);
   assert.equal(makeReport(openReport(state, 'request-one'), true).status, 'unsupported');
 });
 
-test('only current successful, warned or partial output can be copied', () => {
+test('only current complete success or warning output can be copied', () => {
   let state = edit(initialState(), { query });
-  state = receive(state, failure(state.revision, { status: 'warning', output: 'where EventID=4625', reportable: false }));
+  state = receive(state, failure(state.revision, { status: 'warning', fidelity: 'notes', output: 'where EventID=4625', reportable: false }));
   assert.equal(canCopy(state), true);
   assert.equal(canReport(state), false);
+  state = receive(state, failure(state.revision, { status: 'partial', output: 'where EventID=4625', reportable: false }));
+  assert.equal(canCopy(state), false);
 });
 
-for (const status of ['empty', 'incomplete', 'success', 'warning', 'error'] as const) {
+test('a legacy partial fidelity is never copyable even with a success status', () => {
+  const state = edit(initialState(), { query });
+  const result = failure(state.revision, { status: 'success', fidelity: 'partial', output: 'where EventID=4625', reportable: false });
+  assert.equal(canCopy(receive(state, result)), false);
+});
+
+test('errors without the unsupported-translation diagnostic are never reportable', () => {
+  const state = edit(initialState(), { query });
+  const result = failure(state.revision, {
+    status: 'error', reportable: true,
+    diagnostics: [{ severity: 'error', code: 'runtime.failure', message: 'Processing failed.' }],
+  });
+  assert.equal(canReport(receive(state, result)), false);
+});
+
+for (const status of ['empty', 'incomplete', 'success', 'warning'] as const) {
   test(`${status} cannot be reported even if an engine sets reportable`, () => {
     const state = edit(initialState(), { query });
     assert.equal(canReport(receive(state, failure(state.revision, { status }))), false);
@@ -122,29 +142,36 @@ test('report messages are cut to the shared byte limit on a character boundary a
   const encoder = new TextEncoder();
   const long = '😀'.repeat(300); // 1200 UTF-8 bytes, 300 UTF-16 surrogate pairs
   let state = edit(initialState(), { query });
-  state = receive(state, failure(state.revision, { diagnostics: [{ severity: 'warning', code: 'assumed-definition', message: long }] }));
+  state = receive(state, failure(state.revision, { diagnostics: [
+    { severity: 'warning', code: 'assumed-definition', message: long },
+    { severity: 'error', code: 'unsupported-translation', message: 'No target output was generated.' },
+  ] }));
   const report = makeReport(openReport(state, 'request-one'), true);
   const message = report.diagnostics[0].message;
   assert.ok(encoder.encode(message).length <= 1024);
   assert.ok(message.endsWith('…'));
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(message));
   const exact = 'a'.repeat(1024);
-  state = receive(state, failure(state.revision, { diagnostics: [{ severity: 'warning', code: 'assumed-definition', message: exact }] }));
+  state = receive(state, failure(state.revision, { diagnostics: [
+    { severity: 'warning', code: 'assumed-definition', message: exact },
+    { severity: 'error', code: 'unsupported-translation', message: 'No target output was generated.' },
+  ] }));
   assert.equal(makeReport(openReport(state, 'request-one'), true).diagnostics[0].message, exact);
 });
 
-test('a partial report keeps the partial-translation row among more than 15 notes', () => {
+test('an unsupported report keeps its primary error among more than 15 diagnostics', () => {
   const diagnostics = [
-    ...Array.from({ length: 16 }, (_, i) => ({ severity: 'warning' as const, code: 'result-shape', message: `note ${i}` })),
-    { severity: 'warning' as const, code: 'partial-translation', message: '1 part(s) of the source are not translated.' },
+    { severity: 'warning' as const, code: 'partial-translation', message: 'Legacy partial diagnostic.' },
+    ...Array.from({ length: 15 }, (_, i) => ({ severity: 'warning' as const, code: 'result-shape', message: `note ${i}` })),
+    { severity: 'error' as const, code: 'unsupported-translation', message: 'The query cannot be fully translated.' },
     { severity: 'warning' as const, code: 'data-source-mapping', message: 'Replace the placeholder.' },
   ];
   const shown = shownDiagnostics(diagnostics);
   assert.equal(shown.length, DIAGNOSTIC_LIMIT);
-  assert.ok(shown.some(d => d.code === 'partial-translation'));
+  assert.ok(shown.some(d => d.code === 'unsupported-translation'));
   let state = edit(initialState(), { query });
-  state = receive(state, failure(state.revision, { diagnostics }));
+  state = receive(state, failure(state.revision, { status: 'error', diagnostics }));
   const report = makeReport(openReport(state, 'request-one'), true);
   assert.equal(report.diagnostics.length, DIAGNOSTIC_LIMIT);
-  assert.ok(report.diagnostics.some(d => d.code === 'partial-translation'));
+  assert.ok(report.diagnostics.some(d => d.code === 'unsupported-translation'));
 });

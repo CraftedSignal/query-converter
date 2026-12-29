@@ -227,11 +227,13 @@ test('multi-source queries preserve repeated filters, sort keys and row limits l
   await expect(page.locator('#carried')).toContainText('DeviceEvents');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await source.fill('union kind=inner SecurityEvent, DeviceEvents | where score > 1');
-  await expect(page.locator('#status')).toHaveText('Partly translated');
-  await expect(page.locator('#grade')).toHaveText('1 part kept as text');
-  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```PARTIAL TRANSLATION: 1 part is not translated (union). Each is kept below in a NOT TRANSLATED comment at its place.```\n```NOT TRANSLATED (kql, not-mapped, union): no translation rule for this step yet.\n> union kind=inner SecurityEvent, DeviceEvents```\nsearch index=YOUR_INDEX score>1');
+  await expect(page.locator('#status')).toHaveText('Needs attention');
+  await expect(page.locator('#grade')).toHaveText('1 unsupported part');
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('');
+  await expect(page.locator('#diagnostics .diagnostic.error')).toContainText('No output was generated');
+  await expect(page.locator('#carried-lossy h2')).toHaveText('Unsupported by target; source retained');
   await expect(page.locator('#carried-lossy pre')).toHaveText('union kind=inner SecurityEvent, DeviceEvents');
-  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   expect(outbound).toEqual([]);
 });
 
@@ -259,19 +261,15 @@ test('the reported bare KQL union is kept as text for all four filter targets', 
   await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents\n| union Foo');
   for (const target of ['sigma', 'eql', 'fql', 'leql']) {
     await page.getByRole('combobox', { name: 'Target language' }).selectOption(target);
-    await expect(page.locator('#status')).toHaveText('Not translated', { timeout: 20_000 });
-    await expect(page.locator('#grade')).toHaveText('1 part kept as text');
+    await expect(page.locator('#status')).toHaveText('Needs attention', { timeout: 20_000 });
+    await expect(page.locator('#grade')).toHaveText('1 unsupported part');
     await expect(page.locator('#carried-lossy pre')).toHaveText('union Foo');
     await expect(page.locator('#carried')).toContainText('DeviceEvents');
-    await expect(page.locator('#diagnostics')).toContainText('Nothing of this query can be written in the target language');
+    await expect(page.locator('#diagnostics')).toContainText('No output was generated');
     await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
-    if (target === 'fql' || target === 'leql') {
-      await expect(page.locator('#beside')).toBeVisible();
-      await expect(page.locator('#beside pre')).toContainText('NOT TRANSLATED');
-      await expect(page.locator('#beside pre')).toContainText('union Foo');
-    } else {
-      await expect(page.locator('#beside')).toBeHidden();
-    }
+    await expect(page.locator('#beside')).toBeHidden();
+    await expect(page.locator('#copy-beside')).toBeDisabled();
+    await expect.poll(() => outputDocument(page), { timeout: 20_000 }).toBe('');
   }
   expect(outbound).toEqual([]);
 });

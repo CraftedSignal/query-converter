@@ -494,18 +494,15 @@
     "Query": "T | where P == true | summarize arg_max(Y-X, Label) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, Label) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -525,11 +522,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -539,11 +532,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 56,
-          "place": {
-            "start": 246,
-            "end": 373
-          }
+          "end": 56
         }
       ],
       "tier": 2
@@ -597,18 +586,15 @@
     "Query": "T | where P == true | summarize arg_max(Y-X, *) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, *) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -628,11 +614,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -642,11 +624,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 52,
-          "place": {
-            "start": 246,
-            "end": 369
-          }
+          "end": 52
         }
       ],
       "tier": 2
@@ -700,18 +678,15 @@
     "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_max(rand(), Label) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected, LabelOut)=arg_max(rand(), Label) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -731,11 +706,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -745,11 +716,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 80,
-          "place": {
-            "start": 246,
-            "end": 397
-          }
+          "end": 80
         }
       ],
       "tier": 2
@@ -1293,18 +1260,15 @@
     "Query": "T | where P == true | summarize arg_min(Y-X, Label) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, Label) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -1324,11 +1288,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -1338,11 +1298,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 56,
-          "place": {
-            "start": 246,
-            "end": 373
-          }
+          "end": 56
         }
       ],
       "tier": 2
@@ -1396,18 +1352,15 @@
     "Query": "T | where P == true | summarize arg_min(Y-X, *) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, *) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -1427,11 +1380,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -1441,11 +1390,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 52,
-          "place": {
-            "start": 246,
-            "end": 369
-          }
+          "end": 52
         }
       ],
       "tier": 2
@@ -1499,18 +1444,15 @@
     "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_min(rand(), Label) by G",
     "Response": {
       "id": 0,
-      "status": "partial",
-      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize (Selected, LabelOut)=arg_min(rand(), Label) by G```",
+      "status": "error",
+      "output": "",
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+          "line": 1,
+          "column": 23
         }
       ],
       "reportable": true,
@@ -1530,11 +1472,7 @@
           "reason": "source",
           "why": "replace the placeholder with your data source.",
           "start": 0,
-          "end": 1,
-          "place": {
-            "start": 127,
-            "end": 202
-          }
+          "end": 1
         },
         {
           "language": "kql",
@@ -1544,11 +1482,7 @@
           "lossy": true,
           "why": "no translation rule for this step yet.",
           "start": 22,
-          "end": 80,
-          "place": {
-            "start": 246,
-            "end": 397
-          }
+          "end": 80
         }
       ],
       "tier": 2

@@ -90,7 +90,7 @@ func TestProvenFirstIsTheOldOrder(t *testing.T) {
 	}
 }
 
-func TestPartialResultIsReportableWhenTheSourceIsComplete(t *testing.T) {
+func TestUnsupportedTranslationErrorIsReportableWhenTheSourceIsComplete(t *testing.T) {
 	cases := []struct{ name, source, target, query string }{
 		{"a complete source", "spl", "kql", "index=main sourcetype=WinEventLog:Security EventCode=4688\n| transaction host maxspan=5m\n| where duration > 60"},
 		{"a source the pinned parser does not read whole", "kql", "eql", "let base = materialize(T | where a == 1);\nbase | evaluate bag_unpack(d)"},
@@ -102,14 +102,31 @@ func TestPartialResultIsReportableWhenTheSourceIsComplete(t *testing.T) {
 		complete, _ := CheckCompleteness(c.source, c.query)
 		accepted[complete]++
 		got := Convert(request)
-		if got.Status != "partial" {
-			t.Fatalf("%s: fixture is no partial result: status %q", c.name, got.Status)
+		if got.Status != "error" || got.Output != "" || got.Fidelity != translate.Partial {
+			t.Fatalf("%s: status=%q output=%q fidelity=%q; want an unsupported-translation error with no target output", c.name, got.Status, got.Output, got.Fidelity)
+		}
+		if len(got.Carried) == 0 {
+			t.Fatalf("%s: unsupported source parts were not preserved", c.name)
+		}
+		for _, part := range got.Carried {
+			if part.Lossy && part.Place != nil {
+				t.Errorf("%s: lossy source part has target place despite no output: %+v", c.name, part)
+			}
+		}
+		foundDiagnostic := false
+		for _, diagnostic := range got.Diagnostics {
+			if diagnostic.Code == "unsupported-translation" && diagnostic.Severity == "error" {
+				foundDiagnostic = true
+			}
+		}
+		if !foundDiagnostic {
+			t.Errorf("%s: missing actionable unsupported-translation error: %+v", c.name, got.Diagnostics)
 		}
 		if got.Reportable != complete {
 			t.Errorf("%s: reportable %v, but the completeness check says %v", c.name, got.Reportable, complete)
 		}
-		if alone, _ := ConvertWith(request, TotalOnly); alone.Status != "partial" || alone.Reportable {
-			t.Errorf("%s: total only: status %q reportable %v, want partial and never reportable", c.name, alone.Status, alone.Reportable)
+		if alone, _ := ConvertWith(request, TotalOnly); alone.Status != "error" || alone.Output != "" || alone.Reportable {
+			t.Errorf("%s: total only: status %q output %q reportable %v, want an empty, non-reportable error", c.name, alone.Status, alone.Output, alone.Reportable)
 		}
 	}
 	if accepted[true] != 1 || accepted[false] != 2 {
@@ -195,17 +212,25 @@ func TestRefusedQueryGetsEveryPartBack(t *testing.T) {
 		if old := convertProven(request); old.Output != "" {
 			t.Fatalf("fixture must be refused by the proven tier for %s", target)
 		}
-		got := Convert(request)
-		if got.Status != "partial" || got.Tier != 2 || got.Fidelity != "partial" {
-			t.Errorf("%s: status %q tier %d fidelity %q, want partial 2 partial", target, got.Status, got.Tier, got.Fidelity)
+		got, outcome := ConvertWith(request, Total)
+		if got.Status != "error" || got.Output != "" || got.Tier != 2 || got.Fidelity != "partial" {
+			t.Errorf("%s: status %q output %q tier %d fidelity %q, want error, empty output, tier 2, partial fidelity", target, got.Status, got.Output, got.Tier, got.Fidelity)
 		}
-		kept := got.Output
-		for _, c := range got.Carried {
+		if outcome == nil || outcome.Text == "" {
+			t.Fatalf("%s: internal candidate was not retained", target)
+		}
+		kept := outcome.Text
+		for _, c := range outcome.Carried {
 			kept += "\n" + c.Text
 		}
 		for _, part := range []string{"index=main", "sourcetype=WinEventLog:Security", "4688", "transaction host maxspan=5m", "duration", "60"} {
 			if !strings.Contains(kept, part) {
 				t.Errorf("%s: %q is neither in the output nor in a carried part", target, part)
+			}
+		}
+		for _, c := range got.Carried {
+			if c.Place != nil {
+				t.Errorf("%s: public carrier has a target place without public output: %+v", target, c)
 			}
 		}
 	}
@@ -265,7 +290,7 @@ func TestTotalOnly(t *testing.T) {
 
 	refused := Request{Source: "spl", Target: "kql", Query: "index=main | transaction host maxspan=5m"}
 	both, behind := ConvertWith(refused, ProvenFirst)
-	if both.Tier != 2 || behind == nil || behind.Text != both.Output || len(behind.Carried) != len(both.Carried) {
+	if both.Tier != 2 || both.Status != "error" || both.Output != "" || behind == nil || behind.Text == "" || len(behind.Carried) != len(both.Carried) {
 		t.Errorf("refused by the proven tier: tier %d, translation %+v; want the translation behind the answer", both.Tier, behind)
 	}
 
@@ -291,28 +316,32 @@ func TestTotalOnly(t *testing.T) {
 	}
 }
 
-// A carried part says where it stands in the output, so that a page can show
-// it there. The ways this could fail: a place holds other text than the
-// carrier of its part; a part that is not in the text has a place; two equal
-// parts share a place or stand in the wrong order; the place counts something
-// else than bytes of the output; the places of a second query are those of
-// its own text, not of the whole output; a target without comments does not
-// get its parts beside the query.
+// Internal candidate places retain their carrier spans after public target
+// text is withheld. The ways this could fail: a place holds other text than
+// the carrier of its part; two equal parts share a place or stand in the wrong
+// order; the place counts something other than bytes of the candidate; or the
+// places of a second query are relative to the wrong text.
 func TestCarriedPartsHaveTheirPlace(t *testing.T) {
-	placed := func(t *testing.T, got Response, text string) []string {
+	placed := func(t *testing.T, got Response, outcome *translate.Outcome, text string) []string {
 		t.Helper()
+		if got.Status != "error" || got.Output != "" || got.Beside != "" {
+			t.Fatalf("strict public response = %+v; want no partial output", got)
+		}
 		var out []string
 		for _, c := range got.Carried {
+			if c.Place != nil {
+				t.Fatalf("public carrier %q has place without output: %+v", c.Text, c)
+			}
+		}
+		for i, c := range outcome.Carried {
 			if c.Text != text {
 				continue
 			}
-			if c.Place == nil {
-				t.Fatalf("%q has no place in\n%s", text, got.Output)
+			place := outcome.Places[i]
+			if place.Start < 0 || place.End > len(outcome.Text) || place.Start >= place.End {
+				t.Fatalf("%q: internal place %d-%d is not in an outcome of %d bytes", text, place.Start, place.End, len(outcome.Text))
 			}
-			if c.Place.Start < 0 || c.Place.End > len(got.Output) || c.Place.Start >= c.Place.End {
-				t.Fatalf("%q: place %d-%d is not in an output of %d bytes", text, c.Place.Start, c.Place.End, len(got.Output))
-			}
-			out = append(out, got.Output[c.Place.Start:c.Place.End])
+			out = append(out, outcome.Text[place.Start:place.End])
 		}
 		if len(out) == 0 {
 			t.Fatalf("%q is not carried: %+v", text, got.Carried)
@@ -326,77 +355,80 @@ func TestCarriedPartsHaveTheirPlace(t *testing.T) {
 		"eql": {"// NOT TRANSLATED (kql, ", "// > " + step},
 		"spl": {"```NOT TRANSLATED (kql, ", "> " + step + "```"},
 	} {
-		got := ConvertTotalForTest(Request{Source: "kql", Target: target, Query: query})
-		at := placed(t, got, step)
+		got, outcome := ConvertWith(Request{Source: "kql", Target: target, Query: query}, TotalOnly)
+		at := placed(t, got, outcome, step)
 		if len(at) != 1 || !strings.HasPrefix(at[0], ends[0]) || !strings.HasSuffix(at[0], ends[1]) {
 			t.Errorf("%s: the place of the step holds %q", target, at)
 		}
-		source := placed(t, got, "SecurityEvent")
+		source := placed(t, got, outcome, "SecurityEvent")
 		if len(source) != 1 || strings.Contains(source[0], step) || !strings.Contains(source[0], "DATA SOURCE (kql)") {
 			t.Errorf("%s: the place of the data source holds %q", target, source)
-		}
-		if got.Beside != "" {
-			t.Errorf("%s: the parts are in the text and beside it: %q", target, got.Beside)
 		}
 	}
 
 	// A part says whether it makes the result partial, and why it is kept,
 	// in the words its carrier has after the colon.
-	eql := ConvertTotalForTest(Request{Source: "kql", Target: "eql", Query: query})
-	for _, c := range eql.Carried {
-		head, _, _ := strings.Cut(eql.Output[c.Place.Start:c.Place.End], "\n")
+	eql, eqlOutcome := ConvertWith(Request{Source: "kql", Target: "eql", Query: query}, TotalOnly)
+	for i, c := range eqlOutcome.Carried {
+		place := eqlOutcome.Places[i]
+		publicCarrier := eql.Carried[i]
+		head, _, _ := strings.Cut(eqlOutcome.Text[place.Start:place.End], "\n")
 		_, why, _ := strings.Cut(head, "): ")
 		switch c.Text {
 		case "SecurityEvent":
-			if c.Lossy || c.Why != "replace the placeholder with your data source." {
-				t.Errorf("the data source: lossy %v, why %q", c.Lossy, c.Why)
+			if publicCarrier.Lossy || publicCarrier.Why != "replace the placeholder with your data source." {
+				t.Errorf("the data source: lossy %v, why %q", publicCarrier.Lossy, publicCarrier.Why)
 			}
 		case step:
-			if !c.Lossy || c.Why == "" || c.Why != why {
-				t.Errorf("the step: lossy %v, why %q, in its carrier %q", c.Lossy, c.Why, why)
+			if !publicCarrier.Lossy || publicCarrier.Why == "" || publicCarrier.Why != why {
+				t.Errorf("the step: lossy %v, why %q, in its carrier %q", publicCarrier.Lossy, publicCarrier.Why, why)
 			}
 		}
 	}
 
-	sigma := ConvertTotalForTest(Request{Source: "kql", Target: "sigma", Query: query})
-	if at := placed(t, sigma, step); len(at) != 1 || !strings.Contains(at[0], "language: kql") || !strings.Contains(at[0], "text: '"+step+"'") || strings.Contains(at[0], "SecurityEvent") {
+	sigma, sigmaOutcome := ConvertWith(Request{Source: "kql", Target: "sigma", Query: query}, TotalOnly)
+	if at := placed(t, sigma, sigmaOutcome, step); len(at) != 1 || !strings.Contains(at[0], "language: kql") || !strings.Contains(at[0], "text: '"+step+"'") || strings.Contains(at[0], "SecurityEvent") {
 		t.Errorf("sigma: the place of the step holds %q", at)
 	}
 
 	for _, target := range []string{"leql", "fql"} {
-		got := ConvertTotalForTest(Request{Source: "kql", Target: target, Query: query})
+		got, outcome := ConvertWith(Request{Source: "kql", Target: target, Query: query}, TotalOnly)
 		for _, c := range got.Carried {
 			if c.Place != nil {
 				t.Errorf("%s: %q has a place in a text that holds no carried parts", target, c.Text)
 			}
 		}
-		if !strings.Contains(got.Beside, "NOT TRANSLATED (kql, ") || !strings.Contains(got.Beside, "> "+step) || !strings.Contains(got.Beside, "> SecurityEvent") {
-			t.Errorf("%s: beside the query: %q", target, got.Beside)
+		kept := ""
+		for _, c := range outcome.Carried {
+			kept += "\n" + c.Text
+		}
+		if !strings.Contains(kept, step) || !strings.Contains(kept, "SecurityEvent") {
+			t.Errorf("%s: internal carried source parts: %q", target, kept)
 		}
 	}
 
-	twice := ConvertTotalForTest(Request{Source: "kql", Target: "spl", Query: "T\n| " + step + "\n| where a == 1\n| " + step})
+	twice, twiceOutcome := ConvertWith(Request{Source: "kql", Target: "spl", Query: "T\n| " + step + "\n| where a == 1\n| " + step}, TotalOnly)
 	var starts []int
-	for _, c := range twice.Carried {
-		if c.Text == step && c.Place != nil {
-			starts = append(starts, c.Place.Start)
+	for i, c := range twiceOutcome.Carried {
+		if c.Text == step {
+			starts = append(starts, twiceOutcome.Places[i].Start)
 		}
 	}
 	if len(starts) != 2 || starts[0] >= starts[1] {
-		t.Errorf("two equal steps stand at %v in\n%s", starts, twice.Output)
+		t.Errorf("two equal steps stand at %v in\n%s (public %+v)", starts, twiceOutcome.Text, twice)
 	}
 
-	wide := ConvertTotalForTest(Request{Source: "kql", Target: "spl", Query: "T\n| where a == \"é→ü\"\n| " + step})
-	if at := placed(t, wide, step); !strings.HasPrefix(at[0], "```NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "> "+step+"```") {
+	wide, wideOutcome := ConvertWith(Request{Source: "kql", Target: "spl", Query: "T\n| where a == \"é→ü\"\n| " + step}, TotalOnly)
+	if at := placed(t, wide, wideOutcome, step); !strings.HasPrefix(at[0], "```NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "> "+step+"```") {
 		t.Errorf("after text of several bytes a character, the place holds %q", at)
 	}
 
 	const second = "evaluate f(e)"
-	both := ConvertTotalForTest(Request{Source: "kql", Target: "eql", Query: "T\n| where a == 1\n| " + step + ";\nU\n| where b == 2\n| " + second})
-	if at := placed(t, both, second); !strings.HasPrefix(at[0], "// NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "// > "+second) {
+	both, bothOutcome := ConvertWith(Request{Source: "kql", Target: "eql", Query: "T\n| where a == 1\n| " + step + ";\nU\n| where b == 2\n| " + second}, TotalOnly)
+	if at := placed(t, both, bothOutcome, second); !strings.HasPrefix(at[0], "// NOT TRANSLATED (kql, ") || !strings.HasSuffix(at[0], "// > "+second) {
 		t.Errorf("the second query's step stands at %q in\n%s", at, both.Output)
 	}
-	if at := placed(t, both, step); !strings.HasSuffix(at[0], "// > "+step) {
+	if at := placed(t, both, bothOutcome, step); !strings.HasSuffix(at[0], "// > "+step) {
 		t.Errorf("the first query's step stands at %q in\n%s", at, both.Output)
 	}
 }

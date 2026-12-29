@@ -947,9 +947,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": true,
     "want_dump": "kql\nblock comment kql \" ============================================================================\"\nblock comment kql \" ExploitGuard & SmartScreen Network Protection Detection\"\nblock comment kql \" Author: KillBillKill98\"\nblock comment kql \" Last Updated: 2025-09-18\"\nblock comment kql \" ============================================================================\"\nblock comment kql \" Tactic(s): Defense Evasion (TA0005), Command & Control (TA0011)\"\nblock comment kql \" Technique(s): Network Protection / Web Filtering (T1562.004), Malicious URL Blocking\"\nblock comment kql \" Description & Rationale:\"\nblock comment kql \"  - Detects network traffic blocked by ExploitGuard Network Protection or SmartScreen\"\nblock comment kql \"  - Categorizes detections by type: IoC URL, Web Content Filtering, Malicious / Command & Control, CASB policy\"\nblock comment kql \"  - Summarizes events per device and counts occurrences for each detection category\"\nblock comment kql \" ============================================================================\"\nsource named [DeviceEvents] origin source kql \"DeviceEvents\"\nfilter (gt $@time ago(span(7d)))\nfilter (eq $ActionType \"ExploitGuardNetworkProtectionBlocked\")\nextend ParsedFields=parse_json($AdditionalFields)\naggregate keep-missing by [DeviceId, DeviceName] [MDE_IoC=list(concat(?kql:format_datetime($@time \"yyyy-M-dd H:mm:ss\") \" : \" $RemoteUrl)) if (eq tostring((index $ParsedFields \"ResponseCategory\")) \"CustomBlockList\"), MDE_WCF=list(concat(?kql:format_datetime($@time \"yyyy-M-dd H:mm:ss\") \" : \" $RemoteUrl)) if (eq tostring((index $ParsedFields \"ResponseCategory\")) \"CustomPolicy\"), MDE_NP=list(concat(?kql:format_datetime($@time \"yyyy-M-dd H:mm:ss\") \" : \" (index $ParsedFields \"ResponseCategory\") \" : \" $RemoteUrl)) if (in tostring((index $ParsedFields \"ResponseCategory\")) [\"CmdCtrl\" \"Malicious\"]), MDA_CASB=list(concat(?kql:format_datetime($@time \"yyyy-M-dd H:mm:ss\") \" : \" $RemoteUrl)) if (eq tostring((index $ParsedFields \"ResponseCategory\")) \"CasbPolicy\")]\nextend MDE_IoC_case=array_len($MDE_IoC)\nextend MDE_WCF_case=array_len($MDE_WCF)\nextend MDE_NP_case=array_len($MDE_NP)\nextend MDA_CASB_case=array_len($MDA_CASB)\nproject keep [DeviceId, DeviceName, MDE_IoC_case, MDE_NP_case, MDE_WCF_case, MDA_CASB_case, MDE_IoC, MDE_NP, MDE_WCF, MDA_CASB]\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (fn:format_datetime). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060 ============================================================================\u0060\u0060\u0060\n\u0060\u0060\u0060 ExploitGuard & SmartScreen Network Protection Detection\u0060\u0060\u0060\n\u0060\u0060\u0060 Author: KillBillKill98\u0060\u0060\u0060\n\u0060\u0060\u0060 Last Updated: 2025-09-18\u0060\u0060\u0060\n\u0060\u0060\u0060 ============================================================================\u0060\u0060\u0060\n\u0060\u0060\u0060 Tactic(s): Defense Evasion (TA0005), Command & Control (TA0011)\u0060\u0060\u0060\n\u0060\u0060\u0060 Technique(s): Network Protection / Web Filtering (T1562.004), Malicious URL Blocking\u0060\u0060\u0060\n\u0060\u0060\u0060 Description & Rationale:\u0060\u0060\u0060\n\u0060\u0060\u0060  - Detects network traffic blocked by ExploitGuard Network Protection or SmartScreen\u0060\u0060\u0060\n\u0060\u0060\u0060  - Categorizes detections by type: IoC URL, Web Content Filtering, Malicious / Command & Control, CASB policy\u0060\u0060\u0060\n\u0060\u0060\u0060  - Summarizes events per device and counts occurrences for each detection category\u0060\u0060\u0060\n\u0060\u0060\u0060 ============================================================================\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceEvents\u0060\u0060\u0060\nsearch index=YOUR_INDEX earliest=-7d\n| where ActionType = \"ExploitGuardNetworkProtectionBlocked\"\n| eval ParsedFields=AdditionalFields\n\u0060\u0060\u0060NOT TRANSLATED (kql, not-mapped, fn:format_datetime): no translation rule for this step yet.\n> summarize MDE_IoC = make_list_if(strcat(format_datetime(Timestamp,'yyyy-M-dd H:mm:ss'), \" : \", RemoteUrl), ResponseCategory=tostring(ParsedFields.ResponseCategory) == \"CustomBlockList\"), \n> MDE_WCF = make_list_if(strcat(format_datetime(Timestamp,'yyyy-M-dd H:mm:ss'), \" : \", RemoteUrl), ResponseCategory=tostring(ParsedFields.ResponseCategory) == \"CustomPolicy\"),\n> MDE_NP = make_list_if(strcat(format_datetime(Timestamp,'yyyy-M-dd H:mm:ss'), \" : \", ParsedFields.ResponseCategory, \" : \", RemoteUrl), ResponseCategory=tostring(ParsedFields.ResponseCategory) in (\"CmdCtrl\", \"Malicious\")),\n> MDA_CASB = make_list_if(strcat(format_datetime(Timestamp,'yyyy-M-dd H:mm:ss'), \" : \", RemoteUrl), ResponseCategory=tostring(ParsedFields.ResponseCategory) == \"CasbPolicy\") by DeviceId, DeviceName\u0060\u0060\u0060\n| eval MDE_IoC_case=mvcount(MDE_IoC)\n| eval MDE_WCF_case=mvcount(MDE_WCF)\n| eval MDE_NP_case=mvcount(MDE_NP)\n| eval MDA_CASB_case=mvcount(MDA_CASB)\n| table DeviceId DeviceName MDE_IoC_case MDE_NP_case MDE_WCF_case MDA_CASB_case MDE_IoC MDE_NP MDE_WCF MDA_CASB",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1053,14 +1053,9 @@ const predicateAliasFrozenFixtures = `[
           "message": "SPL keeps JSON as text; json_extract reads its members."
         },
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1072,9 +1067,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize xs=make_list_if(v, ResponseCategory=0) by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize xs=make_list_if(v, ResponseCategory=0) by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1096,14 +1091,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1157,9 +1147,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize make_list_if(renamed=v, category == \\\"CustomBlockList\\\") by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize make_list_if(renamed=v, category == \"CustomBlockList\") by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1181,14 +1171,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1200,9 +1185,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize xs=unknown_list_if(v, ResponseCategory=category == \\\"CustomBlockList\\\") by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize xs=unknown_list_if(v, ResponseCategory=category == \"CustomBlockList\") by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1224,14 +1209,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1243,9 +1223,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize xs=make_list_if(v, ResponseCategory=category == \\\"CustomBlockList\\\", 1, 2) by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize xs=make_list_if(v, ResponseCategory=category == \"CustomBlockList\", 1, 2) by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1267,14 +1247,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1286,9 +1261,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize xs=make_list_if(v, p=\\\"yes\\\") by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize xs=make_list_if(v, p=\"yes\") by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1310,14 +1285,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1329,9 +1299,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize xs=make_list_if(v, p=1h) by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize xs=make_list_if(v, p=1h) by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1353,14 +1323,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1372,9 +1337,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql extend \"extend xs=make_list_if(v, p=flag)\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (extend). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, extend): this part could not be read.\n> extend xs=make_list_if(v, p=flag)\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1396,14 +1361,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1415,9 +1375,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize n=count(p=flag) by DeviceId\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize n=count(p=flag) by DeviceId\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1439,14 +1399,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1458,9 +1413,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize x=make_list_if(v, flag, cap=2)\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize x=make_list_if(v, flag, cap=2)\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1482,14 +1437,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1501,9 +1451,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize x=make_list_if(returned=v, flag)\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize x=make_list_if(returned=v, flag)\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1525,14 +1475,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1544,9 +1489,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nlet make_list_if(a:string, b:bool) = {source named [a] origin source kql \"a\"}\nsource named [T] origin source kql \"T\"\nopaque unreadable kql summarize \"summarize x=make_list_if(a=v,b=flag)\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060let make_list_if=(a:string,b:bool){a}\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize x=make_list_if(a=v,b=flag)\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1574,14 +1519,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1593,9 +1533,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nsource named [T] origin source kql \"T\"\nopaque not-mapped kql summarize \"summarize x=toscalar(T | extend a=make_list_if(v,p=flag) | count)\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> T\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n\u0060\u0060\u0060NOT TRANSLATED (kql, not-mapped, summarize): no translation rule for this step yet.\n> summarize x=toscalar(T | extend a=make_list_if(v,p=flag) | count)\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -1617,14 +1557,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1636,9 +1571,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nblock comment kql \" Author: Microsoft Azure\"\nblock comment kql \" Display name: Activity Runs Availability\"\nblock comment kql \" Description: Gives the availability of the Activity Runs.\"\nblock comment kql \" Categories: Azure Resources\"\nblock comment kql \" Resource types: Data factories\"\nblock comment kql \" Topic: Availability\"\nsource named [ADFActivityRun] origin source kql \"ADFActivityRun\"\nfilter (and (not (eq $Status \"InProgress\")) (not (eq $Status \"Queued\")))\nfilter (not (eq $FailureType \"UserError\"))\nopaque unreadable kql summarize \"summarize availability = 100.00 - (100.00*countif(Status != 'Succeeded') / count())  by bin(TimeGenerated, 1h)), _ResourceId\"\nsort [$@time asc nulls-first]\nopaque display kql render \"render timechart\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060 Author: Microsoft Azure\u0060\u0060\u0060\n\u0060\u0060\u0060 Display name: Activity Runs Availability\u0060\u0060\u0060\n\u0060\u0060\u0060 Description: Gives the availability of the Activity Runs.\u0060\u0060\u0060\n\u0060\u0060\u0060 Categories: Azure Resources\u0060\u0060\u0060\n\u0060\u0060\u0060 Resource types: Data factories\u0060\u0060\u0060\n\u0060\u0060\u0060 Topic: Availability\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> ADFActivityRun\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n| where (isnull(Status) OR Status != \"InProgress\") AND (isnull(Status) OR Status != \"Queued\")\n| where isnull(FailureType) OR FailureType != \"UserError\"\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize availability = 100.00 - (100.00*countif(Status != 'Succeeded') / count())  by bin(TimeGenerated, 1h)), _ResourceId\u0060\u0060\u0060\n| sort 0 _time\n\u0060\u0060\u0060DISPLAY ONLY (kql, render): it only changes how results are shown.\n> render timechart\u0060\u0060\u0060",
+      "output": "",
       "reportable": false,
       "self_check": "",
       "agreement": "same",
@@ -1702,14 +1637,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1721,9 +1651,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nblock comment kql \" Define suspicious RDP launch events from email-related temporary directories\"\nblock comment kql \" Define suspicious file creation events by mstsc.exe (indicative of drive redirection)\"\nblock comment kql \" Exclude known legitimate RDP temporary file patterns as described in the intelligence\"\nblock comment kql \" Join the two event types to find correlated activity supporting the hypothesis\"\nblock comment kql \" Ensure file creation happens within a reasonable time window after the RDP launch\"\nblock not-mapped kql statement \"union ProcessCreationEvents, FileCreationEvents\\n| extend RuleName = \\\"Rogue RDP - Suspicious RDP Activity (File Execution & Drive Redirection)\\\"\\n| extend Description = \\\"Detects suspicious activities associated with 'Rogue RDP' campaigns, including the execution of RDP connection files (.rdp) from email attachment-related temporary directories and the subsequent creation of files by mstsc.exe on the victim's system due to malicious drive redirection. These actions are indicative of an attacker establishing a malicious RDP session to exfiltrate data or establish persistence.\\\"\\n| extend Severity = \\\"High\\\"\\n| extend Tactics = \\\"Initial Access, Defense Evasion, Collection, Exfiltration\\\"\\n| extend Techniques = \\\"T1566.001 (Phishing: Spearphishing Attachment), T1036.003 (Defense Evasion: Rename System Utilities), T1005 (Collection: Data from Local System), T1115 (Collection: Clipboard Data), T1041 (Exfiltration: Exfiltration Over C2 Channel), T1547.001 (Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder), T1574.002 (Hijack Execution Flow: DLL Side-Loading)\\\"\\n| extend Author = \\\"Chaitanya aka Mr.Alien \\\"\\n| extend Date = \\\"2025-07-04\\\"\\n| extend References = \\\"https://cloud.google.com/blog/topics/threat-intelligence/windows-rogue-remote-desktop-protocol\\\"\\n| project-reorder Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, TargetFileName, TargetFilePath, DetectionPoint, EventType, RuleName, Description, Severity, Tactics, Techniques, Author, Date, References\"\nlet SuspiciousRDPLaunch = {source named [DeviceProcessEvents] origin source kql \"DeviceProcessEvents\" | filter (eq $ActionType \"ProcessCreated\") | filter (eq~ $FileName \"mstsc.exe\") | filter (or (regex $CommandLine \"(?i)\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Microsoft\\\\\\\\Windows\\\\\\\\(INetCache|Temporary Internet Files)\\\\\\\\Content\\\\.Outlook\\\\\\\\[A-Z0-9]{8}\\\\\\\\[^\\\\\\\\]{1,255}\\\\.rdp$\") (regex $CommandLine \"(?i)\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Packages\\\\\\\\Microsoft\\\\.Outlook_[a-zA-Z0-9]{1,50}\\\\\\\\.{0,120}\\\\\\\\[^\\\\\\\\]{1,80}\\\\.rdp$\") (regex $CommandLine \"(?i)\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Microsoft\\\\\\\\Olk\\\\\\\\Attachments\\\\\\\\([^\\\\\\\\]{1,50}\\\\\\\\){0,5}[^\\\\\\\\]{1,80}\\\\.rdp$\")) | project keep [RDPLaunchTime=$@time, DeviceId, DeviceName, InitiatingProcessId=$ProcessId, InitiatingProcessCommandLine=$CommandLine, InitiatingProcessAccountName=$AccountName, InitiatingProcessAccountUpn=$AccountUpn, InitiatingProcessFolderPath=$FolderPath]}\nlet SuspiciousFileCreationByMstsc = {source named [DeviceFileEvents] origin source kql \"DeviceFileEvents\" | filter (eq $ActionType \"FileCreated\") | filter (eq~ $InitiatingProcessFileName \"mstsc.exe\") | filter (and (or (not (contains~ $FolderPath \"\\\\AppData\\\\Local\\\\Temp\\\\\")) (not (regex $FileName \"_TS[A-Z0-9]{4}\\\\.tmp$\"))) (not (contains~ $FolderPath \"\\\\AppData\\\\Local\\\\Microsoft\\\\Terminal Server Client\\\\\"))) | project keep [FileCreationTime=$@time, DeviceId, InitiatingProcessId, CreatedFileName=$FileName, CreatedFilePath=$FolderPath, InitiatingProcessCommandLine, InitiatingProcessAccountName, InitiatingProcessAccountUpn]}\nsource let SuspiciousRDPLaunch origin source kql \"SuspiciousRDPLaunch\"\njoin inner on [DeviceId=DeviceId, InitiatingProcessId=InitiatingProcessId] {source let SuspiciousFileCreationByMstsc origin source kql \"SuspiciousFileCreationByMstsc\"}\nunsorted\nfilter (and (ge $FileCreationTime $RDPLaunchTime) (le $FileCreationTime (+ $RDPLaunchTime span(1h))))\nopaque unreadable kql summarize \"summarize\\n    count() by DeviceName, InitiatingProcessAccountName, InitiatingProcessAccountUpn, RDPLaunchTime, InitiatingProcessCommandLine,\\n    make_list(pack(\\\"FileCreationTime\\\", FileCreationTime, \\\"CreatedFileName\\\", CreatedFileName, \\\"CreatedFilePath\\\", CreatedFilePath)) as CreatedFiles\"\nsort [$RDPLaunchTime desc nulls-last]\nextend HypothesisTested=\"This query investigates the hypothesis that 'Rogue RDP' campaigns are active, by correlating suspicious RDP file execution from email-related temporary directories with subsequent unusual file creation events by mstsc.exe, indicative of malicious drive redirection and potential data exfiltration or staging.\"\nproject reorder [HypothesisTested, DeviceName, InitiatingProcessAccountName, InitiatingProcessAccountUpn, RDPLaunchTime, InitiatingProcessCommandLine, CreatedFiles]\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060 Define suspicious RDP launch events from email-related temporary directories\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> DeviceProcessEvents\u0060\u0060\u0060\nsearch index=YOUR_INDEX_1\n| where ActionType = \"ProcessCreated\"\n| search FileName=\"mstsc.exe\"\n| where match(CommandLine, \"(?i)\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Microsoft\\\\\\\\Windows\\\\\\\\(INetCache|Temporary Internet Files)\\\\\\\\Content\\\\.Outlook\\\\\\\\[A-Z0-9]{8}\\\\\\\\[^\\\\\\\\]{1,255}\\\\.rdp$\") OR match(CommandLine, \"(?i)\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Packages\\\\\\\\Microsoft\\\\.Outlook_[a-zA-Z0-9]{1,50}\\\\\\\\.{0,120}\\\\\\\\[^\\\\\\\\]{1,80}\\\\.rdp$\") OR match(CommandLine, \"(?i)\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Microsoft\\\\\\\\Olk\\\\\\\\Attachments\\\\\\\\([^\\\\\\\\]{1,50}\\\\\\\\){0,5}[^\\\\\\\\]{1,80}\\\\.rdp$\")\n| eval RDPLaunchTime=_time, InitiatingProcessId=ProcessId, InitiatingProcessCommandLine=CommandLine, InitiatingProcessAccountName=AccountName, InitiatingProcessAccountUpn=AccountUpn, InitiatingProcessFolderPath=FolderPath\n| table RDPLaunchTime DeviceId DeviceName InitiatingProcessId InitiatingProcessCommandLine InitiatingProcessAccountName InitiatingProcessAccountUpn InitiatingProcessFolderPath\n\u0060\u0060\u0060 Define suspicious file creation events by mstsc.exe (indicative of drive redirection)\u0060\u0060\u0060\n\u0060\u0060\u0060 Exclude known legitimate RDP temporary file patterns as described in the intelligence\u0060\u0060\u0060\n\u0060\u0060\u0060 Join the two event types to find correlated activity supporting the hypothesis\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceFileEvents\u0060\u0060\u0060\n| join max=0 DeviceId, InitiatingProcessId [search index=YOUR_INDEX_2 | where ActionType = \"FileCreated\" | search InitiatingProcessFileName=\"mstsc.exe\" | search NOT FolderPath=\"*\\\\AppData\\\\Local\\\\Microsoft\\\\Terminal Server Client\\\\*\" | where isnull(FileName) OR isnull(FolderPath) OR NOT match(FolderPath, \"(?i)(?s)^.*\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\.*$\") OR NOT match(FileName, \"_TS[A-Z0-9]{4}\\\\.tmp$\") | eval FileCreationTime=_time, CreatedFileName=FileName, CreatedFilePath=FolderPath | table FileCreationTime DeviceId InitiatingProcessId CreatedFileName CreatedFilePath InitiatingProcessCommandLine InitiatingProcessAccountName InitiatingProcessAccountUpn]\n\u0060\u0060\u0060 Ensure file creation happens within a reasonable time window after the RDP launch\u0060\u0060\u0060\n| where FileCreationTime >= RDPLaunchTime AND FileCreationTime <= relative_time(RDPLaunchTime, \"+1h\")\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize\n>     count() by DeviceName, InitiatingProcessAccountName, InitiatingProcessAccountUpn, RDPLaunchTime, InitiatingProcessCommandLine,\n>     make_list(pack(\"FileCreationTime\", FileCreationTime, \"CreatedFileName\", CreatedFileName, \"CreatedFilePath\", CreatedFilePath)) as CreatedFiles\u0060\u0060\u0060\n| sort 0 -RDPLaunchTime\n| eval HypothesisTested=\"This query investigates the hypothesis that 'Rogue RDP' campaigns are active, by correlating suspicious RDP file execution from email-related temporary directories with subsequent unusual file creation events by mstsc.exe, indicative of malicious drive redirection and potential data exfiltration or staging.\"\n| table HypothesisTested DeviceName InitiatingProcessAccountName InitiatingProcessAccountUpn RDPLaunchTime InitiatingProcessCommandLine CreatedFiles *\n\n\u0060\u0060\u0060 Exclude known legitimate RDP temporary file patterns as described in the intelligence\u0060\u0060\u0060\n\u0060\u0060\u0060let SuspiciousRDPLaunch = DeviceProcessEvents\n| where ActionType == \"ProcessCreated\"\n| where FileName =~ \"mstsc.exe\"\n| where CommandLine matches regex @\"(?i)\\\\AppData\\\\Local\\\\Microsoft\\\\Windows\\\\(INetCache|Temporary Internet Files)\\\\Content\\.Outlook\\\\[A-Z0-9]{8}\\\\[^\\\\]{1,255}\\.rdp$\"\n   or CommandLine matches regex @\"(?i)\\\\AppData\\\\Local\\\\Packages\\\\Microsoft\\.Outlook_[a-zA-Z0-9]{1,50}\\\\.{0,120}\\\\[^\\\\]{1,80}\\.rdp$\"\n   or CommandLine matches regex @\"(?i)\\\\AppData\\\\Local\\\\Microsoft\\\\Olk\\\\Attachments\\\\([^\\\\]{1,50}\\\\){0,5}[^\\\\]{1,80}\\.rdp$\"\n| project RDPLaunchTime = Timestamp, DeviceId, DeviceName, InitiatingProcessId = ProcessId, InitiatingProcessCommandLine = CommandLine, InitiatingProcessAccountName = AccountName, InitiatingProcessAccountUpn = AccountUpn, InitiatingProcessFolderPath = FolderPath\u0060\u0060\u0060\n\u0060\u0060\u0060let SuspiciousFileCreationByMstsc = DeviceFileEvents\n| where ActionType == \"FileCreated\"\n| where InitiatingProcessFileName =~ \"mstsc.exe\"\n// Exclude known legitimate RDP temporary file patterns as described in the intelligence\n| where not (\n    (FolderPath contains @\"\\AppData\\Local\\Temp\\\" and FileName matches regex @\"_TS[A-Z0-9]{4}\\.tmp$\")\n    or (FolderPath contains @\"\\AppData\\Local\\Microsoft\\Terminal Server Client\\\")\n)\n| project FileCreationTime = Timestamp, DeviceId, InitiatingProcessId = InitiatingProcessId, CreatedFileName = FileName, CreatedFilePath = FolderPath, InitiatingProcessCommandLine = InitiatingProcessCommandLine, InitiatingProcessAccountName = InitiatingProcessAccountName, InitiatingProcessAccountUpn = InitiatingProcessAccountUpn\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> ProcessCreationEvents\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> FileCreationEvents\u0060\u0060\u0060\n| union [search index=YOUR_INDEX_1] [search index=YOUR_INDEX_2]\n| eval RuleName=\"Rogue RDP - Suspicious RDP Activity (File Execution & Drive Redirection)\"\n| eval Description=\"Detects suspicious activities associated with 'Rogue RDP' campaigns, including the execution of RDP connection files (.rdp) from email attachment-related temporary directories and the subsequent creation of files by mstsc.exe on the victim's system due to malicious drive redirection. These actions are indicative of an attacker establishing a malicious RDP session to exfiltrate data or establish persistence.\"\n| eval Severity=\"High\"\n| eval Tactics=\"Initial Access, Defense Evasion, Collection, Exfiltration\"\n| eval Techniques=\"T1566.001 (Phishing: Spearphishing Attachment), T1036.003 (Defense Evasion: Rename System Utilities), T1005 (Collection: Data from Local System), T1115 (Collection: Clipboard Data), T1041 (Exfiltration: Exfiltration Over C2 Channel), T1547.001 (Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder), T1574.002 (Hijack Execution Flow: DLL Side-Loading)\"\n| eval Author=\"Chaitanya aka Mr.Alien \"\n| eval Date=\"2025-07-04\"\n| eval References=\"https://cloud.google.com/blog/topics/threat-intelligence/windows-rogue-remote-desktop-protocol\"\n| table _time DeviceName InitiatingProcessFileName InitiatingProcessCommandLine TargetFileName TargetFilePath DetectionPoint EventType RuleName Description Severity Tactics Techniques Author Date References *",
+      "output": "",
       "reportable": false,
       "self_check": "",
       "agreement": "same",
@@ -1830,14 +1760,9 @@ const predicateAliasFrozenFixtures = `[
           "message": "For a column both sides have, the row holds the right side's value; the query keeps both."
         },
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1849,9 +1774,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nblock comment kql \" Author: Microsoft Azure\"\nblock comment kql \" Display name: TriggerRuns Availability\"\nblock comment kql \" Description: Gives the availability of the Trigger Runs.\"\nblock comment kql \" Categories: Azure Resources\"\nblock comment kql \" Resource types: Data factories\"\nblock comment kql \" Topic: Availability\"\nsource named [ADFTriggerRun] origin source kql \"ADFTriggerRun\"\nfilter (and (not (eq $Status \"Running\")) (not (eq $Status \"Waiting\")) (not (eq $Status \"WaitingOnDependency\")))\nfilter (not (eq $TriggerFailureType \"UserError\"))\nopaque unreadable kql summarize \"summarize availability = 100.00 - (100.00*countif(Status != 'Succeeded') / count())  by bin(TimeGenerated, 1h)), _ResourceId\"\nsort [$@time asc nulls-first]\nopaque display kql render \"render timechart\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060 Author: Microsoft Azure\u0060\u0060\u0060\n\u0060\u0060\u0060 Display name: TriggerRuns Availability\u0060\u0060\u0060\n\u0060\u0060\u0060 Description: Gives the availability of the Trigger Runs.\u0060\u0060\u0060\n\u0060\u0060\u0060 Categories: Azure Resources\u0060\u0060\u0060\n\u0060\u0060\u0060 Resource types: Data factories\u0060\u0060\u0060\n\u0060\u0060\u0060 Topic: Availability\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> ADFTriggerRun\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n| where (isnull(Status) OR Status != \"Running\") AND (isnull(Status) OR Status != \"Waiting\") AND (isnull(Status) OR Status != \"WaitingOnDependency\")\n| where isnull(TriggerFailureType) OR TriggerFailureType != \"UserError\"\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize availability = 100.00 - (100.00*countif(Status != 'Succeeded') / count())  by bin(TimeGenerated, 1h)), _ResourceId\u0060\u0060\u0060\n| sort 0 _time\n\u0060\u0060\u0060DISPLAY ONLY (kql, render): it only changes how results are shown.\n> render timechart\u0060\u0060\u0060",
+      "output": "",
       "reportable": false,
       "self_check": "",
       "agreement": "same",
@@ -1915,14 +1840,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -1934,9 +1854,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nblock comment kql \" Author: Microsoft Azure\"\nblock comment kql \" Display name: PipelineRuns Availability\"\nblock comment kql \" Description: Gives the availability of the Pipeline Runs.\"\nblock comment kql \" Categories: Azure Resources\"\nblock comment kql \" Resource types: Data factories\"\nblock comment kql \" Topic: Availability\"\nsource named [ADFPipelineRun] origin source kql \"ADFPipelineRun\"\nfilter (and (not (eq $Status \"InProgress\")) (not (eq $Status \"Queued\")))\nfilter (not (eq $FailureType \"UserError\"))\nopaque unreadable kql summarize \"summarize availability = 100.00 - (100.00*countif(Status != 'Succeeded') / count())  by bin(TimeGenerated, 1h)), _ResourceId\"\nsort [$@time asc nulls-first]\nopaque display kql render \"render timechart\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060 Author: Microsoft Azure\u0060\u0060\u0060\n\u0060\u0060\u0060 Display name: PipelineRuns Availability\u0060\u0060\u0060\n\u0060\u0060\u0060 Description: Gives the availability of the Pipeline Runs.\u0060\u0060\u0060\n\u0060\u0060\u0060 Categories: Azure Resources\u0060\u0060\u0060\n\u0060\u0060\u0060 Resource types: Data factories\u0060\u0060\u0060\n\u0060\u0060\u0060 Topic: Availability\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> ADFPipelineRun\u0060\u0060\u0060\nsearch index=YOUR_INDEX\n| where (isnull(Status) OR Status != \"InProgress\") AND (isnull(Status) OR Status != \"Queued\")\n| where isnull(FailureType) OR FailureType != \"UserError\"\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize availability = 100.00 - (100.00*countif(Status != 'Succeeded') / count())  by bin(TimeGenerated, 1h)), _ResourceId\u0060\u0060\u0060\n| sort 0 _time\n\u0060\u0060\u0060DISPLAY ONLY (kql, render): it only changes how results are shown.\n> render timechart\u0060\u0060\u0060",
+      "output": "",
       "reportable": false,
       "self_check": "",
       "agreement": "same",
@@ -2000,14 +1920,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },
@@ -2019,9 +1934,9 @@ const predicateAliasFrozenFixtures = `[
     "positive": false,
     "want_dump": "kql\nlet UPN = \"userupn\"\nlet TimeFrame = ago(span(30d))\nsource named [SigninLogs] origin source kql \"SigninLogs\"\nfilter (gt $@time $TimeFrame)\nfilter (eq~ $UserPrincipalName $UPN)\nopaque unreadable kql summarize \"summarize FirstSeen = min(TimeGenerated = 0), LastObserved = max(TimeGenerated), SuccessfullCount = count(ResultType= 0 ), FailureCount = count(ResultType!=0) by UserPrincipalName, IPAddress, Location, UserAgent, ClientAppUsed, AppDisplayName\"\n",
     "want_public": {
-      "status": "partial",
+      "status": "error",
       "fidelity": "partial",
-      "output": "\u0060\u0060\u0060PARTIAL TRANSLATION: 1 part is not translated (summarize). Each is kept below in a NOT TRANSLATED comment at its place.\u0060\u0060\u0060\n\u0060\u0060\u0060DATA SOURCE (kql): replace the placeholder with your data source.\n> SigninLogs\u0060\u0060\u0060\nsearch index=YOUR_INDEX earliest=-30d\n| search UserPrincipalName=\"userupn\"\n\u0060\u0060\u0060NOT TRANSLATED (kql, unreadable, summarize): this part could not be read.\n> summarize FirstSeen = min(TimeGenerated = 0), LastObserved = max(TimeGenerated), SuccessfullCount = count(ResultType= 0 ), FailureCount = count(ResultType!=0) by UserPrincipalName, IPAddress, Location, UserAgent, ClientAppUsed, AppDisplayName\u0060\u0060\u0060",
+      "output": "",
       "reportable": true,
       "self_check": "",
       "agreement": "same",
@@ -2043,14 +1958,9 @@ const predicateAliasFrozenFixtures = `[
       "notes": [],
       "diagnostics": [
         {
-          "severity": "warning",
-          "code": "partial-translation",
-          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-        },
-        {
-          "severity": "warning",
-          "code": "data-source-mapping",
-          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+          "severity": "error",
+          "code": "unsupported-translation",
+          "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated."
         }
       ]
     },

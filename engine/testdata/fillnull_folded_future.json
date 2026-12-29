@@ -288,18 +288,15 @@
       },
       "expectedResponse": {
         "id": 3,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"x\" password\n| where isnotempty(password)\n| summarize count = count() by password",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 18
           }
         ],
         "reportable": true,
@@ -320,11 +317,7 @@
             "reason": "source",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 131,
-              "end": 212
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -334,11 +327,7 @@
             "lossy": true,
             "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
             "start": 17,
-            "end": 44,
-            "place": {
-              "start": 220,
-              "end": 437
-            }
+            "end": 44
           }
         ]
       },
@@ -661,18 +650,15 @@
       },
       "expectedResponse": {
         "id": 7,
-        "status": "partial",
-        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl, Source_1): replace the placeholder with your data source.\n// > index=x\nSource_1\n| extend password = \"seed\"\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > append [search index=y | fillnull value=\"x\" password | stats count by password]",
+        "status": "error",
+        "output": "",
         "diagnostics": [
           {
-            "severity": "warning",
-            "code": "partial-translation",
-            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
-          },
-          {
-            "severity": "warning",
-            "code": "data-source-mapping",
-            "message": "Replace the placeholder table Source with the matching target table."
+            "severity": "error",
+            "code": "unsupported-translation",
+            "message": "The query cannot be fully translated: 1 part(s) are unsupported. No output was generated.",
+            "line": 1,
+            "column": 41
           }
         ],
         "reportable": true,
@@ -694,11 +680,7 @@
             "what": "Source_1",
             "why": "replace the placeholder with your data source.",
             "start": 0,
-            "end": 14,
-            "place": {
-              "start": 131,
-              "end": 222
-            }
+            "end": 14
           },
           {
             "language": "spl",
@@ -708,11 +690,7 @@
             "lossy": true,
             "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
             "start": 40,
-            "end": 119,
-            "place": {
-              "start": 259,
-              "end": 528
-            }
+            "end": 119
           }
         ]
       },

@@ -184,8 +184,8 @@ func TestRegexLookaheadPublicRefusals(t *testing.T) {
 			source = `search index=x | eval strong=if(match(password,"^` + pattern + `"),"Yes","No")`
 		}
 		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
-		if r.Status != "partial" || r.Fidelity != "partial" || len(r.Notes) != 0 || len(r.Carried) != 2 || r.Carried[1].What != "regex" || r.Carried[1].Reason != "no-equivalent" || r.Carried[1].Text != strings.TrimPrefix(source, "search index=x | ") || strings.Contains(r.Output, "| extend") {
-			t.Errorf("unsupported regex was not wholly carried: %q %+v", pattern, r)
+		if r.Status != "error" || r.Output != "" || r.Fidelity != "partial" || len(r.Notes) != 0 || len(r.Carried) != 2 || r.Carried[1].What != "regex" || r.Carried[1].Reason != "no-equivalent" || r.Carried[1].Text != strings.TrimPrefix(source, "search index=x | ") || r.Carried[1].Place != nil {
+			t.Errorf("unsupported regex did not return an error with source-local carried text: %q %+v", pattern, r)
 		}
 	}
 }

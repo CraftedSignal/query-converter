@@ -10,11 +10,12 @@ import (
 	"github.com/craftedsignal/query-converter/engine/translate"
 )
 
-// Convert translates a query with the total translation: it writes what the
-// target language can say and carries the rest as named text, so a readable
-// query always gets a result. The proven subset no longer answers; its
-// reading of the source still decides what may be reported and what is said
-// against a source that contradicts itself (see Total).
+// Convert translates a query with the total translation. It returns target
+// output only when the whole query can be translated; unsupported source parts
+// are retained as source-local details on an error response. The proven subset
+// no longer answers; its reading of the source still decides what may be
+// reported and what is said against a source that contradicts itself (see
+// Total).
 func Convert(request Request) Response {
 	response, _ := ConvertWith(request, Total)
 	return response
@@ -26,9 +27,9 @@ type Engines int
 const (
 	// Total is Convert. The total translation answers. The completeness
 	// check the report collector shares (CheckCompleteness) reads the source
-	// beside it: a partial result is reportable when the check accepts the
-	// source, and what it says against a source whose own names contradict
-	// each other is repeated in the answer, which is then never exact.
+	// beside it: an unsupported-translation error is reportable when the check
+	// accepts the source, and what it says against a source whose own names
+	// contradict each other is repeated in the answer, which is then never exact.
 	Total Engines = iota
 	// ProvenFirst is the order before: the proven subset answers first, the
 	// total translation takes what it refuses. It is kept to measure one
@@ -36,7 +37,7 @@ const (
 	ProvenFirst
 	// TotalOnly is the total translation alone. Of the proven subset only the
 	// checks of the input that need no parse stay (language, encoding, size,
-	// an empty query), and a partial result is never reportable.
+	// an empty query), and an unsupported-translation error is not reportable.
 	TotalOnly
 )
 
@@ -212,22 +213,25 @@ func convertTotalOutcome(request Request, source judgement, out translate.Outcom
 		return response, &out
 	}
 	response.Output, response.Fidelity = out.Text, out.Fidelity
-	lossy, sources := 0, 0
+	lossy := 0
+	firstLossyStart := -1
 	for i, c := range out.Carried {
 		part := CarriedPart{
 			Language: c.Lang, Text: c.Text, Reason: string(c.Reason), What: c.What,
 			Lossy: c.Reason.Lossy(), Why: carry.ExplainPart(request.Target, c.Reason, c.What),
 			Start: c.Span.Start, End: c.Span.End,
 		}
-		if place := out.Places[i]; !place.Empty() {
-			part.Place = &Place{Start: place.Start, End: place.End}
+		if out.Fidelity == translate.Exact || out.Fidelity == translate.Notes {
+			if place := out.Places[i]; !place.Empty() {
+				part.Place = &Place{Start: place.Start, End: place.End}
+			}
 		}
 		response.Carried = append(response.Carried, part)
 		if c.Reason.Lossy() {
 			lossy++
-		}
-		if c.Reason == plan.DataSource {
-			sources++
+			if firstLossyStart < 0 {
+				firstLossyStart = c.Span.Start
+			}
 		}
 	}
 	for _, n := range out.Notes {
@@ -243,18 +247,22 @@ func convertTotalOutcome(request Request, source judgement, out translate.Outcom
 	case translate.Notes:
 		response.Status = "warning"
 	default:
-		response.Status = "partial"
+		response.Status = "error"
+		response.Output = ""
+		response.Beside = ""
 		response.Reportable = source.reportable
-		message := fmt.Sprintf("%d part(s) of the source are not translated. Each is kept as text with its reason.", lossy)
-		if out.Text == "" {
-			message = "Nothing of this query can be written in the target language. The source is kept as text with the reason."
+		message := "The query cannot be fully translated to the selected language. No output was generated."
+		unsupported := Diagnostic{Severity: "error", Code: "unsupported-translation", Message: message}
+		if lossy > 0 {
+			unsupported.Message = fmt.Sprintf("The query cannot be fully translated: %d part(s) are unsupported. No output was generated.", lossy)
+			unsupported.Line, unsupported.Column = position(request.Query, firstLossyStart)
 		}
-		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "partial-translation", Message: message})
+		response.Diagnostics = append(response.Diagnostics, unsupported)
 	}
 	if out.SelfCheck != "" {
 		response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "self-check", Message: translate.Explain(out.SelfCheck)})
 	}
-	if sources > 0 || out.Text != "" {
+	if response.Output != "" {
 		if mapping := placeholderAdvice(request.Target); mapping != "" {
 			response.Diagnostics = append(response.Diagnostics, Diagnostic{Severity: "warning", Code: "data-source-mapping", Message: mapping})
 		}

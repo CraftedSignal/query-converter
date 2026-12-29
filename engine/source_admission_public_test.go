@@ -84,13 +84,29 @@ func TestUnreadableSourceDoesNotCollapseValidUnsupportedPlan(t *testing.T) {
 			t.Fatalf("fixture %q: native KQL reader must represent it as %s", tc.query, tc.reason)
 		}
 		response := Convert(Request{Source: plan.KQL, Target: plan.SPL, Query: tc.query})
-		if response.Status == "error" || response.Output == "" {
-			t.Errorf("valid unsupported operator %q: status %q output %q diagnostics %+v; want ordinary conversion", tc.query, response.Status, response.Output, response.Diagnostics)
+		if tc.reason == plan.Display {
+			if response.Status != "success" || response.Output == "" {
+				t.Errorf("display-only operator %q: status %q output %q; want preserved supported output", tc.query, response.Status, response.Output)
+			}
+			for _, diagnostic := range response.Diagnostics {
+				if diagnostic.Code == "unreadable-source" || diagnostic.Code == "unsupported-translation" {
+					t.Errorf("display-only operator %q: unexpected diagnostic %+v", tc.query, diagnostic)
+				}
+			}
+			continue
 		}
+		if response.Status != "error" || response.Output != "" || response.Fidelity != "partial" {
+			t.Errorf("valid unsupported operator %q: status %q output %q fidelity %q diagnostics %+v; want unsupported-translation error with no output", tc.query, response.Status, response.Output, response.Fidelity, response.Diagnostics)
+		}
+		foundUnsupported := false
 		for _, diagnostic := range response.Diagnostics {
 			if diagnostic.Code == "unreadable-source" {
 				t.Errorf("valid unsupported operator %q was diagnosed as unreadable: %+v", tc.query, diagnostic)
 			}
+			foundUnsupported = foundUnsupported || diagnostic.Code == "unsupported-translation" && diagnostic.Severity == "error"
+		}
+		if !foundUnsupported {
+			t.Errorf("valid unsupported operator %q lacks unsupported-translation diagnostic: %+v", tc.query, response.Diagnostics)
 		}
 	}
 }
@@ -144,8 +160,26 @@ func TestSyntaxFailureBlocksButOrdinaryReaderCoverageDoesNot(t *testing.T) {
 		t.Fatalf("coverage output %q does not retain unreadable summarize", out.Text)
 	}
 	response := Convert(Request{Source: plan.KQL, Target: plan.SPL, Query: coverage})
-	if response.Status != "partial" || response.Output == "" {
-		t.Fatalf("coverage response: status %q output %q; want public partial output", response.Status, response.Output)
+	if response.Status != "error" || response.Output != "" || response.Fidelity != "partial" || !response.Reportable {
+		t.Fatalf("coverage response: status %q output %q fidelity %q reportable %v; want unsupported error, no output, preserved capability grade and source reportability", response.Status, response.Output, response.Fidelity, response.Reportable)
+	}
+	foundCarriedSummarize := false
+	for _, part := range response.Carried {
+		if part.Reason == "unreadable" && part.What == "summarize" && part.Text == coverage[4:] && part.Place == nil {
+			foundCarriedSummarize = true
+		}
+	}
+	if !foundCarriedSummarize {
+		t.Fatalf("coverage response did not preserve source-local summarize details: %+v", response.Carried)
+	}
+	foundUnsupported := false
+	for _, diagnostic := range response.Diagnostics {
+		if diagnostic.Code == "unsupported-translation" && diagnostic.Severity == "error" && diagnostic.Line == 1 && diagnostic.Column == 5 {
+			foundUnsupported = true
+		}
+	}
+	if !foundUnsupported {
+		t.Fatalf("coverage response lacks source-located unsupported diagnostic: %+v", response.Diagnostics)
 	}
 	for _, diagnostic := range response.Diagnostics {
 		if diagnostic.Code == "unreadable-source" {
@@ -209,13 +243,18 @@ func TestCarrierCommentsDoNotBecomeReaderFailures(t *testing.T) {
 			t.Fatalf("fixture %q did not decode as a carried unreadable %s fact: %+v", query, what, plan.Opaques(read))
 		}
 		response := Convert(Request{Source: plan.KQL, Target: plan.SPL, Query: query})
-		if response.Status == "error" || response.Output == "" {
-			t.Errorf("carried %s comment: status %q output %q diagnostics %+v; want ordinary conversion", what, response.Status, response.Output, response.Diagnostics)
+		if response.Status != "error" || response.Output != "" || response.Fidelity != "partial" {
+			t.Errorf("carried %s comment: status %q output %q fidelity %q diagnostics %+v; want unsupported-translation error with no output", what, response.Status, response.Output, response.Fidelity, response.Diagnostics)
 		}
+		foundUnsupported := false
 		for _, diagnostic := range response.Diagnostics {
 			if diagnostic.Code == "engine-failure" || diagnostic.Code == "unreadable-source" {
 				t.Errorf("carried %s comment became source/engine failure: %+v", what, response.Diagnostics)
 			}
+			foundUnsupported = foundUnsupported || diagnostic.Code == "unsupported-translation" && diagnostic.Severity == "error"
+		}
+		if !foundUnsupported {
+			t.Errorf("carried %s comment lacks unsupported-translation diagnostic: %+v", what, response.Diagnostics)
 		}
 	}
 }
