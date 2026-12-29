@@ -2,8 +2,8 @@ cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwS
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
 github.com/antlr4-go/antlr/v4 v4.13.1 h1:SqQKkuVZ+zWkMMNkjy5FZe5mr5WURWnlpmOuzYWrPrQ=
 github.com/antlr4-go/antlr/v4 v4.13.1/go.mod h1:GKmUxMtwp6ZgGwZSva4eWPC5mS6vUAmOABFgjdkM7Nw=
-github.com/craftedsignal/eql-parser v0.3.28-0.20261213062410-7337b67c01b0 h1:IbNbNzbGQT35LqjwDTREYwQWEN/j1X2QDrhJwf4Hbgo=
-github.com/craftedsignal/eql-parser v0.3.28-0.20261213062410-7337b67c01b0/go.mod h1:apyCr+dxpnlWHkzCBrRcRVLRkn/3vH5AlZe+KbxGAew=
+github.com/craftedsignal/eql-parser v0.3.28 h1:VkSKUSgDlB3WQVOAgSHcnR4oLLLPTEDIxoasq5fsdxY=
+github.com/craftedsignal/eql-parser v0.3.28/go.mod h1:apyCr+dxpnlWHkzCBrRcRVLRkn/3vH5AlZe+KbxGAew=
 github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b h1:UqGzJ3lQM91SbGXaf+wpolA1i5XG3kPLq4wEE67lF2k=
 github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b/go.mod h1:dJHMAqCMFay+D8wrtNRqikNO8A15GL1G7c7nTulCP8A=
 github.com/craftedsignal/kql-parser v0.18.0 h1:XLWATKsNe8pdDEwdgAKEyYkNQdqnPcF1BVtgaYzytbc=
@@ -12,8 +12,6 @@ github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2 h1:W8V
 github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2/go.mod h1:SQNw1GW3HeG7e5FWuzmb0EwVE/wBxxQs39SOjwy/0U4=
 github.com/craftedsignal/sigma-parser v0.11.0 h1:G1nV6nfSB0eomFIibM+WJssP4fyTrrPyHEbO44X0MIE=
 github.com/craftedsignal/sigma-parser v0.11.0/go.mod h1:rUEle6AMnl4C7zeF7jlzwzL1sd+ZBMEby2mNSdo/3mU=
-github.com/craftedsignal/spl-parser v0.20.4-0.20261227183226-7aff30b44a7e h1:sh14a8yrvybjNIJ8hXmSHMeCd23PZd48WzaX5MmTjL8=
-github.com/craftedsignal/spl-parser v0.20.4-0.20261227183226-7aff30b44a7e/go.mod h1:xhP/+o21yDSuYxMDxxkRMMde2+K5fezyisZSKbBmBno=
 github.com/craftedsignal/spl-parser v0.23.1-0.20261228213830-296e3d02f1b0 h1:gMKVBQTKk/wOPVEcg+h1hS63UClSQUgW5J2NR/UoCdU=
 github.com/craftedsignal/spl-parser v0.23.1-0.20261228213830-296e3d02f1b0/go.mod h1:xhP/+o21yDSuYxMDxxkRMMde2+K5fezyisZSKbBmBno=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
