@@ -1,0 +1,267 @@
+{
+  "primary": {
+    "input": "// RULE METADATA (sigma, title)\n// > title: Website access\n// RULE METADATA (sigma, name)\n// > name: website_access\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource:\n// >   category: proxy\nSource\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize count = count() by SourceIP, bin(TimeGenerated, 1h)\n| where count >= 2\n// RULE METADATA (sigma, title)\n// > title: Sent bytes above ten",
+    "expected": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n    selection:\n        status: 200\n    filter_1:\n        SourceIP: null\n    filter_2:\n        SourceIP: ''\n    condition: selection and not filter_1 and not filter_2 | count() by SourceIP >= 2\n    timeframe: 1h\nx-untranslated:\n    - language: sigma\n      reason: metadata\n      what: 'title'\n      text: 'title: Sent bytes above ten'",
+    "metadata": [
+      "title: Website access",
+      "name: website_access",
+      "title: Sent bytes above ten"
+    ],
+    "carriers": [
+      {
+        "language": "sigma",
+        "reason": "metadata",
+        "what": "title",
+        "text": "title: Sent bytes above ten"
+      }
+    ]
+  },
+  "controls": [
+    {
+      "name": "one_title_and_distinct_name",
+      "fragments": [
+        "title: One",
+        "name: one"
+      ],
+      "native": [
+        "title: One",
+        "name: one"
+      ],
+      "carriers": []
+    },
+    {
+      "name": "distinct_title_and_name_repeated_key_control",
+      "fragments": [
+        "title: One",
+        "name: one",
+        "title: Two"
+      ],
+      "native": [
+        "title: One",
+        "name: one"
+      ],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: Two"
+        }
+      ]
+    },
+    {
+      "name": "equal_title_twice",
+      "fragments": [
+        "title: Same",
+        "title: Same"
+      ],
+      "native": [
+        "title: Same"
+      ],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: Same"
+        }
+      ]
+    },
+    {
+      "name": "triple_title",
+      "fragments": [
+        "title: One",
+        "title: Two",
+        "title: Three"
+      ],
+      "native": [
+        "title: One"
+      ],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: Two"
+        },
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: Three"
+        }
+      ]
+    },
+    {
+      "name": "another_duplicated_key",
+      "fragments": [
+        "name: first",
+        "name: second"
+      ],
+      "native": [
+        "name: first"
+      ],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "name",
+          "text": "name: second"
+        }
+      ]
+    },
+    {
+      "name": "quoted_native_key",
+      "fragments": [
+        "\"title\": Quoted",
+        "name: one"
+      ],
+      "native": [
+        "\"title\": Quoted",
+        "name: one"
+      ],
+      "carriers": []
+    },
+    {
+      "name": "multiline_value_with_key_looking_text",
+      "fragments": [
+        "title: One",
+        "details: |-\n  title: this is value text\n  name: this is value text"
+      ],
+      "native": [
+        "title: One",
+        "details: |-\n  title: this is value text\n  name: this is value text"
+      ],
+      "carriers": []
+    },
+    {
+      "name": "header_key_mismatch",
+      "fragments": [
+        "title: One",
+        "name: two"
+      ],
+      "whats": [
+        "title",
+        "title"
+      ],
+      "native": [
+        "title: One"
+      ],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "name: two"
+        }
+      ]
+    },
+    {
+      "name": "multiple_properties_in_one_fragment",
+      "fragments": [
+        "title: One\nname: two"
+      ],
+      "native": [],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: One\nname: two"
+        }
+      ]
+    },
+    {
+      "name": "multiple_documents_in_one_fragment",
+      "fragments": [
+        "title: One\n---\nname: two"
+      ],
+      "native": [],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: One\n---\nname: two"
+        }
+      ]
+    },
+    {
+      "name": "carrier_key_collision",
+      "fragments": [
+        "x-untranslated: authored"
+      ],
+      "native": [],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "x-untranslated",
+          "text": "x-untranslated: authored"
+        }
+      ]
+    },
+    {
+      "name": "flow_root_carried_conservatively",
+      "fragments": [
+        "{title: Flow}"
+      ],
+      "whats": [
+        "title"
+      ],
+      "native": [],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "{title: Flow}"
+        }
+      ]
+    },
+    {
+      "name": "explicit_document_start_carried",
+      "fragments": [
+        "---\ntitle: Started"
+      ],
+      "whats": [
+        "title"
+      ],
+      "native": [],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "---\ntitle: Started"
+        }
+      ]
+    },
+    {
+      "name": "explicit_document_end_carried",
+      "fragments": [
+        "title: Ended\n..."
+      ],
+      "whats": [
+        "title"
+      ],
+      "native": [],
+      "carriers": [
+        {
+          "language": "sigma",
+          "reason": "metadata",
+          "what": "title",
+          "text": "title: Ended\n..."
+        }
+      ]
+    }
+  ],
+  "correlation": {
+    "input": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: event_count\n  rules:\n    - website_access\n  group-by:\n    - SourceIP\n  timespan: 1h\n  aliases:\n    SourceIP:\n      website_access: SourceIP\n  condition:\n    gte: 2\n",
+    "titles": [
+      "Website access",
+      "Sent bytes above ten"
+    ],
+    "source_fixture": "converter-sigma-count-identity-alias/live-runtime/run-v2/source-oracles/sigma-count-identity-alias-expectations-v1.json"
+  }
+}
