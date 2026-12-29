@@ -32,7 +32,7 @@ func TestNativePhysicalSourceLiterals(t *testing.T) {
 		{"spl", `search (index=alpha OR index=ALPHA) | table code`, `Source | project code`, "alpha"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			r := Convert(Request{Source: tc.source, Target: map[string]string{"kql": "spl", "spl": "kql"}[tc.source], Query: tc.query})
+			r := convertProven(Request{Source: tc.source, Target: map[string]string{"kql": "spl", "spl": "kql"}[tc.source], Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want || r.Reportable {
 				t.Fatalf("physical source changed: %+v; want %q", r, tc.want)
 			}
@@ -65,7 +65,7 @@ func TestNativePhysicalSourceLiteralsPreserveBags(t *testing.T) {
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			target := map[string]string{"kql": "spl", "spl": "kql"}[tc.source]
-			r := Convert(Request{Source: tc.source, Target: target, Query: tc.query})
+			r := convertProven(Request{Source: tc.source, Target: target, Query: tc.query})
 			if r.Status != "warning" {
 				t.Fatalf("no translation: %+v", r)
 			}
@@ -88,7 +88,7 @@ func TestNativePhysicalSourceLiteralsPreserveBags(t *testing.T) {
 
 func TestNativePhysicalSourceLiteralsRejectUnrepresentedScope(t *testing.T) {
 	for _, q := range []string{`let | project code`, `Events | union (let) | project code`, `union let, Events | project code`, `Events.With.Dot | project code`, `database("prod").Events | project code`, `['database'].['table'] | project code`, `['a*'] | project code`, `['a?'] | project code`, `['a]b'] | project code`, `union withsource=origin ['Alpha'], ['Beta'] | project code`} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: q})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: q})
 		if r.Output != "" {
 			t.Fatalf("source expression lost: %q %+v", q, r)
 		}

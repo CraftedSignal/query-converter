@@ -1,0 +1,1122 @@
+[
+  {
+    "ID": "arg_max-grouped-lower",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tolower(Label), X) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-grouped-tostring",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tostring(X), X) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=tostring(X)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=tostring(X), Value=X\n| table G Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=tostring(X)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=tostring(X), Value=X\n| table G Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-lower",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tolower(Label), X)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=lower(Label)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| head 1\n| eval Selected=lower(Label), Value=X\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=lower(Label)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| head 1\n| eval Selected=lower(Label), Value=X\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-empty-arithmetic",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-constant-coalesce",
+    "Query": "T | where P == true | summarize (Selected, Constant, Value)=arg_max(Y-X, 7, coalesce(Label, \"fallback\"))",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Constant=7, Value=coalesce(Label, \"fallback\")\n| table Selected Constant Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Constant Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Constant=7, Value=coalesce(Label, \"fallback\")\n| table Selected Constant Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Constant Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-helper-collision",
+    "Query": "T | where empty_rows == 42 and P == true | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX empty_rows=42\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows_2 | where empty_rows_2 = 0 | fields - empty_rows_2]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX empty_rows=42\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows_2 | where empty_rows_2 = 0 | fields - empty_rows_2]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-empty-constant-selector",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(7, 9)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=7\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=7, Value=9\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=7\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=7, Value=9\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-all-null",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(long(null), long(null))",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=null()\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=null(), Value=null()\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=null()\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=null(), Value=null()\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-grouped-lower",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tolower(Label), X) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-grouped-tostring",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tostring(X), X) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=tostring(X)\n| sort 0 str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=tostring(X), Value=X\n| table G Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=tostring(X)\n| sort 0 str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=tostring(X), Value=X\n| table G Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-lower",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tolower(Label), X)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=lower(Label)\n| sort 0 str(sort_key)\n| fields - sort_key\n| head 1\n| eval Selected=lower(Label), Value=X\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=lower(Label)\n| sort 0 str(sort_key)\n| fields - sort_key\n| head 1\n| eval Selected=lower(Label), Value=X\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-empty-arithmetic",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-constant-coalesce",
+    "Query": "T | where P == true | summarize (Selected, Constant, Value)=arg_min(Y-X, 7, coalesce(Label, \"fallback\"))",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Constant=7, Value=coalesce(Label, \"fallback\")\n| table Selected Constant Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Constant Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Constant=7, Value=coalesce(Label, \"fallback\")\n| table Selected Constant Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Constant Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-helper-collision",
+    "Query": "T | where empty_rows == 42 and P == true | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX empty_rows=42\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows_2 | where empty_rows_2 = 0 | fields - empty_rows_2]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX empty_rows=42\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows_2 | where empty_rows_2 = 0 | fields - empty_rows_2]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-empty-constant-selector",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(7, 9)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=7\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=7, Value=9\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=7\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=7, Value=9\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-all-null",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(long(null), long(null))",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=null()\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=null(), Value=null()\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=null()\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=null(), Value=null()\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  }
+]

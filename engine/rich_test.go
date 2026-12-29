@@ -18,7 +18,7 @@ func TestNativeCompleteSameLanguageQueriesPreserveExactSource(t *testing.T) {
 		"sigma": "detection:\n  a:\n    name|contains: cmd\n  condition: a\n",
 	}
 	for language, query := range fixtures {
-		r := Convert(Request{Source: language, Target: language, Query: query})
+		r := convertProven(Request{Source: language, Target: language, Query: query})
 		if r.Status != "success" || r.Output != query || r.Reportable {
 			t.Fatalf("native %s was needlessly rewritten/refused: %+v", language, r)
 		}
@@ -34,7 +34,7 @@ func TestRichFiltersHaveIndependentExpectedSPLQueries(t *testing.T) {
 		{"sigma", "detection:\n  a:\n    name|contains: cmd\n  condition: a\n", `search index=YOUR_INDEX | where match(name, "(?is)\\A.*cmd.*\\z")`},
 		{"kql", `T | where left == right`, `search index=YOUR_INDEX | where left = right`},
 	} {
-		r := Convert(Request{Source: f.source, Target: "spl", Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: "spl", Query: f.query})
 		if r.Status != "warning" || r.Output != f.want || r.Reportable {
 			t.Fatalf("%s %q: status=%s output=%q diagnostics=%+v want=%q", f.source, f.query, r.Status, r.Output, r.Diagnostics, f.want)
 		}
@@ -54,19 +54,19 @@ func TestOrderedCommonPipelinesDoNotMoveFiltersAcrossLimits(t *testing.T) {
 		{`T | sort by record_id asc | take 7 | where score > 1.5`, `search index=YOUR_INDEX | sort 0 -record_id | reverse | head 7 | where score > 1.5`},
 		{`T | where score > 1.5 | sort by score desc | project user, score`, `search index=YOUR_INDEX | where score > 1.5 | sort 0 -score | table user score`},
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: f.query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("ordered pipeline: status=%s output=%q diagnostics=%+v want=%q", r.Status, r.Output, r.Diagnostics, f.want)
 		}
 	}
-	r := Convert(Request{Source: "kql", Target: "leql", Query: `T | take 7 | where score > 1.5`})
+	r := convertProven(Request{Source: "kql", Target: "leql", Query: `T | take 7 | where score > 1.5`})
 	if r.Status != "unsupported" || r.Output != "" {
 		t.Fatalf("LEQL cannot move filter before earlier limit: %+v", r)
 	}
 }
 
 func TestSPLSearchConstraintsAreCapturedRatherThanIgnored(t *testing.T) {
-	r := Convert(Request{Source: "spl", Target: "kql", Query: `search index=security | where score >= 1.5`})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: `search index=security | where score >= 1.5`})
 	if r.Status != "warning" || r.Output != `Source | where score >= 1.5` {
 		t.Fatalf("index envelope: %+v", r)
 	}
@@ -77,7 +77,7 @@ func TestSPLSearchConstraintsAreCapturedRatherThanIgnored(t *testing.T) {
 	if !strings.Contains(messages, "security") || !strings.Contains(messages, "Source") {
 		t.Fatalf("lost index scope mapping: %q", messages)
 	}
-	bad := Convert(Request{Source: "spl", Target: "kql", Query: `search index=security user="Alice" | where score >= 1.5`})
+	bad := convertProven(Request{Source: "spl", Target: "kql", Query: `search index=security user="Alice" | where score >= 1.5`})
 	if bad.Status == "warning" && !strings.Contains(bad.Output, "Alice") {
 		t.Fatalf("source SEARCH filter disappeared: %+v", bad)
 	}
@@ -85,7 +85,7 @@ func TestSPLSearchConstraintsAreCapturedRatherThanIgnored(t *testing.T) {
 
 func TestNullComparisonNeverBecomesANullTest(t *testing.T) {
 	for _, query := range []string{`T | where x == null`, `T | where x != null`} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		// Kusto scalar comparison with null is not isnull/isnotnull. This
 		// refusal deliberately avoids guessing the target field's null model.
 		if r.Status != "unsupported" || r.Output != "" {
@@ -97,7 +97,7 @@ func TestNullComparisonNeverBecomesANullTest(t *testing.T) {
 		{"eql", `any where ?x == null`},
 		{"sigma", "detection:\n  a:\n    x: null\n  condition: a\n"},
 	} {
-		r := Convert(Request{Source: f.source, Target: "spl", Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: "spl", Query: f.query})
 		if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | where isnull(x)` {
 			t.Fatalf("explicit null test: %+v", r)
 		}
@@ -106,16 +106,16 @@ func TestNullComparisonNeverBecomesANullTest(t *testing.T) {
 
 func TestFQLDoesNotInventEndpointMatchingSemantics(t *testing.T) {
 	for _, query := range []string{`name:~'two words'`, `name:*'a*'`, `name:'Alice'`, `name:['Alice','Bob']`} {
-		r := Convert(Request{Source: "fql", Target: "eql", Query: query})
+		r := convertProven(Request{Source: "fql", Target: "eql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("endpoint-dependent FQL meaning invented: %s %+v", query, r)
 		}
 	}
-	r := Convert(Request{Source: "eql", Target: "fql", Query: `any where name == "a*b"`})
+	r := convertProven(Request{Source: "eql", Target: "fql", Query: `any where name == "a*b"`})
 	if r.Status != "warning" || r.Output != `name:['a*b']` {
 		t.Fatalf("exact FQL spelling: %+v", r)
 	}
-	r = Convert(Request{Source: "fql", Target: "spl", Query: `name:['Alice']`})
+	r = convertProven(Request{Source: "fql", Target: "spl", Query: `name:['Alice']`})
 	if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | where name = "Alice"` {
 		t.Fatalf("documented exact input: %+v", r)
 	}
@@ -127,7 +127,7 @@ func TestCaseInsensitiveEqualityUsesAnExplicitMatchingOperation(t *testing.T) {
 		"eql":   `any where user in~ ("alice")`,
 		"sigma": "title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    user: \"alice\"\n  condition: s0\n",
 	} {
-		r := Convert(Request{Source: "kql", Target: target, Query: `T | where user =~ "alice"`})
+		r := convertProven(Request{Source: "kql", Target: target, Query: `T | where user =~ "alice"`})
 		if r.Status != "warning" || r.Output != want {
 			t.Fatalf("case-folded %s: %+v want %q", target, r, want)
 		}
@@ -141,7 +141,7 @@ func TestPortableFiltersRemainOrderedAroundNativeLimits(t *testing.T) {
 		{"kql", "eql", `T | sort by record_id asc | take 7 | where score > 1`, ""},
 		{"spl", "kql", `search index=security | search user="Alice" | sort 0 record_id | head 7`, `Source | where user =~ "Alice" | sort by record_id asc nulls last | take 7`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if f.want == "" {
 			if r.Status != "unsupported" || r.Output != "" {
 				t.Fatalf("modern EQL cannot execute this legacy pipe: %+v", r)
@@ -175,7 +175,7 @@ func TestPortableFiltersRemainOrderedAroundNativeLimits(t *testing.T) {
 		}
 	}
 	for _, query := range []string{`search index=security | sort 0 record_id | head 7 | search index=other`, `search index=security | sort 0 record_id | head 7 | search index=security`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("later index selector moved before limit: %+v", r)
 		}
@@ -187,7 +187,7 @@ func TestPortableFiltersRemainOrderedAroundNativeLimits(t *testing.T) {
 func TestRichOperatorsPreserveAuthoredFiniteTruthFunction(t *testing.T) {
 	query := `T | where not (score < 1.5 or score >= 3e0) and user in ("Alice", "Bob") and name startswith "cmd"`
 	for _, target := range []string{"eql", "spl", "leql", "sigma"} {
-		r := Convert(Request{Source: "kql", Target: target, Query: query})
+		r := convertProven(Request{Source: "kql", Target: target, Query: query})
 		if r.Status != "warning" {
 			t.Fatalf("rich %s: %+v", target, r)
 		}
@@ -289,7 +289,7 @@ func evaluateRichFilter(t *testing.T, f *filter, event map[string]string) bool {
 }
 
 func TestPresenceIsNotSubstitutedForNullComparison(t *testing.T) {
-	r := Convert(Request{Source: "sigma", Target: "eql", Query: "detection:\n  a:\n    x|exists: true\n  condition: a\n"})
+	r := convertProven(Request{Source: "sigma", Target: "eql", Query: "detection:\n  a:\n    x|exists: true\n  condition: a\n"})
 	if r.Status != "unsupported" || r.Output != "" {
 		t.Fatalf("presence was changed to a null/value test: %+v", r)
 	}
@@ -300,7 +300,7 @@ func TestQuotedFieldsPreserveTheirTypedNames(t *testing.T) {
 		{"kql", "spl", `T | where ['user name'] == "Alice"`, `search index=YOUR_INDEX | where 'user name' = "Alice"`},
 		{"spl", "kql", `| where 'user name' = "Alice"`, `Source | where ["user name"] == "Alice"`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("quoted field: %+v want %q", r, f.want)
 		}
@@ -312,7 +312,7 @@ func TestOpaqueEQLQuotedFieldsAreNotGuessedFromScalarText(t *testing.T) {
 		{"eql", "spl", "any where `user name` == \"Alice\""},
 		{"kql", "eql", `T | where ['user name'] == "Alice"`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("opaque EQL field representation became guessed output or false parser bug: %+v", r)
 		}
@@ -321,7 +321,7 @@ func TestOpaqueEQLQuotedFieldsAreNotGuessedFromScalarText(t *testing.T) {
 
 func TestNegativeSearchWildcardNeverBecomesAPositiveMatch(t *testing.T) {
 	for _, query := range []string{`search index=security user!="Ali*"`, `search index=security user>"Ali*"`} {
-		r := Convert(Request{Source: "spl", Target: "eql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "eql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("wildcard lost its operator/missing-value behavior: %+v", r)
 		}
@@ -337,13 +337,13 @@ func TestSPLSortGlobalDescendingReversesEachAuthoredDirection(t *testing.T) {
 		{`search index=x | sort score desc`, `Source | sort by score desc | take 10000`},
 		{`search index=x | sort limit=7 score desc`, `Source | sort by score desc | take 7`},
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: f.query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("global sort direction changed: %s %+v want%q", f.query, r, f.want)
 		}
 	}
 	for _, query := range []string{`search index=x | sort 0 score reverse=true`, `search index=x | sort 0 score desc junk`, `search index=x | sort 0 num(score) desc`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if (r.Status != "unsupported" && r.Status != "incomplete") || r.Output != "" {
 			t.Fatalf("unknown sort arguments were ignored: %s %+v", query, r)
 		}
@@ -352,7 +352,7 @@ func TestSPLSortGlobalDescendingReversesEachAuthoredDirection(t *testing.T) {
 
 func TestEmptyStringPatternRetainsItsMatchingMeaning(t *testing.T) {
 	for _, op := range []string{"contains_cs", "startswith_cs", "endswith_cs"} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: `T | where user ` + op + ` ""`})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: `T | where user ` + op + ` ""`})
 		if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | where match(user, "(?s)\\A.*\\z")` {
 			t.Fatalf("empty string pattern became a false parser issue: %+v", r)
 		}
@@ -370,7 +370,7 @@ func TestCrossLanguageLimitsRequireAnExplicitPriorSort(t *testing.T) {
 		if f.source == target {
 			target = "kql"
 		}
-		r := Convert(Request{Source: f.source, Target: target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: target, Query: f.query})
 		if r.Status != "unsupported" || r.Output != "" || !strings.Contains(r.Diagnostics[0].Message, "ordering") {
 			t.Fatalf("implicit ordering was silently invented: %+v", r)
 		}
@@ -383,11 +383,11 @@ func TestLEQLCalculationsNeverDisappearFromCrossLanguageOutput(t *testing.T) {
 		if ok, d := CheckCompleteness("leql", query); !ok {
 			t.Fatalf("authored native calculation fixture incomplete: %s %+v", query, d)
 		}
-		r := Convert(Request{Source: "leql", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "leql", Target: "kql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("calculation was discarded: %s %+v", query, r)
 		}
-		native := Convert(Request{Source: "leql", Target: "leql", Query: query})
+		native := convertProven(Request{Source: "leql", Target: "leql", Query: query})
 		if native.Status != "success" || native.Output != query {
 			t.Fatalf("native calculation was needlessly rewritten: %+v", native)
 		}
@@ -400,7 +400,7 @@ func TestSPLSortCommaIntroducesAFieldRatherThanGlobalDirection(t *testing.T) {
 		{`search index=x | sort 0 score,d`, `Source | sort by score asc nulls last, d asc nulls last`},
 		{`search index=x | sort 0 d`, `Source | sort by d asc nulls last`},
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: f.query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("sort field mistaken for flag: %s %+v want%q", f.query, r, f.want)
 		}
@@ -408,7 +408,7 @@ func TestSPLSortCommaIntroducesAFieldRatherThanGlobalDirection(t *testing.T) {
 }
 
 func TestSPLSearchUsesOnlyItsNativeStarWildcard(t *testing.T) {
-	r := Convert(Request{Source: "spl", Target: "kql", Query: `search index=x user="Ali?e"`})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: `search index=x user="Ali?e"`})
 	if r.Status != "warning" || r.Output != `Source | where user =~ "Ali?e"` {
 		t.Fatalf("literal question mark became a wildcard: %+v", r)
 	}
@@ -419,12 +419,12 @@ func TestSPLSearchUsesOnlyItsNativeStarWildcard(t *testing.T) {
 			t.Fatalf("literal ? matched %q: got%t want%t", user, got, want)
 		}
 	}
-	r = Convert(Request{Source: "spl", Target: "kql", Query: `search index=x user="Ali*?"`})
+	r = convertProven(Request{Source: "spl", Target: "kql", Query: `search index=x user="Ali*?"`})
 	if r.Status != "warning" || r.Output != `Source | where user matches regex "(?is)\\AAli.*\\?\\z"` {
 		t.Fatalf("mixed star/literal question mark: %+v", r)
 	}
 	for _, query := range []string{`search index=x user="Ali\\*e"`, `search index=x user="C:\\Windows\\*"`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("SEARCH wildcard backslash semantics guessed: %s %+v", query, r)
 		}
@@ -437,18 +437,18 @@ func TestSPLSearchMembershipPreservesItemMatchingPolicies(t *testing.T) {
 		{`search index=x user IN ("Ali*", "Bob")`, `Source | where (user matches regex "(?is)\\AAli.*\\z" or user =~ "Bob")`},
 		{`search index=x NOT user IN ("Ali*", "Bob")`, `Source | where ((isnull(user) or not (user matches regex "(?is)\\AAli.*\\z")) and not (user =~ "Bob"))`},
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: f.query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("SEARCH list matching changed: %s %+v want%q", f.query, r, f.want)
 		}
 	}
 	for _, query := range []string{`search index=x ip="10.10.10.0/24"`, `search index=x ip IN ("Alice","10.10.10.0/24")`, `search index=x ip="2001:db8::/32"`} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("CIDR network membership became text equality: %s %+v", query, r)
 		}
 	}
-	r := Convert(Request{Source: "spl", Target: "kql", Query: `search index=x | where ip="10.10.10.0/24"`})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: `search index=x | where ip="10.10.10.0/24"`})
 	if r.Status != "warning" || r.Output != `Source | where ip == "10.10.10.0/24"` {
 		t.Fatalf("WHERE literal incorrectly acquired SEARCH semantics: %+v", r)
 	}
@@ -462,7 +462,7 @@ func TestEQLPatternListsRetainEveryPatternAndWholeGroupNegation(t *testing.T) {
 		{`any where not (user like ("Ali*", "Bob*"))`, `Source | where not ((user matches regex "(?s)\\AAli.*\\z" or user matches regex "(?s)\\ABob.*\\z"))`},
 		{`any where user like ("Ali*")`, `Source | where user matches regex "(?s)\\AAli.*\\z"`},
 	} {
-		r := Convert(Request{Source: "eql", Target: "kql", Query: f.query})
+		r := convertProven(Request{Source: "eql", Target: "kql", Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("EQL pattern list changed: %s %+v want%q", f.query, r, f.want)
 		}
@@ -472,13 +472,13 @@ func TestEQLPatternListsRetainEveryPatternAndWholeGroupNegation(t *testing.T) {
 func TestKQLDynamicPatternOperandsAreNotLiteralized(t *testing.T) {
 	for _, op := range []string{"contains", "startswith_cs", "endswith"} {
 		query := `T | where user ` + op + ` other`
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		// With user=Alice and other=Ali, a dynamic prefix/substring matches;
 		// the invented literal "other" does not. No literal output is safe.
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Fatalf("dynamic pattern became literal text: %+v", r)
 		}
-		native := Convert(Request{Source: "kql", Target: "kql", Query: query})
+		native := convertProven(Request{Source: "kql", Target: "kql", Query: query})
 		if native.Status != "success" || native.Output != query {
 			t.Fatalf("native dynamic pattern changed: %+v", native)
 		}
@@ -486,16 +486,16 @@ func TestKQLDynamicPatternOperandsAreNotLiteralized(t *testing.T) {
 }
 
 func TestSPLLikeKeepsOnlyVerifiedPercentAndUnderscorePatterns(t *testing.T) {
-	r := Convert(Request{Source: "spl", Target: "kql", Query: `search index=x | where like(user,"Ali_e%")`})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: `search index=x | where like(user,"Ali_e%")`})
 	if r.Status != "warning" || r.Output != `Source | where user matches regex "(?s)\\AAli.e.*\\z"` {
 		t.Fatalf("ordinary LIKE pattern: %+v", r)
 	}
 	query := `search index=x | where like(path,"C:\\Windows%")`
-	r = Convert(Request{Source: "spl", Target: "kql", Query: query})
+	r = convertProven(Request{Source: "spl", Target: "kql", Query: query})
 	if r.Status != "unsupported" || r.Output != "" {
 		t.Fatalf("LIKE backslash/escape semantics guessed: %+v", r)
 	}
-	native := Convert(Request{Source: "spl", Target: "spl", Query: query})
+	native := convertProven(Request{Source: "spl", Target: "spl", Query: query})
 	if native.Status != "success" || native.Output != query {
 		t.Fatalf("native LIKE rewritten: %+v", native)
 	}
@@ -506,7 +506,7 @@ func TestAuthoredKQLScalarRegexListsRemainParserIncomplete(t *testing.T) {
 	if complete, _ := CheckCompleteness("kql", query); complete {
 		t.Fatal("authored scalar regex list mistaken for parser-derived OR list")
 	}
-	r := Convert(Request{Source: "kql", Target: "eql", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "eql", Query: query})
 	if r.Status != "incomplete" || r.Output != "" || r.Reportable {
 		t.Fatalf("invalid authored regex list translated/reported: %+v", r)
 	}

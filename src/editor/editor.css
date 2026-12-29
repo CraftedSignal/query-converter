@@ -6,6 +6,8 @@
 :host .cm-editor .cm-line{padding:0 20px 0 12px}
 .cm-editor.cm-focused{box-shadow:inset 0 0 0 1px #4e8299}
 .cm-content ::selection,.cm-content::selection{background:rgba(59,130,246,.3)}
+.cm-carried{background:rgba(160,174,195,.14);border-bottom:1px solid #6e829e}
+.cm-carried-lossy{background:rgba(239,209,149,.18);border-bottom:2px solid #efd195}
 .cm-placeholder{color:#8e9aaf!important;font-style:normal!important}
 .cm-panels{background:#111827;color:#e5e7eb;border-bottom:1px solid #374151}
 .cm-search{padding:10px 12px!important;font:12px/1.6 Inter,system-ui,sans-serif}

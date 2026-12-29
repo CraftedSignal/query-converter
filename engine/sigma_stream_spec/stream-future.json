@@ -1,0 +1,2758 @@
+{
+  "fixtures": [
+    {
+      "case": "writer_value_sum",
+      "request": {
+        "id": 1,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: Converted query\nname: rule_1\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\n---\ntitle: Converted query\ncorrelation:\n    type: value_sum\n    rules:\n        - rule_1\n    group-by:\n        - SourceIP\n    timespan: 1h\n    condition:\n        field: bytes_sent\n        gt: 10.5\nx-untranslated:\n    - language: kql\n      reason: source\n      text: 'Events'"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 1,
+        "status": "warning",
+        "output": "Events\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize sum = sum(bytes_sent) by SourceIP, bin(TimeGenerated, 1h)\n| where sum > 10.5",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "notes",
+        "notes": [
+          {
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "start": 148,
+            "end": 316
+          },
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 148,
+            "end": 316
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "Events\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize sum = sum(bytes_sent) by SourceIP, bin(TimeGenerated, 1h)\n| where sum > 10.5",
+        "Fidelity": "notes",
+        "Notes": [
+          {
+            "Code": "assumed-definition",
+            "Message": "The timeframe is read as fixed windows of that length.",
+            "Span": {
+              "Start": 148,
+              "End": 316
+            }
+          },
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 148,
+              "End": 316
+            }
+          }
+        ],
+        "Carried": null,
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "event_count",
+      "request": {
+        "id": 2,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: Converted query\nname: rule_1\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\n---\ntitle: Converted query\ncorrelation:\n    type: event_count\n    rules:\n        - rule_1\n    group-by:\n        - SourceIP\n    timespan: 1h\n    condition:\n        gt: 10"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 2,
+        "status": "warning",
+        "output": "Source\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize count = count() by SourceIP, bin(TimeGenerated, 1h)\n| where count > 10",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "notes",
+        "notes": [
+          {
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "start": 148,
+            "end": 290
+          },
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 148,
+            "end": 290
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "Source\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize count = count() by SourceIP, bin(TimeGenerated, 1h)\n| where count > 10",
+        "Fidelity": "notes",
+        "Notes": [
+          {
+            "Code": "assumed-definition",
+            "Message": "The timeframe is read as fixed windows of that length.",
+            "Span": {
+              "Start": 148,
+              "End": 290
+            }
+          },
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 148,
+              "End": 290
+            }
+          }
+        ],
+        "Carried": null,
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "value_count",
+      "request": {
+        "id": 3,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: Converted query\nname: rule_1\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\n---\ntitle: Converted query\ncorrelation:\n    type: value_count\n    rules:\n        - rule_1\n    group-by:\n        - SourceIP\n    timespan: 1h\n    condition:\n        field: bytes_sent\n        gt: 10"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 3,
+        "status": "warning",
+        "output": "Source\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize count = dcount(bytes_sent) by SourceIP, bin(TimeGenerated, 1h)\n| where count > 10",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "approximate-distinct",
+            "message": "KQL dcount estimates the number of distinct values.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "notes",
+        "notes": [
+          {
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "start": 148,
+            "end": 316
+          },
+          {
+            "code": "approximate-distinct",
+            "message": "KQL dcount estimates the number of distinct values.",
+            "start": 148,
+            "end": 316
+          },
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 148,
+            "end": 316
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "Source\n| where status == 200\n| where isnotempty(SourceIP)\n| summarize count = dcount(bytes_sent) by SourceIP, bin(TimeGenerated, 1h)\n| where count > 10",
+        "Fidelity": "notes",
+        "Notes": [
+          {
+            "Code": "assumed-definition",
+            "Message": "The timeframe is read as fixed windows of that length.",
+            "Span": {
+              "Start": 148,
+              "End": 316
+            }
+          },
+          {
+            "Code": "approximate-distinct",
+            "Message": "KQL dcount estimates the number of distinct values.",
+            "Span": {
+              "Start": 148,
+              "End": 316
+            }
+          },
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 148,
+              "End": 316
+            }
+          }
+        ],
+        "Carried": null,
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "single_rule",
+      "request": {
+        "id": 4,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: Converted query\nname: rule_1\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 4,
+        "status": "success",
+        "output": "// RULE METADATA (sigma, name)\n// > name: rule_1\nSource\n| where status == 200",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "name: rule_1",
+            "reason": "metadata",
+            "what": "name",
+            "start": 23,
+            "end": 35,
+            "place": {
+              "start": 0,
+              "end": 48
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// RULE METADATA (sigma, name)\n// > name: rule_1\nSource\n| where status == 200",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "name: rule_1",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 23,
+              "End": 35
+            }
+          }
+        ],
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 48
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "truncated_second",
+      "request": {
+        "id": 5,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: Converted query\nname: rule_1\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\n---\ntitle: Converted query\ncorrelation:\n    type: value_sum\n    rules: ["
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "Source appears unfinished; close quotes/groups and complete the final expression."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 5,
+        "status": "incomplete",
+        "output": "",
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source looks unfinished. Close open quotes and brackets and complete the last step."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": true,
+        "Text": "",
+        "Fidelity": "",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 0,
+        "Native": 0,
+        "SelfCheck": "",
+        "Places": null,
+        "Agreement": "",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "unresolved_reference",
+      "request": {
+        "id": 6,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: Converted query\nname: rule_1\nlogsource: {}\ndetection:\n    selection:\n        status: 200\n    condition: selection\n---\ntitle: Converted query\ncorrelation:\n    type: event_count\n    rules:\n        - absent_rule\n    group-by:\n        - SourceIP\n    timespan: 1h\n    condition:\n        gt: 10"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 6,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, name)\n// > name: rule_1\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Converted query\n// > correlation:\n// >     type: event_count\n// >     rules:\n// >         - absent_rule\n// >     group-by:\n// >         - SourceIP\n// >     timespan: 1h\n// >     condition:\n// >         gt: 10",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "name: rule_1",
+            "reason": "metadata",
+            "what": "name",
+            "start": 23,
+            "end": 35,
+            "place": {
+              "start": 125,
+              "end": 173
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: Converted query\ncorrelation:\n    type: event_count\n    rules:\n        - absent_rule\n    group-by:\n        - SourceIP\n    timespan: 1h\n    condition:\n        gt: 10",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 125,
+            "end": 295,
+            "place": {
+              "start": 203,
+              "end": 514
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, name)\n// > name: rule_1\nSource\n| where status == 200\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: Converted query\n// > correlation:\n// >     type: event_count\n// >     rules:\n// >         - absent_rule\n// >     group-by:\n// >         - SourceIP\n// >     timespan: 1h\n// >     condition:\n// >         gt: 10",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "name: rule_1",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 23,
+              "End": 35
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: Converted query\ncorrelation:\n    type: event_count\n    rules:\n        - absent_rule\n    group-by:\n        - SourceIP\n    timespan: 1h\n    condition:\n        gt: 10",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 125,
+              "End": 295
+            }
+          }
+        ],
+        "Steps": 2,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 125,
+            "End": 173
+          },
+          {
+            "Start": 203,
+            "End": 514
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "referenced_complete",
+      "request": {
+        "id": 1,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 1,
+        "status": "warning",
+        "output": "// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n| summarize count = count() by Field, bin(TimeGenerated, 1h)\n| where count >= 1\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 10,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "notes",
+        "notes": [
+          {
+            "code": "assumed-definition",
+            "message": "The timeframe is read as fixed windows of that length.",
+            "start": 142,
+            "end": 265
+          },
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 142,
+            "end": 265
+          }
+        ],
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 0,
+              "end": 48
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 49,
+              "end": 95
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 96,
+              "end": 211
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer",
+            "reason": "metadata",
+            "what": "title",
+            "start": 117,
+            "end": 129,
+            "place": {
+              "start": 324,
+              "end": 373
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: outer",
+            "reason": "metadata",
+            "what": "name",
+            "start": 130,
+            "end": 141,
+            "place": {
+              "start": 374,
+              "end": 421
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n| summarize count = count() by Field, bin(TimeGenerated, 1h)\n| where count >= 1\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "Fidelity": "notes",
+        "Notes": [
+          {
+            "Code": "assumed-definition",
+            "Message": "The timeframe is read as fixed windows of that length.",
+            "Span": {
+              "Start": 142,
+              "End": 265
+            }
+          },
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 142,
+              "End": 265
+            }
+          }
+        ],
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 117,
+              "End": 129
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: outer",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 130,
+              "End": 141
+            }
+          }
+        ],
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 48
+          },
+          {
+            "Start": 49,
+            "End": 95
+          },
+          {
+            "Start": 96,
+            "End": 211
+          },
+          {
+            "Start": 324,
+            "End": 373
+          },
+          {
+            "Start": 374,
+            "End": 421
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "standalone_complete",
+      "request": {
+        "id": 2,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 2,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 137,
+              "end": 185
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 186,
+              "end": 232
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 233,
+              "end": 348
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 117,
+            "end": 265,
+            "place": {
+              "start": 381,
+              "end": 665
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel",
+            "reason": "not-mapped",
+            "what": "document",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 270,
+            "end": 396,
+            "place": {
+              "start": 666,
+              "end": 910
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 117,
+              "End": 265
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel",
+            "Reason": "not-mapped",
+            "What": "document",
+            "Span": {
+              "Start": 270,
+              "End": 396
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 137,
+            "End": 185
+          },
+          {
+            "Start": 186,
+            "End": 232
+          },
+          {
+            "Start": 233,
+            "End": 348
+          },
+          {
+            "Start": 381,
+            "End": 665
+          },
+          {
+            "Start": 666,
+            "End": 910
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "referenced_partial",
+      "request": {
+        "id": 3,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 3,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n// > ---\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 126,
+              "end": 174
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 175,
+              "end": 221
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 222,
+              "end": 337
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "detection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "unreadable",
+            "what": "nested-value",
+            "lossy": true,
+            "why": "this part could not be read.",
+            "start": 63,
+            "end": 287,
+            "place": {
+              "start": 345,
+              "end": 716
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer",
+            "reason": "metadata",
+            "what": "title",
+            "start": 139,
+            "end": 151,
+            "place": {
+              "start": 717,
+              "end": 766
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: outer",
+            "reason": "metadata",
+            "what": "name",
+            "start": 152,
+            "end": 163,
+            "place": {
+              "start": 767,
+              "end": 814
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n// > ---\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "detection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "unreadable",
+            "What": "nested-value",
+            "Span": {
+              "Start": 63,
+              "End": 287
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 139,
+              "End": 151
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: outer",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 152,
+              "End": 163
+            }
+          }
+        ],
+        "Steps": 1,
+        "Native": 0,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 126,
+            "End": 174
+          },
+          {
+            "Start": 175,
+            "End": 221
+          },
+          {
+            "Start": 222,
+            "End": 337
+          },
+          {
+            "Start": 345,
+            "End": 716
+          },
+          {
+            "Start": 717,
+            "End": 766
+          },
+          {
+            "Start": 767,
+            "End": 814
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "standalone_partial",
+      "request": {
+        "id": 4,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 4,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 137,
+              "end": 185
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 186,
+              "end": 232
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 233,
+              "end": 348
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 117,
+            "end": 265,
+            "place": {
+              "start": 381,
+              "end": 665
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel",
+            "reason": "not-mapped",
+            "what": "document",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 270,
+            "end": 418,
+            "place": {
+              "start": 666,
+              "end": 932
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 117,
+              "End": 265
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel",
+            "Reason": "not-mapped",
+            "What": "document",
+            "Span": {
+              "Start": 270,
+              "End": 418
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 137,
+            "End": 185
+          },
+          {
+            "Start": 186,
+            "End": 232
+          },
+          {
+            "Start": 233,
+            "End": 348
+          },
+          {
+            "Start": 381,
+            "End": 665
+          },
+          {
+            "Start": 666,
+            "End": 932
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "referenced_missing",
+      "request": {
+        "id": 5,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel and absent\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 5,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (undefined-selection). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, undefined-selection): this part could not be read.\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel and absent\n// > ---\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 133,
+              "end": 181
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 182,
+              "end": 228
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 229,
+              "end": 344
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "detection:\n  sel: {Field: value}\n  condition: sel and absent\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "unreadable",
+            "what": "undefined-selection",
+            "lossy": true,
+            "why": "this part could not be read.",
+            "start": 63,
+            "end": 276,
+            "place": {
+              "start": 352,
+              "end": 719
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer",
+            "reason": "metadata",
+            "what": "title",
+            "start": 128,
+            "end": 140,
+            "place": {
+              "start": 720,
+              "end": 769
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: outer",
+            "reason": "metadata",
+            "what": "name",
+            "start": 141,
+            "end": 152,
+            "place": {
+              "start": 770,
+              "end": 817
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (undefined-selection). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, undefined-selection): this part could not be read.\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel and absent\n// > ---\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// RULE METADATA (sigma, title)\n// > title: outer\n// RULE METADATA (sigma, name)\n// > name: outer",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "detection:\n  sel: {Field: value}\n  condition: sel and absent\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "unreadable",
+            "What": "undefined-selection",
+            "Span": {
+              "Start": 63,
+              "End": 276
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 128,
+              "End": 140
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: outer",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 141,
+              "End": 152
+            }
+          }
+        ],
+        "Steps": 1,
+        "Native": 0,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 133,
+            "End": 181
+          },
+          {
+            "Start": 182,
+            "End": 228
+          },
+          {
+            "Start": 229,
+            "End": 344
+          },
+          {
+            "Start": 352,
+            "End": 719
+          },
+          {
+            "Start": 720,
+            "End": 769
+          },
+          {
+            "Start": 770,
+            "End": 817
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "standalone_missing",
+      "request": {
+        "id": 6,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel and absent"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 6,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel and absent",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 137,
+              "end": 185
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 186,
+              "end": 232
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 233,
+              "end": 348
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 117,
+            "end": 265,
+            "place": {
+              "start": 381,
+              "end": 665
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel and absent",
+            "reason": "not-mapped",
+            "what": "document",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 270,
+            "end": 407,
+            "place": {
+              "start": 666,
+              "end": 921
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: independent\n// > name: independent\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel and absent",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer\nname: outer\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 117,
+              "End": 265
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: independent\nname: independent\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel and absent",
+            "Reason": "not-mapped",
+            "What": "document",
+            "Span": {
+              "Start": 270,
+              "End": 407
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 137,
+            "End": 185
+          },
+          {
+            "Start": 186,
+            "End": 232
+          },
+          {
+            "Start": 233,
+            "End": 348
+          },
+          {
+            "Start": 381,
+            "End": 665
+          },
+          {
+            "Start": 666,
+            "End": 921
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "nested_complete",
+      "request": {
+        "id": 7,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: inner\nname: inner\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: temporal\n  rules: [inner]\n  group-by: [Field]\n  timespan: 1h\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 7,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: inner\n// > name: inner\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: temporal\n// >   rules: [inner]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   generate: false",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "2 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 127,
+              "end": 175
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 176,
+              "end": 222
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 223,
+              "end": 338
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: inner\nname: inner\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 117,
+            "end": 265,
+            "place": {
+              "start": 371,
+              "end": 655
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer\nname: outer\ncorrelation:\n  type: temporal\n  rules: [inner]\n  group-by: [Field]\n  timespan: 1h\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 270,
+            "end": 394,
+            "place": {
+              "start": 656,
+              "end": 911
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 2 parts are not translated (correlation). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: inner\n// > name: inner\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: temporal\n// >   rules: [inner]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   generate: false",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: inner\nname: inner\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 117,
+              "End": 265
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer\nname: outer\ncorrelation:\n  type: temporal\n  rules: [inner]\n  group-by: [Field]\n  timespan: 1h\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 270,
+              "End": 394
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 127,
+            "End": 175
+          },
+          {
+            "Start": 176,
+            "End": 222
+          },
+          {
+            "Start": 223,
+            "End": 338
+          },
+          {
+            "Start": 371,
+            "End": 655
+          },
+          {
+            "Start": 656,
+            "End": 911
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "orphan_complete",
+      "request": {
+        "id": 8,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: orphan\nname: orphan\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: other\nname: other\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: visible\nname: visible\ncorrelation:\n  type: event_count\n  rules: [other]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": true,
+        "diagnostics": []
+      },
+      "expectedResponse": {
+        "id": 8,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 3 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: orphan\n// > name: orphan\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: other\n// > name: other\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: visible\n// > name: visible\n// > correlation:\n// >   type: event_count\n// >   rules: [other]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "3 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 137,
+              "end": 185
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 186,
+              "end": 232
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 233,
+              "end": 348
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: orphan\nname: orphan\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 117,
+            "end": 267,
+            "place": {
+              "start": 381,
+              "end": 667
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: other\nname: other\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel",
+            "reason": "not-mapped",
+            "what": "document",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 272,
+            "end": 386,
+            "place": {
+              "start": 668,
+              "end": 900
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: visible\nname: visible\ncorrelation:\n  type: event_count\n  rules: [other]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 391,
+            "end": 544,
+            "place": {
+              "start": 901,
+              "end": 1190
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 3 parts are not translated (correlation, document). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: orphan\n// > name: orphan\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: other\n// > name: other\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: visible\n// > name: visible\n// > correlation:\n// >   type: event_count\n// >   rules: [other]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: orphan\nname: orphan\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 117,
+              "End": 267
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: other\nname: other\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel",
+            "Reason": "not-mapped",
+            "What": "document",
+            "Span": {
+              "Start": 272,
+              "End": 386
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: visible\nname: visible\ncorrelation:\n  type: event_count\n  rules: [other]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 391,
+              "End": 544
+            }
+          }
+        ],
+        "Steps": 4,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 137,
+            "End": 185
+          },
+          {
+            "Start": 186,
+            "End": 232
+          },
+          {
+            "Start": 233,
+            "End": 348
+          },
+          {
+            "Start": 381,
+            "End": 667
+          },
+          {
+            "Start": 668,
+            "End": 900
+          },
+          {
+            "Start": 901,
+            "End": 1190
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "nested_partial",
+      "request": {
+        "id": 9,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel\n---\ntitle: inner\nname: inner\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: outer\nname: outer\ncorrelation:\n  type: temporal\n  rules: [inner]\n  group-by: [Field]\n  timespan: 1h\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 9,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 3 parts are not translated (correlation, nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: inner\n// > name: inner\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: temporal\n// >   rules: [inner]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   generate: false",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "missing-condition",
+            "message": "1 of 2 conditions of this filter are translated; the step is kept whole in the comment above it.",
+            "line": 4,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "3 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "notes": [
+          {
+            "code": "missing-condition",
+            "message": "1 of 2 conditions of this filter are translated; the step is kept whole in the comment above it.",
+            "start": 63,
+            "end": 134
+          }
+        ],
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 141,
+              "end": 189
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 190,
+              "end": 236
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 237,
+              "end": 352
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "detection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel",
+            "reason": "unreadable",
+            "what": "nested-value",
+            "lossy": true,
+            "why": "this part could not be read.",
+            "start": 63,
+            "end": 134,
+            "place": {
+              "start": 360,
+              "end": 528
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: inner\nname: inner\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 139,
+            "end": 287,
+            "place": {
+              "start": 554,
+              "end": 838
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: outer\nname: outer\ncorrelation:\n  type: temporal\n  rules: [inner]\n  group-by: [Field]\n  timespan: 1h\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 292,
+            "end": 416,
+            "place": {
+              "start": 839,
+              "end": 1094
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 3 parts are not translated (correlation, nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: inner\n// > name: inner\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: outer\n// > name: outer\n// > correlation:\n// >   type: temporal\n// >   rules: [inner]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   generate: false",
+        "Fidelity": "partial",
+        "Notes": [
+          {
+            "Code": "missing-condition",
+            "Message": "1 of 2 conditions of this filter are translated; the step is kept whole in the comment above it.",
+            "Span": {
+              "Start": 63,
+              "End": 134
+            }
+          }
+        ],
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "detection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel",
+            "Reason": "unreadable",
+            "What": "nested-value",
+            "Span": {
+              "Start": 63,
+              "End": 134
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: inner\nname: inner\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 139,
+              "End": 287
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: outer\nname: outer\ncorrelation:\n  type: temporal\n  rules: [inner]\n  group-by: [Field]\n  timespan: 1h\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 292,
+              "End": 416
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 0,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 141,
+            "End": 189
+          },
+          {
+            "Start": 190,
+            "End": 236
+          },
+          {
+            "Start": 237,
+            "End": 352
+          },
+          {
+            "Start": 360,
+            "End": 528
+          },
+          {
+            "Start": 554,
+            "End": 838
+          },
+          {
+            "Start": 839,
+            "End": 1094
+          }
+        ],
+        "Agreement": "",
+        "Difference": ""
+      }
+    },
+    {
+      "case": "orphan_partial",
+      "request": {
+        "id": 10,
+        "source": "sigma",
+        "target": "kql",
+        "query": "title: leaf\nname: leaf\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel\n---\ntitle: orphan\nname: orphan\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false\n---\ntitle: other\nname: other\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel\n---\ntitle: visible\nname: visible\ncorrelation:\n  type: event_count\n  rules: [other]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false"
+      },
+      "expectedCompleteness": {
+        "complete": false,
+        "diagnostics": [
+          {
+            "severity": "error",
+            "code": "incomplete-source",
+            "message": "The source parser could not confirm a complete query. Finish or correct the source before reporting."
+          }
+        ]
+      },
+      "expectedResponse": {
+        "id": 10,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 4 parts are not translated (correlation, document, nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: orphan\n// > name: orphan\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: other\n// > name: other\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: visible\n// > name: visible\n// > correlation:\n// >   type: event_count\n// >   rules: [other]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "missing-condition",
+            "message": "1 of 2 conditions of this filter are translated; the step is kept whole in the comment above it.",
+            "line": 4,
+            "column": 1
+          },
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "4 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "notes": [
+          {
+            "code": "missing-condition",
+            "message": "1 of 2 conditions of this filter are translated; the step is kept whole in the comment above it.",
+            "start": 63,
+            "end": 134
+          }
+        ],
+        "carried": [
+          {
+            "language": "sigma",
+            "text": "title: leaf",
+            "reason": "metadata",
+            "what": "title",
+            "start": 0,
+            "end": 11,
+            "place": {
+              "start": 151,
+              "end": 199
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "name: leaf",
+            "reason": "metadata",
+            "what": "name",
+            "start": 12,
+            "end": 22,
+            "place": {
+              "start": 200,
+              "end": 246
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "logsource: {category: process_creation}",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 23,
+            "end": 62,
+            "place": {
+              "start": 247,
+              "end": 362
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "detection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel",
+            "reason": "unreadable",
+            "what": "nested-value",
+            "lossy": true,
+            "why": "this part could not be read.",
+            "start": 63,
+            "end": 134,
+            "place": {
+              "start": 370,
+              "end": 538
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: orphan\nname: orphan\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 139,
+            "end": 289,
+            "place": {
+              "start": 564,
+              "end": 850
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: other\nname: other\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel",
+            "reason": "not-mapped",
+            "what": "document",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 294,
+            "end": 408,
+            "place": {
+              "start": 851,
+              "end": 1083
+            }
+          },
+          {
+            "language": "sigma",
+            "text": "title: visible\nname: visible\ncorrelation:\n  type: event_count\n  rules: [other]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "reason": "not-mapped",
+            "what": "correlation",
+            "lossy": true,
+            "why": "no translation rule for this step yet.",
+            "start": 413,
+            "end": 566,
+            "place": {
+              "start": 1084,
+              "end": 1373
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 4 parts are not translated (correlation, document, nested-value). Each is kept below in a NOT TRANSLATED comment at its place.\n// RULE METADATA (sigma, title)\n// > title: leaf\n// RULE METADATA (sigma, name)\n// > name: leaf\n// DATA SOURCE (sigma): replace the placeholder with your data source.\n// > logsource: {category: process_creation}\nSource\n// NOT TRANSLATED (sigma, unreadable, nested-value): this part could not be read.\n// > detection:\n// >   sel: {Field: value, Bad: {nested: value}}\n// >   condition: sel\n| where Field =~ \"value\"\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: orphan\n// > name: orphan\n// > correlation:\n// >   type: event_count\n// >   rules: [leaf]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false\n// NOT TRANSLATED (sigma, not-mapped, document): no translation rule for this step yet.\n// > title: other\n// > name: other\n// > logsource: {category: process_creation}\n// > detection:\n// >   sel: {Field: value}\n// >   condition: sel\n// NOT TRANSLATED (sigma, not-mapped, correlation): no translation rule for this step yet.\n// > title: visible\n// > name: visible\n// > correlation:\n// >   type: event_count\n// >   rules: [other]\n// >   group-by: [Field]\n// >   timespan: 1h\n// >   condition: {gte: 1}\n// >   generate: false",
+        "Fidelity": "partial",
+        "Notes": [
+          {
+            "Code": "missing-condition",
+            "Message": "1 of 2 conditions of this filter are translated; the step is kept whole in the comment above it.",
+            "Span": {
+              "Start": 63,
+              "End": 134
+            }
+          }
+        ],
+        "Carried": [
+          {
+            "Lang": "sigma",
+            "Text": "title: leaf",
+            "Reason": "metadata",
+            "What": "title",
+            "Span": {
+              "Start": 0,
+              "End": 11
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "name: leaf",
+            "Reason": "metadata",
+            "What": "name",
+            "Span": {
+              "Start": 12,
+              "End": 22
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "logsource: {category: process_creation}",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 23,
+              "End": 62
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "detection:\n  sel: {Field: value, Bad: {nested: value}}\n  condition: sel",
+            "Reason": "unreadable",
+            "What": "nested-value",
+            "Span": {
+              "Start": 63,
+              "End": 134
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: orphan\nname: orphan\ncorrelation:\n  type: event_count\n  rules: [leaf]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 139,
+              "End": 289
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: other\nname: other\nlogsource: {category: process_creation}\ndetection:\n  sel: {Field: value}\n  condition: sel",
+            "Reason": "not-mapped",
+            "What": "document",
+            "Span": {
+              "Start": 294,
+              "End": 408
+            }
+          },
+          {
+            "Lang": "sigma",
+            "Text": "title: visible\nname: visible\ncorrelation:\n  type: event_count\n  rules: [other]\n  group-by: [Field]\n  timespan: 1h\n  condition: {gte: 1}\n  generate: false",
+            "Reason": "not-mapped",
+            "What": "correlation",
+            "Span": {
+              "Start": 413,
+              "End": 566
+            }
+          }
+        ],
+        "Steps": 4,
+        "Native": 0,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 151,
+            "End": 199
+          },
+          {
+            "Start": 200,
+            "End": 246
+          },
+          {
+            "Start": 247,
+            "End": 362
+          },
+          {
+            "Start": 370,
+            "End": 538
+          },
+          {
+            "Start": 564,
+            "End": 850
+          },
+          {
+            "Start": 851,
+            "End": 1083
+          },
+          {
+            "Start": 1084,
+            "End": 1373
+          }
+        ],
+        "Agreement": "",
+        "Difference": ""
+      }
+    }
+  ]
+}

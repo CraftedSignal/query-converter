@@ -1,7 +1,7 @@
 // Bounded standalone adaptation of the platform's CM6 editor.js. Language modes
 // and the CraftedSignal dark theme live alongside this adapter unchanged.
-import { EditorState, Compartment } from '@codemirror/state';
-import { EditorView, lineNumbers, highlightSpecialChars, highlightActiveLine, keymap, placeholder } from '@codemirror/view';
+import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state';
+import { EditorView, Decoration, lineNumbers, highlightSpecialChars, highlightActiveLine, keymap, placeholder } from '@codemirror/view';
 import { indentOnInput, bracketMatching } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -15,6 +15,25 @@ import { leqlText } from './editor/lang-leql.ts';
 import { sigmaYAML } from './editor/lang-sigma.ts';
 import editorStyles from './editor/editor.css?url';
 import type { Language } from './types.ts';
+import type { EditorRange } from './offsets.ts';
+import type { DecorationSet } from '@codemirror/view';
+
+/** A part of the document that is kept as text; a lossy one is not translated. */
+export interface Mark extends EditorRange { lossy: boolean; }
+
+const setMarks = StateEffect.define<Mark[]>();
+const carried = Decoration.mark({ class: 'cm-carried' });
+const lossy = Decoration.mark({ class: 'cm-carried cm-carried-lossy' });
+const markField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setMarks)) return Decoration.set(effect.value.filter(mark => mark.to > mark.from).map(mark => (mark.lossy ? lossy : carried).range(mark.from, mark.to)), true);
+    }
+    return value.map(transaction.changes);
+  },
+  provide: field => EditorView.decorations.from(field),
+});
 
 const modes = { kql: sentinelKQL, spl: splunkSPL, fql: crowdstrikeFQL, eql: elasticEQL, leql: leqlText, sigma: sigmaYAML };
 
@@ -47,7 +66,7 @@ export function createQueryEditor(options: {
     state: EditorState.create({ extensions: [
       lineNumbers(), highlightSpecialChars(), indentOnInput(),
       highlightSelectionMatches(), highlightActiveLine(), bracketMatching(),
-      craftedSignalTheme, language.of(modes[options.language]),
+      craftedSignalTheme, language.of(modes[options.language]), markField,
       EditorView.lineWrapping, EditorState.tabSize.of(2),
       example.of(placeholder(options.placeholder)), history(), search({ top: true }),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
@@ -78,7 +97,12 @@ export function createQueryEditor(options: {
       view.dispatch({ effects: example.reconfigure(placeholder(value)) });
     },
     setBusy(busy: boolean) { view.contentDOM.setAttribute('aria-busy', String(busy)); },
-    focus() { view.focus(); },
+    setMarks(marks: Mark[]) { view.dispatch({ effects: setMarks.of(marks) }); },
+    select({ from, to }: EditorRange) {
+      options.parent.scrollIntoView({ block: 'nearest' });
+      view.focus();
+      view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+    },
     selectAll() { view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }); view.focus(); },
   };
 }

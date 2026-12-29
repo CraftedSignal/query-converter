@@ -1,0 +1,1600 @@
+[
+  {
+    "ID": "arg_max-grouped-tuple",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_max(Y-X, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-grouped-overlap",
+    "Query": "T | where P == true | summarize (Y, Difference)=arg_max(Y-X, Y-X) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| dedup G\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table G Y Difference",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| dedup G\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table G Y Difference",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-tuple",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_max(Y-X, Label)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, LabelOut=Label\n| table Selected LabelOut\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, LabelOut=Label\n| table Selected LabelOut\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-global-overlap",
+    "Query": "T | where P == true | summarize (Y, Difference)=arg_max(Y-X, Y-X)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table Y Difference\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Y Difference",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table Y Difference\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Y Difference",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-computed-group",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_max(Y-X, Label) by Key=tolower(G)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval Key=lower(G)\n| fillnull value=\"\" Key\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| dedup Key\n| eval Selected=Y - X, LabelOut=Label\n| table Key Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval Key=lower(G)\n| fillnull value=\"\" Key\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| dedup Key\n| eval Selected=Y - X, LabelOut=Label\n| table Key Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-helper-collision",
+    "Query": "T | where sort_key == 42 and P == true | summarize (Selected, LabelOut)=arg_max(Y-X, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX sort_key=42\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key_2=Y - X\n| sort 0 -sort_key_2\n| fields - sort_key_2\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX sort_key=42\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key_2=Y - X\n| sort 0 -sort_key_2\n| fields - sort_key_2\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-field-control",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_max(Y, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| sort 0 -Y\n| dedup G\n| eval Selected=Y, LabelOut=Label\n| table G Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| sort 0 -Y\n| dedup G\n| eval Selected=Y, LabelOut=Label\n| table G Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-unnamed-control",
+    "Query": "T | where P == true | summarize arg_max(Y-X, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, Label) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 127,
+            "end": 202
+          }
+        },
+        {
+          "language": "kql",
+          "text": "summarize arg_max(Y-X, Label) by G",
+          "reason": "not-mapped",
+          "what": "fn:arg_max",
+          "lossy": true,
+          "why": "no translation rule for this step yet.",
+          "start": 22,
+          "end": 56,
+          "place": {
+            "start": 246,
+            "end": 373
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, Label) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "summarize arg_max(Y-X, Label) by G",
+          "Reason": "not-mapped",
+          "What": "fn:arg_max",
+          "Span": {
+            "Start": 22,
+            "End": 56
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 127,
+          "End": 202
+        },
+        {
+          "Start": 246,
+          "End": 373
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-wildcard-control",
+    "Query": "T | where P == true | summarize arg_max(Y-X, *) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, *) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 127,
+            "end": 202
+          }
+        },
+        {
+          "language": "kql",
+          "text": "summarize arg_max(Y-X, *) by G",
+          "reason": "not-mapped",
+          "what": "fn:arg_max",
+          "lossy": true,
+          "why": "no translation rule for this step yet.",
+          "start": 22,
+          "end": 52,
+          "place": {
+            "start": 246,
+            "end": 369
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize arg_max(Y-X, *) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "summarize arg_max(Y-X, *) by G",
+          "Reason": "not-mapped",
+          "What": "fn:arg_max",
+          "Span": {
+            "Start": 22,
+            "End": 52
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 127,
+          "End": 202
+        },
+        {
+          "Start": 246,
+          "End": 369
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_max-nondeterministic-control",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_max(rand(), Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected, LabelOut)=arg_max(rand(), Label) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 127,
+            "end": 202
+          }
+        },
+        {
+          "language": "kql",
+          "text": "summarize (Selected, LabelOut)=arg_max(rand(), Label) by G",
+          "reason": "not-mapped",
+          "what": "fn:arg_max",
+          "lossy": true,
+          "why": "no translation rule for this step yet.",
+          "start": 22,
+          "end": 80,
+          "place": {
+            "start": 246,
+            "end": 397
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_max). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_max): no translation rule for this step yet.\n> summarize (Selected, LabelOut)=arg_max(rand(), Label) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "summarize (Selected, LabelOut)=arg_max(rand(), Label) by G",
+          "Reason": "not-mapped",
+          "What": "fn:arg_max",
+          "Span": {
+            "Start": 22,
+            "End": 80
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 127,
+          "End": 202
+        },
+        {
+          "Start": 246,
+          "End": 397
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-grouped-tuple",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_min(Y-X, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-grouped-overlap",
+    "Query": "T | where P == true | summarize (Y, Difference)=arg_min(Y-X, Y-X) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| dedup G\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table G Y Difference",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| dedup G\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table G Y Difference",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-tuple",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_min(Y-X, Label)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, LabelOut=Label\n| table Selected LabelOut\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, LabelOut=Label\n| table Selected LabelOut\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-global-overlap",
+    "Query": "T | where P == true | summarize (Y, Difference)=arg_min(Y-X, Y-X)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table Y Difference\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Y Difference",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval source_Y=Y\n| eval Y=Y - X, Difference=source_Y - X\n| table Y Difference\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Y Difference",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-computed-group",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_min(Y-X, Label) by Key=tolower(G)",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval Key=lower(G)\n| fillnull value=\"\" Key\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| dedup Key\n| eval Selected=Y - X, LabelOut=Label\n| table Key Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval Key=lower(G)\n| fillnull value=\"\" Key\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| dedup Key\n| eval Selected=Y - X, LabelOut=Label\n| table Key Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-helper-collision",
+    "Query": "T | where sort_key == 42 and P == true | summarize (Selected, LabelOut)=arg_min(Y-X, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX sort_key=42\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key_2=Y - X\n| sort 0 sort_key_2\n| fields - sort_key_2\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX sort_key=42\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key_2=Y - X\n| sort 0 sort_key_2\n| fields - sort_key_2\n| dedup G\n| eval Selected=Y - X, LabelOut=Label\n| table G Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-field-control",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_min(Y, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| sort 0 Y\n| dedup G\n| eval Selected=Y, LabelOut=Label\n| table G Selected LabelOut",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| sort 0 Y\n| dedup G\n| eval Selected=Y, LabelOut=Label\n| table G Selected LabelOut",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 2,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-unnamed-control",
+    "Query": "T | where P == true | summarize arg_min(Y-X, Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, Label) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 127,
+            "end": 202
+          }
+        },
+        {
+          "language": "kql",
+          "text": "summarize arg_min(Y-X, Label) by G",
+          "reason": "not-mapped",
+          "what": "fn:arg_min",
+          "lossy": true,
+          "why": "no translation rule for this step yet.",
+          "start": 22,
+          "end": 56,
+          "place": {
+            "start": 246,
+            "end": 373
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, Label) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "summarize arg_min(Y-X, Label) by G",
+          "Reason": "not-mapped",
+          "What": "fn:arg_min",
+          "Span": {
+            "Start": 22,
+            "End": 56
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 127,
+          "End": 202
+        },
+        {
+          "Start": 246,
+          "End": 373
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-wildcard-control",
+    "Query": "T | where P == true | summarize arg_min(Y-X, *) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, *) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 127,
+            "end": 202
+          }
+        },
+        {
+          "language": "kql",
+          "text": "summarize arg_min(Y-X, *) by G",
+          "reason": "not-mapped",
+          "what": "fn:arg_min",
+          "lossy": true,
+          "why": "no translation rule for this step yet.",
+          "start": 22,
+          "end": 52,
+          "place": {
+            "start": 246,
+            "end": 369
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize arg_min(Y-X, *) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "summarize arg_min(Y-X, *) by G",
+          "Reason": "not-mapped",
+          "What": "fn:arg_min",
+          "Span": {
+            "Start": 22,
+            "End": 52
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 127,
+          "End": 202
+        },
+        {
+          "Start": 246,
+          "End": 369
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "arg_min-nondeterministic-control",
+    "Query": "T | where P == true | summarize (Selected, LabelOut)=arg_min(rand(), Label) by G",
+    "Response": {
+      "id": 0,
+      "status": "partial",
+      "output": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize (Selected, LabelOut)=arg_min(rand(), Label) by G```",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "partial-translation",
+          "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+        },
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": true,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "partial",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 127,
+            "end": 202
+          }
+        },
+        {
+          "language": "kql",
+          "text": "summarize (Selected, LabelOut)=arg_min(rand(), Label) by G",
+          "reason": "not-mapped",
+          "what": "fn:arg_min",
+          "lossy": true,
+          "why": "no translation rule for this step yet.",
+          "start": 22,
+          "end": 80,
+          "place": {
+            "start": 246,
+            "end": 397
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```PARTIAL TRANSLATION: 1 part is not translated (fn:arg_min). Each is kept below in a NOT TRANSLATED comment at its place.```\n```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n```NOT TRANSLATED (kql, not-mapped, fn:arg_min): no translation rule for this step yet.\n> summarize (Selected, LabelOut)=arg_min(rand(), Label) by G```",
+      "Fidelity": "partial",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        },
+        {
+          "Lang": "kql",
+          "Text": "summarize (Selected, LabelOut)=arg_min(rand(), Label) by G",
+          "Reason": "not-mapped",
+          "What": "fn:arg_min",
+          "Span": {
+            "Start": 22,
+            "End": 80
+          }
+        }
+      ],
+      "Steps": 2,
+      "Native": 1,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 127,
+          "End": 202
+        },
+        {
+          "Start": 246,
+          "End": 397
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  }
+]

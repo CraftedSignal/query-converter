@@ -1,0 +1,263 @@
+Expected SPL text for queries of another language (KQL). Written from Splunk's search reference.
+
+A field holds numbers and strings only: "The result of an eval expression cannot be a Boolean.",
+"Numbers and strings can be assigned to fields, while booleans cannot be assigned.", and the
+comparison operators "accept two numbers or two strings". A truth value is therefore the text
+"true" or "false", and is compared as that text.
+https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/eval
+
+@@ case: todatetime of a written date uses its date format, not a full timestamp format (learn.microsoft.com/kusto/query/todatetime-function)
+T | extend t = todatetime("2024-01-01")
+@@ plan
+| eval t=strptime("2024-01-01", "%Y-%m-%d")
+
+@@ case: todatetime of a space-separated fractional clock uses the known literal (learn.microsoft.com/kusto/query/todatetime-function)
+T | extend t = todatetime("2015-12-31 23:59:59.9")
+@@ plan
+| eval t=strptime("2015-12-31T23:59:59.9", "%Y-%m-%dT%H:%M:%S.%N")
+
+@@ case: todatetime of a written UTC timestamp keeps its zone
+T | extend t = todatetime("2024-01-01T12:34:56Z")
+@@ plan
+| eval t=strptime("2024-01-01T12:34:56Z", "%Y-%m-%dT%H:%M:%S%Z")
+
+@@ case: todatetime of unknown text keeps its declared fallback
+T | extend t = todatetime("not a time")
+@@ plan
+| eval t=coalesce(strptime("not a time", "%Y-%m-%dT%H:%M:%S.%N%Z"), strptime("not a time", "%Y-%m-%dT%H:%M:%S%Z"), tonumber("not a time"))
+
+@@ case: a made truth value compared with false
+T | extend f = a == "x" | where f == false
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| where f = "false"
+
+@@ case: a made truth value compared with true, and unequal to it
+T | extend f = a == "x" | where f == true and f != false
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| where f = "true" AND (isnull(f) OR f != "false")
+
+@@ case: a made truth value as a condition and negated
+T | extend f = a == "x" | where f | extend g = not(f) | where not(g)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| where f = "true"
+| eval g=if(f != "true", "true", "false")
+| where g != "true"
+
+@@ case: a made truth value inside iff and countif
+T | extend f = a == "x" | extend g = iff(f == false, 1, 2) | summarize n=countif(f == false) by g
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval g=if(f = "false", 1, 2)
+| fillnull value="" g
+| stats count(eval(f = "false")) AS n BY g
+
+@@ case: a truth value assigned to a field, and in a list
+T | extend h = true | where h in (true, false) | extend k = coalesce(b, false)
+@@ plan
+| eval h="true"
+| where h IN ("true", "false")
+| eval k=coalesce(b, "false")
+
+@@ case: rand with no argument is a number from 0 to below 1, random() a whole number to 2^31-1 (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/mathematical-functions)
+T | extend r = rand()
+@@ plan
+| eval r=random() / 2147483648
+
+@@ case: substring counted from the end, substr counts a negative start from the end (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/text-functions , https://learn.microsoft.com/en-us/kusto/query/substring-function)
+T | extend s = substring(c, -5, 5), t = substring(c, -6)
+@@ plan
+| eval s=substr(c, -5, 5), t=substr(c, -6)
+
+@@ case: datetime_diff counts the millisecond boundaries (https://learn.microsoft.com/en-us/kusto/query/datetime-diff-function)
+T | extend d = datetime_diff("Millisecond", b, a)
+@@ plan
+| eval d=floor(b * 1000) - floor(a * 1000)
+
+@@ case: a difference of times and a written timespan are numbers of seconds already
+T | extend u = totimespan(b - a), v = totimespan(1d)
+@@ plan
+| eval u=b - a, v=86400
+
+@@ case: a property named by a field is looked up by that exact name: json_extract_exact "matches literal strings" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
+T | extend w = tostring(parse_json(x)[tostring(k)])
+@@ plan
+| eval w=tostring(json_extract_exact(x, tostring(k)))
+
+@@ case: the accuracy of dcount only sets how it estimates (https://learn.microsoft.com/en-us/kusto/query/dcount-aggregation-function)
+T | summarize n = dcount(a, 2) by e
+@@ plan
+| fillnull value="" e
+| stats dc(a) AS n BY e
+
+@@ case: a span of zero is zero seconds
+T | extend x = 1 | where d between (0s .. 5m)
+@@ plan
+| eval x=1
+| where d >= 0 AND d <= 300
+
+@@ case: ago of a span a name holds is that many seconds before now() (https://learn.microsoft.com/en-us/kusto/query/ago-function)
+T | where t >= ago(recentWindow)
+@@ plan
+| where t >= now() - recentWindow
+
+@@ case: dayofweek is the days since Sunday as a timespan (https://learn.microsoft.com/en-us/kusto/query/dayofweek-function), %w the same days as a number (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/time-format-variables-and-modifiers/date-and-time-format-variables)
+T | extend d = dayofweek(t)
+@@ plan
+| eval d=tonumber(strftime(t, "%w")) * 86400
+
+@@ case: a condition converted to a number is 1 or 0, not its text: Kusto true is 1 (https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/bool)
+T | extend a = toint(x == 1) + toint(y == 2) | where a >= 1
+@@ plan
+| eval a=if(x = 1, 1, 0) + if(y = 2, 1, 0)
+| where a >= 1
+
+@@ case: a column holding a truth value converted or summed is 1 or 0, a missing one stays missing; max keeps the text, false sorts before true
+T | extend f = a == "x" | extend n = toint(f) | summarize s = sum(todouble(f)), t = sum(f), m = max(f)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval n=case(f = "true", 1, f = "false", 0)
+| stats sum(eval(case(f = "true", 1, f = "false", 0))) AS s, max(f) AS m
+| eval t=s
+
+@@ case: arithmetic reads a truth column as a number
+T | extend f = a == "x" | extend g = f + 1
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval g=case(f = "true", 1, f = "false", 0) + 1
+
+@@ case: no Kusto page says a bool compares with a number, so the comparison is kept as text
+T | extend f = a == "x" | where f == 1
+@@ plan
+| eval f=if(a = "x", "true", "false")
+
+@@ case: in a JSON builder a truth value is a Boolean: a value "can be a string, number, Boolean" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions), true() "to return TRUE"
+T | extend f = a == "x" | extend o = bag_pack("k", true, "j", f, "c", a == "y"), d = dynamic({"a": [false]})
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval o=json_object("k", true(), "j", case(f = "true", true(), f = "false", false()), "c", if(a = "y", true(), false())), d=json_object("a", json_array(false()))
+
+@@ case: a multivalue field cannot hold a Boolean, "booleans cannot be assigned" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/eval)
+T | extend l = pack_array(true, false)
+@@ plan
+
+@@ case: an array item by a number: json_array_to_mv "maps the elements of a proper JSON array into a multivalue field", mvindex counts a negative index from the end as Kusto does
+T | extend u = parse_json(x)[toint(k)]
+@@ plan
+| eval u=mvindex(json_array_to_mv(x), if(tonumber(k)<0, ceiling(tonumber(k)), floor(tonumber(k))))
+
+@@ case: an array item by a number held in a column
+T | extend i = strlen(k) | extend u = parse_json(x)[i]
+@@ plan
+| eval i=len(k)
+| eval u=mvindex(json_array_to_mv(x), i)
+
+@@ case: a subscript of unknown type may be a name or a position (https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/dynamic)
+T | extend w = parse_json(x)[i]
+@@ plan
+
+@@ case: a zero timespan is no bin size
+T | summarize n = count() by bin(t, 0d)
+@@ plan
+
+@@ case: zero is no bin size
+T | summarize n = count() by bin(t, 0)
+@@ plan
+
+@@ case: a written position of parsed text: the path {0} "maps to the 0 item in the array"; a position from the end has no path, mvindex counts it
+T | extend u = parse_json(x)[0], v = parse_json(x)[-1]
+@@ plan
+| eval u=json_extract(x, "{0}"), v=mvindex(json_array_to_mv(x), -1)
+
+@@ case: todecimal of a truth column is a number conversion like the others (https://learn.microsoft.com/en-us/kusto/query/todecimal-function)
+T | extend f = a == "x" | extend m = todecimal(f)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| eval m=case(f = "true", 1, f = "false", 0)
+
+@@ case: a list agg of truth values expanded holds truth values again
+T | extend f = a == "x" | summarize l = make_list(f) | mv-expand l | extend n = toint(l)
+@@ plan
+| eval f=if(a = "x", "true", "false")
+| stats list(f) AS l
+| mvexpand l
+| eval n=case(l = "true", 1, l = "false", 0)
+
+@@ case: a semi join brings no right column, the left one keeps its own kind
+T | join kind=leftsemi (U | extend score = a == "x") on k | extend n = score + 1
+@@ plan
+| join type=left k [search index=YOUR_INDEX_2 | eval score=if(a = "x", "true", "false") | eval matched=1 | table k matched]
+| where isnotnull(matched)
+| fields - matched
+| eval n=score + 1
+
+@@ case: an item of a member of parsed text is taken from a multivalue field
+T | extend u = parse_json(x).a[toint(k)], w = parse_json(x)[0][1]
+@@ plan
+| eval u=mvindex(json_array_to_mv(json_extract(x, "a")), if(tonumber(k)<0, ceiling(tonumber(k)), floor(tonumber(k)))), w=mvindex(json_array_to_mv(json_extract(x, "{0}")), 1)
+
+@@ case: an item of a column that holds parsed text
+T | extend arr = parse_json(x) | extend v = arr[-1]
+@@ plan
+| eval arr=x
+| eval v=mvindex(json_array_to_mv(arr), -1)
+
+@@ case: a timespan of zero is the number 0
+T | extend v = totimespan(0s)
+@@ plan
+| eval v=0
+
+@@ case: zero written as a fraction is no bin size either
+T | summarize n = count() by bin(t, 0.0)
+@@ plan
+
+@@ case: a flag only the other side of a join computes may be a column of the rows too: the number form holds for both
+T | join kind=inner (U | extend score = a == "x") on k | extend n = score + 1
+@@ plan
+| join max=0 k [search index=YOUR_INDEX_2 | eval score=if(a = "x", "true", "false")]
+| eval n=case(score = "true", 1, score = "false", 0, true(), tonumber(score)) + 1
+
+@@ case: any five rows are head 5 (https://learn.microsoft.com/en-us/kusto/query/take-operator)
+T | take 5
+@@ plan
+| head 5
+
+@@ case: the five latest events are head 5 on events in search order
+T | where a == 1 | top 5 by TimeGenerated desc
+@@ plan
+| head 5
+
+@@ case: the five earliest events are tail 5 on events in search order
+T | top 5 by TimeGenerated asc
+@@ plan
+| tail 5
+
+@@ case: a comparison with a value says the field is there, and a test is written once
+T | where isnotnull(a) and a == "x" and a == "x"
+@@ plan
+| where a = "x"
+
+@@ case: the last five sorted rows stay in their order; tail gives them "in reverse order", so they are sorted again
+T | sort by r asc nulls last | top 5 by r desc nulls first | sort by r asc nulls last
+@@ plan
+| sort 0 r
+| tail 5
+| sort 0 r
+
+@@ case: a time test beside another one under OR is a comparison in where, not a time modifier
+T | where code == 1 or TimeGenerated > ago(30d)
+@@ plan
+| where code = 1 OR _time > relative_time(now(), "-30d")
+
+@@ case: after the event time is overwritten, head no longer takes the latest by the new value
+T | extend TimeGenerated = Other | top 5 by TimeGenerated desc
+@@ plan
+| eval _time=Other
+| sort 5 -_time
+
+@@ case: the event time of an event is _time, also under a negated test (https://help.splunk.com/en/splunk-enterprise/knowledge-management-and-reporting/knowledge-manager-manual/9.4/fields-and-field-extractions/use-default-fields)
+T | where not(TimeGenerated > ago(30d))
+@@ plan
+| where isnotnull(_time) AND if(_time > relative_time(now(), "-30d"), 1, 0) = 0

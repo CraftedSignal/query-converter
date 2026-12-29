@@ -11,7 +11,7 @@ func TestSPLRepeatedAssignmentDestinationsPreserveSequentialWrites(t *testing.T)
 		{`search index=events | eval a=1,a=a+2,b=a,a=4 | table a b`, `Source | extend a=1 | extend a=(a + 2) | extend b=a | extend a=4 | project a, b`, []planRow{{"a": float64(4), "b": float64(3)}}},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: fixture.query})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: fixture.query})
 			if r.Status != "warning" || r.Output != fixture.want || r.Reportable {
 				t.Fatalf("sequential writes were lost or refused: %+v; want %q", r, fixture.want)
 			}

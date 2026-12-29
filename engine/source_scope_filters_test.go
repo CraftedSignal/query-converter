@@ -17,7 +17,7 @@ func TestReportedKQLSourceUnionAcrossFilterTargets(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			const query = "DeviceEvents\n| union Foo"
-			r := Convert(Request{Source: "kql", Target: tc.target, Query: query})
+			r := convertProven(Request{Source: "kql", Target: tc.target, Query: query})
 			if r.Status != "warning" || r.Output != tc.want || r.Reportable {
 				t.Fatalf("reported source UNION: %+v; want %q", r, tc.want)
 			}
@@ -84,7 +84,7 @@ func TestSourceScopeBudgetUsesCompactNumericSpelling(t *testing.T) {
 		names[i] = fmt.Sprintf("Dataset%d", i)
 	}
 	query := "union " + strings.Join(names, ",") + " | where x==0x" + strings.Repeat("0", 4096) + "1"
-	r := Convert(Request{Source: "kql", Target: "eql", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "eql", Query: query})
 	if r.Status != "warning" || r.Reportable || !strings.Contains(r.Output, "x == 1") {
 		t.Fatalf("compact exact numeric output was overcharged: %+v", r)
 	}
@@ -139,7 +139,7 @@ func TestSourceScopeBranchOwnershipAndLiteralBags(t *testing.T) {
 	} {
 		for _, target := range []string{"sigma", "eql", "fql", "leql"} {
 			t.Run(source.language+target+source.query, func(t *testing.T) {
-				r := Convert(Request{Source: source.language, Target: target, Query: source.query})
+				r := convertProven(Request{Source: source.language, Target: target, Query: source.query})
 				if r.Status != "warning" || r.Reportable {
 					t.Fatalf("owned branch filters not translated: %+v", r)
 				}
@@ -172,7 +172,7 @@ func TestSourceScopeRepeatedSourceDisjointnessAndNativePreservation(t *testing.T
 			{"kql", `DeviceEvents | where x==1 | union (DeviceEvents | where not(x==1) and x==2)`},
 			{"spl", `search index=alpha | where x=1 | union [search index=ALPHA | where NOT x=1 AND x=2]`},
 		} {
-			r := Convert(Request{Source: source.language, Target: target, Query: source.query})
+			r := convertProven(Request{Source: source.language, Target: target, Query: source.query})
 			if r.Status != "warning" || r.Reportable {
 				t.Fatalf("disjoint repeated source %s: %+v", target, r)
 			}
@@ -188,11 +188,11 @@ func TestSourceScopeRepeatedSourceDisjointnessAndNativePreservation(t *testing.T
 			}
 		}
 		for _, query := range []string{`DeviceEvents | union DeviceEvents`, `DeviceEvents | where x==1 | union (DeviceEvents | where x==1)`} {
-			r := Convert(Request{Source: "kql", Target: target, Query: query})
+			r := convertProven(Request{Source: "kql", Target: target, Query: query})
 			if r.Status != "unsupported" || r.Output != "" || !r.Reportable {
 				t.Fatalf("duplicate rows silently removed: %+v", r)
 			}
-			n := Convert(Request{Source: "kql", Target: "kql", Query: query})
+			n := convertProven(Request{Source: "kql", Target: "kql", Query: query})
 			if n.Status != "success" || n.Output != query {
 				t.Fatalf("native UNION bytes changed: %+v", n)
 			}
@@ -202,7 +202,7 @@ func TestSourceScopeRepeatedSourceDisjointnessAndNativePreservation(t *testing.T
 
 func TestSourceScopePlaceholderCollisionAndStageRetention(t *testing.T) {
 	for _, target := range []string{"sigma", "eql", "fql", "leql"} {
-		r := Convert(Request{Source: "kql", Target: target, Query: `DeviceEvents | where YOUR_SOURCE_FIELD==1 | union Foo`})
+		r := convertProven(Request{Source: "kql", Target: target, Query: `DeviceEvents | where YOUR_SOURCE_FIELD==1 | union Foo`})
 		if r.Status != "warning" || !strings.Contains(r.Output, "YOUR_SOURCE_FIELD_2") {
 			t.Fatalf("discriminator overwrote authored field: %+v", r)
 		}
@@ -214,7 +214,7 @@ func TestSourceScopePlaceholderCollisionAndStageRetention(t *testing.T) {
 			}
 		}
 		for _, query := range []string{`DeviceEvents | union (Foo | extend y=1)`, `DeviceEvents | union Foo | project x`, `DeviceEvents | union Foo | sort by x asc`} {
-			r := Convert(Request{Source: "kql", Target: target, Query: query})
+			r := convertProven(Request{Source: "kql", Target: target, Query: query})
 			if r.Output != "" || r.Status != "unsupported" {
 				t.Fatalf("tabular stage discarded: %+v", r)
 			}

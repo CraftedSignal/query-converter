@@ -14,7 +14,7 @@ func TestComputedPipelineUsesTypedExpressions(t *testing.T) {
 		{"spl", "kql", `search index=a | eval name="X" | eval name=lower(name), size=len(name) | table name size`, `Source | extend name="X" | extend name=tolower(name) | extend size=strlen(name) | project name, size`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
+			r := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
 			if r.Status != "warning" || r.Output != fixture.want || r.Reportable {
 				t.Fatalf("typed computed pipeline: %+v; want %q", r, fixture.want)
 			}
@@ -30,7 +30,7 @@ func TestAggregationRetainsAliasesGroupsAndHaving(t *testing.T) {
 		{"spl", "kql", `search index=a | stats count | where count>1`, `Source | summarize count=count() | where count > 1`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
+			r := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
 			if r.Status != "warning" || r.Output != fixture.want || r.Reportable {
 				t.Fatalf("aggregate pipeline: %+v; want %q", r, fixture.want)
 			}
@@ -48,7 +48,7 @@ func TestTypedPlanNeverPassesOpaqueExpressionText(t *testing.T) {
 		if fixture.source == "spl" {
 			target = "kql"
 		}
-		r := Convert(Request{Source: fixture.source, Target: target, Query: fixture.query})
+		r := convertProven(Request{Source: fixture.source, Target: target, Query: fixture.query})
 		if r.Output != "" {
 			t.Fatalf("opaque computation passed through: %s: %+v", fixture.query, r)
 		}
@@ -65,7 +65,7 @@ func TestStreamingUnionRetainsBranchLocalPipelines(t *testing.T) {
 		{"spl", "kql", `search index=a | eval y=x+1 | union [search index=b | where x=2 | eval y=x*2] | where y>2`, `Source_1 | extend y=(x + 1) | union (Source_2 | where x == 2 | extend y=(x * 2)) | where y > 2`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
+			r := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: fixture.query})
 			if r.Status != "warning" || r.Output != fixture.want || r.Reportable {
 				t.Fatalf("branch scope lost: %+v; want %q", r, fixture.want)
 			}
@@ -81,7 +81,7 @@ func TestSumDefaultsAreExplicitInTarget(t *testing.T) {
 		{"kql", "spl", `T | summarize total=sum(x)`, `search index=YOUR_INDEX | stats sum(x) AS total | eval total=coalesce(total, 0)`},
 		{"spl", "kql", `search index=a | stats sum(x) AS total`, `Source | summarize total=iff(countif(isnotnull(x)) == 0, real(null), sum(x))`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("sum default changed: %+v; want %q", r, f.want)
 		}
@@ -95,7 +95,7 @@ func TestBoundedJoinPreservesMultiplicityKeysAndFields(t *testing.T) {
 		{"kql", "spl", `T1 | project key,a | join kind=leftouter (T2 | sort by record_id asc | take 7 | project key,b) on key`, `search index=YOUR_INDEX_1 | table key a | join type=left max=0 key [ search index=YOUR_INDEX_2 | sort 0 -record_id | reverse | head 7 | table key b | eval key1=key ]`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Status != "warning" || r.Output != f.want || r.Reportable {
 				t.Fatalf("join fields/multiplicity changed: %+v; want %q", r, f.want)
 			}
@@ -104,27 +104,27 @@ func TestBoundedJoinPreservesMultiplicityKeysAndFields(t *testing.T) {
 }
 
 func TestNullableAverageAndEmptyAveragePolicy(t *testing.T) {
-	r := Convert(Request{Source: "spl", Target: "kql", Query: `search index=a | stats avg(x) AS mean by host`})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: `search index=a | stats avg(x) AS mean by host`})
 	want := `Source | where isnotnull(host) | summarize mean=iff(countif(isnotnull(x)) == 0, real(null), avg(x)) by host`
 	if r.Status != "warning" || r.Output != want {
 		t.Fatalf("nullable average changed: %+v; want %q", r, want)
 	}
-	r = Convert(Request{Source: "kql", Target: "spl", Query: `T | summarize mean=avg(x)`})
+	r = convertProven(Request{Source: "kql", Target: "spl", Query: `T | summarize mean=avg(x)`})
 	if r.Output != "" || r.Status != "unsupported" {
 		t.Fatalf("KQL NaN default silently replaced with target null: %+v", r)
 	}
 }
 
 func TestComputedNumericOutputUsesNativeSPLDecimals(t *testing.T) {
-	r := Convert(Request{Source: "kql", Target: "spl", Query: `T | extend y=1e3+x | project y`})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: `T | extend y=1e3+x | project y`})
 	if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | eval y=(1000 + x) | table y` {
 		t.Fatalf("scalar exponent policy: %+v", r)
 	}
-	r = Convert(Request{Source: "kql", Target: "spl", Query: `T | extend y=1e999999999 | project y`})
+	r = convertProven(Request{Source: "kql", Target: "spl", Query: `T | extend y=1e999999999 | project y`})
 	if r.Status != "error" || r.Output != "" || r.Reportable || len(r.Diagnostics) == 0 || r.Diagnostics[0].Code != "resource-limit" {
 		t.Fatalf("scalar numeric resource limit lost: %+v", r)
 	}
-	r = Convert(Request{Source: "spl", Target: "kql", Query: `search index=a | eval y=1e3+x | table y`})
+	r = convertProven(Request{Source: "spl", Target: "kql", Query: `search index=a | eval y=1e3+x | table y`})
 	if r.Output != "" {
 		t.Fatalf("opaque source exponent guessed as numeric: %+v", r)
 	}
@@ -135,7 +135,7 @@ func TestBoundedAppendRetainsIndependentResultPipeline(t *testing.T) {
 		{"kql", "spl", `T1 | where x==1 | union (T2 | sort by record_id asc | take 7 | project x) | where x>0`, `search index=YOUR_INDEX_1 | where x = 1 | append [ search index=YOUR_INDEX_2 | sort 0 -record_id | reverse | head 7 | table x ] | where x > 0`},
 		{"spl", "kql", `search index=a | where x=1 | append [search index=b | sort 0 record_id | head 7 | table x] | where x>0`, `Source_1 | where x == 1 | union (Source_2 | sort by record_id asc nulls last | take 7 | project x) | where x > 0`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Status != "warning" || r.Output != f.want || r.Reportable {
 			t.Fatalf("bounded append changed: %+v; want %q", r, f.want)
 		}

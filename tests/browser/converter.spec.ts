@@ -12,14 +12,27 @@ async function queryDocument(page: Page): Promise<string> {
   });
 }
 
+async function outputDocument(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const path = '/node_modules/.vite/deps/@codemirror_view.js';
+    const { EditorView } = await import(/* @vite-ignore */ path);
+    const content = document.querySelector('#output')!.shadowRoot!.querySelector('.cm-content');
+    return EditorView.findFromDOM(content).state.doc.toString();
+  });
+}
+
+// A query the engine translates only in part, which is what can be reported.
+const REPORTABLE = 'Events | extend a=ABS(1)';
+
 test('live conversion is local and incomplete input cannot be reported or copied', async ({ page }) => {
   const outbound: string[] = [];
   page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents | where foo == 1');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('search index=YOUR_INDEX | where foo = 1', { timeout: 20_000 });
-  await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
+  await expect.poll(() => outputDocument(page), { timeout: 20_000 }).toBe('```DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceEvents```\nsearch index=YOUR_INDEX foo=1');
+  await expect(page.locator('#diagnostics')).toContainText('YOUR_INDEX');
+  await expect(page.locator('#carried')).toContainText('DeviceEvents');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID ==');
   await page.getByRole('heading', { name: 'Query converter' }).click();
@@ -35,9 +48,9 @@ test('report preview is deliberate and changes invalidate the reviewed snapshot'
   const requests: string[] = [];
   page.on('request', request => { if (request.url().startsWith('https://reports.example.test') || request.url().includes('recaptcha')) requests.push(request.url()); });
   await page.goto('/');
-  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
+  await page.getByRole('textbox', { name: 'Source query' }).fill(REPORTABLE);
   await page.getByRole('button', { name: 'Report issue', exact: true }).click();
-  await expect(page.locator('#report-preview')).toHaveText('YourTable | where EventID == 4625 | summarize dcount(User)');
+  await expect(page.locator('#report-preview')).toHaveText(REPORTABLE);
   await expect(page.getByRole('button', { name: 'Send report', exact: true })).toBeDisabled();
   await page.getByRole('checkbox').check();
   await expect(page.getByRole('button', { name: 'Send report', exact: true })).toBeEnabled();
@@ -58,13 +71,13 @@ test('only a consented snapshot is sent and no visible captcha is created', asyn
     await route.fulfill({ status: 202, headers: { 'Access-Control-Allow-Origin': 'http://127.0.0.1:4183', 'Access-Control-Allow-Credentials': 'true' }, body: '{}' });
   });
   await page.goto('/');
-  await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
+  await page.getByRole('textbox', { name: 'Source query' }).fill(REPORTABLE);
   await page.getByRole('button', { name: 'Report issue', exact: true }).click();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Send report', exact: true }).click();
   await expect(page.locator('#report-message')).toContainText('Thank you');
   expect(received).toHaveLength(1);
-  expect(received[0]).toMatchObject({ query: 'YourTable | where EventID == 4625 | summarize dcount(User)', consent: true, completed: true });
+  expect(received[0]).toMatchObject({ query: REPORTABLE, consent: true, completed: true });
   await expect(page.locator('iframe')).toHaveCount(0);
 });
 
@@ -74,8 +87,8 @@ test('editor and footer fit on a small screen', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Source query' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents | where foo >= 1.5');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('search index=YOUR_INDEX', { timeout: 60_000 });
-  await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```DATA SOURCE (kql): replace the placeholder with your data source.\n> DeviceEvents```\nsearch index=YOUR_INDEX foo>=1.5');
+  await expect(page.locator('#diagnostics')).toContainText('YOUR_INDEX');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -152,7 +165,7 @@ for (const revoke of ['consent', 'preview'] as const) {
     });
     try {
       await page.goto('/');
-      await page.getByRole('textbox', { name: 'Source query' }).fill('YourTable | where EventID == 4625 | summarize dcount(User)');
+      await page.getByRole('textbox', { name: 'Source query' }).fill(REPORTABLE);
       await page.getByRole('button', { name: 'Report issue', exact: true }).click();
       await page.getByRole('checkbox').check();
       await page.getByRole('button', { name: 'Send report', exact: true }).click();
@@ -181,7 +194,7 @@ test('queries above the former 16 KB cap translate locally and parser budgets fo
   await page.goto('/');
   const source = page.getByRole('textbox', { name: 'Source query' });
   await source.fill('Events | where a == 1' + ' '.repeat(17_000) + ' and b == 2');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toContainText('b = 2', { timeout: 60_000 });
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX a=1 b=2');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await expect(page.locator('#query-size')).toContainText('/ 128 KB');
   await page.getByRole('combobox', { name: 'Source language' }).selectOption('eql');
@@ -195,11 +208,11 @@ test('SPL wildcard exclusions cannot become positive matches and sort direction 
   await page.getByRole('combobox', { name: 'Target language' }).selectOption('kql');
   const source = page.getByRole('textbox', { name: 'Source query' });
   await source.fill('search index=security user!="Ali*"');
-  await expect(page.locator('#status')).toHaveText('Unsupported', { timeout: 60_000 });
-  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=security\nSource\n| where isnotempty(user) and user !startswith "Ali"');
   await source.fill('search index=security | sort 0 score desc');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('Source | sort by score desc');
-  await expect(page.locator('#diagnostics')).toContainText('security');
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=security\nSource\n| sort by score desc');
+  await expect(page.locator('#diagnostics')).toContainText('Source');
+  await expect(page.locator('#carried')).toContainText('index=security');
 });
 
 test('multi-source queries preserve repeated filters, sort keys and row limits locally', async ({ page }) => {
@@ -208,13 +221,17 @@ test('multi-source queries preserve repeated filters, sort keys and row limits l
   await page.goto('/');
   const source = page.getByRole('textbox', { name: 'Source query' });
   await source.fill('union SecurityEvent, DeviceEvents | where score > 1 | where score < 3 | sort by timestamp asc, record_id asc | take 7');
-  await expect(page.getByRole('textbox', { name: 'Translated query' })).toHaveText('search (index=YOUR_INDEX_1 OR index=YOUR_INDEX_2) | where (score > 1 AND score < 3) | sort 0 -timestamp, -record_id | reverse | head 7', { timeout: 20_000 });
-  await expect(page.locator('#diagnostics')).toContainText('SecurityEvent');
-  await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
+  await expect.poll(() => outputDocument(page), { timeout: 20_000 }).toBe('```DATA SOURCE (kql, index=YOUR_INDEX_1): replace the placeholder with your data source.\n> SecurityEvent```\n```DATA SOURCE (kql, index=YOUR_INDEX_2): replace the placeholder with your data source.\n> DeviceEvents```\n| union [search index=YOUR_INDEX_1] [search index=YOUR_INDEX_2]\n| where score > 1\n| where score < 3\n| eval sort_key=if(isnull(timestamp), 0, 1)\n| eval sort_key_3=if(isnull(record_id), 0, 1)\n| sort 0 sort_key, timestamp, sort_key_3, record_id\n| fields - sort_key sort_key_3\n| head 7');
+  await expect(page.locator('#diagnostics')).toContainText('YOUR_INDEX');
+  await expect(page.locator('#carried')).toContainText('SecurityEvent');
+  await expect(page.locator('#carried')).toContainText('DeviceEvents');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await source.fill('union kind=inner SecurityEvent, DeviceEvents | where score > 1');
-  await expect(page.locator('#status')).toHaveText('Unsupported');
-  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await expect(page.locator('#status')).toHaveText('Partly translated');
+  await expect(page.locator('#grade')).toHaveText('1 part kept as text');
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```PARTIAL TRANSLATION: 1 part is not translated (union). Each is kept below in a NOT TRANSLATED comment at its place.```\n```NOT TRANSLATED (kql, not-mapped, union): no translation rule for this step yet.\n> union kind=inner SecurityEvent, DeviceEvents```\nsearch index=YOUR_INDEX score>1');
+  await expect(page.locator('#carried-lossy pre')).toHaveText('union kind=inner SecurityEvent, DeviceEvents');
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   expect(outbound).toEqual([]);
 });
 
@@ -225,31 +242,36 @@ test('nullable inequality and negation keep their source selection policy locall
   const source = page.getByRole('textbox', { name: 'Source query' });
   const output = page.getByRole('textbox', { name: 'Translated query' });
   await source.fill('T | where isnull(x) and x != 1');
-  await expect(output).toHaveText('search index=YOUR_INDEX | where (isnull(x) AND (isnull(x) OR x != 1))', { timeout: 60_000 });
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX NOT x=* NOT x=1');
   await page.getByRole('combobox', { name: 'Source language' }).selectOption('spl');
   await page.getByRole('combobox', { name: 'Target language' }).selectOption('kql');
   await source.fill('search index=a | where NOT (x=1)');
-  await expect(output).toHaveText('Source | where (not (isnull(x)) and not (x == 1))');
+  await expect.poll(() => outputDocument(page), { timeout: 60_000 }).toBe('// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=a\nSource\n| where isnotempty(x) and x != 1');
   expect(outbound).toEqual([]);
 });
 
 
-test('the reported bare KQL union converts locally to all four native filter targets', async ({ page }) => {
+test('the reported bare KQL union is kept as text for all four filter targets', async ({ page }) => {
   const outbound: string[] = [];
   page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:4183')) outbound.push(request.url()); });
   await page.goto('/');
   await page.getByRole('combobox', { name: 'Source language' }).selectOption('kql');
   await page.getByRole('textbox', { name: 'Source query' }).fill('DeviceEvents\n| union Foo');
-  const output = page.getByRole('textbox', { name: 'Translated query' });
   for (const target of ['sigma', 'eql', 'fql', 'leql']) {
     await page.getByRole('combobox', { name: 'Target language' }).selectOption(target);
-    await expect(output).toContainText('YOUR_SOURCE_FIELD', { timeout: 20_000 });
-    await expect(output).toContainText('YOUR_SOURCE_1');
-    await expect(output).toContainText('YOUR_SOURCE_2');
-    await expect(page.locator('#diagnostics')).toContainText('DeviceEvents');
-    await expect(page.locator('#diagnostics')).toContainText('Foo');
-    await expect(page.locator('#diagnostics')).toContainText('identical complete field schemas');
-    await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+    await expect(page.locator('#status')).toHaveText('Not translated', { timeout: 20_000 });
+    await expect(page.locator('#grade')).toHaveText('1 part kept as text');
+    await expect(page.locator('#carried-lossy pre')).toHaveText('union Foo');
+    await expect(page.locator('#carried')).toContainText('DeviceEvents');
+    await expect(page.locator('#diagnostics')).toContainText('Nothing of this query can be written in the target language');
+    await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+    if (target === 'fql' || target === 'leql') {
+      await expect(page.locator('#beside')).toBeVisible();
+      await expect(page.locator('#beside pre')).toContainText('NOT TRANSLATED');
+      await expect(page.locator('#beside pre')).toContainText('union Foo');
+    } else {
+      await expect(page.locator('#beside')).toBeHidden();
+    }
   }
   expect(outbound).toEqual([]);
 });

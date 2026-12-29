@@ -1,0 +1,905 @@
+[
+  {
+    "ID": "known-text-renamed-cross-key-sort",
+    "Source": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 str(v)",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    }
+  },
+  {
+    "ID": "known-text-min",
+    "Source": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_min(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 str(v)",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmin",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmin",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    }
+  },
+  {
+    "ID": "known-text-desc",
+    "Source": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v desc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 -str(v)",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": true,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": true,
+      "NullsLast": true
+    }
+  },
+  {
+    "ID": "known-text-reverse-keys",
+    "Source": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by H=G+1,G=G+1 | sort by v asc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval H=if(group_missing_1 = 1, null(), group_key_1), G=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table H G n u v\n| sort 0 str(v)",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "H",
+          "G"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "H",
+          "G"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    }
+  },
+  {
+    "ID": "numeric-renamed-control",
+    "Source": "T | extend t=t+0, s=iff(x==1,10,2) | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, 10, 2)\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 v",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "int",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "int",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    }
+  },
+  {
+    "ID": "original-return-name-control",
+    "Source": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,s)=arg_max(t,s) by G=G+1,H=G+1 | sort by s asc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u s aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u s\n| sort 0 str(s)",
+    "Agreement": "same",
+    "RequireDifference": false,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "s"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "s",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "s"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "s",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    }
+  },
+  {
+    "ID": "explicit-native-auto-is-not-lexical",
+    "Source": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 auto(v)",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "SourceShape": {
+      "PrefixSequential": false,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "",
+      "Desc": false,
+      "NullsLast": true
+    },
+    "TargetShape": {
+      "PrefixSequential": true,
+      "NumericName": "t",
+      "NumericInput": {
+        "Kind": "arithmetic",
+        "Field": "t",
+        "Op": "+",
+        "RightKind": "int",
+        "RightValue": "0"
+      },
+      "ResultName": "s",
+      "Fn": "if",
+      "ConditionField": "x",
+      "ConditionOp": "eq",
+      "ConditionInt": "1",
+      "BranchKind": "string",
+      "Then": "10",
+      "Else": "2",
+      "Aggregate": {
+        "KeyNames": [
+          "G",
+          "H"
+        ],
+        "Keys": [
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          },
+          {
+            "Kind": "arithmetic",
+            "Field": "G",
+            "Op": "+",
+            "RightKind": "int",
+            "RightValue": "1"
+          }
+        ],
+        "CompanionName": "n",
+        "CompanionFn": "count",
+        "TupleName": "u",
+        "TupleFn": "argmax",
+        "TupleNames": [
+          "u",
+          "v"
+        ],
+        "Selector": {
+          "Kind": "field",
+          "Field": "t"
+        },
+        "Returned": {
+          "Kind": "field",
+          "Field": "s"
+        }
+      },
+      "SortField": "v",
+      "SortNative": "auto",
+      "Desc": false,
+      "NullsLast": true
+    }
+  }
+]

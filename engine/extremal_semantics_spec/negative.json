@@ -1,0 +1,184 @@
+[
+  {
+    "ID": "arg_max-missing-fallback",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-guard-one",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 1 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-guard-nonzero",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows != 0 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-count-by",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows BY Selected | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-missing-cleanup",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-final-table-omits-value",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-final-table-extra",
+    "Query": "T | where false | summarize (Selected, Value)=arg_max(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value Extra",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-count-null-field",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(long(null), long(null))",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=null()\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| eval Selected=null(), Value=null()\n| table Selected Value\n| appendpipe [stats count(Selected) AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-computation-after-fallback",
+    "Query": "T | where P == true | summarize (Selected, Constant, Value)=arg_max(Y-X, 7, coalesce(Label, \"fallback\"))",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 -sort_key\n| fields - sort_key\n| head 1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Constant Value\n| eval Selected=Y - X, Constant=7, Value=coalesce(Label, \"fallback\")\n| table Selected Constant Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-missing-str-auto",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 -sort_key\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-wrong-num-collation",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 -num(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-explicit-auto-collation",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 -auto(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_max-selector-output-mismatch",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_max(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 -str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=X, Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-missing-fallback",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-guard-one",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 1 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-guard-nonzero",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows != 0 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-count-by",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows BY Selected | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-missing-cleanup",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-final-table-omits-value",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-final-table-extra",
+    "Query": "T | where false | summarize (Selected, Value)=arg_min(Y-X, Label)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where false()\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=Y - X, Value=Label\n| table Selected Value\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value Extra",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-count-null-field",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(long(null), long(null))",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=null()\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| eval Selected=null(), Value=null()\n| table Selected Value\n| appendpipe [stats count(Selected) AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-computation-after-fallback",
+    "Query": "T | where P == true | summarize (Selected, Constant, Value)=arg_min(Y-X, 7, coalesce(Label, \"fallback\"))",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| eval sort_key=Y - X\n| sort 0 sort_key\n| fields - sort_key\n| head 1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table Selected Constant Value\n| eval Selected=Y - X, Constant=7, Value=coalesce(Label, \"fallback\")\n| table Selected Constant Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-missing-str-auto",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 sort_key\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-wrong-num-collation",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 num(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-explicit-auto-collation",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 auto(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=lower(Label), Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "arg_min-selector-output-mismatch",
+    "Query": "T | where P == true | summarize (Selected, Value)=arg_min(tolower(Label), X) by G",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| where P = \"true\"\n| fillnull value=\"\" G\n| eval sort_key=lower(Label)\n| sort 0 str(sort_key)\n| fields - sort_key\n| dedup G\n| eval Selected=X, Value=X\n| table G Selected Value",
+    "Agreement": "differs",
+    "RequireDifference": true
+  }
+]

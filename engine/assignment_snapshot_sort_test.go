@@ -63,7 +63,7 @@ func TestSnapshotBranchSortReverseOwnsWholeAdjacentPair(t *testing.T) {
 		`index=alpha | sort 1 -key,-id | reverse | append [search index=beta | head 0]`,
 		`index=alpha | reverse | append [search index=beta | head 0]`,
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if r.Output != "" {
 			t.Fatalf("nonadjacent/bounded reverse lost source policy: %+v", r)
 		}
@@ -73,7 +73,7 @@ func TestAssignmentSnapshotBranchCutNullPlacementAndTotalOrder(t *testing.T) {
 	query := `union (Alpha | extend a=1,b=2 | extend a=b,b=a | sort by n asc,id asc | take 2 | project id,a,b),(Beta | extend a=3,b=4 | extend a=b,b=a | sort by n asc,id asc | take 1 | project id,a,b)`
 	data := map[string][]planRow{"Alpha": {{"id": float64(2), "n": nil}, {"id": float64(3), "n": float64(1)}, {"id": float64(1), "n": nil}}, "Beta": {{"id": float64(4), "n": float64(0)}, {"id": float64(5), "n": nil}}}
 	want := []planRow{{"id": float64(1), "a": float64(2), "b": float64(1)}, {"id": float64(2), "a": float64(2), "b": float64(1)}, {"id": float64(5), "a": float64(4), "b": float64(3)}}
-	r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 	if r.Status != "warning" {
 		t.Fatalf("bounded owned reverse refused %+v", r)
 	}

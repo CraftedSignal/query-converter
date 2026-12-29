@@ -1,0 +1,77 @@
+{
+  "timespan": "5m",
+  "threshold": 5,
+  "cases": [
+    {
+      "name": "one-rule-identity",
+      "accepted": true,
+      "kind": "event_count",
+      "groupFields": ["ip"],
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "multi-rule-identity",
+      "accepted": true,
+      "kind": "event_count",
+      "groupFields": ["ip"],
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\nname: other\ndetection:\n  s: {b: 2}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base, other]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip, other: ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "one-aliased-of-two-group-keys-keeps-order",
+      "accepted": true,
+      "kind": "event_count",
+      "groupFields": ["user", "ip"],
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\nname: other\ndetection:\n  s: {b: 2}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base, other]\n  group-by: [user, ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip, other: ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "no-alias-control",
+      "accepted": true,
+      "kind": "event_count",
+      "groupFields": ["ip"],
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "renamed-alias-rejected-as-a-whole",
+      "accepted": false,
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: client_ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "missing-rule-definition-rejected",
+      "accepted": false,
+      "query": "name: other\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "missing-per-rule-mapping-rejected",
+      "accepted": false,
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\nname: other\ndetection:\n  s: {b: 2}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base, other]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "extra-per-rule-mapping-rejected",
+      "accepted": false,
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\nname: other\ndetection:\n  s: {b: 2}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base, other]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip, other: ip, ghost: ip}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "ungrouped-alias-rejected",
+      "accepted": false,
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    user: {base: user}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "wrong-alias-scalar-type-rejected",
+      "accepted": false,
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: event_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: 5}\n  condition: {gte: 5}\n"
+    },
+    {
+      "name": "temporal-alias-profile-unchanged",
+      "accepted": true,
+      "kind": "temporal",
+      "groupFields": [],
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\nname: other\ndetection:\n  s: {b: 2}\n  condition: s\n---\ncorrelation:\n  type: temporal\n  rules: [base, other]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip, other: client_ip}\n"
+    },
+    {
+      "name": "value-count-alias-profile-unchanged",
+      "accepted": false,
+      "kind": "value_count",
+      "query": "name: base\ndetection:\n  s: {a: 1}\n  condition: s\n---\ncorrelation:\n  type: value_count\n  rules: [base]\n  group-by: [ip]\n  timespan: 5m\n  aliases:\n    ip: {base: ip}\n  condition: {field: value, gte: 5}\n"
+    }
+  ]
+}

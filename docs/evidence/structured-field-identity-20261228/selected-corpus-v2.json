@@ -1,0 +1,29 @@
+[
+  {
+    "query": "T | where [\"p\"][\"n\"] == 1"
+  },
+  {
+    "query": "T | where [\"p.n\"] == 1"
+  },
+  {
+    "query": "T | where toint([\"p\"][\"n\"]) == 1"
+  },
+  {
+    "query": "T | where toint([\"p\"][\"n.x\"]) == 3"
+  },
+  {
+    "query": "T | where toint([\"p.n\"][\"x\"]) == 7"
+  },
+  {
+    "query": "T | where toint([\"p\"][\"雪\"]) == 11"
+  },
+  {
+    "query": "T | where toint([\"p\"][\"a\\\"b\"]) == 13"
+  },
+  {
+    "query": "T | where toint([\"p\"][\"a\"][\"b\"][\"c\"]) == 15"
+  },
+  {
+    "query": "T | where toint([\"p\"][\"items\"][1]) == 22"
+  }
+]

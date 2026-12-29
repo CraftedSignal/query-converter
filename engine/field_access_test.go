@@ -25,11 +25,11 @@ func TestKQLStructuredFieldAccessNeedsExplicitSchemaMapping(t *testing.T) {
 		`T1 | project key,a | join kind=inner (T2 | where p.n==1 | sort by record_id asc | take 7 | project key,b) on key`,
 	} {
 		t.Run(query, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 			if r.Output != "" || r.Status != "unsupported" || len(r.Diagnostics) == 0 || !strings.Contains(strings.ToLower(r.Diagnostics[0].Message), "schema mapping") {
 				t.Fatalf("structured access flattened or unclassified: %+v", r)
 			}
-			same := Convert(Request{Source: "kql", Target: "kql", Query: query})
+			same := convertProven(Request{Source: "kql", Target: "kql", Query: query})
 			if same.Output != query || same.Status != "success" {
 				t.Fatalf("native complete source lost exact passthrough: %+v", same)
 			}
@@ -86,14 +86,18 @@ func TestKQLAccessIdentityMatchesAuthoredNestedAndFlatRow(t *testing.T) {
 		}
 	}
 }
-func TestKQLNativeIncompleteAccessDoesNotBypassCompleteness(t *testing.T) {
-	for _, query := range []string{`T | where ["p"]["n"] == 1`} {
-		for _, target := range []string{"kql", "spl"} {
-			r := Convert(Request{Source: "kql", Target: target, Query: query})
-			if r.Output != "" || r.Status != "incomplete" || r.Reportable {
-				t.Fatalf("native incomplete access accepted: %+v", r)
-			}
-		}
+func TestKQLNativeNestedAccessUsesIdentityAndRequiresTargetSchemaMapping(t *testing.T) {
+	const query = `T | where ["p"]["n"] == 1`
+	if complete, problems := CheckCompleteness("kql", query); !complete {
+		t.Fatalf("native nested access is complete: %v", problems)
+	}
+	same := convertProven(Request{Source: "kql", Target: "kql", Query: query})
+	if same.Output != query || same.Status != "success" {
+		t.Fatalf("native-complete identity source lost exact passthrough: %+v", same)
+	}
+	cross := convertProven(Request{Source: "kql", Target: "spl", Query: query})
+	if cross.Output != "" || cross.Status != "unsupported" || len(cross.Diagnostics) == 0 || !strings.Contains(strings.ToLower(cross.Diagnostics[0].Message), "schema mapping") {
+		t.Fatalf("native nested access flattened without a target schema mapping: %+v", cross)
 	}
 }
 func TestKQLFlatDottedColumnsKeepTheirIdentity(t *testing.T) {
@@ -106,7 +110,7 @@ func TestKQLFlatDottedColumnsKeepTheirIdentity(t *testing.T) {
 		{"kql", "spl", `T | where p == @"literal.dots"`, `search index=YOUR_INDEX | where p = "literal.dots"`},
 		{"spl", "kql", `search index=a | where 'p.n'=1`, `Source | where ["p.n"] == 1`},
 	} {
-		r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 		if r.Output != f.want || r.Status != "warning" {
 			t.Fatalf("whole-column access changed: %+v; want %q", r, f.want)
 		}

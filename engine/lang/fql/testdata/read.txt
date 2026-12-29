@@ -1,0 +1,641 @@
+FQL reader cases. Sources: the Falcon Query Language guide of CrowdStrike and lang/README.md.
+@@ case: equality of a quoted string
+environment:'prod'
+@@ plan
+fql
+source none
+filter (eq $environment "prod")
+@@ case: double quoted string
+name:"GCP Projects"
+@@ plan
+fql
+source none
+filter (eq $name "GCP Projects")
+@@ case: bare word value
+filename:chrome.exe
+@@ plan
+fql
+source none
+filter (eq $filename "chrome.exe")
+@@ case: integer
+RemotePort:445
+@@ plan
+fql
+source none
+filter (eq $RemotePort 445)
+@@ case: negative and decimal
+a:-7+b:1.5
+@@ plan
+fql
+source none
+filter (and (eq $a -7) (eq $b 1.5))
+@@ case: quoted number stays text
+RemotePort:'445'
+@@ plan
+fql
+source none
+filter (eq $RemotePort "445")
+@@ case: boolean
+enabled:true
+@@ plan
+fql
+source none
+filter (eq $enabled true)
+@@ case: escaped quote
+description:'It\'s mine'
+@@ plan
+fql
+source none
+filter (eq $description "It's mine")
+@@ case: escaped backslash
+path:'C:\\Temp\\a.exe'
+@@ plan
+fql
+source none
+filter (eq $path "C:\\Temp\\a.exe")
+@@ case: single backslash is literal
+path:'C:\Temp'
+@@ plan
+fql
+source none
+filter (eq $path "C:\\Temp")
+@@ case: syntax characters inside a value
+cmd:'a+b,c|d (e) // f'
+@@ plan
+fql
+source none
+filter (eq $cmd "a+b,c|d (e) // f")
+@@ case: event search equals sign
+event_simpleName=ProcessRollup2
+@@ plan
+fql
+source none
+filter (eq $event_simpleName "ProcessRollup2")
+@@ case: null
+assigned_to:null
+@@ plan
+fql
+source none
+filter (isnull $assigned_to)
+@@ case: not null
+assigned_to:!null
+@@ plan
+fql
+source none
+filter (not (isnull $assigned_to))
+@@ case: bare star means present
+hostname:*
+@@ plan
+fql
+source none
+filter (not (isnull $hostname))
+@@ case: negated presence
+hostname:!*
+@@ plan
+fql
+source none
+filter (isnull $hostname)
+@@ case: not equal is strict
+environment:!'prod'
+@@ plan
+fql
+source none
+filter (not! (eq $environment "prod"))
+@@ case: event search not equal
+environment!:'prod'+b!='x'
+@@ plan
+fql
+source none
+filter (and (not! (eq $environment "prod")) (not! (eq $b "x")))
+@@ case: bang before a field
+!environment:'prod'
+@@ plan
+fql
+source none
+filter (not! (eq $environment "prod"))
+@@ case: NOT keyword
+NOT environment:'prod'
+@@ plan
+fql
+source none
+filter (not! (eq $environment "prod"))
+@@ case: double negation
+!environment:!'prod'
+@@ plan
+fql
+source none
+filter (eq $environment "prod")
+@@ case: negated group is de morgan
+!(a:'1',b:'2')
+@@ plan
+fql
+source none
+filter (and (not! (eq $a "1")) (not! (eq $b "2")))
+@@ case: negated conjunction
+!(a:'1'+b:null)
+@@ plan
+fql
+source none
+filter (or (not! (eq $a "1")) (not (isnull $b)))
+@@ case: negated ordering
+!port:>443
+@@ plan
+fql
+source none
+filter (not! (gt $port 443))
+@@ case: greater
+port:>443
+@@ plan
+fql
+source none
+filter (gt $port 443)
+@@ case: greater or equal date
+created_at:>='2026-02-08'
+@@ plan
+fql
+source none
+filter (ge $created_at time(2026-02-08))
+@@ case: less
+port:<1024
+@@ plan
+fql
+source none
+filter (lt $port 1024)
+@@ case: less or equal timestamp
+last_seen:<='2024-01-15T00:00:00Z'
+@@ plan
+fql
+source none
+filter (le $last_seen time(2024-01-15T00:00:00Z))
+@@ case: decimal score
+cve.cvss_v3_base_score:>9.0
+@@ plan
+fql
+source none
+filter (gt $cve.cvss_v3_base_score 9.0)
+@@ case: range is two comparisons
+created_at:>='2026-02-08'+created_at:<'2026-02-09'
+@@ plan
+fql
+source none
+filter (and (ge $created_at time(2026-02-08)) (lt $created_at time(2026-02-09)))
+@@ case: relative time
+created_at:>='now-15d'
+@@ plan
+fql
+source none
+filter (ge $created_at ago(span(15d)))
+@@ case: now
+created_at:<'now'
+@@ plan
+fql
+source none
+filter (lt $created_at now())
+@@ case: relative time unit the model lacks
+created_at:>'now-1y'
+@@ plan
+fql
+source none
+filter (opaque not-mapped fql relative-time "created_at:>'now-1y'")
+@@ case: contains
+name:'*prod*'
+@@ plan
+fql
+source none
+filter (contains $name "prod")
+@@ case: prefix
+hostname:'prod*'
+@@ plan
+fql
+source none
+filter (prefix $hostname "prod")
+@@ case: suffix
+ImageFileName:'*\\powershell.exe'
+@@ plan
+fql
+source none
+filter (suffix $ImageFileName "\\powershell.exe")
+@@ case: glob
+CommandLine:'*regsvr32*/s /u /n /i:http*scrobj*'
+@@ plan
+fql
+source none
+filter (glob $CommandLine "*regsvr32*/s /u /n /i:http*scrobj*")
+@@ case: negated wildcard
+name:!'*test*'
+@@ plan
+fql
+source none
+filter (not! (contains $name "test"))
+@@ case: escaped star is literal
+a:'5\*'
+@@ plan
+fql
+source none
+filter (eq $a "5*")
+@@ case: escaped backslash before a wildcard
+a:'C:\\*'
+@@ plan
+fql
+source none
+filter (prefix $a "C:\\")
+@@ case: question mark is literal with equals
+url:'/a?b=1'
+@@ plan
+fql
+source none
+filter (eq $url "/a?b=1")
+@@ case: wildcard operator is case-sensitive
+name:*'*prod*'
+@@ plan
+fql
+source none
+filter (contains $name "prod")
+@@ case: wildcard operator without wildcard
+name:*'prod'
+@@ plan
+fql
+source none
+filter (eq $name "prod")
+@@ case: question mark under the wildcard operator
+name:*'web?1'
+@@ plan
+fql
+source none
+filter (eq $name "web?1")
+@@ case: case-insensitive wildcard operator
+name:~*'*PROD*'
+@@ plan
+fql
+source none
+filter (contains~ $name "PROD")
+@@ case: negated case-insensitive wildcard
+name:~*!'*PROD*'
+@@ plan
+fql
+source none
+filter (not! (contains~ $name "PROD"))
+@@ case: text match
+name:~'production accounts'
+@@ plan
+fql
+source none
+filter (term~ $name "production accounts")
+@@ case: negated text match
+name:!~'production accounts'
+@@ plan
+fql
+source none
+filter (not! (term~ $name "production accounts"))
+@@ case: text match with edge punctuation is kept
+CommandLine~'.*mimikatz.*'
+@@ plan
+fql
+source none
+filter (opaque not-mapped fql text-match "CommandLine~'.*mimikatz.*'")
+@@ case: single value list is exact
+event_platform:['Win']
+@@ plan
+fql
+source none
+filter (eq $event_platform "Win")
+@@ case: list
+max_severity_displayname:['High','Critical']
+@@ plan
+fql
+source none
+filter (in $max_severity_displayname ["High" "Critical"])
+@@ case: list of numbers
+port:[80,443]
+@@ plan
+fql
+source none
+filter (in $port [80 443])
+@@ case: negated list
+!ParentBaseFileName:['sccm.exe','schtasks.exe']
+@@ plan
+fql
+source none
+filter (not! (in $ParentBaseFileName ["sccm.exe" "schtasks.exe"]))
+@@ case: negated list operator
+a:!['x','y']
+@@ plan
+fql
+source none
+filter (not! (in $a ["x" "y"]))
+@@ case: stars in brackets are exact
+a:['x*','y']
+@@ plan
+fql
+source none
+filter (in $a ["x*" "y"])
+@@ case: list with null
+a:['x',null]
+@@ plan
+fql
+source none
+filter (or (eq $a "x") (isnull $a))
+@@ case: empty list is kept
+a:[]
+@@ plan
+fql
+source none
+filter (opaque not-mapped fql empty-list "a:[]")
+@@ case: and binds tighter than or
+a:1,b:2+c:3
+@@ plan
+fql
+source none
+filter (or (eq $a 1) (and (eq $b 2) (eq $c 3)))
+@@ case: parentheses
+(environment:'dev',environment:'test')+business_impact:'moderate'
+@@ plan
+fql
+source none
+filter (and (or (eq $environment "dev") (eq $environment "test")) (eq $business_impact "moderate"))
+@@ case: space is and, keywords
+a:1 b:2 AND c:3 OR d:4
+@@ plan
+fql
+source none
+filter (or (and (eq $a 1) (eq $b 2) (eq $c 3)) (eq $d 4))
+@@ case: keyword as field name
+not:'x'+or:1
+@@ plan
+fql
+source none
+filter (and (eq $not "x") (eq $or 1))
+@@ case: indexed paths
+TargetResources[0].userPrincipalName:* + properties.targetResources[].modifiedProperties[].displayName:'*keyCredentials*'
+@@ plan
+fql
+source none
+filter (and (not (isnull $`TargetResources[0].userPrincipalName`)) (contains $`properties.targetResources[].modifiedProperties[].displayName` "keyCredentials"))
+@@ case: hash field
+#event_simpleName:'DnsRequest'
+@@ plan
+fql
+source none
+filter (eq $`#event_simpleName` "DnsRequest")
+@@ case: lines
+a:1
++ b:2
+
+@@ plan
+fql
+source none
+filter (and (eq $a 1) (eq $b 2))
+@@ case: free text is kept
+a:1 + 'evil'
+@@ plan
+fql
+source none
+filter (and (eq $a 1) (opaque not-mapped fql free-text "'evil'"))
+@@ case: time range pipe is kept
+(RemotePort:445, RemotePort:3389) | timerange(24h)
+@@ plan
+fql
+source none
+filter (or (eq $RemotePort 445) (eq $RemotePort 3389))
+filter (ge $@time ago(span(24h)))
+@@ case: sort and limit pipes
+a:1 | sort(created_at.desc, name|asc) | limit(10)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+sort [$created_at desc, $name asc]
+limit 10
+@@ case: limit with a bare argument
+a:1 | limit 5
+@@ plan
+fql
+source none
+filter (eq $a 1)
+limit 5
+@@ case: sort without direction is kept
+a:1 | sort(name)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+opaque not-mapped fql sort "sort(name)"
+@@ case: head is kept
+a:1 | head(5)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+opaque not-mapped fql head "head(5)"
+@@ case: pipe without a filter
+| limit(1)
+@@ plan
+fql
+source none
+limit 1
+@@ case: slash comment is not fql
+// note
+a:1
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "// note"
+filter (eq $a 1)
+@@ case: header and carrier lines are not fql
+// PARTIAL TRANSLATION: 1 part is not translated
+// NOT TRANSLATED (spl, no-equivalent, transaction)
+// > transaction host
+a:1
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "// PARTIAL TRANSLATION: 1 part is not translated"
+opaque unreadable fql syntax "// NOT TRANSLATED (spl, no-equivalent, transaction)"
+opaque unreadable fql syntax "// > transaction host"
+filter (eq $a 1)
+@@ case: glued operands
+hostname:'prod*'junk
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "hostname:'prod*'junk"
+@@ case: stray closing bracket
+a:1) + b:2
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "a:1) + b:2"
+@@ case: missing operand
+a:1 + + b:2
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "a:1 + + b:2"
+@@ case: space before the operator
+a : 1
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "a : 1"
+@@ case: misplaced wildcard hint
+a:!*'x'
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "a:!*'x'"
+@@ case: smart quotes
+a:‘x’
+@@ plan
+fql
+source none
+opaque unreadable fql syntax "a:‘x’"
+@@ case: empty
+
+@@ plan
+fql
+source none
+opaque unreadable fql syntax ""
+@@ case: open string
+a:'x
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:'x"
+@@ case: open group
+(a:1,b:2
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "(a:1,b:2"
+@@ case: open list
+a:['x',
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:['x',"
+@@ case: operator without value
+a:>
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:>"
+@@ case: trailing plus
+a:1+
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:1+"
+@@ case: trailing comma
+a:1,
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:1,"
+@@ case: trailing pipe
+a:1 |
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:1 |"
+@@ case: trailing NOT
+a:1 + NOT
+@@ plan
+fql
+draft
+source none
+opaque unreadable fql syntax "a:1 + NOT"
+@@ case: time range with a unit the model lacks is kept
+a:1 | timerange(1y)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+opaque not-mapped fql timerange "timerange(1y)"
+@@ case: doubled pipe
+a:1 || limit(1)
+@@ plan
+fql
+source none
+filter (eq $a 1)
+opaque unreadable fql syntax "|"
+limit 1
+@@ case: line break inside a value
+CommandLine:['a
+b']
+@@ plan
+fql
+source none
+filter (eq $CommandLine "a\nb")
+@@ case: timestamp is the event time
+timestamp:>'now-1d'
+@@ plan
+fql
+source none
+filter (gt $@time ago(span(1d)))
+@@ case: the event time in a sort pipe
+| sort(timestamp.desc)
+@@ plan
+fql
+source none
+sort [$@time desc]
+@@ case: only the name timestamp is the event time
+Timestamp:!null+event.timestamp:!null
+@@ plan
+fql
+source none
+filter (and (not (isnull $Timestamp)) (not (isnull $event.timestamp)))
+@@ case: one null alternative for several negations of the property
+(a:null,(a:!'x'+a:!'y'))
+@@ plan
+fql
+source none
+filter (and (not (eq $a "x")) (not (eq $a "y")))
+@@ case: null beside "has a value and is not empty text"
+(a:null,(a:!null+a:!['']))
+@@ plan
+fql
+source none
+filter (not (eq $a ""))
+@@ case: a null alternative of another property stays an alternative
+(a:null,(b:!'x'+b:!'y'))
+@@ plan
+fql
+source none
+filter (or (isnull $a) (and (not! (eq $b "x")) (not! (eq $b "y"))))
+@@ case: negated wildcard without the hint (CrowdStrike reference, "Complex expressions")
+hostname:!'g2-*'
+@@ plan
+fql
+source none
+filter (not! (prefix $hostname "g2-"))
+@@ case: question mark beside a star is the character
+name:*'web?*'
+@@ plan
+fql
+source none
+filter (prefix $name "web?")
+@@ case: question mark under the case-insensitive wildcard operator
+name:~*'a?b'
+@@ plan
+fql
+source none
+filter (eq~ $name "a?b")
+@@ case: a star in a pattern (noted as any text, also none)
+cmd:~*'*mimi*'
+@@ plan
+fql
+source none
+filter (contains~ $cmd "mimi")
+@@ case: no star in a pattern (no note)
+user:~*'admin'
+@@ plan
+fql
+source none
+filter (eq~ $user "admin")

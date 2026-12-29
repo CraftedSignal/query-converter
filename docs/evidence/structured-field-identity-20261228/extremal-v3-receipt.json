@@ -1,0 +1,20 @@
+{
+  "command": [
+    "/opt/homebrew/bin/go",
+    "test",
+    "-mod=readonly",
+    "./extremal_projection_spec",
+    "-count=1"
+  ],
+  "cwd": "/Users/niels/Source/craftedsignal/.worktrees/query-converter-structured-field-20261228/engine",
+  "environment": {
+    "GOWORK": "off"
+  },
+  "freeze_sha256": "b06f5d3c5bcd9f25efc7fed03b87084ac241b5e496e8b0a8fc5fb1ce6f78da01",
+  "runner_sha256": "b1491a5022ae0ec312e9cba6351966726a9dfb6686dd194a0d14767656b0ad41",
+  "before_matches_freeze": true,
+  "exit_code": 0,
+  "elapsed_seconds": 5.31,
+  "after_matches_freeze": true,
+  "log_sha256": "0244dc9a02a33b0d337fe28fbba379457fcaa87a80e83194c020d7b10fe11553"
+}

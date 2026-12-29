@@ -24,10 +24,10 @@ func TestSPLStringUnionNonnullFilterCanExposePresentStrings(t *testing.T) {
 			left := []planRow{{"code": float64(1), "v": "discarded"}, {"code": float64(1)}}
 			right := []planRow{{"code": float64(2), "v": "original"}, {"code": float64(2), "v": "original"}, {"code": float64(3), "v": nil}}
 			assertPlanRows(t, splStringNativeRows(t, "spl", tc.source, map[string][]planRow{"alpha": left, "beta": right}), tc.rows)
-			if native := Convert(Request{Source: "spl", Target: "spl", Query: tc.source}); native.Status != "success" || native.Output != tc.source {
+			if native := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source}); native.Status != "success" || native.Output != tc.source {
 				t.Fatalf("native bytes changed: %+v", native)
 			}
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("proved nonnull string output refused/changed: %+v; want %q", r, tc.want)
 			}
@@ -45,7 +45,7 @@ func TestSPLStringUnionNonnullFilterMustEliminateEveryMissingInput(t *testing.T)
 		`index=alpha | fields - v | union [search index=beta | eval v="x"] | where isnotnull(v) OR isnum(v) | table v`,
 		`index=alpha | eval v="x" | fields - w | union [search index=beta | eval w="y" | fields - v] | where isnotnull(v) | table v w`,
 	} {
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		if r.Output != "" {
 			t.Fatalf("missing/unknown/opaque input became executable: %+v", r)
 		}
@@ -60,7 +60,7 @@ func TestSPLStringUnionUnknownCopyRetainsNumericProfile(t *testing.T) {
 	left := []planRow{{"code": float64(1), "external": float64(9)}}
 	right := []planRow{{"code": float64(2), "external": float64(4)}, {"code": float64(3), "external": nil}}
 	assertPlanRows(t, splStringNativeRows(t, "spl", source, map[string][]planRow{"alpha": left, "beta": right}), want)
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Status != "warning" || r.Output == "" {
 		t.Fatalf("existing numeric copy profile changed: %+v", r)
 	}
@@ -83,7 +83,7 @@ func TestSPLStringUnionNonnullLoweringDoesNotMutateInput(t *testing.T) {
 func TestSPLStringUnionNonnullGroupUsesSourceNullDropping(t *testing.T) {
 	for _, predicate := range []string{"", " | where isnotnull(v)"} {
 		source := `index=alpha | fields - v | union [search index=beta | eval v="x"]` + predicate + ` | stats count AS n by v | table v n`
-		r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+		r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 		want := `Source_1 | project-away v | take 0 | union (Source_2 | extend v="x") | where isnotnull(v) | summarize n=count() by v | project v, n`
 		if r.Status != "warning" || r.Output != want {
 			t.Errorf("implicit group-null rejection did not eliminate missing input: %+v; want %q", r, want)

@@ -1,0 +1,218 @@
+[
+  {
+    "ID": "dedup-without-null-bit",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "eventstats-without-null-bit",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "dedup-only-missing-bit",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "key-pair-different-operands",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(x, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "missing-bit-forced-present",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=0\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "group-decode-inverted",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 0, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "sum-no-null-normalization",
+    "Query": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats sum(x) AS aggregate_1, min(x) AS aggregate_2, max(x) AS aggregate_3 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1 aggregate_2 aggregate_3\n| eval g=if(group_missing_1 = 1, null(), group_key_1), s=aggregate_1, lo=aggregate_2, hi=aggregate_3\n| table g s lo hi t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "scalar-after-selection",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "selector-public-alias-shadow",
+    "Query": "T | summarize n=count(), (picked_n,picked_x)=arg_max(n,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| eval n=aggregate_1\n| sort 0 -n\n| dedup group_key_1 group_missing_1\n| eval picked_n=n, picked_x=x\n| table group_key_1 group_missing_1 picked_n picked_x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n picked_n picked_x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), (picked_n,picked_x)=arg_max(n,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "return-public-alias-shadow",
+    "Query": "T | summarize x=sum(n), (picked_t,picked_x)=arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats sum(n) AS aggregate_1 BY group_key_1 group_missing_1\n| eval aggregate_1=coalesce(aggregate_1, 0)\n| eval x=aggregate_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| eval picked_t=t, picked_x=x\n| table group_key_1 group_missing_1 picked_t picked_x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), x=aggregate_1\n| table g x picked_t picked_x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize x=sum(n), (picked_t,picked_x)=arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "max-selects-min",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "presorted-missing-local-sort",
+    "Query": "T | sort by t desc nulls last | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| sort 0 -t\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | sort by t desc nulls last | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "strict-admission"
+  },
+  {
+    "ID": "grouped-phantom-default-row",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval n=0 | fields - empty_rows]",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "extra-group-filter",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g,h",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0), group_key_2=coalesce(h, 0), group_missing_2=if(isnull(h), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), h=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| where aggregate_1 > 1\n| table g h n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g,h",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "wrong-final-column-order",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g t x n",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "dropped-row-column",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "leaked-private-companion",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table g n t x aggregate_1",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "group-restored-from-scalar",
+    "Query": "T | summarize n=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=aggregate_1, n=aggregate_1\n| table g n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "count-copy-wrong-owner",
+    "Query": "T | summarize n=count(), m=count(), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| eval aggregate_2=group_key_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1 aggregate_2\n| eval g=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1, m=aggregate_2\n| table g n m t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), m=count(), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "sum-default-one",
+    "Query": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats sum(x) AS aggregate_1, min(x) AS aggregate_2, max(x) AS aggregate_3 BY group_key_1 group_missing_1\n| eval aggregate_1=coalesce(aggregate_1, 1)\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1 aggregate_2 aggregate_3\n| eval g=if(group_missing_1 = 1, null(), group_key_1), s=aggregate_1, lo=aggregate_2, hi=aggregate_3\n| table g s lo hi t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "sum-wrong-input",
+    "Query": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats sum(t) AS aggregate_1, min(x) AS aggregate_2, max(x) AS aggregate_3 BY group_key_1 group_missing_1\n| eval aggregate_1=coalesce(aggregate_1, 0)\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1 aggregate_2 aggregate_3\n| eval g=if(group_missing_1 = 1, null(), group_key_1), s=aggregate_1, lo=aggregate_2, hi=aggregate_3\n| table g s lo hi t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "computed-group-value-shifted",
+    "Query": "T | summarize n=count(), arg_max(t,x) by bucket=g+1",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g + 1, 0), group_missing_1=if(isnull(g + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval bucket=if(group_missing_1 = 1, null(), group_key_1 + 1), n=aggregate_1\n| table bucket n t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), arg_max(t,x) by bucket=g+1",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "group-alias-published-before-row-input",
+    "Query": "T | summarize n=count(), (picked_t,picked_bucket)=arg_max(t,bucket) by bucket=g+1",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g + 1, 0), group_missing_1=if(isnull(g + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1\n| eval bucket=if(group_missing_1 = 1, null(), group_key_1)\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| eval picked_t=t, picked_bucket=bucket\n| table group_key_1 group_missing_1 picked_t picked_bucket aggregate_1\n| eval bucket=if(group_missing_1 = 1, null(), group_key_1), n=aggregate_1\n| table bucket n picked_t picked_bucket",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize n=count(), (picked_t,picked_bucket)=arg_max(t,bucket) by bucket=g+1",
+    "BoundaryKind": "semantic"
+  },
+  {
+    "ID": "conditional-sum-wrong-predicate",
+    "Query": "T | summarize s=sumif(x,x>100), arg_max(t,x) by g",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval group_key_1=coalesce(g, 0), group_missing_1=if(isnull(g), 1, 0)\n| eventstats sum(eval(if(x > 0, x, null()))) AS aggregate_1 BY group_key_1 group_missing_1\n| eval aggregate_1=coalesce(aggregate_1, 0)\n| sort 0 -t\n| dedup group_key_1 group_missing_1\n| table group_key_1 group_missing_1 t x aggregate_1\n| eval g=if(group_missing_1 = 1, null(), group_key_1), s=aggregate_1\n| table g s t x",
+    "Agreement": "differs",
+    "RequireDifference": true,
+    "FiniteCaseQuery": "T | summarize s=sumif(x,x>100), arg_max(t,x) by g",
+    "BoundaryKind": "semantic"
+  }
+]

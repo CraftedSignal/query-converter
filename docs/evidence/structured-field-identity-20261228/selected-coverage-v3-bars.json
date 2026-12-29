@@ -1,0 +1,31 @@
+{
+  "conversions": 45,
+  "fidelity": {
+    "exact": 5,
+    "notes": 9,
+    "partial": 31
+  },
+  "output": 14,
+  "lossy_carried": 31,
+  "self_checks": 0,
+  "panics": 0,
+  "timeouts": 0,
+  "engine_failures": 0,
+  "agreement": {
+    "exact": {
+      "same": 2
+    },
+    "notes": {
+      "same": 8
+    },
+    "proven": {
+      "same": 4
+    }
+  },
+  "exact_readback_differences": 0,
+  "source_unchanged": true,
+  "scoreboard_sha256": "06b76396a80235610a88ef8a44340ad270480ca6bdf795284cbc6520a0ebc4a8",
+  "results_format": "The command emits tab-separated records, despite the originally chosen .jsonl filename. The byte-identical .tsv copy is canonical for review. No command was rerun.",
+  "results_tsv_sha256": "796d0c6fcf97e73b4564409beb65fb066f9f1ecf121c9ccc5184d606526ae2dc",
+  "scope": "Nine independently frozen KQL queries to five targets; no full corpus or backend execution claim."
+}

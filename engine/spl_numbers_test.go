@@ -12,7 +12,7 @@ func TestSPLNumbersUseExactNativeDecimalSpelling(t *testing.T) {
 		{"kql", `T | where score == "165.125e-2"`, `search index=YOUR_INDEX | where score = "165.125e-2"`},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			result := Convert(Request{Source: fixture.source, Target: "spl", Query: fixture.query})
+			result := convertProven(Request{Source: fixture.source, Target: "spl", Query: fixture.query})
 			if result.Status != "warning" || result.Output != fixture.want || result.Reportable {
 				t.Fatalf("exact SPL numeric operand: %+v; want %q", result, fixture.want)
 			}
@@ -24,7 +24,7 @@ func TestOpaqueSPLDigitWordsNeverBecomeGuessedNumbers(t *testing.T) {
 	// The pinned SPL grammar distinguishes NUMBER from DIGIT_WORD. A scalar
 	// projection of a digit word is not proof of an authored numeric literal.
 	for _, query := range []string{`search index=x | where score > 1e3`, `search index=x | where score > -1e3`} {
-		result := Convert(Request{Source: "spl", Target: "kql", Query: query})
+		result := convertProven(Request{Source: "spl", Target: "kql", Query: query})
 		if result.Output != "" || result.Status == "warning" {
 			t.Fatalf("opaque SPL scalar was guessed to be a number: %+v", result)
 		}
@@ -32,7 +32,7 @@ func TestOpaqueSPLDigitWordsNeverBecomeGuessedNumbers(t *testing.T) {
 }
 
 func TestExactDecimalExpansionRespectsNativeOutputBudget(t *testing.T) {
-	result := Convert(Request{Source: "eql", Target: "spl", Query: `any where score == 1.5e1000000000`})
+	result := convertProven(Request{Source: "eql", Target: "spl", Query: `any where score == 1.5e1000000000`})
 	if result.Status != "error" || result.Output != "" || result.Reportable || len(result.Diagnostics) != 1 || result.Diagnostics[0].Code != "resource-limit" {
 		t.Fatalf("decimal expansion must stay bounded and local: %+v", result)
 	}

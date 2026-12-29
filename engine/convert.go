@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -21,10 +22,39 @@ func knownLanguage(language string) bool {
 	return false
 }
 
-// Convert never returns a best-effort or partial translation. Success carries
-// an explicit schema/domain caveat and is therefore represented as a warning.
-// A native-complete same-language request preserves its exact source instead.
-func Convert(request Request) (response Response) {
+// inputRefusal answers a request that is turned away before any parsing: an
+// unknown language, no query, or text that fails preflight (encoding, size,
+// brackets and quotes that do not close). refused is false when the request
+// can go on; the answer is then the empty error answer every engine starts
+// from.
+func inputRefusal(request Request) (response Response, refused bool) {
+	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions()}
+	if !knownLanguage(request.Source) || !knownLanguage(request.Target) {
+		response.Diagnostics = diagnostic("invalid-language", "Choose a supported source and target language.")
+		return response, true
+	}
+	if strings.TrimSpace(request.Query) == "" {
+		response.Status = "empty"
+		return response, true
+	}
+	if d := preflight(request.Source, request.Query); len(d) != 0 {
+		response.Diagnostics = d
+		if d[0].Code == "incomplete-source" {
+			response.Status = "incomplete"
+		}
+		return response, true
+	}
+	return response, false
+}
+
+// convertProven is the proven subset, the engine that answered before the
+// total translation did: it never returns a best-effort or partial
+// translation. Success carries an explicit schema/domain caveat and is
+// therefore represented as a warning. A native-complete same-language request
+// preserves its exact source instead. It answers only a ConvertWith with
+// ProvenFirst, where what it refuses goes to the total translation (see
+// dispatch.go).
+func convertProven(request Request) (response Response) {
 	response = Response{ID: request.ID, Status: "error", Diagnostics: []Diagnostic{}, Versions: versions()}
 	defer func() {
 		if failure := recover(); failure != nil {
@@ -38,20 +68,8 @@ func Convert(request Request) (response Response) {
 			response.Diagnostics = diagnostic("engine-failure", "Conversion could not finish safely. Nothing was translated.")
 		}
 	}()
-	if !knownLanguage(request.Source) || !knownLanguage(request.Target) {
-		response.Diagnostics = diagnostic("invalid-language", "Choose a supported source and target language.")
-		return
-	}
-	if strings.TrimSpace(request.Query) == "" {
-		response.Status = "empty"
-		return
-	}
-	if d := preflight(request.Source, request.Query); len(d) != 0 {
-		response.Diagnostics = d
-		if d[0].Code == "incomplete-source" {
-			response.Status = "incomplete"
-		}
-		return
+	if refusal, refused := inputRefusal(request); refused {
+		return refusal
 	}
 	parsed := parseWithTimeout(request.Source, request.Query)
 	if !parsed.complete {
@@ -226,10 +244,25 @@ func CheckCompleteness(source string, query string) (complete bool, diagnostics 
 	if strings.TrimSpace(query) == "" {
 		return false, diagnostic("empty-source", "An empty query is not reportable.")
 	}
-	if d := preflight(source, query); len(d) != 0 {
-		return false, d
+	preflightDiagnostics := preflight(source, query)
+	deferredLEQLHeuristic := source == "leql" && len(preflightDiagnostics) != 0 && preflightDiagnostics[0].Code == "incomplete-source"
+	if len(preflightDiagnostics) != 0 && !deferredLEQLHeuristic {
+		return false, preflightDiagnostics
 	}
-	p := parseWithTimeout(source, query)
+	var p parsedSource
+	if source == "sigma" {
+		p = withParseTimeout(func(ctx context.Context) parsedSource {
+			return parseCompletenessContext(ctx, source, query, parseSource, parseSigmaFileCompleteness)
+		})
+	} else {
+		p = parseWithTimeout(source, query)
+	}
+	if deferredLEQLHeuristic {
+		if p.complete && !p.resource && p.invalid == "" {
+			return true, []Diagnostic{}
+		}
+		return false, preflightDiagnostics
+	}
 	if !p.complete || p.invalid != "" {
 		_, d := parseStatus(p)
 		return false, d

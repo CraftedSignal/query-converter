@@ -1,0 +1,33 @@
+{
+  "status": "main-red-bundled-candidate-replay-pending-root-go",
+  "source_head_for_main_red": "6711d741d13fdf563041f16fc1c2493f1a6fd53e",
+  "immutable_snapshot_manifest_sha256": "dee65ce8d6aadb8e514c52ce71ade269fe79eed79d0a4860a3b1cb868bd840da",
+  "runner": {
+    "file": "main.go",
+    "sha256": "ea93bab1b61301eb7b1c4d7df92bd04e00a4455f4fd912edccf6dc416265c1da"
+  },
+  "fixture_v2": {
+    "file": "expectations-v2.json",
+    "sha256": "a980fa2ab1cc656e7748653ae1cb9c09bccfadfa2eed013ced2c39b012e5b4e9"
+  },
+  "main_red": {
+    "summary": "main6711-v2-result.json",
+    "summary_sha256": "209d1e3eaeadfc4fc997f3da7819379d92fccce8057f92e418cbe218343341cb",
+    "stdout": "main6711-v2-stdout.json",
+    "stdout_sha256": "34d8e26a1eb01ccd014f18164f4b3b617a03254962ef1f12821321d3f87a7aba",
+    "stderr": "main6711-v2-stderr.txt",
+    "stderr_sha256": "bf05a2ed1e6ff1ca52a9863bab4a8833d5068953dd57362001f6462ff43f7cfc",
+    "exit_status_file": "main6711-v2-exit-status.txt",
+    "exit_status_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "exit_status": 1,
+    "identity_failure_count": 14,
+    "independent_json_controls_pass": true
+  },
+  "candidate_green": {
+    "status": "awaiting root GO and candidate-freeze-v3 hash",
+    "stdout": "candidate-freeze-v3-stdout.json",
+    "stderr": "candidate-freeze-v3-stderr.txt",
+    "exit_status_file": "candidate-freeze-v3-exit-status.txt",
+    "summary": "candidate-freeze-v3-result.json"
+  }
+}

@@ -37,7 +37,7 @@ func TestKQLClosedScopeReadsAreInvalidAtPublicBoundaries(t *testing.T) {
 	} {
 		t.Run(query, func(t *testing.T) {
 			for _, target := range []string{"spl", "eql", "fql", "leql", "sigma"} {
-				r := Convert(Request{Source: "kql", Target: target, Query: query})
+				r := convertProven(Request{Source: "kql", Target: target, Query: query})
 				if r.Status != "error" || r.Output != "" || r.Reportable || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "invalid-source" {
 					t.Errorf("invalid closed-scope read reached %s conversion/reporting: %+v", target, r)
 				}
@@ -45,7 +45,7 @@ func TestKQLClosedScopeReadsAreInvalidAtPublicBoundaries(t *testing.T) {
 			if complete, d := CheckCompleteness("kql", query); complete || len(d) != 1 || d[0].Code != "invalid-source" {
 				t.Errorf("invalid closed-scope read became complete/reportable: %v, %+v", complete, d)
 			}
-			if native := Convert(Request{Source: "kql", Target: "kql", Query: query}); native.Status != "success" || native.Output != query || native.Reportable {
+			if native := convertProven(Request{Source: "kql", Target: "kql", Query: query}); native.Status != "success" || native.Output != query || native.Reportable {
 				t.Errorf("exact native preservation changed: %+v", native)
 			}
 		})
@@ -65,7 +65,7 @@ func TestKQLClosedScopeRetainsLegalSnapshotAndSeparateStageReads(t *testing.T) {
 		{`Events | project key,a | join kind=inner (Other | project key,b | sort by key asc | take 1) on key | extend c=key1`, `search index=YOUR_INDEX_1 | table key a | join type=inner max=0 key [ search index=YOUR_INDEX_2 | table key b | sort 0 -key | reverse | head 1 | eval key1=key ] | eval c=key1`},
 	} {
 		t.Run(f.query, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: f.query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: f.query})
 			if r.Status != "warning" || r.Output != f.want || r.Reportable {
 				t.Fatalf("legal typed read changed: %+v; want %q", r, f.want)
 			}
@@ -91,7 +91,7 @@ func TestSPLClosedScopeMissingReadsKeepNativeNullSemantics(t *testing.T) {
 		{`search index=events | table key a | join type=inner max=0 key [search index=other | sort 0 +key | head 1 | table key b] | eval c=z`, `Source_1 | project key, a | join kind=inner (Source_2 | sort by key asc nulls last | take 1 | project key, b) on key | project-away key1 | project-away c`, []planRow{{"key": "k", "a": float64(1), "b": float64(5)}}},
 	} {
 		t.Run(fixture.query, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: fixture.query})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: fixture.query})
 			if fixture.want == "" {
 				if r.Status != "error" || r.Output != "" || !r.Reportable || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "target-validation" {
 					t.Fatalf("unknown derived column became a guessed deletion: %+v", r)
@@ -126,7 +126,7 @@ func TestSPLClosedScopeMissingReadsKeepNativeNullSemantics(t *testing.T) {
 			if complete, d := CheckCompleteness("spl", fixture.query); !complete {
 				t.Fatalf("legal SPL source became incomplete: %+v", d)
 			}
-			if native := Convert(Request{Source: "spl", Target: "spl", Query: fixture.query}); native.Status != "success" || native.Output != fixture.query {
+			if native := convertProven(Request{Source: "spl", Target: "spl", Query: fixture.query}); native.Status != "success" || native.Output != fixture.query {
 				t.Fatalf("native source bytes changed: %+v", native)
 			}
 		})
@@ -144,7 +144,7 @@ func TestKQLUnionScopeRetainsPossibleTypeAndCollisionDerivedColumns(t *testing.T
 		`Events | project a,a_long | union (Other | project a,a_long | sort by a asc | take 1) | union (Third | project a,a_long | sort by a asc | take 1) | extend b=a_long1`,
 		`Events | project-away a_string | union (Other | project-away a_string) | extend b=a_string`,
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output != "" || r.Status != "unsupported" || !r.Reportable || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "unsupported-semantics" {
 			t.Fatalf("candidate-only UNION name lacks a faithful explicit mapping: %q: %+v", query, r)
 		}
@@ -159,7 +159,7 @@ func TestKQLUnionScopeRetainsPossibleTypeAndCollisionDerivedColumns(t *testing.T
 		if complete, d := CheckCompleteness("kql", query); !complete {
 			t.Fatalf("possible UNION-derived column was treated as absent: %q: %+v", query, d)
 		}
-		if native := Convert(Request{Source: "kql", Target: "kql", Query: query}); native.Status != "success" || native.Output != query {
+		if native := convertProven(Request{Source: "kql", Target: "kql", Query: query}); native.Status != "success" || native.Output != query {
 			t.Fatalf("possible UNION-derived source lost exact native preservation: %+v", native)
 		}
 	}
@@ -171,7 +171,7 @@ func TestKQLPartialScopePlansDoNotInventInvalidity(t *testing.T) {
 		`Events | project a | extend b=opaque_function(c)`,
 		`Events | project a | extend c=tostring(a) | extend b=c`,
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output != "" || r.Status != "unsupported" {
 			t.Fatalf("partial plan became executable: %+v", r)
 		}

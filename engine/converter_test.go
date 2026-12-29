@@ -22,7 +22,7 @@ var sourceFixtures = map[string]string{
 func TestConvertsEverySourceToExactEQL(t *testing.T) {
 	for source, query := range sourceFixtures {
 		t.Run(source, func(t *testing.T) {
-			r := Convert(Request{ID: 41, Source: source, Target: "eql", Query: query})
+			r := convertProven(Request{ID: 41, Source: source, Target: "eql", Query: query})
 			want := `any where (user == "Alice" and (host == "box" or count == 7))`
 			if source == "eql" {
 				want = query
@@ -48,7 +48,7 @@ func TestEmitsEveryTargetSyntax(t *testing.T) {
 	}
 	for target, want := range wants {
 		t.Run(target, func(t *testing.T) {
-			r := Convert(Request{Source: "eql", Target: target, Query: sourceFixtures["eql"]})
+			r := convertProven(Request{Source: "eql", Target: target, Query: sourceFixtures["eql"]})
 			if r.Status != conversionStatus("eql", target) || r.Output != want {
 				t.Fatalf("conversion = %+v; want %q", r, want)
 			}
@@ -66,7 +66,7 @@ func TestMappingWarningsDescribeOnlyActualTarget(t *testing.T) {
 		{"kql", "sigma", []string{"empty", "logsource", "data source"}, []string{"KQL output", "placeholder", "table Source"}},
 	} {
 		t.Run(fixture.source+"-"+fixture.target, func(t *testing.T) {
-			response := Convert(Request{Source: fixture.source, Target: fixture.target, Query: sourceFixtures[fixture.source]})
+			response := convertProven(Request{Source: fixture.source, Target: fixture.target, Query: sourceFixtures[fixture.source]})
 			if response.Status != "warning" {
 				t.Fatalf("conversion: %+v", response)
 			}
@@ -97,7 +97,7 @@ func TestMappingWarningsDescribeOnlyActualTarget(t *testing.T) {
 func TestSchemaWarningsDistinguishModeledAndUnverifiedNullProfiles(t *testing.T) {
 	for _, source := range []string{"kql", "spl", "sigma", "eql", "fql", "leql"} {
 		t.Run(source, func(t *testing.T) {
-			r := Convert(Request{Source: source, Target: "kql", Query: sourceFixtures[source]})
+			r := convertProven(Request{Source: source, Target: "kql", Query: sourceFixtures[source]})
 			if source == "kql" {
 				return // Native pass-through needs no cross-language assumptions.
 			}
@@ -132,7 +132,7 @@ func TestRejectsSemanticLoss(t *testing.T) {
 	}
 	for _, f := range fixtures {
 		t.Run(f.source+"/"+f.query, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Status != "unsupported" || r.Output != "" || !r.Reportable {
 				t.Fatalf("unsafe conversion: %+v", r)
 			}
@@ -147,7 +147,7 @@ func TestIncompleteAndResourcesNeverReport(t *testing.T) {
 		{"fql", `user:`}, {"leql", `where(user = )`},
 		{"sigma", "detection:\n  a:\n    user|cased: Alice\n  condition: a and\n"},
 	} {
-		r := Convert(Request{Source: f.source, Target: "eql", Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: "eql", Query: f.query})
 		if r.Status != "incomplete" || r.Reportable || r.Output != "" {
 			t.Fatalf("draft uploaded: %s %q %+v", f.source, f.query, r)
 		}
@@ -156,7 +156,7 @@ func TestIncompleteAndResourcesNeverReport(t *testing.T) {
 		}
 	}
 	for _, query := range []string{"", "  \n", strings.Repeat("é", MaxSourceBytes/2+1), string([]byte{0xff})} {
-		r := Convert(Request{Source: "eql", Target: "kql", Query: query})
+		r := convertProven(Request{Source: "eql", Target: "kql", Query: query})
 		if r.Reportable || r.Output != "" {
 			t.Fatalf("resource/empty reportable: %+v", r)
 		}
@@ -186,14 +186,14 @@ func TestCompletenessUsesParserForBalancedGarbageAndAllowsUnsupportedComplete(t 
 }
 
 func TestSameLanguageStillValidates(t *testing.T) {
-	r := Convert(Request{Source: "eql", Target: "eql", Query: `any where user ==`})
+	r := convertProven(Request{Source: "eql", Target: "eql", Query: `any where user ==`})
 	if r.Status != "incomplete" || r.Output != "" {
 		t.Fatalf("unvalidated copy: %+v", r)
 	}
 }
 
 func TestResponseJSONContract(t *testing.T) {
-	b, err := json.Marshal(Convert(Request{ID: 7, Source: "eql", Target: "fql", Query: `any where user == "Alice"`}))
+	b, err := json.Marshal(convertProven(Request{ID: 7, Source: "eql", Target: "fql", Query: `any where user == "Alice"`}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestBooleanLiteralStaysNativeAndQuotedBooleanStaysString(t *testing.T) {
 		"fql":   `enabled:true`,
 		"sigma": "title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    enabled: true\n  condition: s0\n",
 	} {
-		r := Convert(Request{Source: "eql", Target: target, Query: `any where enabled == true`})
+		r := convertProven(Request{Source: "eql", Target: target, Query: `any where enabled == true`})
 		if r.Status != conversionStatus("eql", target) || r.Output != want {
 			t.Fatalf("bool %s: %+v", target, r)
 		}
@@ -221,7 +221,7 @@ func TestBooleanLiteralStaysNativeAndQuotedBooleanStaysString(t *testing.T) {
 		"fql": `enabled:['true']`, "leql": `where(enabled="true")`, "spl": `| where enabled="true"`,
 		"sigma": "detection:\n  s:\n    enabled|cased: 'true'\n  condition: s\n",
 	} {
-		r := Convert(Request{Source: source, Target: "eql", Query: query})
+		r := convertProven(Request{Source: source, Target: "eql", Query: query})
 		if r.Output != `any where enabled == "true"` {
 			t.Fatalf("string bool %s: %+v", source, r)
 		}
@@ -237,7 +237,7 @@ func TestLiteralEscapingAndNumericKinds(t *testing.T) {
 		{`any where count == -7`, "fql", `count:-7`},
 		{`any where count == 9007199254740991`, "fql", `count:9007199254740991`},
 	} {
-		r := Convert(Request{Source: "eql", Target: f.target, Query: f.query})
+		r := convertProven(Request{Source: "eql", Target: f.target, Query: f.query})
 		if r.Status != "warning" || r.Output != f.want {
 			t.Fatalf("literal %q: %+v want %q", f.query, r, f.want)
 		}
@@ -263,7 +263,7 @@ func TestSigmaRoundIntegersCrossBothWays(t *testing.T) {
 		{"sigma", "eql", "count", "-9007199254740992", sigma("count", "-9007199254740992"), `any where count == -9007199254740992`},
 	} {
 		t.Run(f.source+"-"+f.target+"-"+f.value, func(t *testing.T) {
-			r := Convert(Request{Source: f.source, Target: f.target, Query: f.query})
+			r := convertProven(Request{Source: f.source, Target: f.target, Query: f.query})
 			if r.Status != "warning" || r.Output != f.want || r.Reportable {
 				t.Fatalf("%s>%s %q: %+v want %q", f.source, f.target, f.query, r, f.want)
 			}
@@ -313,7 +313,7 @@ func TestPunctuationAndUnicodeSeparatorsStayLiteralAcrossTargets(t *testing.T) {
 	for _, value := range []string{"a<b", "a>b", "a&b", "a\u2028b", "a\u2029b"} {
 		for _, target := range []string{"eql", "kql", "spl", "fql", "leql", "sigma"} {
 			t.Run(target+"/"+value, func(t *testing.T) {
-				r := Convert(Request{Source: "eql", Target: target, Query: `any where user == "` + value + `"`})
+				r := convertProven(Request{Source: "eql", Target: target, Query: `any where user == "` + value + `"`})
 				if r.Status != conversionStatus("eql", target) || r.Reportable || r.Output == "" {
 					t.Fatalf("ordinary literal became a parser issue: %+v", r)
 				}
@@ -334,18 +334,18 @@ func TestPunctuationAndUnicodeSeparatorsStayLiteralAcrossTargets(t *testing.T) {
 }
 
 func TestDeclaredBackslashAndControlLiteralBoundaries(t *testing.T) {
-	quote := Convert(Request{Source: "eql", Target: "leql", Query: `any where user == "a\"b"`})
+	quote := convertProven(Request{Source: "eql", Target: "leql", Query: `any where user == "a\"b"`})
 	if quote.Status != "warning" || quote.Output != `where(user = 'a"b')` {
 		t.Errorf("LEQL quote must use the other delimiter: status %s output %q", quote.Status, quote.Output)
 	}
 	for _, query := range []string{`any where user == "a'b\"c"`, `any where user == "C:\\"`} {
-		r := Convert(Request{Source: "eql", Target: "leql", Query: query})
+		r := convertProven(Request{Source: "eql", Target: "leql", Query: query})
 		if r.Status != "unsupported" || r.Output != "" {
 			t.Errorf("LEQL unsafe quote form should be refused: status %s output %q", r.Status, r.Output)
 		}
 	}
 	for _, target := range []string{"eql", "kql", "spl", "leql"} {
-		r := Convert(Request{Source: "eql", Target: target, Query: `any where user == "C:\\temp"`})
+		r := convertProven(Request{Source: "eql", Target: target, Query: `any where user == "C:\\temp"`})
 		if r.Status != conversionStatus("eql", target) || r.Reportable {
 			t.Errorf("supported backslash %s: %+v", target, r)
 			continue
@@ -357,7 +357,7 @@ func TestDeclaredBackslashAndControlLiteralBoundaries(t *testing.T) {
 	}
 	for _, value := range []string{"a\x01b", "a\bb", "a\fb", "a\vb", "a\x1fb", "a\x7fb", "a\u0085b"} {
 		for _, target := range []string{"kql", "spl", "fql", "leql", "sigma"} {
-			r := Convert(Request{Source: "eql", Target: target, Query: `any where user == "` + value + `"`})
+			r := convertProven(Request{Source: "eql", Target: target, Query: `any where user == "` + value + `"`})
 			if r.Status != "unsupported" || r.Output != "" {
 				t.Errorf("control %q for %s escaped declared boundary: %+v", value, target, r)
 			}
@@ -371,13 +371,13 @@ func TestConservativeUnsupportedAndCompleteResources(t *testing.T) {
 		{"kql", `Events | where user matches regex "^Al[ice]+$"`},
 		{"sigma", "detection:\n  s:\n    user|cased: Alice\n  timeframe: 5m\n  condition: s\n"},
 	} {
-		r := Convert(Request{Source: f.source, Target: "eql", Query: f.query})
+		r := convertProven(Request{Source: f.source, Target: "eql", Query: f.query})
 		if r.Status != "unsupported" || r.Output != "" || !r.Reportable {
 			t.Fatalf("lossy %s %q: %+v", f.source, f.query, r)
 		}
 	}
 	q := `any where ` + strings.Repeat("(", 201) + `user == "Alice"` + strings.Repeat(")", 201)
-	r := Convert(Request{Source: "eql", Target: "fql", Query: q})
+	r := convertProven(Request{Source: "eql", Target: "fql", Query: q})
 	if r.Status != "error" || r.Reportable || len(r.Diagnostics) == 0 || r.Diagnostics[0].Code != "resource-limit" {
 		t.Fatalf("nesting: %+v", r)
 	}
@@ -388,7 +388,7 @@ func TestServerCompletenessRefusesSkippedSigmaDocuments(t *testing.T) {
 	if ok, _ := CheckCompleteness("sigma", query); ok {
 		t.Fatal("ignored correlation document made reportable")
 	}
-	r := Convert(Request{Source: "sigma", Target: "eql", Query: query})
+	r := convertProven(Request{Source: "sigma", Target: "eql", Query: query})
 	if r.Reportable || r.Output != "" {
 		t.Fatalf("partial file: %+v", r)
 	}
@@ -418,7 +418,7 @@ func TestJSONBridgeRejectsMalformedRequestsAndPreservesGeneration(t *testing.T) 
 func TestAllLanguagePairsPreserveAuthoredTruthFunction(t *testing.T) {
 	for source, query := range sourceFixtures {
 		for target := range sourceFixtures {
-			r := Convert(Request{Source: source, Target: target, Query: query})
+			r := convertProven(Request{Source: source, Target: target, Query: query})
 			if r.Status != conversionStatus(source, target) {
 				t.Fatalf("%s -> %s: %+v", source, target, r)
 			}

@@ -49,7 +49,7 @@ func TestSPLSignedSearchOriginalGroupedKeepsSourceRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := Convert(Request{Source: "spl", Target: "kql", Query: signedSearchOriginalGrouped})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: signedSearchOriginalGrouped})
 	wantText := `Source_1 | extend index="alpha" | where x == -6 | union (Source_2 | extend index="beta" | where x == -6), (Source_3 | extend index="gamma" | where y == -3) | project index, id, x, y`
 	if r.Status != "warning" || r.Output != wantText || r.Reportable {
 		t.Fatalf("original signed source changed/refused: %+v; want %q", r, wantText)
@@ -90,7 +90,7 @@ func TestSPLSignedSearchKeepsNullableTruthPolicy(t *testing.T) {
 		{"WHERE NOT remains distinct", `index=alpha | where NOT (x=-6) | table id`, `Source | where (not (isnull(x)) and not (x == -6)) | project id`, []int{3, 5, 5, 6}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.query})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.query})
 			if r.Status != "warning" || r.Output != tc.want || r.Reportable {
 				t.Fatalf("signed source truth changed/refused: %+v; want %q", r, tc.want)
 			}
@@ -117,7 +117,7 @@ func TestSPLSignedSearchNativeCompletenessKeepsOriginalBytes(t *testing.T) {
 			if complete, ds := CheckCompleteness("spl", query); !complete {
 				t.Fatalf("complete signed SEARCH withheld: %+v", ds)
 			}
-			r := Convert(Request{Source: "spl", Target: "spl", Query: query})
+			r := convertProven(Request{Source: "spl", Target: "spl", Query: query})
 			if r.Status != "success" || r.Output != query || r.Reportable {
 				t.Fatalf("native signed SEARCH bytes changed: %+v", r)
 			}
@@ -139,7 +139,7 @@ func TestSPLSignedSearchDoesNotSplitContiguousUnknownOperands(t *testing.T) {
 				t.Fatal("unproved contiguous operand became complete")
 			}
 			for _, target := range []string{"kql", "spl"} {
-				r := Convert(Request{Source: "spl", Target: target, Query: query})
+				r := convertProven(Request{Source: "spl", Target: target, Query: query})
 				if r.Output != "" || r.Status == "success" || r.Status == "warning" || r.Reportable {
 					t.Fatalf("unproved operand emitted %s output: %+v", target, r)
 				}

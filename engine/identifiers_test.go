@@ -9,7 +9,7 @@ func TestKQLKeywordFieldsStayFieldIdentifiersAcrossStages(t *testing.T) {
 		{"spl", `search index=a | eval where=1 | table where`, `Source | extend ["where"]=1 | project ["where"]`},
 		{"spl", `search index=a | sort 0 +where | head 7`, `Source | sort by ["where"] asc nulls last | take 7`},
 	} {
-		r := Convert(Request{Source: tt.source, Target: "kql", Query: tt.query})
+		r := convertProven(Request{Source: tt.source, Target: "kql", Query: tt.query})
 		if r.Status != "warning" || r.Output != tt.want {
 			t.Fatalf("keyword field changed meaning: %+v want%q", r, tt.want)
 		}

@@ -16,7 +16,7 @@ func TestNullTruthPoliciesHaveIndependentExpectedTargets(t *testing.T) {
 		{"spl", "kql", `search index=a NOT x=1`, `Source | where not (x == 1)`},
 	} {
 		t.Run(tt.source+"-"+tt.target+"-"+tt.query, func(t *testing.T) {
-			r := Convert(Request{Source: tt.source, Target: tt.target, Query: tt.query})
+			r := convertProven(Request{Source: tt.source, Target: tt.target, Query: tt.query})
 			if r.Status != "warning" || r.Output != tt.want {
 				t.Fatalf("got%+v, want%q", r, tt.want)
 			}
@@ -25,7 +25,7 @@ func TestNullTruthPoliciesHaveIndependentExpectedTargets(t *testing.T) {
 }
 
 func TestDottedSPLFilterFieldsAreQuotedAsFields(t *testing.T) {
-	r := Convert(Request{Source: "sigma", Target: "spl", Query: "detection:\n  s:\n    process.name|cased: cmd.exe\n  condition: s\n"})
+	r := convertProven(Request{Source: "sigma", Target: "spl", Query: "detection:\n  s:\n    process.name|cased: cmd.exe\n  condition: s\n"})
 	if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | where 'process.name' = "cmd.exe"` {
 		t.Fatalf("dotted field became concatenation: %+v", r)
 	}
@@ -36,7 +36,7 @@ func TestSigmaInequalityUsesItsTypedModifierAndNullPolicy(t *testing.T) {
 		{"spl", `search index=a | where x != 1`, "title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    x: null\n  s1:\n    x|neq: 1\n  condition: (not (s0) and s1)\n"},
 		{"kql", `T | where x != 1`, "title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    x|neq: 1\n  condition: s0\n"},
 	} {
-		r := Convert(Request{Source: tt.source, Target: "sigma", Query: tt.query})
+		r := convertProven(Request{Source: tt.source, Target: "sigma", Query: tt.query})
 		if r.Status != "warning" || r.Output != tt.want {
 			t.Fatalf("typed inequality lost: %+v want%q", r, tt.want)
 		}
@@ -44,11 +44,11 @@ func TestSigmaInequalityUsesItsTypedModifierAndNullPolicy(t *testing.T) {
 }
 
 func TestCaseInsensitiveInequalityRetainsMatchingAndNullPolicy(t *testing.T) {
-	r := Convert(Request{Source: "kql", Target: "spl", Query: `T | where user !~ "Alice"`})
+	r := convertProven(Request{Source: "kql", Target: "spl", Query: `T | where user !~ "Alice"`})
 	if r.Status != "warning" || r.Output != `search index=YOUR_INDEX | where (isnull(user) OR NOT (match(user, "(?is)\\AAlice\\z")))` {
 		t.Fatalf("case-folded inequality lost: %+v", r)
 	}
-	sigma := Convert(Request{Source: "kql", Target: "sigma", Query: `T | where user !~ "a*b?"`})
+	sigma := convertProven(Request{Source: "kql", Target: "sigma", Query: `T | where user !~ "a*b?"`})
 	want := "title: Converted filter\nlogsource: {}\ndetection:\n  s0:\n    user|re: \"(?is)\\\\Aa\\\\*b\\\\?\\\\z\"\n  condition: not (s0)\n"
 	if sigma.Status != "warning" || sigma.Output != want {
 		t.Fatalf("literal wildcard inequality became a pattern: %+v want%q", sigma, want)
@@ -60,7 +60,7 @@ func TestNullableFieldReferencesPreserveAuthoredRows(t *testing.T) {
 	values := []*int{nil, &one, &two}
 	for _, query := range []string{`T | where a != b`, `T | where not (a == b)`} {
 		for _, target := range []string{"spl", "sigma"} {
-			r := Convert(Request{Source: "kql", Target: target, Query: query})
+			r := convertProven(Request{Source: "kql", Target: target, Query: query})
 			if r.Status != "warning" {
 				t.Fatalf("fieldref %s: %+v", target, r)
 			}

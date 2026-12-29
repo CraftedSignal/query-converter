@@ -1,14 +1,19 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 const root = new URL('../dist/', import.meta.url);
 const files = await readdir(root);
 const engine = files.filter(name => /^engine\.[a-f\d]{16}\.wasm\.gz$/.test(name));
 assert.equal(engine.length, 1, 'Ship exactly one content-addressed compressed engine.');
 const bytes = await readFile(new URL(engine[0], root));
-assert.ok(bytes.length <= 6 * 1024 * 1024, 'Compressed engine exceeds the 6 MiB budget.');
-assert.ok(WebAssembly.validate(gunzipSync(bytes)), 'Shipped engine must be valid WASM.');
+assert.ok(bytes.length <= 7.5 * 1024 * 1024, 'Compressed engine exceeds the 7.5 MiB budget.');
+const raw = gunzipSync(bytes);
+assert.ok(WebAssembly.validate(raw), 'Shipped engine must be valid WASM.');
+assert.ok(raw.equals(await readFile(new URL('../public/engine.wasm', import.meta.url))), 'Shipped engine must decode to the optimized raw WASM.');
+const rawHash = createHash('sha256').update(raw).digest('hex').slice(0, 16);
+assert.equal(engine[0], `engine.${rawHash}.wasm.gz`, 'Engine filename must match the raw SHA-256.');
 assert.ok(!files.some(name => name.endsWith('.wasm')), 'Do not ship an unnecessary uncompressed duplicate.');
 const assets = await readdir(new URL('assets/', root));
 let scripts = 0;

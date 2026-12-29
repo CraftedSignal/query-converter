@@ -25,8 +25,19 @@ type sortOracleKey struct {
 
 // The source comparator is authored from Kusto's documented per-key null
 // placement. The target interpreter reads native SPL stages and bindings and
-// applies SPL's independent missing-last comparator. Neither reads converter IR,
-// normalization, envelope recognition, or emission helpers.
+// applies SPL's independent missing-last comparator (Splunk's sort page: a
+// result without the field is "treated as having the smallest or largest
+// possible value of that field if the order is descending or ascending,
+// respectively"). Neither reads the plan, its canonical form or a writer.
+// The sort checks run against what Convert answers.
+//
+// proven is the answer of the proven subset, for the checks that still model
+// its output forms: it is no longer the engine that answers Convert.
+func proven(request converter.Request) converter.Response {
+	response, _ := converter.ConvertWith(request, converter.ProvenFirst)
+	return response
+}
+
 func TestSortNativeTargetMatchesIndependentFiniteNullOracle(t *testing.T) {
 	for width := 1; width <= 3; width++ {
 		for mask := 0; mask < 1<<(2*width); mask++ {
@@ -57,8 +68,8 @@ func TestSortNativeTargetMatchesIndependentFiniteNullOracle(t *testing.T) {
 				}
 				sort.Slice(expected, func(i, j int) bool { return sortOracleKQLCompare(expected[i], expected[j], keys) < 0 })
 				r := converter.Convert(converter.Request{Source: "kql", Target: "spl", Query: query})
-				if r.Status != "warning" || r.Output == "" {
-					t.Fatalf("finite/null policy was refused: %+v", r)
+				if r.Fidelity != "exact" || r.Output == "" {
+					t.Fatalf("finite/null policy is not translated as the same query: %+v", r)
 				}
 				actual := sortOracleNativeSPL(t, r.Output, input)
 				if !reflect.DeepEqual(actual, expected) {
@@ -203,8 +214,15 @@ func sortOracleNativeSPL(t *testing.T, text string, input []sortOracleRow) []sor
 			keys := strings.Split(strings.Join(words[2:], ""), ",")
 			sort.Slice(rows, func(i, j int) bool {
 				for _, key := range keys {
-					if len(key) < 2 || key[0] != '+' && key[0] != '-' {
+					// Splunk's sort page: "Use a minus sign (-) for descending
+					// order and a plus sign (+) for ascending order"; a key
+					// without a sign is ascending ("sort _time, -host": "the
+					// _time field in ascending order").
+					if key == "" || key == "+" || key == "-" {
 						t.Fatalf("unmodeled native sort key: %q", key)
+					}
+					if key[0] != '+' && key[0] != '-' {
+						key = "+" + key
 					}
 					x, y := rows[i][key[1:]], rows[j][key[1:]]
 					comparison := 0

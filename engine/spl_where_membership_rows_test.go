@@ -83,7 +83,7 @@ func TestSPLOwnedWhereMembershipPreservesOrderedBags(t *testing.T) {
 			if !reflect.DeepEqual(ids, tc.ids) {
 				t.Fatalf("authored source bag: %v want %v", ids, tc.ids)
 			}
-			r := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			r := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if r.Status != "warning" || r.Output != tc.want {
 				t.Fatalf("ordered source changed/refused: %+v; want %q", r, tc.want)
 			}
@@ -100,7 +100,7 @@ func TestSPLOwnedWhereMembershipPreservesOrderedBags(t *testing.T) {
 			if !reflect.DeepEqual(ids, tc.ids) {
 				t.Fatalf("target bag: %v want %v", ids, tc.ids)
 			}
-			same := Convert(Request{Source: "spl", Target: "spl", Query: tc.source})
+			same := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source})
 			if same.Output != tc.source || same.Status != "success" {
 				t.Fatalf("native source bytes changed: %+v", same)
 			}

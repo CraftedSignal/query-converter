@@ -1,0 +1,109 @@
+{
+  "fixtures": [
+    {
+      "case": "closed-source-creates-two-absent-named-fields",
+      "request": {
+        "id": 72,
+        "source": "spl",
+        "target": "kql",
+        "query": "| makeresults format=json data=\"[{\\\"marker\\\":\\\"first\\\"},{\\\"marker\\\":\\\"second\\\"}]\" | fillnull value=\"x\" password account | table marker password account"
+      },
+      "expectedResponse": {
+        "id": 72,
+        "status": "success",
+        "output": "datatable(marker:string)[\"first\", \"second\"]\n| extend password = \"x\", account = \"x\"\n| project marker, password, account",
+        "diagnostics": [
+          {"severity": "warning", "code": "data-source-mapping", "message": "Replace the placeholder table Source with the matching target table."}
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "datatable(marker:string)[\"first\", \"second\"]\n| extend password = \"x\", account = \"x\"\n| project marker, password, account",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 2,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectedColumns": ["marker", "password", "account"],
+      "inputRows": [{"marker": "first"}, {"marker": "second"}],
+      "expectedRows": [
+        {"marker": "first", "password": "x", "account": "x"},
+        {"marker": "second", "password": "x", "account": "x"}
+      ]
+    },
+    {
+      "case": "closed-source-keeps-existing-and-creates-absent-field",
+      "request": {
+        "id": 73,
+        "source": "spl",
+        "target": "kql",
+        "query": "| makeresults format=json data=\"[{\\\"marker\\\":\\\"first\\\",\\\"existing\\\":\\\"\\\"},{\\\"marker\\\":\\\"second\\\",\\\"existing\\\":\\\"seed\\\"}]\" | fillnull value=\"x\" existing password | table marker existing password"
+      },
+      "expectedResponse": {
+        "id": 73,
+        "status": "success",
+        "output": "datatable(marker:string, existing:string)[\"first\", \"\", \"second\", \"seed\"]\n| extend existing = existing, password = \"x\"\n| project marker, existing, password",
+        "diagnostics": [
+          {"severity": "warning", "code": "data-source-mapping", "message": "Replace the placeholder table Source with the matching target table."}
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "datatable(marker:string, existing:string)[\"first\", \"\", \"second\", \"seed\"]\n| extend existing = existing, password = \"x\"\n| project marker, existing, password",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 2,
+        "Native": 2,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectedColumns": ["marker", "existing", "password"],
+      "inputRows": [
+        {"marker": "first", "existing": ""},
+        {"marker": "second", "existing": "seed"}
+      ],
+      "expectedRows": [
+        {"marker": "first", "existing": "", "password": "x"},
+        {"marker": "second", "existing": "seed", "password": "x"}
+      ]
+    }
+  ],
+  "reusedControls": [
+    "literal-schema-qualified",
+    "named-multifield-native",
+    "unknown-source-field",
+    "named-multifield-atomic-refusal",
+    "numeric-operand-excluded",
+    "numeric-fallback-unchanged-control"
+  ]
+}

@@ -1,0 +1,2176 @@
+Expected readings of SPL. Written from Splunk's search reference and the plan model.
+
+@@ case: selectors are the source
+index=windows sourcetype=WinEventLog:Security EventCode=4625
+@@ plan
+spl
+source named [] origin source spl "index=windows sourcetype=WinEventLog:Security"
+filter (eq $EventCode 4625)
+
+@@ case: search keyword and selectors only
+search index=a
+@@ plan
+spl
+source named [] origin source spl "index=a"
+
+@@ case: selector group and IN list
+(index=os OR index=sdwan) source IN ("*.log","*.txt") host=web01 "Accepted publickey"
+@@ plan
+spl
+source named [] origin source spl "(index=os OR index=sdwan) source IN (\"*.log\",\"*.txt\") host=web01"
+filter (term~ $* "Accepted publickey")
+
+@@ case: selectors between other terms
+EventCode=1 index=a User=bob
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq $EventCode 1) (eq~ $User "bob"))
+
+@@ case: negated selector is a test
+index=a sourcetype!=syslog
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq~ $sourcetype "syslog"))
+
+@@ case: selector mixed into an or stays a test
+index=a OR EventCode=1
+@@ plan
+spl
+source none
+filter (or (eq~ $index "a") (eq $EventCode 1))
+
+@@ case: placeholder index is no source
+search index=YOUR_INDEX EventCode=1
+@@ plan
+spl
+source none
+filter (eq $EventCode 1)
+
+@@ case: numbered placeholder alone
+search index=YOUR_INDEX_2
+@@ plan
+spl
+source none
+
+@@ case: no selectors
+EventCode=1
+@@ plan
+spl
+source none
+filter (eq $EventCode 1)
+
+@@ case: source macro
+`sysmon` EventCode=1
+@@ plan
+spl
+source opaque origin source spl macro:sysmon "`sysmon`"
+filter (eq $EventCode 1)
+
+@@ case: comparisons
+index=a bytes>100 bytes<=200 status>=500 n<2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (gt $bytes 100) (le $bytes 200) (ge $status 500) (lt $n 2))
+
+@@ case: equals ignores case, quoted and bare
+index=a User="Admin" action=Failed
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq~ $User "Admin") (eq~ $action "Failed"))
+
+@@ case: not equal needs the field
+index=a User!=admin
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq~ $User "admin"))
+
+@@ case: NOT keeps rows without the field
+index=a NOT User=admin
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (eq~ $User "admin"))
+
+@@ case: not equal number
+index=a EventCode!=4624
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq $EventCode 4624))
+
+@@ case: wildcards
+index=a Image="*\\powershell.exe" CommandLine=*mimi* path=C:\\Temp* f="a*b"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (suffix~ $Image "\\powershell.exe") (contains~ $CommandLine "mimi") (prefix~ $path "C:\\Temp") (glob~ $f "a*b"))
+
+@@ case: lone wildcard is a value test
+index=a user=*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (isnull $user))
+
+@@ case: NOT lone wildcard
+index=a NOT user=*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (isnull $user)
+
+@@ case: escapes
+index=a CommandLine="say \"hi\" \\ there" g="100\*"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq~ $CommandLine "say \"hi\" \\ there") (eq~ $g "100*"))
+
+@@ case: pipes and brackets inside quotes
+index=a c="x | y [z] `m` ```n```"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq~ $c "x | y [z] `m` ```n```")
+
+@@ case: negated wildcard
+index=a process!=*.exe
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (suffix~ $process ".exe"))
+
+@@ case: IN list of numbers
+index=a EventCode IN (4624, 4625)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (in $EventCode [4624 4625])
+
+@@ case: IN list of strings
+index=a action IN ("Created","Modified")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (in~ $action ["Created" "Modified"])
+
+@@ case: IN with wildcards is an or
+index=a f IN ("*/etc/*", "x")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (contains~ $f "/etc/") (eq~ $f "x"))
+
+@@ case: NOT IN
+index=a NOT f IN (a,b)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (in~ $f ["a" "b"]))
+
+@@ case: bare and quoted terms
+index=a error "failed login"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (term~ $* "error") (term~ $* "failed login"))
+
+@@ case: term wildcards
+index=a *mimikatz* mimi* *katz
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (contains~ $* "mimikatz") (termprefix~ $* "mimi") (termsuffix~ $* "katz"))
+
+@@ case: term with inner wildcard is a glob over the text (Splunk search page: "You can use a wildcard character ( * ) to specify values that are similar, such as error IN (40*)")
+index=a a*b
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (glob~ $* "a*b")
+
+@@ case: TERM and CASE
+index=a TERM(10.0.0.1) user=CASE(Bob)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (term~ $* "10.0.0.1") (eq $user "Bob"))
+
+@@ case: OR binds tighter than AND
+index=a a=1 OR b=2 c=3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (or (eq $a 1) (eq $b 2)) (eq $c 3))
+
+@@ case: parentheses and NOT
+index=a NOT (a=1 AND (b=2 OR c=3))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (not (eq $a 1)) (and (not (eq $b 2)) (not (eq $c 3))))
+
+@@ case: lowercase boolean words are terms
+index=a x or y
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (term~ $* "x") (term~ $* "or") (term~ $* "y"))
+
+@@ case: cidr in search
+index=a src_ip="10.0.0.0/8" dest!=192.168.0.0/16
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (cidr $src_ip "10.0.0.0/8") (not! (cidr $dest "192.168.0.0/16")))
+
+@@ case: quoted field name
+index=a "Account Name"=bob
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq~ $`Account Name` "bob")
+
+@@ case: relative time modifiers
+index=a earliest=-24h latest=now
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (ge $@time ago(span(24h))) (lt $@time now()))
+
+@@ case: snapped time
+index=a earliest=-7d@d latest=@h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (ge $@time start_of_day(ago(span(7d)))) (lt $@time start_of_hour(now())))
+
+@@ case: absolute and epoch time
+index=a earliest=10/23/2024:00:00:00 latest=1700000000
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (ge $@time time(2024-10-23T00:00:00)) (lt $@time from_unix(1700000000)))
+
+@@ case: unsupported time unit is kept
+index=a earliest=-1mon
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (opaque not-mapped spl time-modifier "earliest=-1mon")
+
+@@ case: macro inside a search
+index=a `suspicious_extensions` x=1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (opaque external spl macro:suspicious_extensions "`suspicious_extensions`") (eq $x 1))
+
+@@ case: subsearch with one field
+index=a [search index=b | fields src]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery~ $src {source named [] origin source spl "index=b" | project keep [src]})
+
+@@ case: negated subsearch after stats
+index=a NOT [search index=b | stats count by user | fields user]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (inquery~ $user {source named [] origin source spl "index=b" | aggregate by [user] [count=count()] | project keep [user]}))
+
+@@ case: subsearch with two fields is kept
+index=a [search index=b | fields src, dest]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (opaque not-mapped spl subsearch "[search index=b | fields src, dest]")
+
+@@ case: foreign comment lines are not terms
+## Author: someone
+index=a x=1
+@@ plan
+spl
+block comment spl prose "## Author: someone"
+source named [] origin source spl "index=a"
+filter (eq $x 1)
+
+@@ case: foreign comment before a pipe
+index=a
+// only admins
+| head 1
+@@ plan
+spl
+block comment spl prose "// only admins"
+source named [] origin source spl "index=a"
+top 1 [$@time desc nulls-last]
+
+@@ case: a second query behind a heading is not part of the pipeline
+index=a | head 1
+### 2) next hunt
+index=b x=1
+@@ plan
+spl
+block not-mapped spl statement "### 2) next hunt\nindex=b x=1"
+source named [] origin source spl "index=a"
+top 1 [$@time desc nulls-last]
+
+@@ case: foreign mark inside a line
+index=a x=1 // known accounts
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "index=a x=1 // known accounts"
+
+@@ case: latest is now()
+index=a latest=now()
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (lt $@time now())
+
+@@ case: where compares with case
+index=a | where User="Admin" AND count>5
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (eq $User "Admin") (gt $count 5))
+
+@@ case: where not equal
+index=a | where User!="x"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (eq $User "x"))
+
+@@ case: where NOT is three valued
+index=a | where NOT (a=1 OR b=2)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (not! (eq $a 1)) (not! (eq $b 2)))
+
+@@ case: where precedence is AND before OR
+index=a | where a=1 OR b=2 AND c=3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (eq $a 1) (and (eq $b 2) (eq $c 3)))
+
+@@ case: literal on the left
+index=a | where 5<x
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (gt $x 5)
+
+@@ case: field to field
+index=a | where bytes_in==bytes_out
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq $bytes_in $bytes_out)
+
+@@ case: isnull and isnotnull
+index=a | where isnull(a) AND isnotnull(b) AND NOT isnull(c)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (isnull $a) (not (isnull $b)) (not (isnull $c)))
+
+@@ case: like
+index=a | where like(c, "%x%") AND NOT like(d, "y%") AND e LIKE "a_c"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (contains $c "x") (not! (prefix $d "y")) (glob $e "a?c"))
+
+@@ case: like of lower
+index=a | where NOT like(lower(c), "%x")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (suffix~ $c "x"))
+
+@@ case: match
+index=a | where match(CommandLine, "(?i)com\\.apple\d+")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (regex $CommandLine "(?i)com\\.apple\\d+")
+
+@@ case: cidrmatch
+index=a | where NOT cidrmatch("10.0.0.0/8", dest)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (cidr $dest "10.0.0.0/8"))
+
+@@ case: in function and operator
+index=a | where in(x, "a", "b") AND NOT y IN (1,2)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (in $x ["a" "b"]) (not! (in $y [1 2])))
+
+@@ case: negated coalesce test says when it has a value
+index=a | where coalesce(a,b)!="x"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (not (isnull coalesce($a $b))) (not (eq coalesce($a $b) "x")))
+
+@@ case: XOR
+index=a | where a=1 XOR b=2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (and (eq $a 1) (not! (eq $b 2))) (and (not! (eq $a 1)) (eq $b 2)))
+
+@@ case: quoted field and arithmetic
+index=a | where 'Processes.count' * 2 - 1 > len(name)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (gt (- (* $Processes.count 2) 1) len($name))
+
+@@ case: lowercase operator in where is unreadable
+index=a | where a=1 and b=2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl where "where a=1 and b=2"
+
+@@ case: eval arithmetic and concat
+index=a | eval mb=b/1048576, k=st.": ".idx, m=-5, n=-x%3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential mb=(/ $b 1048576), k=concat($st ": " $idx), m=-5, n=(% (neg $x) 3)
+
+@@ case: dotted name is one field
+index=a | eval r=Processes.process
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend r=$Processes.process
+
+@@ case: if and case
+index=a | eval s=if(n>1,"a","b"), t=case(x=1,"one",x=2,"two"), u=case(x=1,"one",true(),"other")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential s=if((gt $n 1) "a" "b"), t=case((eq $x 1) "one" (eq $x 2) "two" null), u=case((eq $x 1) "one" "other")
+
+@@ case: string functions
+index=a | eval a=lower(x), b=upper(x), c=len(x), d=substr(x,1,3), e=substr(x,-3), f=replace(x,"a","b"), g=split(x,"$"), h=trim(x), i=urldecode(x), j=md5(x)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=lower($x), b=upper($x), c=len($x), d=substr($x 0 3), e=?spl:substr($x -3), f=replace_re($x "a" "b"), g=split($x "$"), h=trim($x), i=url_decode($x), j=md5($x)
+
+@@ case: multivalue functions (Splunk mvfind page: "mvfind(<mv>,<regex>) Searches the multivalue field for a value matching the regex. On a match, it returns the zero-based index of the first matching value. If no values match, NULL is returned.")
+index=a | eval a=mvcount(x), b=mvindex(x,0), c=mvindex(x,0,2), d=mvjoin(x,","), e=mvfind(x,"a")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=array_len($x), b=(index $x 0), c=array_slice($x 0 2), d=array_join($x ","), e=array_indexof($x "a")
+
+@@ case: conversion and numbers
+index=a | eval a=tonumber(x), b=tostring(x), c=round(x,2), d=abs(x), e=tostring(x,"hex"), f=log(x), g=coalesce(x,y,"")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=tonumber($x), b=tostring($x), c=round($x 2), d=abs($x), e=?spl:tostring($x "hex"), f=log10($x), g=coalesce($x $y "")
+
+@@ case: time functions
+index=a | eval a=strftime(_time,"%F"), b=strptime(s,"%Y"), c=now(), d=relative_time(now(),"-15m@s"), e=null()
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=format_time($@time "%F"), b=parse_time($s "%Y"), c=now(), d=bin(ago(span(15m)) span(1s)), e=null
+
+@@ case: plus with a string joins
+index=a | eval a="x"+y, b=y+1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential a=concat("x" $y), b=(+ $y 1)
+
+@@ case: quoted target name
+index=a | eval "Process Name"=x, 'a b'=y
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential `Process Name`=$x, `a b`=$y
+
+@@ case: table
+index=a | table _time, user "Account Name" dest*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project keep [@time, user, `Account Name`, `dest*`*glob]
+
+@@ case: fields keep and drop
+index=a | fields a, b | fields - c d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project keep [a, b]
+project drop [c, d]
+
+@@ case: rename
+index=a | rename user AS u, "Account Name" as account
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [u=$user, account=$`Account Name`]
+
+@@ case: rename chain is two steps
+index=a | rename a as b, b as c
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [b=$a]
+project rename [c=$b]
+
+@@ case: rename prefix away
+index=a | rename Processes.* AS *
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [`*`*glob=$`Processes.*`]
+
+@@ case: stats names
+index=a | stats count, dc(dest), count(x) AS n by user, host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user, host] [count=count(), `dc(dest)`=dcount($dest), n=count($x)]
+
+@@ case: stats without commas
+index=a | stats count min(_time) as first max(_time) as last by user
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [count=count(), first=min($@time), last=max($@time)]
+
+@@ case: stats functions
+index=a | stats sum(b) avg(b) values(c) list(c) first(c) last(c) latest(c) earliest(c) median(b) perc95(b) stdev(b) range(b) sumsq(b)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [] [`sum(b)`=sum($b), `avg(b)`=avg($b), `values(c)`=values($c), `list(c)`=list($c), `first(c)`=first($c), `last(c)`=last($c), `latest(c)`=latest($c), `earliest(c)`=earliest($c), `median(b)`=median($b), `perc95(b)`=percentile($b 95), `stdev(b)`=stdev($b), `range(b)`=range($b), `sumsq(b)`=?sumsq($b)]
+
+@@ case: count of a condition
+index=a | stats count(eval(action="failure")) AS fails
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [fails=count() if (eq $action "failure")]
+
+@@ case: aggregate of an expression
+index=a | stats earliest(eval(if(x=1,_time,null()))) AS t
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [t=earliest(if((eq $x 1) $@time null))]
+
+@@ case: eventstats and streamstats
+index=a | eventstats avg(b) AS m by h | streamstats count by h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate per-row by [h] [m=avg($b)]
+sort [$@time desc nulls-last]
+aggregate running by [h] [count=count()]
+
+@@ case: streamstats with a window reads the last rows (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | streamstats window=5 count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate running window=5 by [] [count=count()]
+
+@@ case: time bin in stats
+index=a | stats count by _time span=1h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time=bin($@time span(1h))] [count=count()]
+
+@@ case: timechart without split
+index=a | timechart span=5m count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time=bin($@time span(5m))] [count=count()]
+
+@@ case: timechart with split
+index=a | timechart span=1m avg(CPU) by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+pivot by [@time=bin($@time span(1m))] split [host] [`avg(CPU)`=avg($CPU)] usenull
+
+@@ case: chart over
+index=a | chart count over x
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [x] [count=count()]
+
+@@ case: chart pivot
+index=a | chart count over x by y
+@@ plan
+spl
+source named [] origin source spl "index=a"
+pivot by [x] split [y] [count=count()] usenull
+
+@@ case: the latest of every field, under its own name, is the latest row
+index=a | stats latest(*) as * by d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [d] [@time=argmax($@time *)]
+
+@@ case: top
+index=a | top limit=5 user
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [count=count()]
+aggregate per-row by [] [_total=sum($count)]
+extend percent=(/ (* 100 $count) $_total)
+project drop [_total]
+top 5 [$count desc nulls-last]
+
+@@ case: rare without percent
+index=a | rare user showperc=f
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [count=count()]
+top 10 [$count asc nulls-last]
+
+@@ case: top by group
+index=a | top 2 showperc=false user by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [host, user] [count=count()]
+sort [$host asc nulls-last, $count desc nulls-last]
+dedup 2 [$host]
+
+@@ case: sort keeps 10000
+index=a | sort -count, +user
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 10000 [$count desc nulls-last, $user asc nulls-last]
+
+@@ case: sort 0
+index=a | sort 0 - _time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+
+@@ case: sort count argument and desc
+index=a | sort 100 x d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 100 [$x desc nulls-last]
+
+@@ case: head and tail
+index=a | head | tail 5 | head limit=3
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 10 [$@time desc nulls-last]
+top 5 [$@time asc nulls-first]
+limit 3
+
+@@ case: reverse of events is the order of their time, earliest first
+index=a | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time asc nulls-last]
+
+@@ case: dedup
+index=a | dedup host | dedup 5 user, src keepempty=true
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+dedup [$host]
+dedup 5 keep-missing [$user $src]
+
+@@ case: dedup sortby is a sort and then the first of each value (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup "The <sort-by-clause> determines which of the duplicate events to keep", "When the list of events is sorted, the top-most event, of the duplicate events in the sorted list, is retained")
+index=a | dedup 5 user sortby -_time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+dedup 5 [$user]
+
+@@ case: rex
+index=a | rex field=msg "user=(?<u>\w+) ip=(?P<ip>\\S+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extract $msg "user=(?<u>\\w+) ip=(?P<ip>\\S+)" [u, ip]
+
+@@ case: rex default field
+index=a | rex "(?<n>[0-9]+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extract $* "(?<n>[0-9]+)" [n]
+
+@@ case: rex sed is kept
+index=a | rex mode=sed "s/a/b/g"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl rex "rex mode=sed \"s/a/b/g\""
+
+@@ case: regex command
+index=a | regex c="^a.*" | regex d!="x" | regex "y+"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (regex $c "^a.*")
+filter (not (regex $d "x"))
+filter (regex $* "y+")
+
+@@ case: lookup
+index=a | lookup threats ip AS src OUTPUT category AS cat, score
+@@ plan
+spl
+source named [] origin source spl "index=a"
+lookup threats on [src=ip] out [cat=$category, score]
+
+@@ case: lookup all fields
+index=a | lookup assets host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+lookup assets on [host=host]
+
+@@ case: join defaults
+index=a | join host [search index=b | fields host, os]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join inner first-match on [host=host] {source named [] origin source spl "index=b" | project keep [@time, host, os] | sort [$@time desc nulls-last]}
+
+@@ case: left join all matches
+index=a | join type=left max=0 a, b [ index=b ]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join leftouter on [a=a, b=b] {source named [] origin source spl "index=b"}
+
+@@ case: append
+index=a | append [search index=b x=1]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+union {source named [] origin source spl "index=b" | filter (eq $x 1)}
+
+@@ case: union as first command
+| union [search index=a] [search index=b]
+@@ plan
+spl
+source union {source named [] origin source spl "index=a"} {source named [] origin source spl "index=b"}
+
+@@ case: bin
+index=a | bin span=1h _time | bucket span=10 n AS b
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend @time=bin($@time span(1h))
+extend b=bin($n 10)
+
+@@ case: bin with bins
+index=a | bin bins=10 n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+bucket n bins 10
+
+@@ case: mvexpand
+index=a | mvexpand ips
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand ips
+
+@@ case: fillnull
+index=a | fillnull value="NA" user host | fillnull n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend user=coalesce($user "NA"), host=coalesce($host "NA")
+extend n=coalesce($n 0)
+
+@@ case: fillnull of every field
+index=a | fillnull
+@@ plan
+spl
+source named [] origin source spl "index=a"
+fillnull 0
+
+@@ case: convert ctime
+index=a | convert timeformat="%F" ctime(first) AS f, ctime(last)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend f=format_time($first "%F"), last=format_time($last "%F")
+
+@@ case: spath with path
+index=a | spath input=labels path=a.name output=l
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend l=(index (index parse_json($labels) "a") "name")
+
+@@ case: spath extract all is bag_unpack (Splunk spath page: "If you don't specify a path, the command runs in auto-extract mode and finds and extracts all the fields from the first 5,000 characters in the input field"; Microsoft bag_unpack page: "The bag_unpack plugin unpacks a single column of type dynamic, by treating each property bag top-level slot as a column")
+index=a | spath
+@@ plan
+spl
+source named [] origin source spl "index=a"
+bag-unpack _raw
+
+@@ case: transaction
+index=a | transaction user maxspan=30m
+@@ plan
+spl
+source named [] origin source spl "index=a"
+transaction by [user] maxspan span(30m)
+
+@@ case: fieldformat only displays
+index=a | fieldformat n=tostring(n,"commas")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque display spl fieldformat "fieldformat n=tostring(n,\"commas\")"
+
+@@ case: foreign syntax is unreadable
+index=a | ParentBaseFileName=/node/i
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl "ParentBaseFileName=/node/i"
+
+@@ case: tstats datamodel
+| tstats count min(_time) as firstTime from datamodel=Endpoint.Processes where Processes.process="*x*" by Processes.dest _time span=1h
+@@ plan
+spl
+source named [Endpoint.Processes] origin source spl "datamodel=Endpoint.Processes"
+filter (contains~ $Processes.process "x")
+aggregate by [Processes.dest, @time=bin($@time span(1h))] [count=count(), firstTime=min($@time)]
+
+@@ case: tstats with summaries macro
+| tstats `security_content_summariesonly` count from datamodel="Network_Traffic"."All_Traffic" by All_Traffic.src
+@@ plan
+spl
+source named [Network_Traffic.All_Traffic] origin source spl "datamodel=\"Network_Traffic\".\"All_Traffic\""
+aggregate by [All_Traffic.src] [count=count()]
+
+@@ case: tstats fillnull_value
+| tstats fillnull_value=NA count from datamodel=Web by Web.src
+@@ plan
+spl
+source named [Web] origin source spl "datamodel=Web"
+aggregate by [Web.src=coalesce($Web.src "NA")] [count=count()]
+
+@@ case: tstats over indexes
+| tstats count where index=a EventCode=1 by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq $EventCode 1)
+aggregate by [host] [count=count()]
+
+@@ case: tstats prestats is kept
+| tstats prestats=t count from datamodel=Web
+@@ plan
+spl
+source none
+opaque not-mapped spl tstats "tstats prestats=t count from datamodel=Web"
+
+@@ case: inputlookup
+| inputlookup assets.csv where tier=1
+@@ plan
+spl
+source named [assets.csv] origin source spl "inputlookup assets.csv where tier=1"
+filter (eq $tier 1)
+
+@@ case: from datamodel
+| from datamodel:"Endpoint"."Processes" | head 1
+@@ plan
+spl
+source named [Endpoint.Processes] origin source spl "from datamodel:\"Endpoint\".\"Processes\""
+top 1 [$@time desc nulls-last]
+
+@@ case: makeresults
+| makeresults count=2 | eval a=1
+@@ plan
+spl
+source opaque origin not-mapped spl makeresults "makeresults count=2"
+extend a=1
+
+@@ case: security_content_ctime
+index=a | `security_content_ctime(firstTime)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend firstTime=format_time($firstTime "%Y-%m-%dT%H:%M:%S")
+
+@@ case: drop_dm_object_name
+index=a | `drop_dm_object_name("Processes")`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+project rename [`*`*glob=$`Processes.*`]
+
+@@ case: filter macro changes nothing
+index=a | `my_detection_filter`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque no-effect spl macro:my_detection_filter "`my_detection_filter`"
+
+@@ case: unknown macro step
+index=a | `my_enrichment(x)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque external spl macro:my_enrichment "`my_enrichment(x)`"
+
+@@ case: macro in eval
+index=a | eval y=`norm(x)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend y=(opaque external spl macro:norm "`norm(x)`")
+
+@@ case: macro among command arguments
+index=a | stats count by x `extra_fields`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque external spl macro:extra_fields "stats count by x `extra_fields`"
+
+@@ case: block comments
+```start``` index=a ```mid``` x=1 | stats count ```end```
+@@ plan
+spl
+block comment spl "start"
+block comment spl "mid"
+block comment spl "end"
+source named [] origin source spl "index=a"
+filter (eq $x 1)
+aggregate by [] [count=count()]
+
+@@ case: comment macro
+index=a
+`comment("why | this [x]")`
+| head 1
+@@ plan
+spl
+block comment spl "why | this [x]"
+source named [] origin source spl "index=a"
+top 1 [$@time desc nulls-last]
+
+@@ case: comment before implicit search
+```note```
+index=a
+@@ plan
+spl
+block comment spl "note"
+source named [] origin source spl "index=a"
+
+@@ case: header line is skipped
+```PARTIAL TRANSLATION: 1 part is not translated (mv-apply). Each is kept below in a NOT TRANSLATED comment at its place.```
+search index=YOUR_INDEX x=1
+@@ plan
+spl
+source none
+filter (eq $x 1)
+
+@@ case: carrier step
+search index=YOUR_INDEX
+```NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.
+> mv-apply x on (where x > 1)```
+| head 2
+@@ plan
+spl
+source none
+opaque not-mapped kql mv-apply carrier "mv-apply x on (where x > 1)"
+limit 2
+
+@@ case: source carrier is a block
+```DATA SOURCE (kql): replace the placeholder with your data source.
+> SecurityEvent```
+search index=YOUR_INDEX x=1
+@@ plan
+spl
+block source kql carrier "SecurityEvent"
+source none
+filter (eq $x 1)
+
+@@ case: only a comment
+```nothing here```
+@@ plan
+spl
+block comment spl "nothing here"
+source none
+
+@@ case: draft trailing pipe
+index=a |
+@@ plan
+spl
+draft
+source named [] origin source spl "index=a"
+
+@@ case: draft open string
+index=a | where x="ab
+@@ plan
+spl
+draft
+source named [] origin source spl "index=a"
+opaque unreadable spl where "where x=\"ab"
+
+@@ case: draft where without condition
+index=a | where
+@@ plan
+spl
+draft
+source named [] origin source spl "index=a"
+opaque unreadable spl where "where"
+
+@@ case: NOT IN in where
+index=a | where lower(p) NOT IN ("a.exe","b.exe")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not! (in~ $p ["a.exe" "b.exe"]))
+
+@@ case: sparkline is a list of the values (Splunk stats page: "Sparklines are inline charts that appear within table cells in search results to display time-based trends associated with the primary key of each row"; "If it is not scoped to a field, only the count aggregator is permitted")
+index=a | stats sparkline(count) as trend
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [] [trend=list($count)]
+
+@@ case: test function with the wrong argument count
+index=a | where isnull(a,b) | eval x=like(a)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter ?spl:isnull($a $b)
+extend x=?spl:like($a)
+
+@@ case: a value that spells a keyword is no draft
+index=a x=by
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq~ $x "by")
+
+@@ case: sparkline without parentheses is the count aggregator (Splunk stats page: "If it is not scoped to a field, only the count aggregator is permitted")
+index=a | stats count sparkline by h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [h] [count=count(), sparkline=list($count)]
+
+@@ case: IN with a subsearch in where is the values of its one column (Splunk "Use a subsearch": "A subsearch is a search that is used to narrow down the set of events that you search on. The result of the subsearch is then used as an argument to the primary, or outer, search.")
+index=a | where ip IN [search index=b | fields ip]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery~ $ip {source named [] origin source spl "index=b" | project keep [ip]})
+
+@@ case: carrier inside a subsearch stays there
+index=a | append [search index=b
+```NOT TRANSLATED (kql, not-mapped, mv-apply): no translation rule for this step yet.
+> mv-apply x```
+| head 1]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+union {source named [] origin source spl "index=b" | opaque not-mapped kql mv-apply carrier "mv-apply x" | limit 1}
+
+@@ case: a foreign line inside a step keeps the whole step once
+| tstats count from datamodel=Web
+// by source
+by Web.src
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "tstats count from datamodel=Web\n// by source\nby Web.src"
+
+@@ case: prose around a query
+/* Hunt for
+   odd logins */
+index=a x=1
+-- end
+@@ plan
+spl
+block comment spl prose "/* Hunt for\n   odd logins */"
+block comment spl prose "-- end"
+source named [] origin source spl "index=a"
+filter (eq $x 1)
+
+@@ case: a mark inside a command keeps the command
+index=a x=1
+# more
+y=2
+| head 1
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "index=a x=1\n# more\ny=2"
+limit 1
+
+@@ case: a LogScale tag filter is no comment
+#event_simpleName=ProcessRollup2
+| head 1
+@@ plan
+spl
+source none
+opaque unreadable spl foreign-comment "#event_simpleName=ProcessRollup2"
+limit 1
+
+@@ case: placeholder beside another selector
+search index=YOUR_INDEX_2 sourcetype=x y=1
+@@ plan
+spl
+source named [] origin source spl "sourcetype=x"
+filter (eq $y 1)
+
+@@ case: ctime macro
+index=a | `ctime(lastTime)`
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend lastTime=format_time($lastTime "%Y-%m-%dT%H:%M:%S")
+
+@@ case: an assigned _time is a field
+index=a | sort 0 _time | eval _time=strptime(t,"%Y") | where _time>0
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time asc nulls-last]
+extend @time=parse_time($t "%Y")
+filter (gt $@time 0)
+
+@@ case: stats by _time without a span
+index=a | stats count by _time | sort 0 -_time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time] [count=count()]
+sort [$@time desc nulls-last]
+
+@@ case: bin then stats is one aggregation
+index=a | bin _time span=1h | stats count by _time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time=bin($@time span(1h))] [count=count()]
+
+@@ case: eval of the group key is the key
+index=a | eval u=lower(user) | stats count by u
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [u=lower($user)] [count=count()]
+
+@@ case: event time named by an aggregate and a rename
+index=a | stats min(_time) as _time by user | rename _time AS first
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [user] [@time=min($@time)]
+project rename [first=$@time]
+
+@@ case: a subsearch of wildcard patterns
+index=a [search index=b | eval user="*".name."*" | table user]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery-contains~ $user {source named [] origin source spl "index=b" | project keep [name]})
+
+@@ case: a subsearch of prefixes
+index=a [search index=b | eval user=name."*" | fields user]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery-prefix~ $user {source named [] origin source spl "index=b" | project keep [name]})
+
+
+@@ case: makemv splits a field
+index=a | makemv delim="," tags
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend tags=split($tags ",")
+
+@@ case: rex in sed mode replaces every match
+index=a | rex field=card mode=sed "s/[0-9]{4}-/XXXX-/g"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend card=replace_re($card "[0-9]{4}-" "XXXX-")
+
+@@ case: a subsearch that returns a field of its first results
+index=a [search index=b | return 100 ioc]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (inquery~ $ioc {source named [] origin source spl "index=b" | top 100 [$@time desc nulls-last] | project keep [ioc]})
+
+@@ case: a member name read literally
+index=a | eval b=json_extract_exact(x, "a.b")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend b=(index parse_json($x) "a.b")
+
+@@ case: rex keeps every match
+index=a | rex field=m max_match=0 "id=(?<id>\d+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend id=?kql:extract_all("id=(\\d+)" $m)
+
+@@ case: stored rows are a data source to map
+| rest /services/saved/searches | table title
+@@ plan
+spl
+source opaque origin source spl rest "rest /services/saved/searches"
+project keep [title]
+
+@@ case: a wildcard rename of known columns is plain renames
+| tstats count from datamodel=Endpoint.Processes by Processes.dest Processes.user | rename Processes.* AS *
+@@ plan
+spl
+source named [Endpoint.Processes] origin source spl "datamodel=Endpoint.Processes"
+aggregate by [Processes.dest, Processes.user] [count=count()]
+project rename [dest=$Processes.dest, user=$Processes.user]
+
+@@ case: a comment written as a macro is a comment
+index=a | `comment: format the output` | head 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque comment spl "`comment: format the output`"
+limit 1
+
+@@ case: a word that is no command is not read as one
+index=a | net
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque unreadable spl unknown-command "net"
+
+@@ case: an unknown command with options needs its definition
+index=a | decrypt field=payload b64
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque external spl decrypt "decrypt field=payload b64"
+
+@@ case: spath into an array element
+index=a | spath input=t path="{0}.id" output=d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend d=(index (index parse_json($t) 0) "id")
+
+@@ case: json_extract is a chain of members
+index=a | eval u=json_extract(t, "a{0}.b"), v=spath(t, "c")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential u=(index (index (index parse_json($t) "a") 0) "b"), v=(index parse_json($t) "c")
+
+@@ case: a test of the raw event is a test of the whole event
+index=a | where match(_raw, "w{3}")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (regex $* "w{3}")
+
+@@ case: rex without a field reads the whole event
+index=a | rex "id=(?<id>\d+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extract $* "id=(?<id>\\d+)" [id]
+
+@@ case: an anchored mvfind asks for a value of the list
+index=a | where isnotnull(mvfind(x, "^a\.b$"))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter array_has($x "a.b")
+
+@@ case: a term of another field
+index=a | where match(x, "(?i)(^|[^0-9A-Za-z])" . replace(y, "([^A-Za-z0-9 ])", "\\\\\\1") . "($|[^0-9A-Za-z])")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (term~ $x $y)
+
+@@ case: a guarded replace of the whole value takes a group
+index=a | eval p=if(match(c, "id=(\d+)"), replace(c, "^[\s\S]*?(?:id=(\d+))[\s\S]*$", "\1"), null())
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend p=extract($c "id=(\\d+)" 1)
+
+@@ case: ISO spellings and a number are a time held as text
+index=a | eval t=coalesce(strptime(x, "%Y-%m-%dT%H:%M:%S.%N%Z"), strptime(x, "%Y-%m-%dT%H:%M:%S%Z"), tonumber(x))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend t=totime($x)
+
+@@ case: strptime of a literal is that moment
+index=a | where t >= strptime("2026-02-08", "%Y-%m-%d")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (ge $t time(2026-02-08))
+
+@@ case: rounding toward zero is the conversion to a whole number
+index=a | eval n=if(tonumber(x)<0, ceiling(tonumber(x)), floor(tonumber(x)))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend n=toint($x)
+
+@@ case: a marked left join with the unmatched rows kept is an anti join
+index=a | join type=left k [search index=b | eval matched=1 | table k matched] | where isnull(matched) | fields - matched
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join leftanti on [k=k] {source named [] origin source spl "index=b"}
+
+@@ case: a list cut after aggregation is its limit
+index=a | stats values(x) AS v BY k | eval v=mvindex(v, 0, 9)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [k] [v=values($x) max 10]
+
+@@ case: a sort by a column computed and removed around it
+index=a | eval k=coalesce(x,0) | sort 0 -k | fields - k
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [coalesce($x 0) desc nulls-last]
+
+@@ case: a copy of the event time kept for the aggregates before the bucket
+index=a | eval t=_time | bin span=1h _time | stats min(t) AS first BY _time
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [@time=bin($@time span(1h))] [first=min($@time)]
+
+@@ case: copies that let one eval read its input
+index=a | eval h=x | eval x=1, y=h | fields - h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend x=1, y=$x
+
+@@ case: iplocation around the step that asks for the place
+index=a | iplocation prefix=ip_geo_ ip | eval c=ip_geo_Country | fields - ip_geo_*
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend c=(index ?kql:geo_info_from_ip_address($ip) "country")
+
+@@ case: whole units counted toward zero are the time difference
+index=a | eval m=if(a<b, -floor((b-a)/60), floor((a-b)/60))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend m=time_diff("minute" $a $b)
+
+@@ case: rows written as data are the source
+| makeresults format=json data="[{\"a\":1,\"b\":\"x\"},{\"a\":2,\"b\":null}]" | where a>1
+@@ plan
+spl
+source rows [a, b] [(1 "x") (2 null)]
+filter (gt $a 1)
+
+@@ case: rows written as CSV are the source
+| makeresults format=csv data="a,b
+1,x"
+@@ plan
+spl
+source rows [a, b] [(1 "x")]
+
+@@ case: one row set by eval is the source
+| makeresults | eval a=1, b="x"
+@@ plan
+spl
+source rows [a, b] [(1 "x")]
+
+@@ case: a value rounded down to a multiple
+index=a | eval h=floor(t/3600)*3600
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend h=bin($t 3600)
+
+@@ case: the pieces a literal cuts a text into give its count
+index=a | eval n=coalesce(mvcount(split(replace(x, "a\.b", "§§"), "§§")), 1) - 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend n=count_of($x "a.b")
+
+@@ case: angles are radians
+index=a | eval s=sin(x), t=atan2(y, x), p=pi()
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential s=sin($x), t=atan2($y $x), p=pi()
+
+@@ case: the writer's form of trim_end is that function
+index=a | eval c=replace(x, "(?:/)+$", "")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend c=?kql:trim_end("/" $x)
+
+@@ case: the writer's form of a member of an address is that member
+index=a | eval h=if(match(u, "^[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)"), replace(u, "^[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)[\s\S]*$", "\1"), null())
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend h=(index ?kql:parse_url($u) "Host")
+
+@@ case: a replacement that is not the writer's stays itself
+index=a | eval c=replace(x, "(?:/)+$", "-")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend c=replace_re($x "(?:/)+$" "-")
+
+@@ case: a key of presence before the field puts the rows without it first
+index=a | eval sort_key=if(isnull(f), 0, 1) | sort 0 sort_key, f | fields - sort_key
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$f asc nulls-first]
+
+@@ case: every match of the one named group among several
+index=a | rex field=v max_match=0 "(a|b)=(?<k>\w+)"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend k=?kql:extract_all("(a|b)=(\\w+)" array(2) $v)
+
+@@ case: the row before among the rows of all keys, global by default (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | streamstats current=f window=1 last(x) as prev_x by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate running window=1 across-keys before by [host] [prev_x=last($x)]
+
+@@ case: a window of each key, global=f (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | streamstats window=5 global=f count as n by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate running window=5 by [host] [n=count()]
+
+@@ case: written-out values appended are a list of them (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/multivalue-eval-functions)
+index=a | eval l=mvappend("a", "b"), m=mvappend(x, "b")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential l=array("a" "b"), m=array_concat($x "b")
+
+@@ case: the writer's test for address prefixes is that function (https://learn.microsoft.com/en-us/kusto/query/has-any-ipv4-prefix-function)
+index=a | where match(x, "(^|[^0-9A-Za-z])(?:10\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]))($|[^0-9A-Za-z])")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter ?kql:has_any_ipv4_prefix($x "10.")
+
+@@ case: a format with only text verbs joins its pieces (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/text-functions)
+index=a | eval m=printf("h=%s u=%s.", h, u)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend m=concat("h=" $h " u=" $u ".")
+
+@@ case: a remark between backticks in the middle of a step is a comment (https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/search-commands/add-comments-to-searches)
+index=a user=b `comment: known accounts` | head 1
+@@ plan
+spl
+block comment spl "known accounts"
+source named [] origin source spl "index=a"
+filter (eq~ $user "b")
+top 1 [$@time desc nulls-last]
+
+@@ case: a result named like the call that made it sorts by that name (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/sort)
+index=a | stats latest(t) BY h | sort - latest(t)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [h] [`latest(t)`=latest($t)]
+top 10000 [$`latest(t)` desc nulls-last]
+
+@@ case: a field named twice in a list is read once, it is one column (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/stats)
+index=a | fillnull value="" u u | stats count BY u u
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend u=coalesce($u "")
+aggregate by [u] [count=count()]
+
+@@ case: transaction from an event to a later event is a sequence of two steps (the page https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/transaction : startswith is "A search or eval filtering expression which if satisfied by an event marks the beginning of a new transaction", a filter string is "<search-expression> | (<quoted-search-expression>) | eval(<eval-expression>)", "The events in the transaction must span less than the integer specified for maxspan", keepevicted defaults to false, and the writer's filters before and after it are part of it)
+index=a | search h=* | where (x="1") OR (y="2") | transaction h startswith=eval(x="1") endswith=eval(y="2") maxspan=5m | where eventcount>1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] within span(5m) [(eq $x "1")] [(eq $y "2")]
+
+@@ case: a transaction of two tests with no field and no span is a sequence too (same page)
+index=a | transaction startswith=eval(x="1") endswith=eval(y="2")
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence [(eq $x "1")] [(eq $y "2")]
+
+@@ case: a transaction whose fields are read afterwards is not a sequence, the step after it would have no such field (same page: "the transaction command adds two fields to the raw events, duration and eventcount")
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | table h duration
+@@ plan
+spl
+source named [] origin source spl "index=a"
+opaque not-mapped spl transaction "transaction h startswith=eval(x=\"1\") endswith=eval(y=\"2\")"
+project keep [h, duration]
+
+@@ case: the number strftime writes for a part of a time is that part (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/date-and-time-functions)
+index=a | eval h=tonumber(strftime(t, "%H")) | eval w=tonumber(strftime(t, "%w"))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend h=hour_of_day($t)
+extend w=day_of_week($t)
+
+@@ case: random() over 2^31 is a random number from 0 to below 1 (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/statistical-eval-functions)
+index=a | eval r=random() / 2147483648
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend r=rand()
+
+@@ case: an item of a JSON array taken out as a multivalue field is that item of the parsed text (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
+index=a | eval u=mvindex(json_array_to_mv(x), -1)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend u=(index parse_json($x) -1)
+
+@@ case: head over events in search order is the latest ones: head "returns the first N number of specified results in search order", the most recent events for a historical search (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/head)
+index=a b=1 | head 5
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (eq $b 1)
+top 5 [$@time desc nulls-last]
+
+@@ case: tail is the last of them, "returned in reverse order": the earliest, earliest first (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/tail)
+index=a | tail 5
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 5 [$@time asc nulls-last]
+
+@@ case: reverse "reverses the order of the results": events then come earliest first, and head takes from there (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/reverse)
+index=a | reverse | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time asc nulls-last]
+limit 2
+
+@@ case: dedup keeps what comes first in search order, so the events stay in it (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup)
+index=a | dedup host | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+dedup [$host]
+limit 2
+
+@@ case: after an explicit sort head is the first rows of that order
+index=a | sort 0 x | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+limit 2
+
+@@ case: tail after a sort is the first rows of the reverse order
+index=a | sort 0 x | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+top 2 [$x desc nulls-first]
+
+@@ case: stats states no order for its rows, so the limit stays a limit
+index=a | stats count by host | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [host] [count=count()]
+limit 2
+
+@@ case: lower and upper have a value exactly when their argument has one, so the guard names the argument
+index=a | where lower(mvindex('k', 1)) != "x"
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (and (not (isnull (index $k 1))) (not (eq~ (index $k 1) "x")))
+
+@@ case: two time ranges joined by OR are the union of them: "This search specifies two time ranges", with latest< and earliest>= (https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/specify-time-ranges/specify-time-modifiers-in-your-search)
+index=a ((earliest=-24h latest<@d) OR (earliest>=@d+1h))
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (and (ge $@time ago(span(24h))) (lt $@time start_of_day(now()))) (ge $@time (+ start_of_day(now()) span(1h))))
+
+@@ case: no page says what a time modifier does beside an OR with another test, so it is carried
+index=a code=1 OR earliest=-30d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (eq $code 1) (opaque not-mapped spl time-modifier "earliest=-30d"))
+
+@@ case: nor under NOT
+index=a NOT earliest=-30d
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (not (opaque not-mapped spl time-modifier "earliest=-30d"))
+
+@@ case: tail of sorted rows, sorted again, is the last rows in their order
+index=a | sort 0 x | tail 2 | sort 0 x
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+limit tail 2
+
+@@ case: the keys json_keys returns "as a JSON array", made a multivalue, are the keys of the object (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/evaluation-functions/json-functions)
+index=a | eval k=json_array_to_mv(json_keys(x)), c=mvindex(json_array_to_mv(json_keys(x)), 0)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+extend sequential k=bag_keys($x), c=(index bag_keys($x) 0)
+
+@@ case: the subpipeline of appendpipe is "a list of commands that are applied to the search results", not a search (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/appendpipe)
+search z=1 | stats count by host | appendpipe [stats sum(count) as count | eval host="TOTAL"]
+@@ plan
+spl
+source none
+filter (eq $z 1)
+aggregate by [host] [count=count()]
+union {source none | filter (eq $z 1) | aggregate by [host] [count=count()] | aggregate by [] [count=sum($count)] | extend host="TOTAL"}
+
+@@ case: a subpipeline that starts with where is not a search for the word
+index=a | appendpipe [where n>5 | fields host]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+union {source named [] origin source spl "index=a" | filter (gt $n 5) | project keep [host]}
+
+@@ case: the rows of a lookup file have the order of the file, which no column states, so head is a plain limit
+| inputlookup assets.csv | head 5
+@@ plan
+spl
+source named [assets.csv] origin source spl "inputlookup assets.csv"
+limit 5
+
+@@ case: nor do the rows of a lookup file have an event time to turn around
+| inputlookup assets.csv | tail 5
+@@ plan
+spl
+source named [assets.csv] origin source spl "inputlookup assets.csv"
+limit tail 5
+
+@@ case: tail after its key was overwritten takes the last rows before that step, which gives the same rows and values
+search z=1 | sort 0 bytes | eval bytes=0 | tail 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+top 3 [$bytes desc nulls-first]
+extend bytes=0
+
+@@ case: a rename moves the name of the order with the column
+search z=1 | sort 0 bytes | rename bytes as size | tail 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+project rename [size=$bytes]
+top 3 [$size desc nulls-first]
+
+@@ case: table drops the key, so tail stands before it
+search z=1 | sort 0 bytes | table host | tail 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+top 3 [$bytes desc nulls-first]
+project keep [host]
+
+@@ case: reverse stands before the step that drops the key
+search z=1 | sort 0 bytes | table host | reverse
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$bytes asc nulls-last]
+sort [$bytes desc nulls-first]
+project keep [host]
+
+@@ case: head after bin of the time takes the first events, then bins them
+search z=1 | bin _time span=1h | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+top 3 [$@time desc nulls-last]
+extend @time=bin($@time span(1h))
+
+@@ case: an internal field stays with fields, so the columns kept name the time (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/fields)
+search z=1 | fields host | where host="a" | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+project keep [@time, host]
+filter (eq $host "a")
+top 3 [$@time desc nulls-last]
+
+@@ case: a filter between the lost name and head cannot change places with head, so the limit stays and names no column
+search z=1 | eval _time=1 | where a=1 | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+extend @time=1
+filter (eq $a 1)
+limit 3
+
+@@ case: a running total is taken in search order, the latest event first
+index=a | accum bytes
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate running by [] [bytes=sum($bytes)]
+
+@@ case: so is the value of the row before
+search z=1 | autoregress user
+@@ plan
+spl
+source none
+filter (eq $z 1)
+sort [$@time desc nulls-last]
+aggregate running window=1 before by [] [user_p1=last($user)]
+
+@@ case: and a running count, which keeps the order an explicit sort set
+index=a | sort 0 x | streamstats count as n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$x asc nulls-last]
+aggregate running by [] [n=count()]
+
+@@ case: list keeps "the order of the input events" (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/statistical-and-charting-functions/multivalue-stats-and-chart-functions)
+index=a | stats list(x) as l by host | eval y=mvindex(l,0)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [host] [l=list($x)]
+extend y=(index $l 0)
+
+@@ case: values is sorted, so it reads no order
+index=a | stats values(x) as l by host
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [host] [l=values($x)]
+
+@@ case: dedup keeps the first event in search order, the most recent one (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup)
+search a=1 | dedup host | head 3
+@@ plan
+spl
+source none
+filter (eq $a 1)
+sort [$@time desc nulls-last]
+dedup [$host]
+limit 3
+
+@@ case: two time ranges with another test on each side are on no page, so the reading is noted
+index=a (earliest=-2d code=1) OR (earliest=-9d code=2)
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (or (and (ge $@time ago(span(2d))) (eq $code 1)) (and (ge $@time ago(span(9d))) (eq $code 2)))
+
+@@ case: a rename of the time moves the name of the order with it
+search z=1 | rename _time as seen | head 3
+@@ plan
+spl
+source none
+filter (eq $z 1)
+project rename [seen=$@time]
+top 3 [$seen desc nulls-last]
+
+@@ case: the first match of a join is the first row the subsearch returns (join page https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/join : "By default, only the first row of the subsearch that matches a row of the main search is returned."), of events the latest
+index=a | join host [search index=b | table host os]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join inner first-match on [host=host] {source named [] origin source spl "index=b" | sort [$@time desc nulls-last] | project keep [host, os]}
+
+@@ case: a join of every match reads no order (same page, max: "If set to 0, there is no limit.")
+index=a | join max=0 host [search index=b | table host os]
+@@ plan
+spl
+source named [] origin source spl "index=a"
+join inner on [host=host] {source named [] origin source spl "index=b" | project keep [host, os]}
+
+@@ case: a limit behind a transaction is kept by itself: the transaction page states no order of the transactions
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl head "head 2"
+
+@@ case: a sort behind a transaction changes no rows and is kept by itself, and so is a limit that counts in it: _time of a transaction is that of its earliest event
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | sort 0 _time | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl sort "sort 0 _time"
+opaque not-mapped spl tail "tail 2"
+
+@@ case: a count of the transactions reads none of their fields
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | stats count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+aggregate by [] [count=count()]
+
+@@ case: tail behind mvexpand of sorted rows takes the last items, which share the value sorted by: no order of a column names them (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/tail : "Returns the last N number of specified results. The events are returned in reverse order, starting at the end of the result set.")
+index=a | sort 0 c | mvexpand m | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+limit tail 2
+
+@@ case: the same with a filter between them (same page)
+index=a | sort 0 c | mvexpand m | where m>1 | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+filter (gt $m 1)
+limit tail 2
+
+@@ case: the items of one event share its time too, so tail takes the last of the search order (same page)
+index=a | mvexpand m | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+limit tail 2
+
+@@ case: without an expansion the last rows are the first of the reverse order (same page)
+index=a | sort 0 c | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+top 2 [$c desc nulls-first]
+
+@@ case: a sort behind the expansion tells its rows apart again (same page)
+index=a | mvexpand m | sort 0 m | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand m
+sort [$m asc nulls-last]
+top 2 [$m desc nulls-first]
+
+@@ case: steps kept behind a transaction keep the order they are written in, also where a tail is read in front of the eval that sets its column (transaction page: no order of the transactions is stated)
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | sort 0 z | eval z=1 | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl sort "sort 0 z"
+opaque not-mapped spl eval "eval z=1"
+opaque not-mapped spl tail "tail 2"
+
+@@ case: behind the test for pairs, which the writer puts behind every sequence, a step that reads what a sequence has none of is kept by itself with what follows it (transaction page: "the transaction command adds two fields to the raw events, duration and eventcount")
+index=a | transaction h startswith=eval(x="1") endswith=eval(y="2") | where eventcount>1 | eventstats count as n | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sequence by [h] [(eq $x "1")] [(eq $y "2")]
+opaque not-mapped spl eventstats "eventstats count as n"
+opaque not-mapped spl head "head 2"
+
+@@ case: head behind mvexpand takes the first items in search order: the events latest first, the items of each in their own order (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/head : "Returns the first N number of specified results in search order")
+index=a | mvexpand m | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+limit 2
+
+@@ case: dedup behind mvexpand keeps the first item in search order (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/dedup)
+index=a | mvexpand m | dedup h
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+dedup [$h]
+
+@@ case: streamstats behind mvexpand counts in search order (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/streamstats)
+index=a | mvexpand m | streamstats count
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+aggregate running by [] [count=count()]
+
+@@ case: a tail behind that count takes the last items (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/tail)
+index=a | mvexpand m | streamstats count | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+aggregate running by [] [count=count()]
+limit tail 2
+
+@@ case: a tail behind dedup of the items (same page)
+index=a | mvexpand m | dedup x | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+dedup [$x]
+limit tail 2
+
+@@ case: a tail behind head of the items (same page)
+index=a | mvexpand m | head 5 | tail 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+expand m
+limit 5
+limit tail 2
+
+@@ case: the order stands in front of the first of two expansions
+index=a | where b>1 | mvexpand m | mvexpand n | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+filter (gt $b 1)
+sort [$@time desc nulls-last]
+expand m
+expand n
+limit 2
+
+@@ case: and in front of a step that drops the time before the expansion
+index=a | table m | mvexpand m | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+project keep [m]
+expand m
+limit 2
+
+@@ case: a head in front of the expansion has set the order already
+index=a | head 5 | mvexpand m | head 2
+@@ plan
+spl
+source named [] origin source spl "index=a"
+top 5 [$@time desc nulls-last]
+expand m
+limit 2
+
+@@ case: reverse behind mvexpand turns the items of one event too, which no order of a column says (https://help.splunk.com/en/splunk-enterprise/spl-search-reference/9.4/search-commands/reverse : "Reverses the order of the results.")
+index=a | sort 0 c | mvexpand m | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+opaque not-mapped spl reverse "reverse"
+
+@@ case: the same with head behind it (same page)
+index=a | sort 0 c | mvexpand m | reverse | head 1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$c asc nulls-last]
+expand m
+opaque not-mapped spl reverse "reverse"
+limit 1
+
+@@ case: the same in search order (same page)
+index=a | mvexpand m | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand m
+opaque not-mapped spl reverse "reverse"
+
+@@ case: a sort behind the expansion orders the rows anew, and reverse turns it (same page)
+index=a | mvexpand m | sort 0 m | reverse
+@@ plan
+spl
+source named [] origin source spl "index=a"
+expand m
+sort [$m asc nulls-last]
+sort [$m desc nulls-first]
+@@ case: a fresh copy of the unconditional group count is the same count
+index=a | stats count AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), copy=count()]
+
+@@ case: several fresh copies of the original count
+index=a | stats count AS n | eval a=n, b=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), a=count(), b=count()]
+
+@@ case: a grouping key is not a fresh count alias
+index=a | stats count AS n BY k | eval k=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [k] [n=count()]
+extend k=$n
+
+@@ case: replacing an existing aggregate is not a fresh alias
+index=a | stats count AS n, sum(x) AS s | eval s=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), s=sum($x)]
+extend s=$n
+
+@@ case: conditional counts are outside unconditional count copies
+index=a | stats count(eval(x=1)) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count() if (eq $x 1)]
+extend copy=$n
+
+@@ case: field counts are outside unconditional count copies
+index=a | stats count(x) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count($x)]
+extend copy=$n
+
+@@ case: arbitrary aggregate copies retain their assignment
+index=a | stats first(x) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+sort [$@time desc nulls-last]
+aggregate by [] [n=first($x)]
+extend copy=$n
+
+@@ case: eventstats count copies are outside group count copies
+index=a | eventstats count AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate per-row by [] [n=count()]
+extend copy=$n
+
+@@ case: adjacent copies of the original count
+index=a | stats count AS n | eval a=n | eval b=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), a=count(), b=count()]
+
+@@ case: mixed assignments do not fold into group counts
+index=a | stats count AS n | eval a=n, b=1
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count()]
+extend sequential a=$n, b=1
+
+@@ case: an overwritten count name is not an authoritative count
+index=a | stats count AS n, sum(x) AS n | eval copy=n
+@@ plan
+spl
+source named [] origin source spl "index=a"
+aggregate by [] [n=count(), n=sum($x)]
+extend copy=$n

@@ -139,7 +139,7 @@ func TestSPLRenameCompositeAndJoinLiteralBags(t *testing.T) {
 		{"right_join_duplicate_null_keys", `search index=alpha | table key id | join type=inner max=0 key [search index=beta | fields - x | rename x AS z | sort 0 +rightid | head 2 | table key rightid] | table id rightid`, []planRow{{"id": float64(7), "rightid": float64(1)}, {"id": float64(7), "rightid": float64(1)}, {"id": float64(7), "rightid": float64(1)}, {"id": float64(7), "rightid": float64(1)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Convert(Request{Source: "spl", Target: "kql", Query: tc.source})
+			got := convertProven(Request{Source: "spl", Target: "kql", Query: tc.source})
 			if got.Status != "warning" || got.Output == "" {
 				t.Fatalf("actual public source refused: %+v", got)
 			}
@@ -160,7 +160,7 @@ func TestSPLRenameCompositeAndJoinLiteralBags(t *testing.T) {
 			}
 			assertPlanRows(t, renameSyntaxBag(t, "spl", tc.source, data), tc.want)
 			assertPlanRows(t, renameSyntaxBag(t, "kql", got.Output, targetData), tc.want)
-			native := Convert(Request{Source: "spl", Target: "spl", Query: tc.source})
+			native := convertProven(Request{Source: "spl", Target: "spl", Query: tc.source})
 			if native.Status != "success" || native.Output != tc.source {
 				t.Fatal("native original bytes changed")
 			}
@@ -175,7 +175,7 @@ func TestSPLRenameInventoryKeepsLiteralSuffixNamesAbsentInSPL(t *testing.T) {
 	const want = `Source_1 | extend a=1 | project a | union (Source_2 | extend a=2 | sort by a asc | take 1 | project a) | project-away b`
 	data := map[string][]planRow{"events": {{"a": "old", "b": float64(9)}, {"a": nil, "b": "old"}}, "other": {{"a": "old", "b": float64(3)}}}
 	expected := []planRow{{"a": float64(1)}, {"a": float64(1)}, {"a": float64(2)}}
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Output != want || r.Status != "warning" {
 		t.Fatalf("actual source lost definite absence: %+v", r)
 	}
@@ -188,7 +188,7 @@ func TestSPLRenameCommonExplicitSuffixAbsenceStaysSourceSPL(t *testing.T) {
 	const want = `Source_1 | project-away a_string | union (Source_2 | project-away a_string) | project-away z | project id`
 	data := map[string][]planRow{"alpha": {{"id": float64(1), "a_string": "old", "z": float64(9)}, {"id": float64(1), "a_string": nil, "z": "old"}}, "beta": {{"id": float64(2), "z": "old"}}}
 	expected := []planRow{{"id": float64(1)}, {"id": float64(1)}, {"id": float64(2)}}
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Output != want || r.Status != "warning" {
 		t.Fatalf("explicit source-SPL absence was lost to target suffix uncertainty: %+v", r)
 	}
@@ -200,7 +200,7 @@ func TestSPLRenameCommonExplicitAbsenceRetainsEmptyBranchWork(t *testing.T) {
 	const source = `search index=alpha | fields - a_string | head 0 | union [search index=beta | fields - a_string] | rename a_string AS z | table id`
 	data := map[string][]planRow{"alpha": {{"id": float64(1), "z": float64(9)}}, "beta": {{"id": float64(2), "z": "old"}, {"id": float64(2), "z": nil}}}
 	want := []planRow{{"id": float64(2)}, {"id": float64(2)}}
-	r := Convert(Request{Source: "spl", Target: "kql", Query: source})
+	r := convertProven(Request{Source: "spl", Target: "kql", Query: source})
 	if r.Output == "" || r.Status != "warning" {
 		t.Fatalf("explicit absence failed after real empty cut: %+v", r)
 	}

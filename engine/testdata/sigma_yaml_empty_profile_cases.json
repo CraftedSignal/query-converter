@@ -1,0 +1,109 @@
+[
+  {
+    "id": "whitespace-only",
+    "purpose": "preserve existing strings.TrimSpace empty input acceptance",
+    "query": " \n\t",
+    "expected_errors": [],
+    "expected_resource": false,
+    "expected_decode_error": true,
+    "expected_documents": []
+  },
+  {
+    "id": "bare-empty-document",
+    "purpose": "skip an implicit empty document delimited by a bare marker",
+    "query": "---\n",
+    "expected_errors": [],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "", "style": 0, "anchor": ""}
+    ]
+  },
+  {
+    "id": "repeated-empty-documents",
+    "purpose": "skip each implicit empty document in a repeated-marker stream",
+    "query": "---\n---\n",
+    "expected_errors": [],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "", "style": 0, "anchor": ""},
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "", "style": 0, "anchor": ""}
+    ]
+  },
+  {
+    "id": "commented-empty-document",
+    "purpose": "skip an implicit empty document with a trailing marker comment",
+    "query": "--- # empty document\n",
+    "expected_errors": [],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "", "style": 0, "anchor": ""}
+    ]
+  },
+  {
+    "id": "comment-only-no-document",
+    "purpose": "preserve refusal for nonwhitespace input where decoder yields EOF",
+    "query": "# comment only\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": []
+  },
+  {
+    "id": "explicit-null",
+    "purpose": "refuse explicit null rather than treating it as implicit empty",
+    "query": "null\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "null", "style": 0, "anchor": ""}
+    ]
+  },
+  {
+    "id": "tilde-null",
+    "purpose": "refuse explicit tilde null rather than implicit empty",
+    "query": "~\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "~", "style": 0, "anchor": ""}
+    ]
+  },
+  {
+    "id": "quoted-empty-string",
+    "purpose": "refuse authored empty string scalar",
+    "query": "''\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!str", "value": "", "style": 4, "anchor": ""}
+    ]
+  },
+  {
+    "id": "tagged-empty-null",
+    "purpose": "refuse explicitly tagged empty null scalar",
+    "query": "!!null \"\"\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "", "style": 3, "anchor": ""}
+    ]
+  },
+  {
+    "id": "anchored-empty-scalar",
+    "purpose": "refuse implicit empty scalar with authored anchor metadata",
+    "query": "&empty\n",
+    "expected_errors": ["invalid YAML document"],
+    "expected_resource": false,
+    "expected_decode_error": false,
+    "expected_documents": [
+      {"document_kind": "DocumentNode", "root_kind": "ScalarNode", "tag": "!!null", "value": "", "style": 0, "anchor": "empty"}
+    ]
+  }
+]

@@ -1,0 +1,1103 @@
+{
+  "phase": "future-public-expectations-before-repair-code-and-semantic-red",
+  "productionLease": false,
+  "fixtureCount": 6,
+  "independentSourceMarkerSpellings": {
+    "ordinaryCommand": "fillnull",
+    "tstatsOption": "fillnull_value",
+    "generalExpression": "coalesce"
+  },
+  "sourceValues": "independent-two-key-values.json; source contracts only, no live target row claim.",
+  "original16Fixtures": "Unchanged and separately retained; no expectation relaxation.",
+  "compatibilityLimit": "Existing tstats Response/Outcome grades and emitted coalesce bytes are compatibility evidence, not newly proved vendor semantics.",
+  "fixtures": [
+    {
+      "case": "minimal-tstats-option",
+      "request": {
+        "id": 0,
+        "source": "spl",
+        "target": "kql",
+        "query": "| tstats fillnull_value=NA count where index=x by password user"
+      },
+      "expectedResponse": {
+        "id": 0,
+        "status": "success",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = coalesce(password, \"NA\"), user = coalesce(user, \"NA\")\n| where isnotempty(password)\n| where isnotempty(user)\n| summarize count = count() by password, user",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 2,
+            "end": 63,
+            "place": {
+              "start": 0,
+              "end": 81
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = coalesce(password, \"NA\"), user = coalesce(user, \"NA\")\n| where isnotempty(password)\n| where isnotempty(user)\n| summarize count = count() by password, user",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 2,
+              "End": 63
+            }
+          }
+        ],
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 81
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectationBasis": "Complete pre-fillnull public baseline compatibility envelope. The expected grade and emitted bytes preserve existing behavior; they are not a new semantic or live-backend equivalence claim.",
+      "expectedSourceCoalesceCalls": [
+        {
+          "Start": 2,
+          "End": 63,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 63,
+              "Name": "password",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 63,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 63,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 63,
+              "Name": "user",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 63,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        }
+      ],
+      "strictReadback": true
+    },
+    {
+      "case": "ordinary-command-counterpart",
+      "request": {
+        "id": 1,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | fillnull value=\"NA\" password | table password"
+      },
+      "expectedResponse": {
+        "id": 1,
+        "status": "partial",
+        "output": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"NA\" password\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "partial-translation",
+            "message": "1 part(s) of the source are not translated. Each is kept as text with its reason."
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": true,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "partial",
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 131,
+              "end": 212
+            }
+          },
+          {
+            "language": "spl",
+            "text": "fillnull value=\"NA\" password",
+            "reason": "not-mapped",
+            "what": "fillnull-presence",
+            "lossy": true,
+            "why": "A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.",
+            "start": 17,
+            "end": 45,
+            "place": {
+              "start": 220,
+              "end": 438
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// PARTIAL TRANSLATION: 1 part is not translated (fillnull-presence). Each is kept below in a NOT TRANSLATED comment at its place.\n// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n// NOT TRANSLATED (spl, not-mapped, fillnull-presence): A faithful translation preserving fillnull's null, empty-string and event-set schema behavior has not been proved for this step.\n// > fillnull value=\"NA\" password\n| project password",
+        "Fidelity": "partial",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          },
+          {
+            "Lang": "spl",
+            "Text": "fillnull value=\"NA\" password",
+            "Reason": "not-mapped",
+            "What": "fillnull-presence",
+            "Span": {
+              "Start": 17,
+              "End": 45
+            }
+          }
+        ],
+        "Steps": 2,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 131,
+            "End": 212
+          },
+          {
+            "Start": 220,
+            "End": 438
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectationBasis": "Independently required unchanged ordinary fillnull Unknown/NotMapped disposition; complete existing carrier presentation retained. No all-missing ordinary source values are asserted.",
+      "expectedSourceCoalesceCalls": [
+        {
+          "Start": 37,
+          "End": 45,
+          "Fn": "coalesce",
+          "Native": "fillnull",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 37,
+              "End": 45,
+              "Name": "password",
+              "Optional": false
+            },
+            {
+              "Start": 17,
+              "End": 45,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        }
+      ],
+      "strictReadback": false
+    },
+    {
+      "case": "general-coalesce-nonempty-control",
+      "request": {
+        "id": 2,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval password=\"seed\" | eval password=coalesce(password,\"NA\") | table password"
+      },
+      "expectedResponse": {
+        "id": 2,
+        "status": "success",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = coalesce(password, \"NA\")\n| project password",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 0,
+              "end": 81
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend password = \"seed\"\n| extend password = coalesce(password, \"NA\")\n| project password",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 3,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 81
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectationBasis": "Complete pre-fillnull public baseline compatibility envelope. The expected grade and emitted bytes preserve existing behavior; they are not a new semantic or live-backend equivalence claim.",
+      "expectedSourceCoalesceCalls": [
+        {
+          "Start": 54,
+          "End": 77,
+          "Fn": "coalesce",
+          "Native": "coalesce",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 63,
+              "End": 71,
+              "Name": "password",
+              "Optional": false
+            },
+            {
+              "Start": 72,
+              "End": 76,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        }
+      ],
+      "strictReadback": true
+    },
+    {
+      "case": "tstats-spl-roundtrip",
+      "request": {
+        "id": 4,
+        "source": "spl",
+        "target": "spl",
+        "query": "| tstats fillnull_value=NA count from datamodel=A.B by B.password B.user"
+      },
+      "expectedResponse": {
+        "id": 4,
+        "status": "success",
+        "output": "| tstats fillnull_value=NA count from datamodel=A.B by B.password B.user",
+        "diagnostics": [],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "| tstats fillnull_value=NA count from datamodel=A.B BY B.password B.user",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": null,
+        "Steps": 1,
+        "Native": 1,
+        "SelfCheck": "",
+        "Places": [],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectationBasis": "Complete pre-fillnull public baseline compatibility envelope. The expected grade and emitted bytes preserve existing behavior; they are not a new semantic or live-backend equivalence claim.",
+      "expectedSourceCoalesceCalls": [
+        {
+          "Start": 2,
+          "End": 72,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 72,
+              "Name": "B.password",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 72,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 72,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 72,
+              "Name": "B.user",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 72,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        }
+      ],
+      "strictReadback": true,
+      "expectedSPLWrite": {
+        "Text": "| tstats fillnull_value=NA count from datamodel=A.B BY B.password B.user",
+        "Carried": null,
+        "Notes": null
+      }
+    },
+    {
+      "case": "numeric-fallback-unchanged-control",
+      "request": {
+        "id": 14,
+        "source": "spl",
+        "target": "kql",
+        "query": "search index=x | eval counter=7 | fillnull value=0 counter | table counter"
+      },
+      "expectedResponse": {
+        "id": 14,
+        "status": "success",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend counter = 7\n| extend counter = coalesce(counter, 0)\n| project counter",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "exact",
+        "carried": [
+          {
+            "language": "spl",
+            "text": "index=x",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 0,
+            "end": 14,
+            "place": {
+              "start": 0,
+              "end": 81
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > index=x\nSource\n| extend counter = 7\n| extend counter = coalesce(counter, 0)\n| project counter",
+        "Fidelity": "exact",
+        "Notes": null,
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "index=x",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 0,
+              "End": 14
+            }
+          }
+        ],
+        "Steps": 3,
+        "Native": 3,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 81
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectationBasis": "Complete pre-fillnull public baseline compatibility envelope. The expected grade and emitted bytes preserve existing behavior; they are not a new semantic or live-backend equivalence claim.",
+      "expectedSourceCoalesceCalls": [
+        {
+          "Start": 51,
+          "End": 58,
+          "Fn": "coalesce",
+          "Native": "fillnull",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 51,
+              "End": 58,
+              "Name": "counter",
+              "Optional": false
+            },
+            {
+              "Start": 34,
+              "End": 58,
+              "Kind": 1,
+              "Text": "0"
+            }
+          ]
+        }
+      ],
+      "strictReadback": true
+    },
+    {
+      "case": "d474166d0c2c-compatibility",
+      "request": {
+        "id": 3,
+        "source": "spl",
+        "target": "kql",
+        "query": "| tstats summariesonly=true allow_old_summaries=true fillnull_value=NA count min(_time) as firstTime max(_time) as lastTime  \nfrom datamodel=\"Authentication\".\"Authentication\" WHERE nodename=Authentication.Insecure_Authentication  \nBY  \nAuthentication.Caller_User_Name Authentication.EventCode Authentication.vendor_product Authentication.user_priority Authentication.user Authentication.status Authentication.tag Authentication.src Authentication.signature Authentication.response_time Authentication.reason Authentication.duration Authentication.dest Authentication.authentication_service Authentication.authentication_method Authentication.app Authentication.action Authentication.TargetUserName Authentication.Logon_Type _time span=1h\n| rename Authentication.* as *\n| convert timeformat=\"%Y-%m-%dT%H:%M:%S\" ctime(firstTime) \n| convert timeformat=\"%Y-%m-%dT%H:%M:%S\" ctime(lastTime)\n| eval success=if(action=\"success\",count,0),failure=if(action=\"failure\",count,0)\n| stats min(firstTime) as firstTime max(lastTime) as lastTime sum(failure) as failure sum(success) as success by src user dest app Caller_User_Name TargetUserName Logon_Type EventCode signature tag action authentication_method authentication_service vendor_product user_priority\n| table firstTime lastTime user user_priority src dest app Caller_User_Name TargetUserName Logon_Type EventCode signature tag action authentication_method authentication_service vendor_product success failure\n| where  failure >5 AND success >1"
+      },
+      "expectedResponse": {
+        "id": 3,
+        "status": "warning",
+        "output": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > datamodel=\"Authentication\".\"Authentication\"\nSource\n| where nodename =~ \"Authentication.Insecure_Authentication\"\n| extend ['Authentication.Caller_User_Name'] = coalesce(['Authentication.Caller_User_Name'], \"NA\"), ['Authentication.EventCode'] = coalesce(['Authentication.EventCode'], \"NA\"), ['Authentication.vendor_product'] = coalesce(['Authentication.vendor_product'], \"NA\"), ['Authentication.user_priority'] = coalesce(['Authentication.user_priority'], \"NA\"), ['Authentication.user'] = coalesce(['Authentication.user'], \"NA\"), ['Authentication.status'] = coalesce(['Authentication.status'], \"NA\"), ['Authentication.tag'] = coalesce(['Authentication.tag'], \"NA\"), ['Authentication.src'] = coalesce(['Authentication.src'], \"NA\"), ['Authentication.signature'] = coalesce(['Authentication.signature'], \"NA\"), ['Authentication.response_time'] = coalesce(['Authentication.response_time'], \"NA\"), ['Authentication.reason'] = coalesce(['Authentication.reason'], \"NA\"), ['Authentication.duration'] = coalesce(['Authentication.duration'], \"NA\"), ['Authentication.dest'] = coalesce(['Authentication.dest'], \"NA\"), ['Authentication.authentication_service'] = coalesce(['Authentication.authentication_service'], \"NA\"), ['Authentication.authentication_method'] = coalesce(['Authentication.authentication_method'], \"NA\"), ['Authentication.app'] = coalesce(['Authentication.app'], \"NA\"), ['Authentication.action'] = coalesce(['Authentication.action'], \"NA\"), ['Authentication.TargetUserName'] = coalesce(['Authentication.TargetUserName'], \"NA\"), ['Authentication.Logon_Type'] = coalesce(['Authentication.Logon_Type'], \"NA\")\n| where isnotempty(['Authentication.Caller_User_Name'])\n| where isnotempty(['Authentication.EventCode'])\n| where isnotempty(['Authentication.vendor_product'])\n| where isnotempty(['Authentication.user_priority'])\n| where isnotempty(['Authentication.user'])\n| where isnotempty(['Authentication.status'])\n| where isnotempty(['Authentication.tag'])\n| where isnotempty(['Authentication.src'])\n| where isnotempty(['Authentication.signature'])\n| where isnotempty(['Authentication.response_time'])\n| where isnotempty(['Authentication.reason'])\n| where isnotempty(['Authentication.duration'])\n| where isnotempty(['Authentication.dest'])\n| where isnotempty(['Authentication.authentication_service'])\n| where isnotempty(['Authentication.authentication_method'])\n| where isnotempty(['Authentication.app'])\n| where isnotempty(['Authentication.action'])\n| where isnotempty(['Authentication.TargetUserName'])\n| where isnotempty(['Authentication.Logon_Type'])\n| summarize count = count(), firstTime = min(TimeGenerated), lastTime = max(TimeGenerated) by ['Authentication.Caller_User_Name'], ['Authentication.EventCode'], ['Authentication.vendor_product'], ['Authentication.user_priority'], ['Authentication.user'], ['Authentication.status'], ['Authentication.tag'], ['Authentication.src'], ['Authentication.signature'], ['Authentication.response_time'], ['Authentication.reason'], ['Authentication.duration'], ['Authentication.dest'], ['Authentication.authentication_service'], ['Authentication.authentication_method'], ['Authentication.app'], ['Authentication.action'], ['Authentication.TargetUserName'], ['Authentication.Logon_Type'], bin(TimeGenerated, 1h)\n| project-rename Caller_User_Name = ['Authentication.Caller_User_Name'], EventCode = ['Authentication.EventCode'], vendor_product = ['Authentication.vendor_product'], user_priority = ['Authentication.user_priority'], user = ['Authentication.user'], status = ['Authentication.status'], tag = ['Authentication.tag'], src = ['Authentication.src'], signature = ['Authentication.signature'], response_time = ['Authentication.response_time'], reason = ['Authentication.reason'], duration = ['Authentication.duration'], dest = ['Authentication.dest'], authentication_service = ['Authentication.authentication_service'], authentication_method = ['Authentication.authentication_method'], app = ['Authentication.app'], action = ['Authentication.action'], TargetUserName = ['Authentication.TargetUserName'], Logon_Type = ['Authentication.Logon_Type']\n| extend firstTime = strcat(format_datetime(firstTime, \"yyyy-MM-dd\"), \"T\", format_datetime(firstTime, \"HH:mm:ss\"))\n| extend lastTime = strcat(format_datetime(lastTime, \"yyyy-MM-dd\"), \"T\", format_datetime(lastTime, \"HH:mm:ss\"))\n| extend success = iff(action == \"success\", count, 0), failure = iff(action == \"failure\", count, 0)\n| where isnotempty(src)\n| where isnotempty(user)\n| where isnotempty(dest)\n| where isnotempty(app)\n| where isnotempty(Caller_User_Name)\n| where isnotempty(TargetUserName)\n| where isnotempty(Logon_Type)\n| where isnotempty(EventCode)\n| where isnotempty(signature)\n| where isnotempty(tag)\n| where isnotempty(action)\n| where isnotempty(authentication_method)\n| where isnotempty(authentication_service)\n| where isnotempty(vendor_product)\n| where isnotempty(user_priority)\n| summarize firstTime = min(firstTime), lastTime = max(lastTime), failure = sum(failure), success = sum(success) by src, user, dest, app, Caller_User_Name, TargetUserName, Logon_Type, EventCode, signature, tag, action, authentication_method, authentication_service, vendor_product, user_priority\n| project firstTime, lastTime, user, user_priority, src, dest, app, Caller_User_Name, TargetUserName, Logon_Type, EventCode, signature, tag, action, authentication_method, authentication_service, vendor_product, success, failure\n| where failure > 5 and success > 1",
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 1,
+            "column": 82
+          },
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 1,
+            "column": 106
+          },
+          {
+            "severity": "warning",
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "line": 4,
+            "column": 489
+          },
+          {
+            "severity": "warning",
+            "code": "data-source-mapping",
+            "message": "Replace the placeholder table Source with the matching target table."
+          }
+        ],
+        "reportable": false,
+        "versions": {
+          "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+          "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+          "kql": "v0.18.0",
+          "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+          "sigma": "v0.11.0",
+          "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+        },
+        "fidelity": "notes",
+        "notes": [
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 81,
+            "end": 86
+          },
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 105,
+            "end": 110
+          },
+          {
+            "code": "assumed-definition",
+            "message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "start": 724,
+            "end": 729
+          }
+        ],
+        "carried": [
+          {
+            "language": "spl",
+            "text": "datamodel=\"Authentication\".\"Authentication\"",
+            "reason": "source",
+            "why": "replace the placeholder with your data source.",
+            "start": 2,
+            "end": 737,
+            "place": {
+              "start": 0,
+              "end": 117
+            }
+          }
+        ],
+        "tier": 2
+      },
+      "expectedOutcome": {
+        "Draft": false,
+        "Text": "// DATA SOURCE (spl): replace the placeholder with your data source.\n// > datamodel=\"Authentication\".\"Authentication\"\nSource\n| where nodename =~ \"Authentication.Insecure_Authentication\"\n| extend ['Authentication.Caller_User_Name'] = coalesce(['Authentication.Caller_User_Name'], \"NA\"), ['Authentication.EventCode'] = coalesce(['Authentication.EventCode'], \"NA\"), ['Authentication.vendor_product'] = coalesce(['Authentication.vendor_product'], \"NA\"), ['Authentication.user_priority'] = coalesce(['Authentication.user_priority'], \"NA\"), ['Authentication.user'] = coalesce(['Authentication.user'], \"NA\"), ['Authentication.status'] = coalesce(['Authentication.status'], \"NA\"), ['Authentication.tag'] = coalesce(['Authentication.tag'], \"NA\"), ['Authentication.src'] = coalesce(['Authentication.src'], \"NA\"), ['Authentication.signature'] = coalesce(['Authentication.signature'], \"NA\"), ['Authentication.response_time'] = coalesce(['Authentication.response_time'], \"NA\"), ['Authentication.reason'] = coalesce(['Authentication.reason'], \"NA\"), ['Authentication.duration'] = coalesce(['Authentication.duration'], \"NA\"), ['Authentication.dest'] = coalesce(['Authentication.dest'], \"NA\"), ['Authentication.authentication_service'] = coalesce(['Authentication.authentication_service'], \"NA\"), ['Authentication.authentication_method'] = coalesce(['Authentication.authentication_method'], \"NA\"), ['Authentication.app'] = coalesce(['Authentication.app'], \"NA\"), ['Authentication.action'] = coalesce(['Authentication.action'], \"NA\"), ['Authentication.TargetUserName'] = coalesce(['Authentication.TargetUserName'], \"NA\"), ['Authentication.Logon_Type'] = coalesce(['Authentication.Logon_Type'], \"NA\")\n| where isnotempty(['Authentication.Caller_User_Name'])\n| where isnotempty(['Authentication.EventCode'])\n| where isnotempty(['Authentication.vendor_product'])\n| where isnotempty(['Authentication.user_priority'])\n| where isnotempty(['Authentication.user'])\n| where isnotempty(['Authentication.status'])\n| where isnotempty(['Authentication.tag'])\n| where isnotempty(['Authentication.src'])\n| where isnotempty(['Authentication.signature'])\n| where isnotempty(['Authentication.response_time'])\n| where isnotempty(['Authentication.reason'])\n| where isnotempty(['Authentication.duration'])\n| where isnotempty(['Authentication.dest'])\n| where isnotempty(['Authentication.authentication_service'])\n| where isnotempty(['Authentication.authentication_method'])\n| where isnotempty(['Authentication.app'])\n| where isnotempty(['Authentication.action'])\n| where isnotempty(['Authentication.TargetUserName'])\n| where isnotempty(['Authentication.Logon_Type'])\n| summarize count = count(), firstTime = min(TimeGenerated), lastTime = max(TimeGenerated) by ['Authentication.Caller_User_Name'], ['Authentication.EventCode'], ['Authentication.vendor_product'], ['Authentication.user_priority'], ['Authentication.user'], ['Authentication.status'], ['Authentication.tag'], ['Authentication.src'], ['Authentication.signature'], ['Authentication.response_time'], ['Authentication.reason'], ['Authentication.duration'], ['Authentication.dest'], ['Authentication.authentication_service'], ['Authentication.authentication_method'], ['Authentication.app'], ['Authentication.action'], ['Authentication.TargetUserName'], ['Authentication.Logon_Type'], bin(TimeGenerated, 1h)\n| project-rename Caller_User_Name = ['Authentication.Caller_User_Name'], EventCode = ['Authentication.EventCode'], vendor_product = ['Authentication.vendor_product'], user_priority = ['Authentication.user_priority'], user = ['Authentication.user'], status = ['Authentication.status'], tag = ['Authentication.tag'], src = ['Authentication.src'], signature = ['Authentication.signature'], response_time = ['Authentication.response_time'], reason = ['Authentication.reason'], duration = ['Authentication.duration'], dest = ['Authentication.dest'], authentication_service = ['Authentication.authentication_service'], authentication_method = ['Authentication.authentication_method'], app = ['Authentication.app'], action = ['Authentication.action'], TargetUserName = ['Authentication.TargetUserName'], Logon_Type = ['Authentication.Logon_Type']\n| extend firstTime = strcat(format_datetime(firstTime, \"yyyy-MM-dd\"), \"T\", format_datetime(firstTime, \"HH:mm:ss\"))\n| extend lastTime = strcat(format_datetime(lastTime, \"yyyy-MM-dd\"), \"T\", format_datetime(lastTime, \"HH:mm:ss\"))\n| extend success = iff(action == \"success\", count, 0), failure = iff(action == \"failure\", count, 0)\n| where isnotempty(src)\n| where isnotempty(user)\n| where isnotempty(dest)\n| where isnotempty(app)\n| where isnotempty(Caller_User_Name)\n| where isnotempty(TargetUserName)\n| where isnotempty(Logon_Type)\n| where isnotempty(EventCode)\n| where isnotempty(signature)\n| where isnotempty(tag)\n| where isnotempty(action)\n| where isnotempty(authentication_method)\n| where isnotempty(authentication_service)\n| where isnotempty(vendor_product)\n| where isnotempty(user_priority)\n| summarize firstTime = min(firstTime), lastTime = max(lastTime), failure = sum(failure), success = sum(success) by src, user, dest, app, Caller_User_Name, TargetUserName, Logon_Type, EventCode, signature, tag, action, authentication_method, authentication_service, vendor_product, user_priority\n| project firstTime, lastTime, user, user_priority, src, dest, app, Caller_User_Name, TargetUserName, Logon_Type, EventCode, signature, tag, action, authentication_method, authentication_service, vendor_product, success, failure\n| where failure > 5 and success > 1",
+        "Fidelity": "notes",
+        "Notes": [
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 81,
+              "End": 86
+            }
+          },
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 105,
+              "End": 110
+            }
+          },
+          {
+            "Code": "assumed-definition",
+            "Message": "The event time is written as TimeGenerated (Microsoft Sentinel); Microsoft Defender XDR tables name it Timestamp.",
+            "Span": {
+              "Start": 724,
+              "End": 729
+            }
+          }
+        ],
+        "Carried": [
+          {
+            "Lang": "spl",
+            "Text": "datamodel=\"Authentication\".\"Authentication\"",
+            "Reason": "source",
+            "What": "",
+            "Span": {
+              "Start": 2,
+              "End": 737
+            }
+          }
+        ],
+        "Steps": 8,
+        "Native": 8,
+        "SelfCheck": "",
+        "Places": [
+          {
+            "Start": 0,
+            "End": 117
+          }
+        ],
+        "Agreement": "same",
+        "Difference": ""
+      },
+      "expectationBasis": "Complete pre-fillnull public baseline compatibility envelope. The expected grade and emitted bytes preserve existing behavior; they are not a new semantic or live-backend equivalence claim.",
+      "expectedSourceCoalesceCalls": [
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.Caller_User_Name",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.EventCode",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.vendor_product",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.user_priority",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.user",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.status",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.tag",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.src",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.signature",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.response_time",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.reason",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.duration",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.dest",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.authentication_service",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.authentication_method",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.app",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.action",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.TargetUserName",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        },
+        {
+          "Start": 2,
+          "End": 737,
+          "Fn": "coalesce",
+          "Native": "fillnull_value",
+          "Lang": "spl",
+          "Args": [
+            {
+              "Start": 2,
+              "End": 737,
+              "Name": "Authentication.Logon_Type",
+              "Optional": false
+            },
+            {
+              "Start": 2,
+              "End": 737,
+              "Kind": 0,
+              "Text": "NA"
+            }
+          ]
+        }
+      ],
+      "strictReadback": true
+    }
+  ]
+}

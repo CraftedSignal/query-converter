@@ -404,7 +404,7 @@ func validateReport(r Report) bool {
 		return false
 	}
 	for _, d := range r.Diagnostics {
-		if (d.Severity != "info" && d.Severity != "warning" && d.Severity != "error") || !codePattern.MatchString(d.Code) || strings.TrimSpace(d.Message) == "" || len(d.Message) > 1024 || d.Line < 0 || d.Line > MaxQueryBytes || d.Column < 0 || d.Column > MaxQueryBytes {
+		if (d.Severity != "info" && d.Severity != "warning" && d.Severity != "error") || !codePattern.MatchString(d.Code) || strings.TrimSpace(d.Message) == "" || len(d.Message) > converter.DiagnosticMessageByteLimit() || d.Line < 0 || d.Line > MaxQueryBytes || d.Column < 0 || d.Column > MaxQueryBytes {
 			return false
 		}
 	}

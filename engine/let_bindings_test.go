@@ -19,7 +19,7 @@ func TestKQLLetBindingsMatchAuthoredOutputs(t *testing.T) {
 		{"filter remains after bound limit", `let a=T | sort by record_id asc | take 1; a | where x==1`, `search index=YOUR_INDEX | sort 0 -record_id | reverse | head 1 | where x = 1`, "T"},
 	} {
 		t.Run(f.name, func(t *testing.T) {
-			r := Convert(Request{Source: "kql", Target: "spl", Query: f.query})
+			r := convertProven(Request{Source: "kql", Target: "spl", Query: f.query})
 			if r.Status != "warning" || r.Output != f.want {
 				t.Fatalf("binding semantics: %+v; want %q", r, f.want)
 			}
@@ -46,7 +46,7 @@ func TestUnmodeledBindingEvaluationCannotBeDropped(t *testing.T) {
 		`let a=materialize(T | where x==1); a | project x`,
 		`let f=(x:long) { rand()+x }; T | extend y=f(x)`,
 	} {
-		r := Convert(Request{Source: "kql", Target: "spl", Query: query})
+		r := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 		if r.Output != "" {
 			t.Fatalf("unmodeled evaluation policy lost: %q: %+v", query, r)
 		}

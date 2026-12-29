@@ -1,0 +1,521 @@
+{
+  "run": {
+    "corpus": [
+      "kql=/Users/niels/Source/craftedsignal/.Codex/coverage-to-100-20261228/converter-structured-field/selected-corpus-v2.json"
+    ],
+    "engine": "both",
+    "sample": 0,
+    "workers": 18,
+    "queries": {
+      "kql": 9
+    },
+    "skippedLines": 0,
+    "seconds": 0.296984917
+  },
+  "pairs": [
+    {
+      "pair": "kql → spl",
+      "conversions": 9,
+      "output": 9,
+      "status": {
+        "warning": 9
+      },
+      "tier": {
+        "1": 1,
+        "2": 8
+      },
+      "fidelity": {
+        "exact": 1,
+        "notes": 8
+      },
+      "steps": 8,
+      "nativeSteps": 8,
+      "lossyCarried": 0,
+      "lossyUnreadableOnly": 0,
+      "agreement": {
+        "notes": {
+          "same": 8
+        },
+        "proven": {
+          "same": 1
+        }
+      },
+      "provenAlone": {
+        "same": {
+          "exact": 1
+        }
+      },
+      "selfChecks": 0,
+      "regraded": 0,
+      "display": {},
+      "shares": {
+        "output": 1,
+        "exactOrNotes": 1,
+        "lossyCarried": 0,
+        "nativeSteps": 1,
+        "status": {
+          "empty": 0,
+          "error": 0,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0,
+          "success": 0,
+          "timeout": 0,
+          "warning": 1
+        },
+        "tier": {
+          "1": 0.1111111111111111,
+          "2": 0.8888888888888888,
+          "none": 0
+        },
+        "fidelity": {
+          "exact": 0.1111111111111111,
+          "none": 0,
+          "notes": 0.8888888888888888,
+          "partial": 0,
+          "unread": 0
+        }
+      }
+    },
+    {
+      "pair": "kql → sigma",
+      "conversions": 9,
+      "output": 1,
+      "status": {
+        "partial": 8,
+        "warning": 1
+      },
+      "tier": {
+        "1": 1,
+        "2": 8
+      },
+      "fidelity": {
+        "exact": 1,
+        "partial": 8
+      },
+      "steps": 8,
+      "nativeSteps": 0,
+      "lossyCarried": 8,
+      "lossyUnreadableOnly": 0,
+      "agreement": {
+        "proven": {
+          "same": 1
+        }
+      },
+      "provenAlone": {
+        "same": {
+          "exact": 1
+        }
+      },
+      "selfChecks": 0,
+      "regraded": 0,
+      "display": {},
+      "shares": {
+        "output": 0.1111111111111111,
+        "exactOrNotes": 0.1111111111111111,
+        "lossyCarried": 0.8888888888888888,
+        "nativeSteps": 0,
+        "status": {
+          "empty": 0,
+          "error": 0,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0.8888888888888888,
+          "success": 0,
+          "timeout": 0,
+          "warning": 0.1111111111111111
+        },
+        "tier": {
+          "1": 0.1111111111111111,
+          "2": 0.8888888888888888,
+          "none": 0
+        },
+        "fidelity": {
+          "exact": 0.1111111111111111,
+          "none": 0,
+          "notes": 0,
+          "partial": 0.8888888888888888,
+          "unread": 0
+        }
+      }
+    },
+    {
+      "pair": "kql → eql",
+      "conversions": 9,
+      "output": 1,
+      "status": {
+        "partial": 8,
+        "warning": 1
+      },
+      "tier": {
+        "1": 1,
+        "2": 8
+      },
+      "fidelity": {
+        "exact": 1,
+        "partial": 8
+      },
+      "steps": 8,
+      "nativeSteps": 0,
+      "lossyCarried": 8,
+      "lossyUnreadableOnly": 0,
+      "agreement": {
+        "proven": {
+          "same": 1
+        }
+      },
+      "provenAlone": {
+        "same": {
+          "exact": 1
+        }
+      },
+      "selfChecks": 0,
+      "regraded": 0,
+      "display": {},
+      "shares": {
+        "output": 0.1111111111111111,
+        "exactOrNotes": 0.1111111111111111,
+        "lossyCarried": 0.8888888888888888,
+        "nativeSteps": 0,
+        "status": {
+          "empty": 0,
+          "error": 0,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0.8888888888888888,
+          "success": 0,
+          "timeout": 0,
+          "warning": 0.1111111111111111
+        },
+        "tier": {
+          "1": 0.1111111111111111,
+          "2": 0.8888888888888888,
+          "none": 0
+        },
+        "fidelity": {
+          "exact": 0.1111111111111111,
+          "none": 0,
+          "notes": 0,
+          "partial": 0.8888888888888888,
+          "unread": 0
+        }
+      }
+    },
+    {
+      "pair": "kql → leql",
+      "conversions": 9,
+      "output": 2,
+      "status": {
+        "partial": 7,
+        "success": 2
+      },
+      "tier": {
+        "2": 9
+      },
+      "fidelity": {
+        "exact": 2,
+        "partial": 7
+      },
+      "steps": 9,
+      "nativeSteps": 2,
+      "lossyCarried": 7,
+      "lossyUnreadableOnly": 0,
+      "agreement": {
+        "exact": {
+          "same": 2
+        }
+      },
+      "selfChecks": 0,
+      "regraded": 0,
+      "display": {},
+      "shares": {
+        "output": 0.2222222222222222,
+        "exactOrNotes": 0.2222222222222222,
+        "lossyCarried": 0.7777777777777778,
+        "nativeSteps": 0.2222222222222222,
+        "status": {
+          "empty": 0,
+          "error": 0,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0.7777777777777778,
+          "success": 0.2222222222222222,
+          "timeout": 0,
+          "warning": 0
+        },
+        "tier": {
+          "1": 0,
+          "2": 1,
+          "none": 0
+        },
+        "fidelity": {
+          "exact": 0.2222222222222222,
+          "none": 0,
+          "notes": 0,
+          "partial": 0.7777777777777778,
+          "unread": 0
+        }
+      }
+    },
+    {
+      "pair": "kql → fql",
+      "conversions": 9,
+      "output": 1,
+      "status": {
+        "partial": 8,
+        "warning": 1
+      },
+      "tier": {
+        "1": 1,
+        "2": 8
+      },
+      "fidelity": {
+        "notes": 1,
+        "partial": 8
+      },
+      "steps": 8,
+      "nativeSteps": 0,
+      "lossyCarried": 8,
+      "lossyUnreadableOnly": 0,
+      "agreement": {
+        "proven": {
+          "same": 1
+        }
+      },
+      "provenAlone": {
+        "same": {
+          "exact": 1
+        }
+      },
+      "selfChecks": 0,
+      "regraded": 0,
+      "display": {},
+      "shares": {
+        "output": 0.1111111111111111,
+        "exactOrNotes": 0.1111111111111111,
+        "lossyCarried": 0.8888888888888888,
+        "nativeSteps": 0,
+        "status": {
+          "empty": 0,
+          "error": 0,
+          "incomplete": 0,
+          "panic": 0,
+          "partial": 0.8888888888888888,
+          "success": 0,
+          "timeout": 0,
+          "warning": 0.1111111111111111
+        },
+        "tier": {
+          "1": 0.1111111111111111,
+          "2": 0.8888888888888888,
+          "none": 0
+        },
+        "fidelity": {
+          "exact": 0,
+          "none": 0,
+          "notes": 0.1111111111111111,
+          "partial": 0.8888888888888888,
+          "unread": 0
+        }
+      }
+    }
+  ],
+  "total": {
+    "pair": "total",
+    "conversions": 45,
+    "output": 14,
+    "status": {
+      "partial": 31,
+      "success": 2,
+      "warning": 12
+    },
+    "tier": {
+      "1": 4,
+      "2": 41
+    },
+    "fidelity": {
+      "exact": 5,
+      "notes": 9,
+      "partial": 31
+    },
+    "steps": 41,
+    "nativeSteps": 10,
+    "lossyCarried": 31,
+    "lossyUnreadableOnly": 0,
+    "agreement": {
+      "exact": {
+        "same": 2
+      },
+      "notes": {
+        "same": 8
+      },
+      "proven": {
+        "same": 4
+      }
+    },
+    "provenAlone": {
+      "same": {
+        "exact": 4
+      }
+    },
+    "selfChecks": 0,
+    "regraded": 0,
+    "display": {},
+    "shares": {
+      "output": 0.3111111111111111,
+      "exactOrNotes": 0.3111111111111111,
+      "lossyCarried": 0.6888888888888889,
+      "nativeSteps": 0.24390243902439024,
+      "status": {
+        "empty": 0,
+        "error": 0,
+        "incomplete": 0,
+        "panic": 0,
+        "partial": 0.6888888888888889,
+        "success": 0.044444444444444446,
+        "timeout": 0,
+        "warning": 0.26666666666666666
+      },
+      "tier": {
+        "1": 0.08888888888888889,
+        "2": 0.9111111111111111,
+        "none": 0
+      },
+      "fidelity": {
+        "exact": 0.1111111111111111,
+        "none": 0,
+        "notes": 0.2,
+        "partial": 0.6888888888888889,
+        "unread": 0
+      }
+    }
+  },
+  "carried": {
+    "eql": [
+      {
+        "count": 7,
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "source": "kql",
+        "example": "where toint([\"p\"][\"n\"]) == 1"
+      },
+      {
+        "count": 1,
+        "reason": "no-equivalent",
+        "what": "index",
+        "source": "kql",
+        "example": "where [\"p\"][\"n\"] == 1"
+      }
+    ],
+    "fql": [
+      {
+        "count": 7,
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "source": "kql",
+        "example": "where toint([\"p\"][\"n\"]) == 1"
+      },
+      {
+        "count": 1,
+        "reason": "no-equivalent",
+        "what": "index",
+        "source": "kql",
+        "example": "where [\"p\"][\"n\"] == 1"
+      }
+    ],
+    "leql": [
+      {
+        "count": 7,
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "source": "kql",
+        "example": "where toint([\"p\"][\"n\"]) == 1"
+      }
+    ],
+    "sigma": [
+      {
+        "count": 7,
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "source": "kql",
+        "example": "where toint([\"p\"][\"n\"]) == 1"
+      },
+      {
+        "count": 1,
+        "reason": "no-equivalent",
+        "what": "computed-value",
+        "source": "kql",
+        "example": "where [\"p\"][\"n\"] == 1"
+      }
+    ]
+  },
+  "blockers": {
+    "kql → eql": [
+      {
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "queries": 7,
+        "sole": 7
+      },
+      {
+        "reason": "no-equivalent",
+        "what": "index",
+        "queries": 1,
+        "sole": 1
+      }
+    ],
+    "kql → fql": [
+      {
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "queries": 7,
+        "sole": 7
+      },
+      {
+        "reason": "no-equivalent",
+        "what": "index",
+        "queries": 1,
+        "sole": 1
+      }
+    ],
+    "kql → leql": [
+      {
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "queries": 7,
+        "sole": 7
+      }
+    ],
+    "kql → sigma": [
+      {
+        "reason": "no-equivalent",
+        "what": "fn:toint",
+        "queries": 7,
+        "sole": 7
+      },
+      {
+        "reason": "no-equivalent",
+        "what": "computed-value",
+        "queries": 1,
+        "sole": 1
+      }
+    ]
+  },
+  "notes": {
+    "spl": [
+      {
+        "code": "function-nuance",
+        "count": 8
+      }
+    ]
+  },
+  "errors": [],
+  "differences": {},
+  "selfChecks": {},
+  "selfCheckNames": [],
+  "selfCheckExamples": [],
+  "panics": 0,
+  "timeouts": 0,
+  "engineFailures": 0,
+  "failureExamples": []
+}

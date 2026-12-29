@@ -1,0 +1,45 @@
+kql → eql	1e6eeb6b63f2	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → eql	3afdfb5df35c	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → eql	46575ec06c02	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → eql	63fe7981c81e	partial		no-equivalent:index,source:	e3b0c44298fc
+kql → eql	925e22684247	exact	same		ff7efd6fc69f
+kql → eql	b2af2dbc6c41	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → eql	e0f998ee28ce	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → eql	e68d10967cf7	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → eql	fa3bb447dc0a	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	1e6eeb6b63f2	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	3afdfb5df35c	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	46575ec06c02	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	63fe7981c81e	partial		no-equivalent:index,source:	e3b0c44298fc
+kql → fql	925e22684247	notes	same		9e93e7a8e376
+kql → fql	b2af2dbc6c41	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	e0f998ee28ce	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	e68d10967cf7	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → fql	fa3bb447dc0a	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	1e6eeb6b63f2	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	3afdfb5df35c	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	46575ec06c02	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	63fe7981c81e	exact	same	source:	e6446fc45370
+kql → leql	925e22684247	exact	same	source:	e6446fc45370
+kql → leql	b2af2dbc6c41	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	e0f998ee28ce	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	e68d10967cf7	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → leql	fa3bb447dc0a	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	1e6eeb6b63f2	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	3afdfb5df35c	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	46575ec06c02	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	63fe7981c81e	partial		no-equivalent:computed-value,source:	e3b0c44298fc
+kql → sigma	925e22684247	exact	same		9ee841866bbf
+kql → sigma	b2af2dbc6c41	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	e0f998ee28ce	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	e68d10967cf7	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → sigma	fa3bb447dc0a	partial		no-equivalent:fn:toint,source:	e3b0c44298fc
+kql → spl	1e6eeb6b63f2	notes	same	source:	aea6164e01e6
+kql → spl	3afdfb5df35c	notes	same	source:	9aa16ec0f5bd
+kql → spl	46575ec06c02	notes	same	source:	f8b0fe6ae55e
+kql → spl	63fe7981c81e	notes	same	source:	cf40d4e0d204
+kql → spl	925e22684247	exact	same		d237021b40e4
+kql → spl	b2af2dbc6c41	notes	same	source:	b61ce03c50d6
+kql → spl	e0f998ee28ce	notes	same	source:	46347f6b2c83
+kql → spl	e68d10967cf7	notes	same	source:	de5144d12f6e
+kql → spl	fa3bb447dc0a	notes	same	source:	71a7173517c7

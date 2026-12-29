@@ -1,0 +1,422 @@
+[
+  {
+    "ID": "known-text-renamed-cross-key-sort",
+    "Query": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 str(v)",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 str(v)",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 3,
+      "Native": 3,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "known-text-min",
+    "Query": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_min(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 str(v)",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 str(v)",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 3,
+      "Native": 3,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "known-text-desc",
+    "Query": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v desc nulls last",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 -str(v)",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 -str(v)",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 3,
+      "Native": 3,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "known-text-reverse-keys",
+    "Query": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,v)=arg_max(t,s) by H=G+1,G=G+1 | sort by v asc nulls last",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval H=if(group_missing_1 = 1, null(), group_key_1), G=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table H G n u v\n| sort 0 str(v)",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval H=if(group_missing_1 = 1, null(), group_key_1), G=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table H G n u v\n| sort 0 str(v)",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 3,
+      "Native": 3,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "numeric-renamed-control",
+    "Query": "T | extend t=t+0, s=iff(x==1,10,2) | summarize n=count(), (u,v)=arg_max(t,s) by G=G+1,H=G+1 | sort by v asc nulls last",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, 10, 2)\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 v",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, 10, 2)\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t, v=s\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u v aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u v\n| sort 0 v",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 3,
+      "Native": 3,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  },
+  {
+    "ID": "original-return-name-control",
+    "Query": "T | extend t=t+0, s=iff(x==1,\"10\",\"2\") | summarize n=count(), (u,s)=arg_max(t,s) by G=G+1,H=G+1 | sort by s asc nulls last",
+    "Response": {
+      "id": 0,
+      "status": "success",
+      "output": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u s aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u s\n| sort 0 str(s)",
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "data-source-mapping",
+          "message": "Replace the explicit index placeholder YOUR_INDEX with the matching Splunk index."
+        }
+      ],
+      "reportable": false,
+      "versions": {
+        "eql": "v0.3.29-0.20261229002025-e8646c1684c5",
+        "fql": "v0.2.1-0.20261213003410-921960bf1f1b",
+        "kql": "v0.18.0",
+        "leql": "v0.8.5-0.20261228233027-d32ce6beccd2",
+        "sigma": "v0.11.0",
+        "spl": "v0.23.1-0.20261228213830-296e3d02f1b0"
+      },
+      "fidelity": "exact",
+      "carried": [
+        {
+          "language": "kql",
+          "text": "T",
+          "reason": "source",
+          "why": "replace the placeholder with your data source.",
+          "start": 0,
+          "end": 1,
+          "place": {
+            "start": 0,
+            "end": 75
+          }
+        }
+      ],
+      "tier": 2
+    },
+    "Outcome": {
+      "Draft": false,
+      "Text": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eval t=t + 0, s=if(x = 1, \"10\", \"2\")\n| eval group_key_1=coalesce(G + 1, 0), group_missing_1=if(isnull(G + 1), 1, 0), group_key_2=coalesce(G + 1, 0), group_missing_2=if(isnull(G + 1), 1, 0)\n| eventstats count AS aggregate_1 BY group_key_1 group_missing_1 group_key_2 group_missing_2\n| sort 0 -t\n| dedup group_key_1 group_missing_1 group_key_2 group_missing_2\n| eval u=t\n| table group_key_1 group_missing_1 group_key_2 group_missing_2 u s aggregate_1\n| eval G=if(group_missing_1 = 1, null(), group_key_1), H=if(group_missing_2 = 1, null(), group_key_2), n=aggregate_1\n| table G H n u s\n| sort 0 str(s)",
+      "Fidelity": "exact",
+      "Notes": null,
+      "Carried": [
+        {
+          "Lang": "kql",
+          "Text": "T",
+          "Reason": "source",
+          "What": "",
+          "Span": {
+            "Start": 0,
+            "End": 1
+          }
+        }
+      ],
+      "Steps": 3,
+      "Native": 3,
+      "SelfCheck": "",
+      "Places": [
+        {
+          "Start": 0,
+          "End": 75
+        }
+      ],
+      "Agreement": "same",
+      "Difference": ""
+    }
+  }
+]

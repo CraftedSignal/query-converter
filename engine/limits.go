@@ -18,6 +18,7 @@ type resourceLimits struct {
 	MaxSourceBytes          int            `json:"maxSourceBytes"`
 	MaxJSONBytes            int            `json:"maxJSONBytes"`
 	SemanticProofNodes      int            `json:"semanticProofNodes"`
+	DiagnosticMessageBytes  int            `json:"diagnosticMessageBytes"`
 }
 
 var limits = func() resourceLimits {
@@ -31,10 +32,20 @@ var limits = func() resourceLimits {
 // SourceByteLimit exposes the real selected parser's input budget to callers.
 func SourceByteLimit(language string) int { return limits.SourceBytes[language] }
 
+// DiagnosticMessageByteLimit exposes the byte limit of a report diagnostic
+// message, shared by the server and the page.
+func DiagnosticMessageByteLimit() int { return limits.DiagnosticMessageBytes }
+
 func parseWithTimeout(language, query string) parsedSource {
+	return withParseTimeout(func(ctx context.Context) parsedSource {
+		return parseSource(ctx, language, query)
+	})
+}
+
+func withParseTimeout(parse func(context.Context) parsedSource) parsedSource {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(limits.ParseTimeoutMs)*time.Millisecond)
 	defer cancel()
-	parsed := parseSource(ctx, language, query)
+	parsed := parse(ctx)
 	if ctx.Err() != nil {
 		parsed.complete = false
 		parsed.resource = true

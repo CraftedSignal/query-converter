@@ -1,0 +1,60 @@
+{
+  "scope": "Source reader compatibility roles separate from the documented public metric fixtures. Empty/duplicate-name output semantics are not promoted to standard-valid or live backend equivalence.",
+  "fixtures": [
+    {
+      "case": "group-missing",
+      "query": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: value_sum\n  rules:\n    - website_access\n  timespan: 1h\n  condition:\n    field: bytes_sent\n    gt: 10\n",
+      "expectMetricAdmission": true,
+      "expectedGroupFields": [],
+      "standardValidityAssertion": false,
+      "role": "Existing converter grouping admission only; no native or schema validity is inferred."
+    },
+    {
+      "case": "group-empty-list",
+      "query": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: value_sum\n  rules:\n    - website_access\n  group-by: []\n  timespan: 1h\n  condition:\n    field: bytes_sent\n    gt: 10\n",
+      "expectMetricAdmission": false,
+      "expectedGroupFields": [],
+      "standardValidityAssertion": false,
+      "role": "Existing converter grouping admission only; no native or schema validity is inferred."
+    },
+    {
+      "case": "group-scalar",
+      "query": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: value_sum\n  rules:\n    - website_access\n  group-by: SourceIP\n  timespan: 1h\n  condition:\n    field: bytes_sent\n    gt: 10\n",
+      "expectMetricAdmission": true,
+      "expectedGroupFields": [
+        "SourceIP"
+      ],
+      "standardValidityAssertion": false,
+      "role": "Existing converter grouping admission only; no native or schema validity is inferred."
+    },
+    {
+      "case": "group-empty-name-list",
+      "query": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: value_sum\n  rules:\n    - website_access\n  group-by: [\"\"]\n  timespan: 1h\n  condition:\n    field: bytes_sent\n    gt: 10\n",
+      "expectMetricAdmission": true,
+      "expectedGroupFields": [
+        ""
+      ],
+      "standardValidityAssertion": false,
+      "role": "Existing converter grouping admission only; no native or schema validity is inferred."
+    },
+    {
+      "case": "group-duplicate-names",
+      "query": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: value_sum\n  rules:\n    - website_access\n  group-by: [SourceIP, SourceIP]\n  timespan: 1h\n  condition:\n    field: bytes_sent\n    gt: 10\n",
+      "expectMetricAdmission": true,
+      "expectedGroupFields": [
+        "SourceIP",
+        "SourceIP"
+      ],
+      "standardValidityAssertion": false,
+      "role": "Existing converter grouping admission only; no native or schema validity is inferred."
+    },
+    {
+      "case": "group-numeric-element",
+      "query": "title: Website access\nname: website_access\nlogsource:\n  category: proxy\ndetection:\n  selection:\n    status: 200\n  condition: selection\n---\ntitle: Sent bytes above ten\ncorrelation:\n  type: value_sum\n  rules:\n    - website_access\n  group-by: [7]\n  timespan: 1h\n  condition:\n    field: bytes_sent\n    gt: 10\n",
+      "expectMetricAdmission": false,
+      "expectedGroupFields": [],
+      "standardValidityAssertion": false,
+      "role": "Existing converter grouping admission only; no native or schema validity is inferred."
+    }
+  ]
+}

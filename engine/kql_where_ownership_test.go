@@ -27,11 +27,11 @@ func TestKQLWhereOwnedOpaqueScalarIsNeverDropped(t *testing.T) {
 			if complete, diagnostics := CheckCompleteness("kql", query); !complete {
 				t.Fatalf("authored native query must remain complete: %+v", diagnostics)
 			}
-			native := Convert(Request{Source: "kql", Target: "kql", Query: query})
+			native := convertProven(Request{Source: "kql", Target: "kql", Query: query})
 			if native.Status != "success" || native.Output != query {
 				t.Fatalf("native bytes changed: %+v", native)
 			}
-			got := Convert(Request{Source: "kql", Target: "spl", Query: query})
+			got := convertProven(Request{Source: "kql", Target: "spl", Query: query})
 			if got.Status != "unsupported" || got.Output != "" {
 				t.Fatalf("an owned opaque WHERE cannot disappear, including after an empty/singleton input: %+v", got)
 			}
@@ -56,11 +56,11 @@ func TestKQLWhereOwnedLiteralConstantsMatchAuthoredRows(t *testing.T) {
 		{`Events | take 0 | where isnull(code) | take 1`, `search index=YOUR_INDEX | head 0 | where isnull(code) | head 1`, []map[string]int{}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			got := Convert(Request{Source: "kql", Target: "spl", Query: tc.query})
+			got := convertProven(Request{Source: "kql", Target: "spl", Query: tc.query})
 			if got.Status != "warning" || got.Output != tc.want {
 				t.Fatalf("owned constant/filter stage changed: %+v; want %q", got, tc.want)
 			}
-			native := Convert(Request{Source: "kql", Target: "kql", Query: tc.query})
+			native := convertProven(Request{Source: "kql", Target: "kql", Query: tc.query})
 			if native.Status != "success" || native.Output != tc.query {
 				t.Fatalf("native bytes changed: %+v", native)
 			}

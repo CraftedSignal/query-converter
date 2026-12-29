@@ -1,0 +1,17 @@
+{
+  "source": "Sigma correlation specification v2.1.0, Aliases and Field Name Aliases",
+  "baseFixture": "legacy-event-count-to-kql",
+  "case": "event-count-explicit-identity-alias",
+  "requestID": 8201,
+  "insertionAfter": "  timespan: 1h\n",
+  "aliasYAML": "  aliases:\n    SourceIP:\n      website_access: SourceIP\n",
+  "expectedProjection": {
+    "groupFields": ["SourceIP"],
+    "timeBucket": "1h",
+    "countName": "count",
+    "thresholdOperator": "ge",
+    "thresholdField": "count",
+    "thresholdValue": "2"
+  },
+  "identityReason": "The sole explicit per-rule mapping maps the alias key SourceIP to the same SourceIP field, so the authored group key and event-count result are unchanged."
+}

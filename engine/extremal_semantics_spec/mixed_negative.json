@@ -1,0 +1,142 @@
+[
+  {
+    "ID": "missing-zero",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "wrong-zero",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=1 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "wrong-guard",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 1 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "nullable-count",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count(x) AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "missing-cleanup",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "wrong-companion",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats sum(x) AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "missing-publication",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "renamed-output",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table wrong t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "leaked-helper",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x aggregate_1",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "nonempty-fallback",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows >= 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "bare-selection",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "search index=YOUR_INDEX\n| eventstats count AS n\n| sort 0 -t\n| head 1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "scalar-after-selection",
+    "Query": "T | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| sort 0 -t\n| head 1\n| eventstats count AS aggregate_1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "selector-overwritten",
+    "Query": "T | summarize n=count(), (picked_n,picked_x)=arg_max(n,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS n\n| sort 0 -n\n| head 1\n| eval picked_n=n, picked_x=x\n| table picked_n picked_x n\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval n=0 | fields - empty_rows]\n| table picked_n picked_x n\n| eval n=n\n| table n picked_n picked_x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "constant-on-default",
+    "Query": "T | summarize (picked_t,picked_constant)=arg_max(t,7), n=count()",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| sort 0 -t\n| head 1\n| eval picked_t=t, picked_constant=7\n| table picked_t picked_constant aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0, picked_constant=7 | fields - empty_rows]\n| table picked_t picked_constant aggregate_1\n| eval n=aggregate_1\n| table picked_t picked_constant n",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "null-family-default-corrupted",
+    "Query": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats sum(x) AS aggregate_1, min(x) AS aggregate_2, max(x) AS aggregate_3\n| eval aggregate_1=coalesce(aggregate_1, 0)\n| sort 0 -t\n| head 1\n| table t x aggregate_1 aggregate_2 aggregate_3\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0, aggregate_2=0 | fields - empty_rows]\n| table t x aggregate_1 aggregate_2 aggregate_3\n| eval s=aggregate_1, lo=aggregate_2, hi=aggregate_3\n| table s lo hi t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "missing-sum-normalization",
+    "Query": "T | summarize s=sum(x), lo=min(x), hi=max(x), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats sum(x) AS aggregate_1, min(x) AS aggregate_2, max(x) AS aggregate_3\n| sort 0 -t\n| head 1\n| table t x aggregate_1 aggregate_2 aggregate_3\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1 aggregate_2 aggregate_3\n| eval s=aggregate_1, lo=aggregate_2, hi=aggregate_3\n| table s lo hi t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "false-predicate-corrupted",
+    "Query": "T | summarize s=sumif(x,x>100), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats sum(eval(if(x > 0, x, null()))) AS aggregate_1\n| eval aggregate_1=coalesce(aggregate_1, 0)\n| sort 0 -t\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval s=aggregate_1\n| table s t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "copy-default-missing",
+    "Query": "T | summarize n=count(), m=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| eval aggregate_2=aggregate_1\n| sort 0 -t\n| head 1\n| table t x aggregate_1 aggregate_2\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1 aggregate_2\n| eval n=aggregate_1, m=aggregate_2\n| table n m t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "copy-source-corrupted",
+    "Query": "T | summarize n=count(), m=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> T```\nsearch index=YOUR_INDEX\n| eventstats count AS aggregate_1\n| eval aggregate_2=x\n| sort 0 -t\n| head 1\n| table t x aggregate_1 aggregate_2\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0, aggregate_2=0 | fields - empty_rows]\n| table t x aggregate_1 aggregate_2\n| eval n=aggregate_1, m=aggregate_2\n| table n m t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  },
+  {
+    "ID": "presorted-missing-local-sort",
+    "Query": "Events | sort by t desc nulls last | summarize n=count(), arg_max(t,x)",
+    "Target": "```DATA SOURCE (kql): replace the placeholder with your data source.\n> Events```\nsearch index=YOUR_INDEX\n| sort 0 -t\n| eventstats count AS aggregate_1\n| head 1\n| table t x aggregate_1\n| appendpipe [stats count AS empty_rows | where empty_rows = 0 | eval aggregate_1=0 | fields - empty_rows]\n| table t x aggregate_1\n| eval n=aggregate_1\n| table n t x",
+    "Agreement": "differs",
+    "RequireDifference": true
+  }
+]
