@@ -241,9 +241,9 @@ func TestFunctionBodyReadIsNoOuterColumn(t *testing.T) {
 // A tabular parameter is a table: its type "(k:string)" says its columns.
 func TestTabularParameterIsTable(t *testing.T) {
 	for _, q := range []string{
-		`let f = (A:(k:string)) { U | where k has_any (A) }; f(T | project k)`,
-		`let f = (A:(k:string, j:long)) { U | where k has_any (A) }; f(T | project k)`,
-		`let A = T | project k; let f = (A:(k:string)) { U | where k has_any (A) }; f(T | project k)`,
+		`let f = (A:(k:string)) { U | where k has_any (A) }; f((T | project k))`,
+		`let f = (A:(k:string, j:long)) { U | where k has_any (A) }; f((T | project k, j))`,
+		`let A = T | project k; let f = (A:(k:string)) { U | where k has_any (A) }; f((T | project k))`,
 	} {
 		dump := plan.Dump(translate.Read(plan.KQL, q))
 		if !strings.Contains(dump, "inquery-term~ $k") {
@@ -275,13 +275,68 @@ func TestTabularParameterIsTable(t *testing.T) {
 	// A column the body made of the parameter's name makes the reading
 	// ambiguous: neither reading is taken.
 	for _, q := range []string{
-		`let f = (A:(k:string)) { U | extend A = 1 | where k has_any (A) }; f(T | project k)`,
-		`let f = (A:(k:string)) { U | project A = 1 | where k has_any (A) }; f(T | project k)`,
-		`let f = (A:(k:string)) { U | summarize A = count() by k | where k has_any (A) }; f(T | project k)`,
+		`let f = (A:(k:string)) { U | extend A = 1 | where k has_any (A) }; f((T | project k))`,
+		`let f = (A:(k:string)) { U | project A = 1, k | where k has_any (A) }; f((T | project k))`,
+		`let f = (A:(k:string)) { U | summarize A = count() by k | where k has_any (A) }; f((T | project k))`,
 	} {
 		dump := plan.Dump(translate.Read(plan.KQL, q))
 		if strings.Contains(dump, "inquery") || !strings.Contains(dump, "has_any($k $A)") {
 			t.Errorf("%s: ambiguous name read as the table\n%s", q, dump)
+		}
+	}
+}
+
+func TestTabularParameterNativeSyntaxBoundaryAndLegacySignature(t *testing.T) {
+	invalid := []string{
+		`let f = (A:(k:string)) { U | where k has_any (A) }; f(T | project k)`,
+		`let f = (A:(k:string, j:long)) { U | where k has_any (A) }; f(T | project k)`,
+		`let A = T | project k; let f = (A:(k:string)) { U | where k has_any (A) }; f(T | project k)`,
+		`let f = (A:(k:string)) { U | extend A = 1 | where k has_any (A) }; f(T | project k)`,
+		`let f = (A:(k:string)) { U | project A = 1 | where k has_any (A) }; f(T | project k)`,
+		`let f = (A:(k:string)) { U | summarize A = count() by k | where k has_any (A) }; f(T | project k)`,
+	}
+	for _, query := range invalid {
+		q := translate.Read(plan.KQL, query)
+		found := false
+		for _, opaque := range plan.Opaques(q) {
+			if opaque.Text == query && opaque.Reason == plan.Unreadable && opaque.What == "native-syntax" && opaque.SyntaxFailure {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("invalid tabular call was not retained as a strict native syntax failure: %s\n%s", query, plan.Dump(q))
+		}
+	}
+
+	for _, c := range []struct {
+		query string
+		want  []plan.Param
+	}{
+		{`let T=datatable(k:string,j:long,m:long)["a",1,2]; let U=datatable(k:string)["a"]; let f=(A:(k:string)){ U | where k has_any (A) }; f(T)`, []plan.Param{{Name: "A", Type: "(k:string)"}}},
+		{`let T=datatable(k:string,j:long,m:long)["a",1,2]; let U=datatable(k:string)["a"]; let f=(A:(k:string), x:long){ U | where k has_any (A) }; f(T,1)`, []plan.Param{{Name: "A", Type: "(k:string)"}, {Name: "x", Type: "long"}}},
+	} {
+		q := translate.Read(plan.KQL, c.query)
+		var fn *plan.Let
+		for _, let := range q.Lets {
+			if let.Name == "f" {
+				fn = let
+				break
+			}
+		}
+		if fn == nil {
+			t.Errorf("function binding f missing for %s\n%s", c.query, plan.Dump(q))
+			continue
+		}
+		if len(fn.Params) != len(c.want) {
+			t.Errorf("f.Params = %#v; want %#v for %s", fn.Params, c.want, c.query)
+			continue
+		}
+		for i, want := range c.want {
+			got := fn.Params[i]
+			if got.Name != want.Name || got.Type != want.Type || got.Default != nil {
+				t.Errorf("f.Params[%d] = %#v; want name/type %q/%q with no default for %s", i, got, want.Name, want.Type, c.query)
+			}
 		}
 	}
 }

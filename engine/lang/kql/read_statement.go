@@ -40,8 +40,10 @@ func (r *reader) let(p *parser) {
 			r.nativeFuncs = map[string]*nativeFunction{}
 		}
 		fn.declaration = let
-		let.Params = make([]plan.Param, len(fn.params))
-		copy(let.Params, fn.params)
+		if !fn.unsupported && !fn.invalidDefault {
+			let.Params = make([]plan.Param, len(fn.params))
+			copy(let.Params, fn.params)
+		}
 		fn.captured = r.nativeFrame
 		r.nativeArities[let.Name] = fn
 		if fn.requiresNative {
@@ -719,7 +721,7 @@ func (p *parser) invocation() *plan.Source {
 	span := p.since(start)
 	builtin := isDefaultKustoFunction(name)
 	var argItems []*parser
-	if fn := p.r.nativeArities[name]; fn != nil && !builtin {
+	if fn := p.r.nativeArities[name]; fn != nil && !builtin && (fn.requiresNative || !fn.unsupported) {
 		argItems = args.items()
 		if fn.unsupported || fn.invalidDefault {
 			p.r.nativeFault, p.r.nativeFaultSpan = errNativeStrictRefusal, span
