@@ -10,6 +10,7 @@ import (
 	"github.com/craftedsignal/query-converter/engine/carry"
 	"github.com/craftedsignal/query-converter/engine/emit"
 	"github.com/craftedsignal/query-converter/engine/plan"
+	"gopkg.in/yaml.v3"
 )
 
 // unit is a piece of the document with the source position it had.
@@ -62,6 +63,52 @@ func sortMeta(q *plan.Query) ruleMeta {
 		}
 	}
 	return m
+}
+
+// singleRuleMetadata keeps only fragments that can be emitted as one safe,
+// unique top-level block mapping. Rejected fragments remain opaque carriers.
+func singleRuleMetadata(blocks []*plan.Opaque, reserved map[string]bool) (native, carried []*plan.Opaque, titled bool) {
+	seen := make(map[string]bool, len(blocks))
+	for _, block := range blocks {
+		key, ok := singleRuleMetadataKey(block)
+		if !ok || reserved[key] || seen[key] {
+			carried = append(carried, block)
+			continue
+		}
+		seen[key] = true
+		native = append(native, block)
+		titled = titled || key == keyTitle
+	}
+	return native, carried, titled
+}
+
+const (
+	metadataScaffoldBefore = "x-craftedsignal-metadata-before"
+	metadataScaffoldAfter  = "x-craftedsignal-metadata-after"
+)
+
+func singleRuleMetadataKey(block *plan.Opaque) (string, bool) {
+	text := metadataScaffoldBefore + ": null\n" + block.Text + "\n" + metadataScaffoldAfter + ": null\n"
+	nodes, ok := decode(text)
+	if !ok || len(nodes) != 1 || len(nodes[0].Content) != 1 {
+		return "", false
+	}
+	root := nodes[0].Content[0]
+	if root.Kind != yaml.MappingNode || root.Style&yaml.FlowStyle != 0 || len(root.Content) != 6 {
+		return "", false
+	}
+	before, key, after := root.Content[0], root.Content[2], root.Content[4]
+	if !metadataScaffoldKey(before, metadataScaffoldBefore) || !metadataScaffoldKey(after, metadataScaffoldAfter) {
+		return "", false
+	}
+	if key.Kind != yaml.ScalarNode || key.Tag != "!!str" || key.Value != block.What {
+		return "", false
+	}
+	return key.Value, true
+}
+
+func metadataScaffoldKey(node *yaml.Node, want string) bool {
+	return node.Kind == yaml.ScalarNode && node.Tag == "!!str" && node.Value == want
 }
 
 const emptyLogsource = "logsource: {}"
@@ -176,7 +223,6 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		}
 		return "", -1, nil
 	}
-
 	cond := plan.Simplify(plan.AndOf(filters...))
 	tree, c := buildCondition(cond, filterSpan, r.time, w)
 	if c != nil {
@@ -267,6 +313,28 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		}
 	}
 
+	topReserved := map[string]bool{
+		keyDetection:   true,
+		keyLogsource:   true,
+		carry.SigmaKey: true,
+	}
+	if project != nil {
+		topReserved[keyFields] = true
+	}
+	nativeTop, carriedTop, titled := singleRuleMetadata(meta.top, topReserved)
+	for _, block := range carriedTop {
+		list = append(list, plan.CarriedOf(block))
+		r.placed = append(r.placed, plan.CarriedOf(block))
+	}
+	for _, block := range meta.empty {
+		if block.Reason == plan.NoEffect {
+			continue
+		}
+		list = append(list, plan.CarriedOf(block))
+		r.placed = append(r.placed, plan.CarriedOf(block))
+	}
+	sortCarried(list)
+
 	// A rule keeps the order of its keys; any other plan uses the fixed one.
 	var units []unit
 	end := len(q.Text) + 1
@@ -276,7 +344,6 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		}
 		return fixed
 	}
-	titled := slices.ContainsFunc(meta.top, func(o *plan.Opaque) bool { return o.What == keyTitle })
 	if !titled {
 		// A rule that carried the filler title keeps its place.
 		titleAt := -1
@@ -292,7 +359,7 @@ func (r *ruleWriter) render(q *plan.Query, taken [][]plan.Stage, carried []plan.
 		logsource = meta.logsource.Text
 	}
 	detectionAt := at(filterSpan, 0)
-	for _, block := range meta.top {
+	for _, block := range nativeTop {
 		units = append(units, unit{at(block.Span, -1), block.Text})
 	}
 	sourceSpan := plan.Span{}
