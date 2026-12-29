@@ -51,7 +51,7 @@ func completedSPLFieldList(query string) bool {
 		return true
 	case "sort":
 		args := strings.TrimSpace(strings.TrimPrefix(last, "sort"))
-		if literalCount.MatchString(words[1]) || strings.HasPrefix(words[1], "limit=") {
+		if strings.Trim(words[1], "0123456789") == "" || strings.HasPrefix(words[1], "limit=") {
 			args = strings.TrimSpace(strings.TrimPrefix(args, words[1]))
 		}
 		_, ok := parseSPLSort(args)

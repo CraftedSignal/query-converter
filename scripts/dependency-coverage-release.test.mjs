@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -86,53 +86,13 @@ for (const changed of [
   });
 }
 
-const digest = 'a'.repeat(64);
-for (const [image, expected] of [
-  [`node:26.15.0-bookworm@sha256:${digest}`, '26.15.0'],
-  [`node:27.2.3-bookworm@sha256:${digest}`, '27.2.3'],
-  [`node:latest@sha256:${digest}`, null],
-  ['node:26.15.0-bookworm', null],
-  [`node:26.15-bookworm@sha256:${digest}`, null],
-  [`node:26.15.0-bookworm@sha256:${digest};echo injected`, null],
-  [`other/node:26.15.0-bookworm@sha256:${digest}`, null],
-  [`node:26.15.0-bookworm@sha256:${digest}\nFROM node:27.2.3-bookworm@sha256:${digest}`, null],
-  [`node:26.15.0-bookworm@sha256:${digest}\nFROM other/runtime:1`, null],
-]) {
-  test(`CI Node version derives safely from the devcontainer image: ${image}`, async () => {
-    const fixture = await mkdtemp(path.join(tmpdir(), 'converter-node-'));
-    const dockerfile = path.join(fixture, 'Dockerfile');
-    try {
-      await writeFile(dockerfile, `FROM ${image}\n`);
-      const result = spawnSync('python3', [path.join(root, 'scripts/node-version.py'), dockerfile], {
-        encoding: 'utf8',
-      });
-      if (expected) {
-        assert.equal(result.status, 0, result.stderr);
-        assert.equal(result.stdout, `${expected}\n`);
-        const output = execFileSync('python3', [
-          path.join(root, 'scripts/node-version.py'), dockerfile, '--github-output',
-        ], { encoding: 'utf8' });
-        assert.equal(output, `version=${expected}\n`);
-      } else {
-        assert.notEqual(result.status, 0);
-        assert.equal(result.stdout, '', 'an invalid image must not write a workflow output');
-        assert.match(result.stderr, /Expected one final Node image/);
-      }
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
-  });
-}
-
-test('the CI Node image belongs to the usable developer container', async () => {
-  const config = JSON.parse(await readFile(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'));
-  const dockerfile = path.resolve(root, '.devcontainer', config.build.dockerfile);
-  const explicit = execFileSync('python3', [path.join(root, 'scripts/node-version.py'), dockerfile], {
-    encoding: 'utf8',
-  });
-  const canonical = execFileSync('python3', [path.join(root, 'scripts/node-version.py')], {
-    encoding: 'utf8',
-  });
-  assert.equal(canonical, explicit,
-    'CI and the actual developer container must use the same Node image');
+test('CI uses the canonical Node version file', async () => {
+  assert.equal((await readFile(path.join(root, '.node-version'), 'utf8')).trim(), '26.15.1');
+  for (const workflow of ['pages.yml', 'release.yml']) {
+    const source = await readFile(path.join(root, '.github/workflows', workflow), 'utf8');
+    assert.match(source, /node-version-file:\s*\.node-version/,
+      `${workflow} must read the canonical Node version file`);
+    assert.doesNotMatch(source, /scripts\/node-version\.py/,
+      `${workflow} must not retain the removed Dockerfile parser`);
+  }
 });

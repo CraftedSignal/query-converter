@@ -54,7 +54,7 @@ func kqlScopePlanReconstructed(ctx context.Context, native *kql.SemanticQuery, p
 			}
 			expected = []queryStage{{kind: "filter", expression: expression}}
 		case "take", "limit":
-			count, ok := countAfterCommand(source, stage.Command)
+			count, ok := stageCount(stage.RowCountLiteral)
 			if !ok {
 				return false
 			}

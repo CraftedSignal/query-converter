@@ -122,7 +122,7 @@ func sourceFromKQLLinear(ctx context.Context, q *kql.SemanticQuery, query string
 			}
 			addFilter(&p, owned)
 		case "take", "limit":
-			n, ok := countAfterCommand(stage.Source, stage.Command)
+			n, ok := stageCount(stage.RowCountLiteral)
 			if !ok {
 				p.unsupported = "This KQL limit uses a computed/nonliteral count."
 			} else {
@@ -436,7 +436,7 @@ func sourceFromSPLLinear(ctx context.Context, q *spl.SemanticQuery) parsedSource
 				addFilter(&p, filterAtStage(p.expression, stage.PipeStage))
 			}
 		case "head":
-			n, ok := countAfterCommand(stage.Source, "head")
+			n, ok := stageCount(stage.RowCountLiteral)
 			if !ok {
 				p.unsupported = "This SPL head has predicate/options rather than a literal count."
 			} else {
@@ -649,15 +649,6 @@ func sourceFromSigma(q *sigma.SemanticQuery) parsedSource {
 	return p
 }
 
-var literalCount = regexp.MustCompile(`^[0-9]+$`)
-
-func countAfterCommand(source, command string) (string, bool) {
-	args := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(source), command))
-	if !literalCount.MatchString(args) {
-		return "", false
-	}
-	return stageCount(args)
-}
 func simpleFields(source, separator string) ([]string, bool) {
 	return simpleFieldsFor(source, separator, "kql")
 }

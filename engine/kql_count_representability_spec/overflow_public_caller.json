@@ -1,0 +1,73 @@
+{
+  "cases": [
+    {
+      "name": "spl-head-count-outside-kql-uint64",
+      "source": "spl",
+      "target": "kql",
+      "query": "search index=x | head 18446744073709551616",
+      "want": {
+        "status": "partial",
+        "fidelity": "partial",
+        "output_nonempty": true,
+        "output_contains": ["Source"],
+        "carried": [
+          {
+            "text": "head 18446744073709551616",
+            "reason": "not-mapped"
+          }
+        ],
+        "diagnostics_absent": ["self-check", "output-unread"]
+      }
+    },
+    {
+      "name": "ordinary-head-count",
+      "source": "spl",
+      "target": "kql",
+      "query": "search index=x | head 5",
+      "want": {
+        "status": "warning",
+        "fidelity": "notes",
+        "output_nonempty": true,
+        "output_contains": ["top 5 by TimeGenerated desc"]
+      }
+    },
+    {
+      "name": "zero-head-count",
+      "source": "spl",
+      "target": "kql",
+      "query": "search index=x | head 0",
+      "want": {
+        "status": "success",
+        "fidelity": "exact",
+        "output_nonempty": true,
+        "output_contains": ["take 0"]
+      }
+    },
+    {
+      "name": "leading-zero-head-count",
+      "source": "spl",
+      "target": "kql",
+      "query": "search index=x | head 0005",
+      "want": {
+        "status": "warning",
+        "fidelity": "notes",
+        "output_nonempty": true,
+        "output_contains": ["top 0005 by TimeGenerated desc"]
+      }
+    },
+    {
+      "name": "malformed-kql-still-blocks",
+      "source": "kql",
+      "target": "spl",
+      "query": "Foo\n| wher",
+      "want": {
+        "status": "error",
+        "fidelity": "",
+        "output_empty": true,
+        "diagnostics": [
+          {"code": "unreadable-source", "line": 2, "column": 3}
+        ]
+      }
+    }
+  ]
+}
