@@ -65,6 +65,8 @@ For Sigma, the native parser's positive `DetectionKeyTypesRejected` fact blocks 
 
 For SPL source admission, a recognized native Boolean-option rejection blocks a finished query only when the rejected value has a typed non-template field-name, number or time-span form. Quoted and foreach-template forms remain inconclusive, and this bounded check does not establish general vendor validity.
 
+For LEQL source admission, the native parser’s positive `AllKeyCardinalityRejected` fact blocks a completed singleton `ALL` predicate because LEQL requires at least two keys. The fact does not classify other parser errors, and its absence does not establish general query validity.
+
 Measured on the real corpus (11,375 queries, 56,875 conversions, 2026-12-27): 91.5% of conversions produce output; 75.3% are exact or notes; self-check failures 0; no result graded exact whose read-back differs. kql→spl has a lossy part in 4.2% of queries and spl→kql in 18.6%; the 2% pair target is not met.
 
 ## Run locally

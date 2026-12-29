@@ -8,8 +8,8 @@ github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b h1:UqGz
 github.com/craftedsignal/fql-parser v0.2.1-0.20261213003410-921960bf1f1b/go.mod h1:dJHMAqCMFay+D8wrtNRqikNO8A15GL1G7c7nTulCP8A=
 github.com/craftedsignal/kql-parser v0.18.0 h1:XLWATKsNe8pdDEwdgAKEyYkNQdqnPcF1BVtgaYzytbc=
 github.com/craftedsignal/kql-parser v0.18.0/go.mod h1:gsfGY0uiwubSZph5zgpal16O+gx/suxEqZTh2+A7ass=
-github.com/craftedsignal/leql-parser v0.8.4-0.20261213065547-10fbb8bd2fd2 h1:83/swIHWVbgYXq6i1Fio4d4jJVRnXsafBR+I3tp49ZQ=
-github.com/craftedsignal/leql-parser v0.8.4-0.20261213065547-10fbb8bd2fd2/go.mod h1:SQNw1GW3HeG7e5FWuzmb0EwVE/wBxxQs39SOjwy/0U4=
+github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2 h1:W8VcjxMvH5Ga1YYAeTfC9NqU2ji08rpkpKY/vSy+lWA=
+github.com/craftedsignal/leql-parser v0.8.5-0.20261228233027-d32ce6beccd2/go.mod h1:SQNw1GW3HeG7e5FWuzmb0EwVE/wBxxQs39SOjwy/0U4=
 github.com/craftedsignal/sigma-parser v0.11.0 h1:G1nV6nfSB0eomFIibM+WJssP4fyTrrPyHEbO44X0MIE=
 github.com/craftedsignal/sigma-parser v0.11.0/go.mod h1:rUEle6AMnl4C7zeF7jlzwzL1sd+ZBMEby2mNSdo/3mU=
 github.com/craftedsignal/spl-parser v0.20.4-0.20261227183226-7aff30b44a7e h1:sh14a8yrvybjNIJ8hXmSHMeCd23PZd48WzaX5MmTjL8=

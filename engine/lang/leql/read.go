@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	native "github.com/craftedsignal/leql-parser"
 	"github.com/craftedsignal/query-converter/engine/plan"
 )
 
@@ -46,7 +47,14 @@ func Read(text string) *plan.Query {
 			o.Span, o.Text = plan.Span{End: len(text)}, text
 		}
 	}
-	return plan.Finish(q)
+	q = plan.Finish(q)
+	if q == nil || q.Draft {
+		return q
+	}
+	if native.ExtractConditions(q.Text).AllKeyCardinalityRejected {
+		return plan.RejectWholeSourceSyntax(q, "all-key-cardinality")
+	}
+	return q
 }
 
 // draft reports text that cannot be finished as it stands.
